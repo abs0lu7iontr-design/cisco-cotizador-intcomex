@@ -1129,7 +1129,14 @@ export async function syncBoOrderFromEstimateModal(
         ? 'Tabla HTML copiada para Outlook'
         : 'Confirmación BO en Cotizador';
 
-    const noteComment = `Cotización confirmada por el cliente (${resolvedClient}). BO generado para compras (${sourceLabel}). Bodega: ${bodega}, Total Venta: US$ ${totalSale.toLocaleString(
+    const e1Count = activeLines.filter((l) => l.bodega !== 'ED').length;
+    const edCount = activeLines.filter((l) => l.bodega === 'ED').length;
+    const bodegaSummary =
+      e1Count > 0 && edCount > 0
+        ? `Mixta (${e1Count} E1 Física + ${edCount} ED Licencias/SaaS excluidas DSV)`
+        : bodega;
+
+    const noteComment = `Cotización confirmada por el cliente (${resolvedClient}). BO generado para compras (${sourceLabel}). Bodega: ${bodegaSummary}, Total Venta: US$ ${totalSale.toLocaleString(
       'en-US',
       { minimumFractionDigits: 2, maximumFractionDigits: 2 }
     )} (${activeLines.length} líneas).`;

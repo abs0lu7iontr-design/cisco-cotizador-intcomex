@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.33.0',
+    date: '2026-12-01',
+    commit: 'feat-lic-cw-e-bo-ed-and-ros-margin-clarity',
+    title: 'BO Bodega ED Obligatoria para LIC-CW-E (Mixto E1/ED + DSV) & Claridad Margen ROS',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'LIC-CW-E siempre a Bodega ED en BO (boTypes.ts / BoRequestModal.tsx / boEmailHelper.ts): En BOs mixtos con hardware E1, los SKUs LIC-CW-* se asignan y preservan en ED con toggle por fila y subtotales separados E1 vs ED (facturación SaaS distinta, no postea DSV).',
+      'Protección DSV para LIC-CW-* (dsvEngine.ts): Exclusión automática de LIC-CW-* por Part Number aun sin columna XAAS en el BOM.',
+      'Transparencia Margen ROS vs Markup (ParameterSidebar.tsx): Etiqueta corregida indicando PV = Costo / (1 - Margen%) y multiplicador equivalente en tiempo real.'
+    ]
+  },
+  {
     version: '2.32.3',
     date: '2026-11-28',
     commit: 'perf-parallel-firestore-health-and-ai-proxy-diagnosis',
     title: 'Optimización de Latencia Firestore (Sondeo Paralelo) & Diagnóstico Gemini Edge en Preventa IA',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Latencia Firestore Optimizada (healthService.ts): Sondeo paralelo Promise.all sobre las 4 colecciones críticas y medición exacta posterior a Auth (~4x más rápido).',

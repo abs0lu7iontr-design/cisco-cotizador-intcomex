@@ -69,12 +69,14 @@ export function isZeroValueBomItem(item: RawBomItem): boolean {
 }
 
 /**
- * Detecta SKUs SaaS / XaaS (SKU IDENTIFIER = XAAS) que Cisco DSV rechaza automáticamente
- * con "SAAS SKU NOT ELIGIBLE FOR DSV" (WPL Price LC = 0).
+ * Detecta SKUs SaaS / XaaS (SKU IDENTIFIER = XAAS o familia LIC-CW-*) que Cisco DSV rechaza
+ * automáticamente con "SAAS SKU NOT ELIGIBLE FOR DSV" (WPL Price LC = 0) y van a Bodega ED en BO.
  */
 export function isSaasIneligibleForDsv(item: RawBomItem): boolean {
   const skuId = String(item.skuIdentifier || '').toUpperCase().trim();
-  return skuId === 'XAAS';
+  if (skuId === 'XAAS') return true;
+  const cleanSku = sanitizeTrim(item.ciscoSku || item.partNumber || '').toUpperCase();
+  return /^LIC-CW-/i.test(cleanSku);
 }
 
 /**
@@ -99,7 +101,7 @@ export function getDsvExclusionReason(item: RawBomItem): {
     return { code: 'ZERO_QTY', label: 'Cantidad <= 0' };
   }
   if (isSaas && listPrice > 0) {
-    return { code: 'SAAS_NOT_ELIGIBLE', label: 'SaaS / XaaS (No elegible DSV)' };
+    return { code: 'SAAS_NOT_ELIGIBLE', label: 'SaaS / XaaS (No postea DSV • Bodega ED)' };
   }
   if (isSaas && listPrice <= 0) {
     return { code: 'ZERO_PRICE', label: 'SaaS $0.00 (No elegible DSV)' };

@@ -163,4 +163,20 @@ describe('DSV SaaS / XaaS Exclusion & Deal 86803728 Diagnostic Suite', () => {
     assert.strictEqual(forcedSaas.reportedProductUnitPrice, 261);
     assert.strictEqual(forcedSaas.reportedNetPrice, 198);
   });
+
+  it('5. LIC-CW-E is still excluded from DSV even if SKU IDENTIFIER column is empty', () => {
+    const mockLicCwNoXaaS: any = {
+      lineNumber: '2.2',
+      ciscoSku: 'LIC-CW-E',
+      partNumber: 'LIC-CW-E',
+      qty: 4,
+      listPrice: 12.5,
+      distiDiscountPct: 56,
+      durationMonths: 36,
+      skuIdentifier: '',
+    };
+    assert.strictEqual(isSaasIneligibleForDsv(mockLicCwNoXaaS), true);
+    assert.strictEqual(isDefaultExcludedFromDsv(mockLicCwNoXaaS), true);
+    assert.strictEqual(getDsvExclusionReason(mockLicCwNoXaaS).code, 'SAAS_NOT_ELIGIBLE');
+  });
 });

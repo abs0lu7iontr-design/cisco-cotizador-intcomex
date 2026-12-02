@@ -278,6 +278,38 @@ assert.ok(textLowercaseInputs.includes('Partner / Reseller: Infocorp Chile'), 'E
 assert.ok(textLowercaseInputs.includes('Cliente Final: Sociedad Concesionaria S.A.'), 'El texto plano debe capitalizar Cliente Final');
 console.log('✅ Capitalización estricta de primera letra para Partner y Cliente Final validada al 100%.');
 
+// --- Test 8: Bodega ED obligatoria para LIC-CW-E incluso en BO mixto con Hardware E1 ---
+console.log('\n--- 8. Prueba de Bodega Mixta: Hardware E1 + LIC-CW-E siempre ED (Facturación distinta / No DSV) ---');
+const mixedWithLicCw = prepareBoLinesFromCalculated([
+  {
+    partNumber: 'CW9174I-CFG',
+    qty: 2,
+    unitSalePrice: 1100,
+    extendedSalePrice: 2200,
+    isIntangible: false,
+    lineNumber: '1.0',
+  },
+  {
+    partNumber: 'LIC-CW-E',
+    qty: 2,
+    unitSalePrice: 220,
+    extendedSalePrice: 440,
+    isIntangible: true,
+    lineNumber: '1.1',
+  },
+]);
+const hwRow = mixedWithLicCw.lines.find((l) => l.partNumber === 'CW9174I-CFG-CBN');
+const licCwRow = mixedWithLicCw.lines.find((l) => l.partNumber === 'LIC-CW-E-CBN');
+assert.strictEqual(mixedWithLicCw.assignedBodega, 'E1', 'Orden mixta mantiene E1 como bodega física principal');
+assert.strictEqual(hwRow?.bodega, 'E1', 'Hardware CW9174I-CFG debe asignarse a E1');
+assert.strictEqual(licCwRow?.bodega, 'ED', 'LIC-CW-E debe ir SIEMPRE a bodega ED aunque haya hardware en E1');
+
+const htmlMixedSplit = generateBoHtmlTable(mixedWithLicCw.lines, { groupByLine: false });
+assert.ok(htmlMixedSplit.includes('Subtotal Bodega E1'), 'HTML mixto debe detallar subtotal Bodega E1');
+assert.ok(htmlMixedSplit.includes('Subtotal Bodega ED'), 'HTML mixto debe detallar subtotal Bodega ED');
+assert.ok(htmlMixedSplit.includes('no postea DSV'), 'HTML mixto debe indicar relación con DSV y facturación distinta');
+console.log('✅ LIC-CW-E asignado obligatoriamente a ED y desglose E1/ED validados.');
+
 console.log('\n🎉 ¡TODAS LAS PRUEBAS DE AGRUPACIÓN, ENCABEZADOS Y OC PARTNER BO PASARON CON ÉXITO AL 100%!');
 
 process.exit(0);

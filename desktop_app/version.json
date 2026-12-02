@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.32.3",
-  "git_commit": "f231985",
+  "version": "2.33.0",
+  "git_commit": "fc1e0c0",
   "git_branch": "develop",
-  "build_timestamp": "2026-11-28T15:28:47.665Z",
-  "release_notes": "feat(v2.32.2): add proactive health monitoring, sidebar alert badges, and critical failure scoring",
+  "build_timestamp": "2026-12-02T01:10:02.053Z",
+  "release_notes": "perf(v2.32.3): parallelize Firestore health probes and improve Edge AI / Gemini missing-key diagnostics",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "449ba9885cf32ff4013c7ba327464eadeae493966af116c89666a616b591b87d"
+  "desktop_bundle_sha256": "1d0268916231b437ba90426003fc0e9bced7db8b744cea827869ae5c7c19c511"
 }

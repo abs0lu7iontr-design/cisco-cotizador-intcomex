@@ -225,6 +225,28 @@ export function generateBoHtmlTable(
     ? `Total General (Todas las Líneas):`
     : `Total General:`;
 
+  // Desglose automático si la BO combina Bodega E1 (física/DSV) y Bodega ED (LIC-CW-* / facturación SaaS distinta)
+  const e1Lines = activeLines.filter((l) => l.bodega !== 'ED');
+  const edLines = activeLines.filter((l) => l.bodega === 'ED');
+  const hasMixedBodegas = e1Lines.length > 0 && edLines.length > 0;
+  const e1Subtotal = e1Lines.reduce((acc, l) => acc + (Number(l.extendedNetPrice) || 0), 0);
+  const edSubtotal = edLines.reduce((acc, l) => acc + (Number(l.extendedNetPrice) || 0), 0);
+  const warehouseSplitRowsHtml = hasMixedBodegas
+    ? `
+      <tr style="font-family: Calibri, sans-serif; font-size: 10pt; background-color: #fffbeb; color: #92400e;">
+        <td colspan="5" style="border: 1px solid #000; padding: 5px 8px; text-align: right;">
+          <strong>Subtotal Bodega E1</strong> (${e1Lines.length} ${e1Lines.length === 1 ? 'ítem físico/asociado' : 'ítems físicos/asociados'} • Postea DSV):
+        </td>
+        <td style="border: 1px solid #000; padding: 5px 8px; text-align: right; font-weight: bold;">$${formatCLP(e1Subtotal, 2)} USD</td>
+      </tr>
+      <tr style="font-family: Calibri, sans-serif; font-size: 10pt; background-color: #ecfeff; color: #155e75;">
+        <td colspan="5" style="border: 1px solid #000; padding: 5px 8px; text-align: right;">
+          <strong>Subtotal Bodega ED</strong> (${edLines.length} ${edLines.length === 1 ? 'licencia SaaS/digital' : 'licencias SaaS/digitales'} • Facturación distinta, no postea DSV):
+        </td>
+        <td style="border: 1px solid #000; padding: 5px 8px; text-align: right; font-weight: bold;">$${formatCLP(edSubtotal, 2)} USD</td>
+      </tr>`
+    : '';
+
   // Ficha de Referencia y Cruce Comercial: Partner y Cliente Final (como abajo de la cotización)
   let referenceBlockHtml = '';
   if (options?.partnerName || options?.clientName || options?.dealId || options?.estimateId) {
@@ -287,6 +309,7 @@ export function generateBoHtmlTable(
     </thead>
     <tbody>
       ${rowsHtml}
+      ${warehouseSplitRowsHtml}
       <tr style="font-family: Calibri, sans-serif; font-size: 11pt; font-weight: bold; background-color: #f2f2f2; border-top: 2px solid #000;">
         <td colspan="3" style="border: 1px solid #000; padding: 6px; text-align: right;">${grandTotalLabel}</td>
         <td style="border: 1px solid #000; padding: 6px; text-align: center;">${totalQty}</td>
@@ -387,6 +410,19 @@ export function generateBoPlainTextTable(
     ? `Total General (Todas las Líneas):`
     : `Total General:`;
 
+  const e1Lines = activeLines.filter((l) => l.bodega !== 'ED');
+  const edLines = activeLines.filter((l) => l.bodega === 'ED');
+  const splitText =
+    e1Lines.length > 0 && edLines.length > 0
+      ? `\nSubtotal Bodega E1 (${e1Lines.length} ítem(s) físico/DSV):\t\t\t\t—\t$${formatCLP(
+          e1Lines.reduce((acc, l) => acc + (Number(l.extendedNetPrice) || 0), 0),
+          2
+        )} USD\nSubtotal Bodega ED (${edLines.length} licencia(s) SaaS • Facturación distinta / No DSV):\t\t\t\t—\t$${formatCLP(
+          edLines.reduce((acc, l) => acc + (Number(l.extendedNetPrice) || 0), 0),
+          2
+        )} USD`
+      : '';
+
   let refText = '';
   if (options?.partnerName || options?.clientName || options?.dealId || options?.estimateId) {
     const partner = capitalizeBusinessName(options.partnerName) || 'Intcomex Partner';
@@ -404,7 +440,7 @@ export function generateBoPlainTextTable(
     }
   }
 
-  return `Estimados,\n${greeting}, por favor crear BO${selectedLine ? ` para Línea ${selectedLine}` : ''}.\n\nSKU\tPart Number\tBodega\tQty\tUnit Net Price\tExtended Net Price\n${rowsText}\n\n${grandTotalLabel}\t\t\t${totalQty}\t—\t$${formatCLP(totalVenta, 2)} USD${refText}`;
+  return `Estimados,\n${greeting}, por favor crear BO${selectedLine ? ` para Línea ${selectedLine}` : ''}.\n\nSKU\tPart Number\tBodega\tQty\tUnit Net Price\tExtended Net Price\n${rowsText}${splitText}\n\n${grandTotalLabel}\t\t\t${totalQty}\t—\t$${formatCLP(totalVenta, 2)} USD${refText}`;
 }
 
 /**

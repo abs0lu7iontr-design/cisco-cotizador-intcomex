@@ -560,8 +560,13 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
                   className="w-14 bg-slate-950 border border-slate-800 rounded-xl p-1.5 text-center font-mono text-xs text-white"
                 />
               </div>
-              <p className="text-[10px] text-slate-500">
-                Margen comercial aplicado sobre el costo unitario total.
+              <p className="text-[10px] text-slate-400 leading-relaxed">
+                Margen bruto sobre venta (ROS): <code className="text-emerald-300 font-mono">PV = Costo ÷ (1 − Margen%)</code>.
+                {params.margenPct > 0 && params.margenPct < 100 && (
+                  <span className="block text-[10px] text-emerald-400/90 font-mono mt-0.5">
+                    Factor ×{(1 / (1 - params.margenPct / 100)).toFixed(2)} (equiv. +{(((1 / (1 - params.margenPct / 100)) - 1) * 100).toFixed(1)}% sobre costo)
+                  </span>
+                )}
               </p>
             </div>
 

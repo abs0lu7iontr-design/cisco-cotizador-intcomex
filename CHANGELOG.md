@@ -6,6 +6,17 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.33.0] - 2026-12-01
+
+### Agregado & Corregido (Bodega ED Obligatoria para LIC-CW-E en BO/DSV y Claridad de Fórmula Margen ROS)
+- **Asignación Automática a Bodega `ED` para `LIC-CW-E` ([boTypes.ts](src/modules/bo/boTypes.ts), [BoRequestModal.tsx](src/modules/bo/BoRequestModal.tsx), [boEmailHelper.ts](src/modules/bo/boEmailHelper.ts), [boTrackingService.ts](src/modules/bo/boTrackingService.ts)):**
+  - Incorporados `isAlwaysDigitalEdSku()` y `resolveBoLineWarehouse()`: todos los SKUs `LIC-CW-*` (incluyendo `LIC-CW-E` / `LIC-CW-E-CBN`) quedan asignados automáticamente a **Bodega `ED`** incluso en cotizaciones mixtas con hardware físico en `E1`, preservando su bodega individual al editar filas, copiar tabla HTML/texto para Outlook y registrar en Tracking BO.
+  - Cuando la BO combina líneas `E1` y `ED`, el correo HTML y texto plano detallan automáticamente los subtotales separados (`Subtotal Bodega E1 • Postea DSV` y `Subtotal Bodega ED • Facturación distinta, no postea DSV`).
+- **Exclusión DSV Blindada ([dsvEngine.ts](src/modules/dsv/dsvEngine.ts)):**
+  - `isSaasIneligibleForDsv()` ahora también identifica `LIC-CW-*` directamente por Part Number aunque el BOM de origen no incluya `SKU IDENTIFIER = XAAS`.
+- **Claridad Financiera en Parámetros de Margen ([ParameterSidebar.tsx](src/components/ParameterSidebar.tsx)):**
+  - Precisada la descripción de **Margen de Ganancia Intcomex** (`ROS: PV = Costo ÷ (1 − Margen%)`) junto con el factor multiplicador y Markup equivalente en vivo (ej. `99% ROS = ×100.00`).
+
 ## [v2.32.3] - 2026-11-28
 
 ### Optimizado & Corregido (Latencia Firestore y Diagnóstico Edge Gemini en Preventa IA)

@@ -58,6 +58,32 @@ export function normalizeBasePartNumber(pn: string): string {
 }
 
 /**
+ * Identifica SKUs de suscripción/licencia Cloud obligatoriamente digitales (Bodega ED),
+ * como LIC-CW-E (y variantes LIC-CW-*), que tienen facturación SaaS distinta
+ * y NO se postean en Cisco DSV (XAAS).
+ */
+export function isAlwaysDigitalEdSku(partNumber: string): boolean {
+  const basePn = normalizeBasePartNumber(partNumber).toUpperCase();
+  if (!basePn) return false;
+  return basePn === 'LIC-CW-E' || /^LIC-CW-/i.test(basePn);
+}
+
+/**
+ * Resuelve la bodega efectiva de una línea individual de BO:
+ * - Todos los LIC-CW-* (ej. LIC-CW-E) van siempre a 'ED' (aun en BOs mixtos con hardware).
+ * - El resto de las líneas heredan la bodega global de la orden ('E1' o 'ED').
+ */
+export function resolveBoLineWarehouse(
+  partNumber: string,
+  orderBodega: 'E1' | 'ED'
+): 'E1' | 'ED' {
+  if (isAlwaysDigitalEdSku(partNumber)) {
+    return 'ED';
+  }
+  return orderBodega;
+}
+
+/**
  * Determina con precisión si un Part Number (con o sin sufijo -CBN) corresponde
  * a un Servicio (SmartNet / CX) o Licencia / Suscripción (DNA, Meraki, SaaS, Intangible).
  */
@@ -211,7 +237,7 @@ export function resolveWarehouseForLines(
 
   return prelimLines.map((item) => ({
     ...item,
-    bodega: assignedBodega,
+    bodega: resolveBoLineWarehouse(item.partNumber, assignedBodega),
   }));
 }
 

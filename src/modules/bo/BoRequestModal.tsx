@@ -9,6 +9,8 @@ import {
   partitionBoLinesByCost,
   detectBodegaFromActiveLines,
   isBoServiceOrLicense,
+  isAlwaysDigitalEdSku,
+  resolveBoLineWarehouse,
 } from './boTypes';
 import {
   DEFAULT_BO_EMAIL_TO,
@@ -141,7 +143,7 @@ export const BoRequestModal: React.FC<Props> = ({
       const count = Object.keys(catalog).length;
       setMemorizedSkuCount(count);
 
-      // Auto-rellenar SKU si no viene definido y sincronizar bodega según líneas activas
+      // Auto-rellenar SKU si no viene definido y asignar bodega por línea (LIC-CW-* siempre ED)
       const filledActive = activeLines.map((line, idx) => {
         const matched = !line.sku ? findSkuInCatalog(line.partNumber, catalog) : line.sku;
         const isSvcOrLic = isBoServiceOrLicense(line.partNumber, undefined, line.isHardware);
@@ -150,7 +152,7 @@ export const BoRequestModal: React.FC<Props> = ({
         return {
           ...line,
           sku: matched || line.sku,
-          bodega: initialAutoBodega,
+          bodega: resolveBoLineWarehouse(line.partNumber, initialAutoBodega),
           isServiceOrLicense: isSvcOrLic,
           isHardware: !isSvcOrLic,
           lineNumber: resolvedLineNumber,
@@ -166,7 +168,7 @@ export const BoRequestModal: React.FC<Props> = ({
         return {
           ...line,
           sku: matched || line.sku,
-          bodega: initialAutoBodega,
+          bodega: resolveBoLineWarehouse(line.partNumber, initialAutoBodega),
           isServiceOrLicense: isSvcOrLic,
           isHardware: !isSvcOrLic,
           lineNumber: resolvedLineNumber,
@@ -269,21 +271,36 @@ export const BoRequestModal: React.FC<Props> = ({
 
   const currentBodega: 'E1' | 'ED' = manualBodega || autoDetectedBodega;
 
-  // Sincroniza la bodega efectiva en todas las líneas activas y descartadas
+  // Sincroniza la bodega efectiva en todas las líneas activas y descartadas (manteniendo LIC-CW-* en ED)
   const syncLinesWithAutoBodega = (nextActive: BoLineItem[], nextDiscarded: BoLineItem[]) => {
     const nextAutoBodega = detectBodegaFromActiveLines(
       nextActive.length > 0 ? nextActive : nextDiscarded
     );
     setManualBodega(null);
-    setLines(nextActive.map((l) => ({ ...l, bodega: nextAutoBodega })));
-    setDiscardedLines(nextDiscarded.map((l) => ({ ...l, bodega: nextAutoBodega })));
+    setLines(nextActive.map((l) => ({ ...l, bodega: resolveBoLineWarehouse(l.partNumber, nextAutoBodega) })));
+    setDiscardedLines(
+      nextDiscarded.map((l) => ({ ...l, bodega: resolveBoLineWarehouse(l.partNumber, nextAutoBodega) }))
+    );
   };
 
-  // Permite al usuario cambiar manualmente la bodega entre E1 y ED en cualquier momento
+  // Permite al usuario cambiar manualmente la bodega global entre E1 y ED (manteniendo LIC-CW-* siempre en ED)
   const handleManualBodegaChange = (targetBodega: 'E1' | 'ED') => {
     setManualBodega(targetBodega);
-    setLines((prev) => prev.map((l) => ({ ...l, bodega: targetBodega })));
-    setDiscardedLines((prev) => prev.map((l) => ({ ...l, bodega: targetBodega })));
+    setLines((prev) =>
+      prev.map((l) => ({ ...l, bodega: resolveBoLineWarehouse(l.partNumber, targetBodega) }))
+    );
+    setDiscardedLines((prev) =>
+      prev.map((l) => ({ ...l, bodega: resolveBoLineWarehouse(l.partNumber, targetBodega) }))
+    );
+  };
+
+  // Permite al usuario cambiar manualmente la bodega de UNA fila individual (E1 <-> ED)
+  const handleRowBodegaToggle = (index: number) => {
+    setLines((prev) =>
+      prev.map((l, idx) =>
+        idx === index ? { ...l, bodega: l.bodega === 'ED' ? 'E1' : 'ED' } : l
+      )
+    );
   };
 
   // Actualización de N° de OC del Partner para una Línea Madre específica
@@ -462,8 +479,11 @@ export const BoRequestModal: React.FC<Props> = ({
     const currentDealId = estimateResult?.headerInfo?.dealId || '';
     const currentEstimateId = estimateResult?.headerInfo?.quoteName || estimateResult?.headerInfo?.estimateId || '';
 
-    const linesWithCurrentBodega = lines.map((l) => ({ ...l, bodega: currentBodega }));
-    const copyRes = await copyBoTableWithDetail(linesWithCurrentBodega, {
+    const linesToSync = lines.filter(
+      (l) => (l.motherLine || getMotherLineKey(l.lineNumber)) === motherKey
+    );
+    const blockBodega: 'E1' | 'ED' = linesToSync.some((l) => l.bodega !== 'ED') ? 'E1' : 'ED';
+    const copyRes = await copyBoTableWithDetail(lines, {
       groupByLine: false,
       selectedLine: motherKey,
       partnerPosByLine,
@@ -473,15 +493,12 @@ export const BoRequestModal: React.FC<Props> = ({
       estimateId: currentEstimateId,
     });
 
-    const linesToSync = linesWithCurrentBodega.filter(
-      (l) => (l.motherLine || getMotherLineKey(l.lineNumber)) === motherKey
-    );
     const currentPo = partnerPosByLine[motherKey]?.trim();
     const syncRes = await syncBoOrderFromEstimateModal({
       estimate: estimateResult,
       clientName: `${effectiveClient} (Línea ${motherKey}${currentPo ? ` - OC ${currentPo}` : ''})`,
       lines: linesToSync,
-      bodega: currentBodega,
+      bodega: blockBodega,
       author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
       partnerName: effectivePartner,
       actionSource: 'COPY_HTML',
@@ -521,8 +538,7 @@ export const BoRequestModal: React.FC<Props> = ({
     const currentDealId = estimateResult?.headerInfo?.dealId || '';
     const currentEstimateId = estimateResult?.headerInfo?.quoteName || estimateResult?.headerInfo?.estimateId || '';
 
-    // 2. Copiar tabla enriquecida para Outlook respetando el modo (unificado vs agrupado por líneas con subtotales)
-    const linesWithCurrentBodega = lines.map((l) => ({ ...l, bodega: currentBodega }));
+    // 2. Copiar tabla enriquecida para Outlook respetando el modo y bodega por línea (E1 vs ED en LIC-CW-*)
     const exportOpts: BoTableExportOptions = {
       groupByLine: viewMode === 'by_line',
       selectedLine: selectedLineFilter !== 'ALL' ? selectedLineFilter : undefined,
@@ -532,20 +548,21 @@ export const BoRequestModal: React.FC<Props> = ({
       dealId: currentDealId,
       estimateId: currentEstimateId,
     };
-    const copyRes = await copyBoTableWithDetail(linesWithCurrentBodega, exportOpts);
+    const copyRes = await copyBoTableWithDetail(lines, exportOpts);
 
     // 3. Registrar la transición del Estimate a Back Order (BO) en la base de datos de seguimiento logístico
     const linesToSync = selectedLineFilter !== 'ALL'
-      ? linesWithCurrentBodega.filter((l) => (l.motherLine || getMotherLineKey(l.lineNumber)) === selectedLineFilter)
-      : linesWithCurrentBodega;
+      ? lines.filter((l) => (l.motherLine || getMotherLineKey(l.lineNumber)) === selectedLineFilter)
+      : lines;
 
+    const effectiveSyncBodega: 'E1' | 'ED' = linesToSync.some((l) => l.bodega !== 'ED') ? 'E1' : 'ED';
     const currentPo = selectedLineFilter !== 'ALL' ? partnerPosByLine[selectedLineFilter]?.trim() : '';
     const poDesc = currentPo ? ` - OC ${currentPo}` : '';
     const syncRes = await syncBoOrderFromEstimateModal({
       estimate: estimateResult,
       clientName: selectedLineFilter !== 'ALL' ? `${effectiveClient} (Línea ${selectedLineFilter}${poDesc})` : effectiveClient,
       lines: linesToSync,
-      bodega: currentBodega,
+      bodega: effectiveSyncBodega,
       author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
       partnerName: effectivePartner,
       actionSource: 'COPY_HTML',
@@ -590,11 +607,11 @@ export const BoRequestModal: React.FC<Props> = ({
     const currentEstimateId = estimateResult?.headerInfo?.quoteName || estimateResult?.headerInfo?.estimateId || '';
 
     // 2. Registrar la transición del Estimate a Back Order (BO) en la base de datos de seguimiento logístico
-    const linesWithCurrentBodega = lines.map((l) => ({ ...l, bodega: currentBodega }));
     const linesToSync = selectedLineFilter !== 'ALL'
-      ? linesWithCurrentBodega.filter((l) => (l.motherLine || getMotherLineKey(l.lineNumber)) === selectedLineFilter)
-      : linesWithCurrentBodega;
+      ? lines.filter((l) => (l.motherLine || getMotherLineKey(l.lineNumber)) === selectedLineFilter)
+      : lines;
 
+    const effectiveSyncBodega: 'E1' | 'ED' = linesToSync.some((l) => l.bodega !== 'ED') ? 'E1' : 'ED';
     const currentPo = selectedLineFilter !== 'ALL' ? (partnerPosByLine[selectedLineFilter]?.trim() || '') : '';
     const poDesc = currentPo ? ` - OC ${currentPo}` : '';
 
@@ -602,7 +619,7 @@ export const BoRequestModal: React.FC<Props> = ({
       estimate: estimateResult,
       clientName: selectedLineFilter !== 'ALL' ? `${effectiveClient} (Línea ${selectedLineFilter}${poDesc})` : effectiveClient,
       lines: linesToSync,
-      bodega: currentBodega,
+      bodega: effectiveSyncBodega,
       author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
       partnerName: effectivePartner,
       actionSource: 'OPEN_OUTLOOK',
@@ -998,6 +1015,23 @@ export const BoRequestModal: React.FC<Props> = ({
               </div>
             </div>
 
+            {/* Aviso Automático de Bodega Mixta (E1 Física + ED Licencias LIC-CW-* / Facturación distinta & No postea DSV) */}
+            {lines.some((l) => l.bodega !== 'ED') && lines.some((l) => l.bodega === 'ED') && (
+              <div className="bg-cyan-950/35 px-3.5 py-2 border-b border-cyan-800/40 flex flex-wrap items-center justify-between gap-2 text-[11px] text-cyan-200">
+                <div className="flex items-center gap-2">
+                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 font-mono text-[10px] font-bold">
+                    BODEGA MIXTA E1 + ED
+                  </span>
+                  <span>
+                    Los SKUs <strong className="text-white font-mono">LIC-CW-*</strong> van automáticamente a <strong className="text-cyan-300">ED</strong> (facturación SaaS distinta; excluidos de Cisco DSV por ser <code className="text-cyan-300">XAAS</code>).
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono text-cyan-300/90">
+                  E1: {lines.filter((l) => l.bodega !== 'ED').length} • ED: {lines.filter((l) => l.bodega === 'ED').length}
+                </span>
+              </div>
+            )}
+
             {/* Barra de Filtro de Líneas Madre para OCs separadas */}
             {availableMotherLines.length > 1 && (
               <div className="bg-zinc-950/90 px-3.5 py-1.5 border-b border-zinc-800/80 flex flex-wrap items-center gap-1.5 text-xs">
@@ -1181,17 +1215,19 @@ export const BoRequestModal: React.FC<Props> = ({
                             <td className="p-2 text-center">
                               <button
                                 type="button"
-                                onClick={() =>
-                                  handleManualBodegaChange(currentBodega === 'E1' ? 'ED' : 'E1')
-                                }
+                                onClick={() => handleRowBodegaToggle(originalIndex)}
                                 className={`px-2 py-0.5 rounded font-bold text-xs border transition-colors cursor-pointer ${
-                                  currentBodega === 'ED'
+                                  line.bodega === 'ED'
                                     ? 'bg-cyan-950/60 text-cyan-300 border-cyan-700/60 hover:bg-cyan-900/60'
                                     : 'bg-amber-950/60 text-amber-400 border-amber-700/60 hover:bg-amber-900/60'
                                 }`}
-                                title="Clic para cambiar bodega entre E1 y ED"
+                                title={
+                                  isAlwaysDigitalEdSku(line.partNumber)
+                                    ? 'LIC-CW-* asignado a ED automáticamente (facturación SaaS distinta, no postea en DSV). Clic para alternar manualmente.'
+                                    : 'Clic para cambiar bodega de esta línea entre E1 y ED'
+                                }
                               >
-                                {currentBodega}
+                                {line.bodega}
                               </button>
                             </td>
                             <td className="p-2 text-center">{line.qty}</td>
@@ -1270,17 +1306,19 @@ export const BoRequestModal: React.FC<Props> = ({
                         <td className="p-2 text-center">
                           <button
                             type="button"
-                            onClick={() =>
-                              handleManualBodegaChange(currentBodega === 'E1' ? 'ED' : 'E1')
-                            }
+                            onClick={() => handleRowBodegaToggle(originalIndex)}
                             className={`px-2 py-0.5 rounded font-bold text-xs border transition-colors cursor-pointer ${
-                              currentBodega === 'ED'
+                              line.bodega === 'ED'
                                 ? 'bg-cyan-950/60 text-cyan-300 border-cyan-700/60 hover:bg-cyan-900/60'
                                 : 'bg-amber-950/60 text-amber-400 border-amber-700/60 hover:bg-amber-900/60'
                             }`}
-                            title="Clic para cambiar bodega entre E1 y ED"
+                            title={
+                              isAlwaysDigitalEdSku(line.partNumber)
+                                ? 'LIC-CW-* asignado a ED automáticamente (facturación SaaS distinta, no postea en DSV). Clic para alternar manualmente.'
+                                : 'Clic para cambiar bodega de esta línea entre E1 y ED'
+                            }
                           >
-                            {currentBodega}
+                            {line.bodega}
                           </button>
                         </td>
                         <td className="p-2 text-center">{line.qty}</td>
