@@ -26,6 +26,7 @@ import {
   isProjectContextCurrent,
   readProjectScopedStorage,
   writeProjectScopedStorage,
+  removeProjectScopedStorage,
   getActiveProjectScopeKey,
   registerProjectScopedCleanup,
   ensureFirebaseAuthSession,
@@ -118,10 +119,14 @@ export { getEstimatesMirrorSnapshot, getMirrorLastSyncTimestamp, getDeletedEstim
 
 let inMemoryDsvCache: CloudDsvRecord[] = [];
 let isDsvHydratedFromIdb = false;
+const inMemoryVersionsVaultByScope = new Map<string, Record<string, Record<string, EstimateVersionDetail>>>();
+const hydratedVersionsVaultScopes = new Set<string>();
 
 registerProjectScopedCleanup(() => {
   inMemoryDsvCache = [];
   isDsvHydratedFromIdb = false;
+  inMemoryVersionsVaultByScope.clear();
+  hydratedVersionsVaultScopes.clear();
 });
 
 function getScopedDsvIdbKey(): string {
@@ -233,18 +238,18 @@ export function getLocalDsvCache(): CloudDsvRecord[] {
   }
 }
 
-const LOCAL_DSV_MAX_BYTES = 512_000;
+const LOCAL_DSV_MAX_BYTES = 20_000;
 const DSV_KEYVAL_MAX_ITEMS = 500;
 
 function saveLocalDsvCache(list: CloudDsvRecord[]) {
   try {
     const scopeKey = getActiveProjectScopeKey();
     const deletedIds = getDeletedDsvIds();
-    // Preservar el historial completo sin truncamiento en IndexedDB por registro
+    // Preservar el historial completo sin truncamiento en IndexedDB/SQLite por registro
     const cleanList = list.filter((r) => r && r.id && !deletedIds.has(r.id));
     inMemoryDsvCache = cleanList;
 
-    // 1. Guardar por registro en CiscoAppCollectionsDB (`dsv_records`) sin límite de 500 ítems
+    // 1. Guardar por registro en CiscoAppCollectionsDB (`dsv_records`) y SQLite WASM sin límite de 500 ítems
     const batchResPromise = putCollectionRecordsBatch(
       'dsv_records',
       cleanList.map((r) => ({ id: String(r.id), record: r })),
@@ -265,22 +270,15 @@ function saveLocalDsvCache(list: CloudDsvRecord[]) {
 
     if (typeof localStorage === 'undefined') return;
 
-    // 2. Guardar en LocalStorage manteniendo presupuesto seguro (< 512 KB)
+    // 2. Preservar LocalStorage ultra-ligero (<= 20 KB): datos pesados DSV viven en SQLite + IndexedDB
     try {
       const serialized = JSON.stringify(cleanList);
+      removeProjectScopedStorage(LOCAL_DSV_VAULT_KEY);
+      removeProjectScopedStorage(LOCAL_DSV_LEGACY_KEY);
       if (serialized.length <= LOCAL_DSV_MAX_BYTES) {
         writeProjectScopedStorage(LOCAL_DSV_BACKUP_KEY, serialized);
-        writeProjectScopedStorage(LOCAL_DSV_VAULT_KEY, serialized);
       } else {
-        const lightweight = cleanList.slice(0, 50).map((rec) => ({
-          ...rec,
-          items: Array.isArray(rec.items) ? rec.items.slice(0, 5) : [],
-        }));
-        const lightSerialized = JSON.stringify(lightweight);
-        if (lightSerialized.length <= LOCAL_DSV_MAX_BYTES) {
-          writeProjectScopedStorage(LOCAL_DSV_BACKUP_KEY, lightSerialized);
-          writeProjectScopedStorage(LOCAL_DSV_VAULT_KEY, lightSerialized);
-        }
+        removeProjectScopedStorage(LOCAL_DSV_BACKUP_KEY);
       }
     } catch (_) {}
   } catch (_) {}
@@ -397,35 +395,135 @@ export interface EstimatePersistenceDriver {
   deleteEstimateAndVersionsBatch?: (docId: string, versionIds: string[]) => Promise<void>;
 }
 
+const VERSIONS_VAULT_LOCALSTORAGE_MAX_BYTES = 20_000;
+const IDB_VERSIONS_VAULT_PREFIX = 'estimate_versions_vault_idb_v1::';
+
+function resolveVersionsVaultScope(projectId?: string): string {
+  const scope = (projectId || getActiveProjectScopeKey() || 'default_local').trim();
+  return scope || 'default_local';
+}
+
+function getIdbVersionsVaultKey(projectId?: string): string {
+  return `${IDB_VERSIONS_VAULT_PREFIX}${resolveVersionsVaultScope(projectId)}`;
+}
+
+/**
+ * Hidrata de forma idempotente la bóveda de versiones (`v0_RAW`, `v1..vN`) desde SQLite WASM / IndexedDB
+ * y limpia copias pesadas previas en LocalStorage sin pérdida de datos.
+ */
+export async function hydrateEstimateVersionsVaultFromIdb(
+  projectId?: string,
+  forceRefresh: boolean = false
+): Promise<Record<string, Record<string, EstimateVersionDetail>>> {
+  const scopeKey = resolveVersionsVaultScope(projectId);
+  if (!forceRefresh && hydratedVersionsVaultScopes.has(scopeKey) && inMemoryVersionsVaultByScope.has(scopeKey)) {
+    return inMemoryVersionsVaultByScope.get(scopeKey)!;
+  }
+
+  const merged: Record<string, Record<string, EstimateVersionDetail>> = {
+    ...(inMemoryVersionsVaultByScope.get(scopeKey) || {}),
+  };
+
+  try {
+    const idbVault = await idbGet<Record<string, Record<string, EstimateVersionDetail>>>(
+      STORES.KEYVAL,
+      getIdbVersionsVaultKey(projectId)
+    );
+    if (idbVault && typeof idbVault === 'object') {
+      for (const [docId, vers] of Object.entries(idbVault)) {
+        if (vers && typeof vers === 'object') {
+          merged[docId] = { ...vers, ...(merged[docId] || {}) };
+        }
+      }
+    }
+  } catch {}
+
+  // Migrar cualquier copia heredada en localStorage (incluyendo clave consolidada por modernStorageEngine)
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const legacyLsRaw = readProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
+      if (legacyLsRaw) {
+        const parsed = JSON.parse(legacyLsRaw);
+        if (parsed && typeof parsed === 'object') {
+          for (const [docId, vers] of Object.entries(parsed)) {
+            if (vers && typeof vers === 'object') {
+              merged[docId] = { ...(vers as Record<string, EstimateVersionDetail>), ...(merged[docId] || {}) };
+            }
+          }
+        }
+        if (legacyLsRaw.length > VERSIONS_VAULT_LOCALSTORAGE_MAX_BYTES) {
+          await idbSet(STORES.KEYVAL, getIdbVersionsVaultKey(projectId), merged).catch(() => {});
+          removeProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
+        }
+      }
+    }
+  } catch {}
+
+  inMemoryVersionsVaultByScope.set(scopeKey, merged);
+  hydratedVersionsVaultScopes.add(scopeKey);
+  return merged;
+}
+
 /**
  * Reads the project-scoped local versions vault (`docId -> versionTag -> EstimateVersionDetail`).
+ * Prioritizes RAM + SQLite/IndexedDB to avoid saturating the 5 MB LocalStorage limit.
  */
 export function getLocalEstimateVersionsVault(
   projectId?: string
 ): Record<string, Record<string, EstimateVersionDetail>> {
-  try {
-    if (typeof localStorage === 'undefined') return {};
-    const raw = readProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
+  const scopeKey = resolveVersionsVaultScope(projectId);
+  const inMem = inMemoryVersionsVaultByScope.get(scopeKey);
+  if (inMem) {
+    return inMem;
   }
+
+  let seeded: Record<string, Record<string, EstimateVersionDetail>> = {};
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = readProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          seeded = parsed;
+        }
+        if (raw.length > VERSIONS_VAULT_LOCALSTORAGE_MAX_BYTES) {
+          idbSet(STORES.KEYVAL, getIdbVersionsVaultKey(projectId), seeded)
+            .then((ok) => {
+              if (ok) removeProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
+            })
+            .catch(() => {});
+        }
+      }
+    }
+  } catch {}
+
+  inMemoryVersionsVaultByScope.set(scopeKey, seeded);
+  return seeded;
 }
 
 export function saveLocalEstimateVersionsVault(
   vault: Record<string, Record<string, EstimateVersionDetail>>,
   projectId?: string
 ): void {
+  const scopeKey = resolveVersionsVaultScope(projectId);
+  const safeVault = vault && typeof vault === 'object' ? vault : {};
+  inMemoryVersionsVaultByScope.set(scopeKey, safeVault);
+
+  // Persistir SIEMPRE el historial completo en SQLite WASM / IndexedDB (capacidad en Gigabytes)
+  idbSet(STORES.KEYVAL, getIdbVersionsVaultKey(projectId), safeVault).catch(() => {});
+
+  // Preservar LocalStorage ultra-ligero (<= 20 KB): evitar saturar cuota de 5 MB con BOMs completos
   try {
     if (typeof localStorage === 'undefined') return;
-    writeProjectScopedStorage(
-      LOCAL_ESTIMATE_VERSIONS_VAULT_KEY,
-      JSON.stringify(vault),
-      projectId
-    );
-  } catch {}
+    const serialized = JSON.stringify(safeVault);
+    if (serialized.length <= VERSIONS_VAULT_LOCALSTORAGE_MAX_BYTES) {
+      writeProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, serialized, projectId);
+    } else {
+      removeProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
+    }
+  } catch {
+    removeProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
+  }
 }
 
 export function getLocalEstimateVersionDetail(
@@ -543,6 +641,9 @@ export async function checkV0ExistenceState(
   existingV0?: EstimateVersionDetail;
   error?: string;
 }> {
+  if (!options?.driver) {
+    await hydrateEstimateVersionsVaultFromIdb(options?.projectId).catch(() => null);
+  }
   const localV0 = getLocalEstimateVersionDetail(docId, CANONICAL_V0_TAG, options?.projectId);
 
   if (options?.driver?.checkV0Doc) {
@@ -1515,7 +1616,8 @@ export async function loadEstimateVersionDetail(
       }
     }
 
-    // Fallback 1: check local versions vault (supports offline v0_RAW and v1..vN)
+    // Fallback 1: check local versions vault (supports offline v0_RAW and v1..vN hydrated from SQLite/IDB)
+    await hydrateEstimateVersionsVaultFromIdb().catch(() => null);
     const vaultVersion = getLocalEstimateVersionDetail(docId, versionId);
     if (vaultVersion) {
       return {

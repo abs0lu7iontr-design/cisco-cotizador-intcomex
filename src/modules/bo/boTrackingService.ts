@@ -15,6 +15,7 @@ import {
   getActiveProjectScopeKey,
   readProjectScopedStorage,
   writeProjectScopedStorage,
+  removeProjectScopedStorage,
   registerProjectScopedCleanup,
 } from '../cloud/firebaseConfig';
 import {
@@ -37,6 +38,7 @@ import { enqueueOfflineAction } from '../../core/storage/offlineSyncQueue';
 import { getEstimatesMirrorSnapshot } from '../../hooks/useEstimatesMirror';
 import {
   getCollectionRecordsSync,
+  hydrateAndMigrateCollection,
   putCollectionRecordsBatch,
   deleteCollectionRecord,
   appendEntityEventAtomic,
@@ -383,6 +385,8 @@ export function getLocalBoTrackingCache(projectId?: string): BoOrderTrackingReco
   return result.length > 0 ? result : inMemoryScopeKey === scopeKey ? inMemoryTrackingCache : [];
 }
 
+const LOCAL_BO_TRACKING_MAX_BYTES = 20_000;
+
 export function saveLocalBoTrackingCache(
   records: BoOrderTrackingRecord[],
   projectId?: string
@@ -395,7 +399,7 @@ export function saveLocalBoTrackingCache(
   inMemoryTrackingCache = [...cleanRecords];
   inMemoryScopeKey = scopeKey;
 
-  // Persist per-record in IndexedDB collection store (Item 11)
+  // Persist per-record in IndexedDB collection store + SQLite (Item 11)
   putCollectionRecordsBatch(
     'bo_trackings',
     cleanRecords.map((r) => ({ id: r.id, record: r })),
@@ -405,8 +409,13 @@ export function saveLocalBoTrackingCache(
   try {
     if (typeof localStorage !== 'undefined') {
       const json = JSON.stringify(cleanRecords);
-      writeProjectScopedStorage(LOCAL_BO_TRACKING_PRIMARY_KEY, json, scopeKey);
-      writeProjectScopedStorage(LOCAL_BO_TRACKING_VAULT_KEY, json, scopeKey);
+      removeProjectScopedStorage(LOCAL_BO_TRACKING_VAULT_KEY, scopeKey);
+      removeProjectScopedStorage(LOCAL_BO_TRACKING_LEGACY_KEY, scopeKey);
+      if (json.length <= LOCAL_BO_TRACKING_MAX_BYTES) {
+        writeProjectScopedStorage(LOCAL_BO_TRACKING_PRIMARY_KEY, json, scopeKey);
+      } else {
+        removeProjectScopedStorage(LOCAL_BO_TRACKING_PRIMARY_KEY, scopeKey);
+      }
       writeProjectScopedStorage(LOCAL_BO_TRACKING_INIT_KEY, 'true', scopeKey);
     }
   } catch (_) {}
@@ -562,6 +571,12 @@ const SEED_BO_ORDERS: BoOrderTrackingRecord[] = [
  */
 export async function getBoTrackings(): Promise<BoOrderTrackingRecord[]> {
   const scopeKey = getActiveProjectScopeKey();
+  await hydrateAndMigrateCollection<BoOrderTrackingRecord>(
+    'bo_trackings',
+    [LOCAL_BO_TRACKING_PRIMARY_KEY, LOCAL_BO_TRACKING_VAULT_KEY, LOCAL_BO_TRACKING_LEGACY_KEY],
+    (r) => String(r?.id || ''),
+    scopeKey
+  ).catch(() => null);
   const rawLocalRecords = getLocalBoTrackingCache(scopeKey);
   const deletedIds = getDeletedBoTrackingIds(scopeKey);
 

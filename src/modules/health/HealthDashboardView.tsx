@@ -427,12 +427,23 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
                 </div>
                 <div className="flex items-center justify-between text-xs pt-1">
                   <span className="text-slate-400">Bóveda Rápida de Preferencias (LocalStorage):</span>
-                  <span className="font-mono text-xs font-bold text-emerald-400">
-                    {report?.storage.localStorageFormatted || '0 MB'} (Óptimo)
+                  <span
+                    className={`font-mono text-xs font-bold ${
+                      (report?.storage.localStoragePct || 0) >= 80
+                        ? 'text-amber-400'
+                        : (report?.storage.localStoragePct || 0) >= 50
+                        ? 'text-cyan-300'
+                        : 'text-emerald-400'
+                    }`}
+                  >
+                    {report?.storage.localStorageFormatted || '0.00 MB (0%)'} de 5.00 MB ·{' '}
+                    {(report?.storage.localStoragePct || 0) >= 80
+                      ? 'Compactando a SQLite'
+                      : 'Óptimo'}
                   </span>
                 </div>
                 <span className="text-[10px] text-slate-500 block">
-                  Reservado exclusivamente para parámetros rápidos del PC y preferencias de UI
+                  Tope fijo de 5 MB del navegador solo para preferencias UI; BOMs, versiones y pendientes operan en SQLite WASM / OPFS (GB)
                 </span>
               </div>
 

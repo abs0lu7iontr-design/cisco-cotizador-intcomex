@@ -11,6 +11,7 @@ import {
   getActiveProjectScopeKey,
   readProjectScopedStorage,
   writeProjectScopedStorage,
+  removeProjectScopedStorage,
 } from '../modules/cloud/firebaseConfig';
 import {
   getCollectionRecordsSync,
@@ -365,23 +366,34 @@ export function saveEstimatesMirrorSnapshot(
     }
 
     const serialized = JSON.stringify(cleanList);
-    // Preserva LocalStorage ultra-ligero (< 30 KB) mientras el payload completo con partidas vive en IndexedDB (Tier 1)
+    // Preserva LocalStorage ultra-ligero (<= 30 KB o máx. 15 cabeceras) mientras el historial completo vive en SQLite + IndexedDB (Tier 1)
     let payloadForLocalStorage = serialized;
     if (serialized.length > 30_000) {
       const compactList = cleanList.map((rec) => ({
         ...rec,
         items: [],
       }));
-      payloadForLocalStorage = JSON.stringify(compactList);
+      const compactSerialized = JSON.stringify(compactList);
+      payloadForLocalStorage =
+        compactSerialized.length > 30_000
+          ? JSON.stringify(compactList.slice(0, 15))
+          : compactSerialized;
       lastMirrorStorageWarning =
-        'Colección grande detectada: líneas completas almacenadas en IndexedDB y cabeceras compactas en localStorage.';
+        'Colección grande detectada: líneas completas almacenadas en IndexedDB/SQLite y cabeceras compactas en localStorage.';
     } else {
       lastMirrorStorageWarning = null;
     }
 
     try {
-      writeProjectScopedStorage(LOCAL_ESTIMATES_PRIMARY_KEY, payloadForLocalStorage, scopeKey);
+      if (payloadForLocalStorage.length <= 45_000) {
+        writeProjectScopedStorage(LOCAL_ESTIMATES_PRIMARY_KEY, payloadForLocalStorage, scopeKey);
+      } else {
+        removeProjectScopedStorage(LOCAL_ESTIMATES_PRIMARY_KEY, scopeKey);
+      }
+      removeProjectScopedStorage(LOCAL_ESTIMATES_VAULT_KEY, scopeKey);
+      removeProjectScopedStorage(LOCAL_ESTIMATES_LEGACY_KEY, scopeKey);
     } catch (quotaErr: any) {
+      removeProjectScopedStorage(LOCAL_ESTIMATES_PRIMARY_KEY, scopeKey);
       lastMirrorStorageWarning = `QuotaExceededError en localStorage (${quotaErr?.message || 'cuota llena'}): respaldado en IndexedDB.`;
     }
 

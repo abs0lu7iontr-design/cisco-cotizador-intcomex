@@ -18,6 +18,7 @@ import {
   getActiveProjectScopeKey,
   readProjectScopedStorage,
   writeProjectScopedStorage,
+  removeProjectScopedStorage,
   registerProjectScopedCleanup,
 } from '../cloud/firebaseConfig';
 import { sanitizeForFirestore, withTimeout } from '../cloud/firestoreService';
@@ -222,7 +223,7 @@ async function readDurableRecords(projectScope: string): Promise<ForecastRecord[
   return result;
 }
 
-const LOCAL_FORECAST_MAX_BYTES = 512_000;
+const LOCAL_FORECAST_MAX_BYTES = 20_000;
 const KEYVAL_FORECAST_ARRAY_MAX_ITEMS = 500;
 
 async function persistDurableRecords(
@@ -250,8 +251,12 @@ async function persistDurableRecords(
 
   try {
     const serialized = JSON.stringify(records);
+    removeProjectScopedStorage(LOCAL_FORECAST_VAULT_KEY, projectScope);
     if (serialized.length <= LOCAL_FORECAST_MAX_BYTES) {
       writeProjectScopedStorage(LOCAL_FORECAST_PRIMARY_KEY, serialized, projectScope);
+    } else {
+      // Preservar cuota de 5 MB en LocalStorage: el forecast completo vive en SQLite + IndexedDB
+      removeProjectScopedStorage(LOCAL_FORECAST_PRIMARY_KEY, projectScope);
     }
   } catch {
     // QuotaExceededError en localStorage no afecta la durabilidad en IndexedDB

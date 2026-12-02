@@ -323,10 +323,15 @@ export async function checkStorageHealth(): Promise<{
     message = 'Motor de base de datos no disponible en este entorno. Se opera en memoria volátil.';
   } else if (modernQuota.pctUsed > 85) {
     status = 'degraded';
-    message = `Almacenamiento de alta capacidad cercano al límite (${modernQuota.pctUsed}% usado).`;
+    message = `Almacenamiento SQLite WASM / OPFS cercano al límite de cuota del dispositivo (${modernQuota.pctUsed}% usado).`;
   } else if (ls.pct > 80) {
-    message = `Motor SQLite de alta capacidad óptimo (${modernQuota.quotaFormatted}). Bóveda LocalStorage con caché secundaria (${ls.formatted}); optimización automática activa.`;
+    message = `Motor SQLite WASM / OPFS óptimo (${modernQuota.quotaFormatted}). Bóveda rápida LocalStorage (límite navegador 5 MB) en ${ls.formatted}; migrando caché a SQLite automáticamente.`;
     // Disparar auto-migración y limpieza en segundo plano sin bloquear
+    setTimeout(() => {
+      optimizeAndMigrateLocalStorage().catch(() => {});
+    }, 50);
+  } else if (ls.pct >= 20) {
+    // Auto-compactar preventivamente LocalStorage hacia SQLite/IndexedDB antes de acercarse a los 5 MB del navegador
     setTimeout(() => {
       optimizeAndMigrateLocalStorage().catch(() => {});
     }, 100);
@@ -757,7 +762,15 @@ export function repairStorageCache(): { clearedKeys: number; freedBytes: number 
           try {
             const parsed = JSON.parse(val);
             idbSet(STORES.KEYVAL, key, parsed).catch(() => {});
-            if (key.includes('cisco_pipeline_deals') && Array.isArray(parsed) && parsed.length > 0) {
+            if (key.includes('cisco_estimate_versions_vault_v1') && parsed && typeof parsed === 'object') {
+              const projSuffixIdx = key.indexOf('__proj_');
+              const vaultScope =
+                projSuffixIdx >= 0 ? key.slice(projSuffixIdx + '__proj_'.length) : 'default_local';
+              idbSet(STORES.KEYVAL, `estimate_versions_vault_idb_v1::${vaultScope}`, parsed).catch(() => {});
+              if (vaultScope === 'default_local') {
+                idbSet(STORES.KEYVAL, 'estimate_versions_vault_idb_v1::cisco_automated', parsed).catch(() => {});
+              }
+            } else if (key.includes('cisco_pipeline_deals') && Array.isArray(parsed) && parsed.length > 0) {
               idbSet(STORES.KEYVAL, 'pipeline_deals_idb_v1::cisco_automated', parsed).catch(() => {});
               idbSet(STORES.KEYVAL, 'pipeline_deals_idb_v1::default_local', parsed).catch(() => {});
             } else if (key.includes('cisco_forecast_records') && Array.isArray(parsed) && parsed.length > 0) {

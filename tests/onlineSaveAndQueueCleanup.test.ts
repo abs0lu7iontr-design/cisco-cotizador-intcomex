@@ -32,7 +32,11 @@ import {
   saveEstimateToCloud,
   saveOriginalV0Estimate,
   saveDsvToCloud,
+  putLocalEstimateVersionDetail,
+  getLocalEstimateVersionDetail,
+  hydrateEstimateVersionsVaultFromIdb,
 } from '../src/modules/cloud/firestoreService';
+import { optimizeAndMigrateLocalStorage } from '../src/core/storage/modernStorageEngine';
 import {
   enqueueOfflineAction,
   getPendingOfflineActions,
@@ -198,6 +202,78 @@ async function runTests() {
   ]);
   assert.equal(removed, 2, 'Debe limpiar ambas entradas pendientes al sincronizarse');
   assert.equal((await getPendingOfflineActions()).length, 0, 'Cola debe quedar en 0 pendientes');
+
+  // 6. Heavy versions vault (>20 KB) must offload to SQLite/IDB without bloating 5 MB LocalStorage
+  localStorage.clear();
+  const heavyItems = Array.from({ length: 120 }, (_, i) => ({
+    rowIdx: 19 + i,
+    lineNumber: String(i + 1),
+    partNumber: `C9300-48P-${i}`,
+    description: 'Catalyst Switch Heavy Payload Test ' + 'X'.repeat(160),
+    qty: 2,
+    unitListPrice: 5000,
+    netCiscoUnit: 2500,
+    discPct: 50,
+    transformedLeadTime: '4 semanas',
+    overrideType: 'equipo' as const,
+    isIntangible: false,
+    llevaArancel: false,
+    costoInternacion: 175,
+    costoArancel: 0,
+    costoTotalUnitario: 2675,
+    precioVentaUnitario: 2815.79,
+    precioVentaExtendido: 5631.58,
+  }));
+  putLocalEstimateVersionDetail('est_HEAVY_TEST', 'v1', {
+    id: 'v1',
+    estimateId: 'EST-HEAVY-TEST',
+    versionNumber: 1,
+    versionTag: 'v1',
+    type: 'EDITED',
+    totalAmount: 100000,
+    netCiscoTotal: 80000,
+    marginPct: 5,
+    itemsCount: heavyItems.length,
+    items: heavyItems,
+    createdAt: '2026-12-01T12:00:00.000Z',
+  });
+  assert.equal(
+    localStorage.getItem('cisco_estimate_versions_vault_v1'),
+    null,
+    'Versiones pesadas >20 KB no deben ocupar LocalStorage (5 MB)'
+  );
+  const loadedDetail = getLocalEstimateVersionDetail('est_HEAVY_TEST', 'v1');
+  assert.equal(loadedDetail?.items.length, 120, 'El detalle completo debe seguir accesible desde RAM/SQLite/IDB');
+
+  // 7. Legacy oversized versions vault in LocalStorage migrates cleanly out of LocalStorage
+  localStorage.setItem(
+    'cisco_estimate_versions_vault_v1',
+    JSON.stringify({
+      est_LEGACY_HEAVY: {
+        v0_RAW: {
+          id: 'v0_RAW',
+          estimateId: 'EST-LEGACY-HEAVY',
+          versionNumber: 0,
+          versionTag: 'v0_RAW',
+          type: 'ORIGINAL_RAW',
+          totalAmount: 50000,
+          netCiscoTotal: 50000,
+          marginPct: 0,
+          itemsCount: heavyItems.length,
+          items: heavyItems,
+          createdAt: '2026-12-01T12:00:00.000Z',
+        },
+      },
+    })
+  );
+  await optimizeAndMigrateLocalStorage();
+  assert.equal(
+    localStorage.getItem('cisco_estimate_versions_vault_v1'),
+    null,
+    'optimizeAndMigrateLocalStorage debe liberar bóveda pesada de versiones en LocalStorage'
+  );
+  const migratedVault = await hydrateEstimateVersionsVaultFromIdb(undefined, true);
+  assert.ok(migratedVault['est_LEGACY_HEAVY']?.['v0_RAW'], 'La bóveda migrada debe seguir íntegra en IDB/SQLite');
 
   await clearOfflineQueue();
   setManualOfflineMode(false);

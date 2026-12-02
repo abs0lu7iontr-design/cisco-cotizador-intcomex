@@ -111,10 +111,13 @@ export async function getModernStorageQuota(): Promise<ModernStorageQuota> {
  */
 const HEAVY_VAULT_KEYS_TO_MIGRATE = [
   'cisco_automated_emergency_vault_backup_v1',
+  'cisco_estimate_versions_vault_v1',
   'cisco_forecast_records_vault_v1',
   'cisco_forecast_records_cache_v2',
+  'cisco_forecast_records_cache_v1',
   'cisco_pipeline_deals_vault_v1',
   'cisco_pipeline_deals_cache_v2',
+  'cisco_pipeline_deals_cache_v1',
   'cisco_estimates_permanent_vault_v1',
   'cisco_cloud_estimates_local_mirror_v1',
   'cisco_dsv_permanent_vault_v1',
@@ -264,8 +267,29 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
           const parsed = JSON.parse(raw);
           migratedOk = await idbSet(STORES.KEYVAL, key, parsed);
 
-          // Si es clave de Pipeline o Forecast, persistir también bajo sus claves canónicas de IDB
-          if (migratedOk && key.includes('cisco_pipeline_deals') && Array.isArray(parsed) && parsed.length > 0) {
+          // Si es clave de Pipeline, Forecast o Bóveda de Versiones, persistir también bajo sus claves canónicas de IDB/SQLite (fusionando sin sobrescribir)
+          if (migratedOk && key.includes('cisco_estimate_versions_vault_v1') && parsed && typeof parsed === 'object') {
+            const projSuffixIdx = key.indexOf('__proj_');
+            const vaultScope =
+              projSuffixIdx >= 0 ? key.slice(projSuffixIdx + '__proj_'.length) : 'default_local';
+            const scopesToMerge =
+              vaultScope === 'default_local'
+                ? ['default_local', 'cisco_automated']
+                : [vaultScope];
+            for (const targetScope of scopesToMerge) {
+              const targetKey = `estimate_versions_vault_idb_v1::${targetScope}`;
+              const existingVault = await idbGet<Record<string, Record<string, any>>>(STORES.KEYVAL, targetKey).catch(() => null);
+              const mergedVault: Record<string, Record<string, any>> = {
+                ...(existingVault && typeof existingVault === 'object' ? existingVault : {}),
+              };
+              for (const [docId, vers] of Object.entries(parsed)) {
+                if (vers && typeof vers === 'object') {
+                  mergedVault[docId] = { ...(mergedVault[docId] || {}), ...(vers as Record<string, any>) };
+                }
+              }
+              await idbSet(STORES.KEYVAL, targetKey, mergedVault);
+            }
+          } else if (migratedOk && key.includes('cisco_pipeline_deals') && Array.isArray(parsed) && parsed.length > 0) {
             await idbSet(STORES.KEYVAL, 'pipeline_deals_idb_v1::cisco_automated', parsed);
             await idbSet(STORES.KEYVAL, 'pipeline_deals_idb_v1::default_local', parsed);
           } else if (migratedOk && key.includes('cisco_forecast_records') && Array.isArray(parsed) && parsed.length > 0) {

@@ -471,18 +471,17 @@ export async function putCollectionRecordsBatch<T extends Record<string, any>>(
     }
   }
 
-  // Write lightweight metadata index or safe mirror to localStorage only if within safe size budget (< 1.5MB)
+  // Write lightweight metadata index or safe mirror to localStorage only if within ultra-light budget (<= 30 KB)
   if (options?.compactLocalStorageKey && typeof localStorage !== 'undefined') {
     try {
       const allRecords = Array.from(memMap.values());
       const serialized = JSON.stringify(allRecords);
-      // Avoid QuotaExceededError on huge collections (> 1.5MB); store compact summary pointer if oversized
-      if (serialized.length <= 1_500_000) {
+      // Preservar LocalStorage ultra-ligero; las colecciones completas operan sobre SQLite + IndexedDB
+      if (serialized.length <= 30_000) {
         writeProjectScopedStorage(options.compactLocalStorageKey, serialized, scope);
       } else {
-        // Store lightweight headers (without heavy line items array) in localStorage while full items live in IndexedDB
-        const compactList = allRecords.map((rec: any) => {
-          if (rec && Array.isArray(rec.items) && rec.items.length > 25) {
+        const compactList = allRecords.slice(0, 15).map((rec: any) => {
+          if (rec && Array.isArray(rec.items) && rec.items.length > 0) {
             return {
               ...rec,
               items: [],
@@ -493,12 +492,19 @@ export async function putCollectionRecordsBatch<T extends Record<string, any>>(
           return rec;
         });
         const compactSerialized = JSON.stringify(compactList);
-        if (compactSerialized.length <= 1_500_000) {
+        if (compactSerialized.length <= 30_000) {
           writeProjectScopedStorage(
             options.compactLocalStorageKey,
             compactSerialized,
             scope
           );
+        } else {
+          // Si sigue superando 30 KB incluso compactado, liberar LocalStorage por completo
+          const storageKey =
+            scope === 'default_local'
+              ? options.compactLocalStorageKey
+              : `${options.compactLocalStorageKey}__proj_${scope}`;
+          localStorage.removeItem(storageKey);
         }
       }
     } catch (storageErr: any) {

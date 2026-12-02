@@ -19,6 +19,7 @@ import {
   getActiveProjectScopeKey,
   readProjectScopedStorage,
   writeProjectScopedStorage,
+  removeProjectScopedStorage,
   registerProjectScopedCleanup,
 } from '../cloud/firebaseConfig';
 import { sanitizeForFirestore, withTimeout } from '../cloud/firestoreService';
@@ -229,7 +230,7 @@ async function readDurableDeals(projectScope: string): Promise<PipelineDealRecor
   return result;
 }
 
-const LOCAL_PIPELINE_MAX_BYTES = 512_000;
+const LOCAL_PIPELINE_MAX_BYTES = 20_000;
 const KEYVAL_ARRAY_MAX_ITEMS = 500;
 
 async function persistDurableDeals(
@@ -258,8 +259,12 @@ async function persistDurableDeals(
 
   try {
     const serialized = JSON.stringify(deals);
+    removeProjectScopedStorage(LOCAL_PIPELINE_VAULT_KEY, projectScope);
     if (serialized.length <= LOCAL_PIPELINE_MAX_BYTES) {
       writeProjectScopedStorage(LOCAL_PIPELINE_PRIMARY_KEY, serialized, projectScope);
+    } else {
+      // Preservar cuota de 5 MB en LocalStorage: los deals completos viven en SQLite + IndexedDB
+      removeProjectScopedStorage(LOCAL_PIPELINE_PRIMARY_KEY, projectScope);
     }
   } catch {
     // QuotaExceededError en localStorage no afecta la durabilidad en IndexedDB

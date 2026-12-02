@@ -6,6 +6,18 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.34.0] - 2026-12-01
+
+### Mejorado (Capacidad Real de Almacenamiento Local: Migración Completa de Bóvedas a SQLite WASM + OPFS)
+- **Migración de Bóveda de Versiones BOM (`v0_RAW`, `v1..vN`) a SQLite WASM / IndexedDB ([firestoreService.ts](src/modules/cloud/firestoreService.ts), [firebaseConfig.ts](src/modules/cloud/firebaseConfig.ts)):**
+  - `cisco_estimate_versions_vault_v1` ya no almacena BOMs completos ni arreglos `items[]` pesados dentro del límite fijo de 5 MB de `LocalStorage`: ahora opera sobre RAM + SQLite WASM / IndexedDB (`estimate_versions_vault_idb_v1::<scope>`) con capacidad en Gigabytes (`OPFS`), hidratándose de forma idempotente vía `hydrateEstimateVersionsVaultFromIdb()`.
+- **Reducción de Cuota LocalStorage en DSV, BO, Pipeline, Forecast y Mirror ([firestoreService.ts](src/modules/cloud/firestoreService.ts), [boTrackingService.ts](src/modules/bo/boTrackingService.ts), [pipelineStorage.ts](src/modules/pipeline/pipelineStorage.ts), [forecastStorage.ts](src/modules/forecast/forecastStorage.ts), [useEstimatesMirror.ts](src/hooks/useEstimatesMirror.ts), [indexedDbCollectionStore.ts](src/modules/storage/indexedDbCollectionStore.ts)):**
+  - Eliminadas duplicaciones redundantes (`*_vault_v1`, copias de 512 KB–1.5 MB) en `LocalStorage` cuando la colección supera los `20-30 KB` y ya está respaldada en IndexedDB + SQLite (`getBoTrackings()` ahora hidrata primero `bo_trackings` con `hydrateAndMigrateCollection`).
+  - `saveEstimatesMirrorSnapshot()` limita el espejo rápido de arranque en `LocalStorage` a cabeceras compactas (máx. 15 registros sin `items[]`) manteniendo el 100% del historial completo en SQLite/IndexedDB.
+- **Auto-Compactación Preventiva & Claridad en Monitor de Salud ([modernStorageEngine.ts](src/core/storage/modernStorageEngine.ts), [healthService.ts](src/modules/health/healthService.ts), [HealthDashboardView.tsx](src/modules/health/HealthDashboardView.tsx)):**
+  - Auto-migración silenciosa activada desde el 20% de uso en `LocalStorage` (fusionando sin sobrescribir bóvedas de versiones existentes en IDB/SQLite).
+  - La tarjeta de Almacenamiento muestra explícitamente el tope fijo del navegador (`de 5.00 MB`) para la bóveda rápida de UI flags frente a los Gigabytes reales disponibles en `SQLite WASM + OPFS`.
+
 ## [v2.33.3] - 2026-12-01
 
 ### Corregido (Guardado Online de Estimates sin Falsos Pendientes Offline)

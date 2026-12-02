@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.34.0',
+    date: '2026-12-01',
+    commit: 'perf-offload-heavy-vaults-to-sqlite-opfs',
+    title: 'Liberación Total de Bóveda Rápida (5 MB) hacia SQLite WASM + OPFS (Gigabytes)',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Bóvedas Pesadas Fuera de LocalStorage (firestoreService.ts / boTrackingService.ts / pipelineStorage.ts / forecastStorage.ts): Versiones v0_RAW..vN con BOMs completos, DSV, Tracking BO, Pipeline, Forecast y mirror de Estimates pasan a operar en SQLite WASM + IndexedDB (GB), dejando LocalStorage solo para preferencias ligeras.',
+      'Compactación Preventiva & Monitor Claro (modernStorageEngine.ts / healthService.ts / HealthDashboardView.tsx): Auto-compactación desde 20% de uso sin sobreescribir versiones previas y visualización explícita del límite de 5.00 MB de navegador frente a la capacidad real de SQLite OPFS.'
+    ]
+  },
+  {
     version: '2.33.3',
     date: '2026-12-01',
     commit: 'fix-online-estimate-save-and-offline-queue-hygiene',
     title: 'Guardado Online de Estimates Confiable & Cero Falsos Pendientes Offline',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Auth & Check v0_RAW Seguro (firestoreService.ts): Hidratación Firebase Auth previa en checkV0ExistenceState / saveEstimateToCloud / getEstimateVersionInfo / saveDsvToCloud, Promise.allSettled para evitar falsos CONFIRMED_ABSENT que chocaban con la inmutabilidad de v0_RAW, y timeouts ajustados (4.5s lectura / 12s batch).',

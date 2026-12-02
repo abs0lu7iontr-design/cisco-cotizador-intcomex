@@ -313,6 +313,24 @@ export function writeProjectScopedStorage(
   } catch {}
 }
 
+/**
+ * Removes a key from project-scoped localStorage (cleaning both legacy baseKey and explicit scoped key for default).
+ */
+export function removeProjectScopedStorage(baseKey: string, projectId?: string): void {
+  try {
+    const storage = getSafeStorage();
+    if (!storage) return;
+    const isDef =
+      projectId !== undefined ? isDefaultFirebaseProject(projectId) : isDefaultFirebaseProject();
+    const scopeKey = normalizeProjectScopeKey(projectId ?? getActiveFirebaseConfig().projectId);
+    const explicitScopedKey = `${baseKey}__proj_${scopeKey}`;
+    if (isDef) {
+      storage.removeItem(baseKey);
+    }
+    storage.removeItem(explicitScopedKey);
+  } catch {}
+}
+
 export function saveActiveFirebaseConfig(config: FirebaseCustomConfig) {
   const prevConfig = getActiveFirebaseConfig();
   const prevFingerprint = computeFirebaseConfigFingerprint(prevConfig);
