@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.33.1",
-  "git_commit": "5c5d8e9",
+  "version": "2.33.2",
+  "git_commit": "4eedcd1",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-02T01:18:08.406Z",
-  "release_notes": "feat(v2.33.0): route LIC-CW-* to ED in BO/DSV and clarify ROS margin formula",
+  "build_timestamp": "2026-12-02T01:25:30.613Z",
+  "release_notes": "perf(v2.33.1): preconnect Turnstile origin, preload script asynchronously, and auto-continue login submit",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "3f09c9ec5a9d50a63c29952fd008d84616c8982dd3558e8fa912d869e9f6fa39"
+  "desktop_bundle_sha256": "e5c74a72a4a191a3ad437ef13b5e236cdcfaf13d73ceb4100023e7baa26cf9c2"
 }

@@ -20,8 +20,13 @@ import {
   WifiOff,
   HardDrive,
   Check,
+  Sparkles,
 } from 'lucide-react';
-import { CISCO_AUTOMATED_SEAL_DATA_URI, getSeasonalLoginLogo } from '../core/brandingLogos';
+import {
+  CISCO_AUTOMATED_SEAL_DATA_URI,
+  getSeasonalLoginLogo,
+  getSeasonalTheme,
+} from '../core/brandingLogos';
 import { getFormattedAppVersion } from '../core/appVersion';
 import {
   useOfflineMode,
@@ -623,34 +628,149 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     }
   };
 
+  const seasonalTheme = getSeasonalTheme();
+  const seasonalLogo = getSeasonalLoginLogo();
+  const isChristmasTheme = seasonalTheme === 'christmas';
+  const isSeasonalFeatured = seasonalTheme !== 'default';
+
+  const festiveSnowflakes = isChristmasTheme
+    ? [
+        { left: '6%', size: 'text-xs', delay: '0s', duration: '11s', opacity: 'opacity-40' },
+        { left: '14%', size: 'text-sm', delay: '-3s', duration: '14s', opacity: 'opacity-30' },
+        { left: '23%', size: 'text-[10px]', delay: '-6s', duration: '10s', opacity: 'opacity-50' },
+        { left: '34%', size: 'text-xs', delay: '-1.5s', duration: '13s', opacity: 'opacity-35' },
+        { left: '46%', size: 'text-sm', delay: '-7s', duration: '15s', opacity: 'opacity-25' },
+        { left: '58%', size: 'text-[10px]', delay: '-4s', duration: '12s', opacity: 'opacity-45' },
+        { left: '69%', size: 'text-xs', delay: '-9s', duration: '13.5s', opacity: 'opacity-35' },
+        { left: '78%', size: 'text-sm', delay: '-2s', duration: '11.5s', opacity: 'opacity-30' },
+        { left: '87%', size: 'text-xs', delay: '-5.5s', duration: '14.5s', opacity: 'opacity-40' },
+        { left: '94%', size: 'text-[10px]', delay: '-8s', duration: '10.5s', opacity: 'opacity-45' },
+      ]
+    : [];
+
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950/40 p-3 sm:p-4 text-slate-100 selection:bg-indigo-500 selection:text-white">
-      <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-7 shadow-2xl backdrop-blur-xl relative overflow-hidden">
+    <div
+      className={`min-h-screen w-full flex items-center justify-center p-3 sm:p-4 text-slate-100 selection:bg-indigo-500 selection:text-white relative overflow-hidden ${
+        isChristmasTheme
+          ? 'bg-gradient-to-br from-[#040b14] via-[#081726] to-[#1a0a12]'
+          : 'bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950/40'
+      }`}
+    >
+      {/* Fondo Estacional Navideño Transparente + Nieve Sutil */}
+      {isSeasonalFeatured && (
+        <div className="fixed inset-0 pointer-events-none overflow-hidden select-none z-0" aria-hidden="true">
+          {/* Halo bokeh invernal de ambiente */}
+          {isChristmasTheme && (
+            <>
+              <div className="absolute -top-32 left-1/4 w-96 h-96 bg-emerald-500/15 rounded-full blur-3xl" />
+              <div className="absolute bottom-0 right-1/5 w-[420px] h-[420px] bg-rose-600/15 rounded-full blur-3xl" />
+              <div className="absolute top-1/3 -left-24 w-72 h-72 bg-amber-400/10 rounded-full blur-3xl" />
+            </>
+          )}
+
+          {/* Logo Navideño / Estacional como marca de agua transparente centrada */}
+          <div className="absolute inset-0 flex items-center justify-center">
+            <img
+              src={seasonalLogo}
+              alt=""
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+              className={`w-[440px] h-[440px] sm:w-[620px] sm:h-[620px] object-contain ${
+                isChristmasTheme ? 'opacity-[0.14]' : 'opacity-[0.10]'
+              } [mask-image:radial-gradient(circle,black_22%,transparent_72%)]`}
+            />
+          </div>
+
+          {/* Copos de nieve ligeros por CSS puro (GPU transform) */}
+          {festiveSnowflakes.map((flake, idx) => (
+            <span
+              key={idx}
+              className={`login-snowflake fixed top-0 text-sky-100/80 ${flake.size} ${flake.opacity}`}
+              style={{
+                left: flake.left,
+                animationDelay: flake.delay,
+                animationDuration: flake.duration,
+              }}
+            >
+              ❄
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div
+        className={`w-full max-w-md rounded-3xl p-6 sm:p-7 shadow-2xl relative overflow-hidden z-10 ${
+          isChristmasTheme
+            ? 'bg-slate-900/72 border border-emerald-400/25 backdrop-blur-2xl shadow-[0_24px_70px_-15px_rgba(16,185,129,0.22)] ring-1 ring-amber-300/15'
+            : 'bg-slate-900/90 border border-slate-800 backdrop-blur-xl'
+        }`}
+      >
+        {/* Franja superior festiva (pino, dorado y carmesí) en temporada navideña */}
+        {isChristmasTheme && (
+          <div
+            className="absolute top-0 inset-x-0 h-[3px] bg-gradient-to-r from-emerald-400/85 via-amber-300/90 to-rose-500/85"
+            aria-hidden="true"
+          />
+        )}
+
         {/* Subtle Ambient Glow */}
-        <div className="absolute -top-24 -left-24 w-48 h-48 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -right-24 w-48 h-48 bg-emerald-600/15 rounded-full blur-3xl pointer-events-none" />
+        <div
+          className={`absolute -top-24 -left-24 w-48 h-48 rounded-full blur-3xl pointer-events-none ${
+            isChristmasTheme ? 'bg-emerald-500/20' : 'bg-indigo-600/20'
+          }`}
+        />
+        <div
+          className={`absolute -bottom-24 -right-24 w-48 h-48 rounded-full blur-3xl pointer-events-none ${
+            isChristmasTheme ? 'bg-rose-500/20' : 'bg-emerald-600/15'
+          }`}
+        />
 
         {/* Official Intcomex Metallic Brand Logo & Header */}
         <div className="text-center mb-5 relative z-10">
-          <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-slate-950 p-1.5 shadow-2xl shadow-indigo-600/20 mb-2.5 border-2 border-slate-700/80 overflow-hidden hover:scale-105 transition-transform">
+          <div
+            className={`inline-flex items-center justify-center rounded-2xl bg-slate-950/90 shadow-2xl mb-3 overflow-hidden hover:scale-105 transition-transform relative ${
+              isSeasonalFeatured
+                ? isChristmasTheme
+                  ? 'w-28 h-28 sm:w-32 sm:h-32 p-1 border-2 border-amber-300/45 ring-4 ring-emerald-500/15 shadow-[0_0_32px_rgba(16,185,129,0.28)]'
+                  : 'w-28 h-28 sm:w-32 sm:h-32 p-1 border-2 border-indigo-400/40 shadow-indigo-600/25'
+                : 'w-20 h-20 p-1.5 border-2 border-slate-700/80 shadow-indigo-600/20'
+            }`}
+          >
             <img
-              src={getSeasonalLoginLogo()}
+              src={seasonalLogo}
               alt="Logo oficial de Cisco Automated"
               onError={(e) => {
                 e.currentTarget.src = CISCO_AUTOMATED_SEAL_DATA_URI;
               }}
-              className="w-full h-full object-contain rounded-xl"
+              className={`w-full h-full rounded-xl ${isSeasonalFeatured ? 'object-cover' : 'object-contain'}`}
             />
           </div>
           <div className="flex items-center justify-center gap-2">
             <h1 className="text-2xl font-black tracking-tight text-white">Cisco Automated</h1>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-950 text-indigo-200 border border-indigo-600/60">
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                isChristmasTheme
+                  ? 'bg-emerald-950/90 text-emerald-200 border-emerald-500/50'
+                  : 'bg-indigo-950 text-indigo-200 border-indigo-600/60'
+              }`}
+            >
               {getFormattedAppVersion()}
             </span>
           </div>
-          <p className="text-xs font-extrabold text-indigo-300 mt-1 uppercase tracking-widest">
+          <p
+            className={`text-xs font-extrabold mt-1 uppercase tracking-widest ${
+              isChristmasTheme ? 'text-amber-200/90' : 'text-indigo-300'
+            }`}
+          >
             Portal Corporativo &bull; Intcomex
           </p>
+          {isChristmasTheme && (
+            <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-emerald-950/90 via-slate-900/90 to-rose-950/90 border border-amber-400/35 text-[10px] font-bold text-amber-200 shadow-sm">
+              <Sparkles className="w-3 h-3 text-amber-300" aria-hidden="true" />
+              <span>Edición Navideña &bull; Felices Fiestas</span>
+            </div>
+          )}
         </div>
 
         {/* Security Lockout Banner (Active when locked) */}
@@ -870,7 +990,11 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           <button
             type="submit"
             disabled={isLocked || isLoading || !username.trim() || !password}
-            className="w-full mt-2 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 text-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-300"
+            className={`w-full mt-2 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer focus:outline-none focus:ring-2 ${
+              isChristmasTheme
+                ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-500 hover:via-teal-500 hover:to-indigo-500 shadow-emerald-900/40 focus:ring-emerald-300 border border-amber-300/20'
+                : 'bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 shadow-indigo-600/30 focus:ring-indigo-300'
+            }`}
           >
             {isLoading ? (
               <>

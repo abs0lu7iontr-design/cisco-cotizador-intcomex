@@ -1,5 +1,46 @@
 @import "tailwindcss";
 
+/* Mantiene el tema oscuro coherente cuando el navegador autocompleta usuario/contraseña */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #09111e inset !important;
+  -webkit-text-fill-color: #f8fafc !important;
+  caret-color: #f8fafc !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+@keyframes loginSnowfall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.7;
+  }
+  88% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(24px, 108vh, 0) rotate(180deg);
+    opacity: 0;
+  }
+}
+
+.login-snowflake {
+  animation-name: loginSnowfall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-snowflake {
+    animation: none !important;
+    opacity: 0.18 !important;
+  }
+}
+
 @layer utilities {
   /* Print Stylesheet for 100% Offline Client-Side PDF Generation */
   @media print {

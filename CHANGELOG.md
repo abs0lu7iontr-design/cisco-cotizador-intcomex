@@ -6,6 +6,15 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.33.2] - 2026-12-01
+
+### Mejorado (Estética Navideña del Login, Logo Ampliado y Fondo Marca de Agua)
+- **Logo Navideño Protagonista y Fondo Transparente ([LoginScreen.tsx](src/components/LoginScreen.tsx), [brandingLogos.ts](src/core/brandingLogos.ts)):**
+  - Aumentado el tamaño del logo estacional en el login (`w-28 h-28` / `sm:w-32 sm:h-32`) con marco luminoso festivo (esmeralda/dorado) para destacar el diseño navideño y su animación de nieve.
+  - Agregada capa de fondo transparente (`opacity-[0.14]` con máscara radial) usando el mismo logo animado detrás de la tarjeta *frosted glass*, acompañada de caída suave de nieve por CSS puro (`@keyframes loginSnowfall`) y paleta invernal corporativa.
+- **Inputs Coherentes con Modo Oscuro ([index.css](src/index.css)):**
+  - Corregido el estilo amarillo de autocompletado del navegador (`:-webkit-autofill`) para integrarse limpiamente en el formulario oscuro.
+
 ## [v2.33.1] - 2026-12-01
 
 ### Optimizado (Velocidad de Inicio y Verificación Cloudflare Turnstile en Login)

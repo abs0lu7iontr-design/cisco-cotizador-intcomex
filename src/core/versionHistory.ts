@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.33.2',
+    date: '2026-12-01',
+    commit: 'feat-christmas-login-logo-watermark-and-glass-ui',
+    title: 'Login Navideño: Logo Ampliado, Fondo Transparente y Estilo Invernal',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Logo Navideño Ampliado & Marca de Agua (LoginScreen.tsx / brandingLogos.ts): Logo estacional ampliado a 112-128px con halo festivo y presencia como fondo transparente sutil detrás de tarjeta frosted glass.',
+      'Estética Navideña Ligera (index.css / LoginScreen.tsx): Nieve animada por CSS puro (GPU), paleta invernal esmeralda/dorado/carmesí y corrección de autofill oscuro en campos de acceso.'
+    ]
+  },
+  {
     version: '2.33.1',
     date: '2026-12-01',
     commit: 'perf-turnstile-preconnect-and-seamless-submit',
     title: 'Optimización de Arranque y Acceso Fluido con Cloudflare Turnstile en Login',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Preconexión y Precarga Paralela (index.html / TurnstileWidget.tsx): dns-prefetch + preconnect hacia challenges.cloudflare.com e inicialización anticipada vía evento load (sin polling 100ms ni bloqueo de render).',
