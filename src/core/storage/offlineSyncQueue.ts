@@ -243,6 +243,32 @@ export async function clearOfflineQueue(): Promise<void> {
   notifyOfflineQueueChanged();
 }
 
+/**
+ * Elimina de la cola offline cualquier elemento pendiente cuyo `entityKey` coincida
+ * con alguna de las claves provistas (por ejemplo cuando el registro se subió con éxito en Modo Online).
+ */
+export async function removeQueuedOfflineActionsByEntity(entityKeys: string[]): Promise<number> {
+  const normalizedTargets = new Set(
+    entityKeys
+      .map((k) => String(k || '').trim())
+      .filter((k) => k.length > 0)
+  );
+  if (normalizedTargets.size === 0) return 0;
+
+  const pending = await getPendingOfflineActions();
+  let removedCount = 0;
+  for (const item of pending) {
+    if (item.entityKey && normalizedTargets.has(item.entityKey.trim())) {
+      await idbDelete(STORES.OFFLINE_QUEUE, item.id);
+      removedCount += 1;
+    }
+  }
+  if (removedCount > 0) {
+    notifyOfflineQueueChanged();
+  }
+  return removedCount;
+}
+
 async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean; error?: string }> {
   switch (item.action) {
     case 'save_estimate': {

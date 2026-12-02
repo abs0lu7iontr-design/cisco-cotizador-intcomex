@@ -353,15 +353,23 @@ export function DownloadModal({
       });
       if (cloudRes.success) {
         const vBadge = cloudRes.versionTag || `v${estimateVersionNumber}`;
+        const isQueuedOffline =
+          cloudRes.syncStatus === 'PENDING_SYNC' || cloudRes.syncStatus === 'UNCERTAIN_COMMIT';
         setCloudSaveNote(
           isLocalOnly
             ? `💻 Guardado privado solo en este PC (${vBadge}).`
+            : isQueuedOffline
+            ? `💾 Respaldo encolado en "pendientes" (${vBadge}) hasta recuperar conexión Online.`
             : isRestricted
             ? `🔒 Guardado en Historial Cloud (${vBadge}) con acceso restringido.`
             : `☁️ Guardado automáticamente en Historial Cloud (${vBadge} - visible para el equipo).`
         );
       } else {
-        setCloudSaveNote('💾 Guardado localmente en historial.');
+        setCloudSaveNote(
+          cloudRes.error
+            ? `⚠️ Guardado en este PC (Nube: ${cloudRes.error}).`
+            : '💾 Guardado localmente en historial.'
+        );
       }
     } catch (e) {
       console.warn('Auto cloud save warning:', e);

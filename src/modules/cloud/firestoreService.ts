@@ -28,6 +28,7 @@ import {
   writeProjectScopedStorage,
   getActiveProjectScopeKey,
   registerProjectScopedCleanup,
+  ensureFirebaseAuthSession,
 } from './firebaseConfig';
 import {
   CloudEstimateRecord,
@@ -57,7 +58,10 @@ import {
   isAppOffline,
   isFlushingOfflineQueueNow,
 } from '../../core/storage/offlineModeManager';
-import { enqueueOfflineAction } from '../../core/storage/offlineSyncQueue';
+import {
+  enqueueOfflineAction,
+  removeQueuedOfflineActionsByEntity,
+} from '../../core/storage/offlineSyncQueue';
 import { idbSet, idbGet, idbDelete, STORES } from '../../core/storage/indexedDbStorage';
 import {
   hydrateAndMigrateCollection,
@@ -496,6 +500,35 @@ export function isAuthenticRawV0Payload(
   return true;
 }
 
+function isTransientConnectivityError(errMsg: string): boolean {
+  const lower = String(errMsg || '').toLowerCase();
+  if (!lower) return false;
+  if (
+    lower.includes('permission-denied') ||
+    lower.includes('permission') ||
+    lower.includes('unauthenticated') ||
+    lower.includes('invalid-argument') ||
+    lower.includes('failed-precondition') ||
+    lower.includes('resource-exhausted') ||
+    lower.includes('exceeds the maximum') ||
+    lower.includes('document too large')
+  ) {
+    return false;
+  }
+  return (
+    lower.includes('offline') ||
+    lower.includes('network') ||
+    lower.includes('unavailable') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('connection') ||
+    lower.includes('econnreset') ||
+    lower.includes('etimedout') ||
+    lower.includes('timeout') ||
+    lower.includes('tiempo de espera')
+  );
+}
+
 /**
  * Distinguishes 3 states for `v0_RAW` (and legacy alias `v0`):
  * - `EXISTS`: `v0_RAW` or `v0` already exists (must NOT be overwritten).
@@ -538,27 +571,44 @@ export async function checkV0ExistenceState(
   }
 
   try {
+    if (!isAppOffline()) {
+      await ensureFirebaseAuthSession().catch(() => false);
+    }
+
     const canonicalRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', CANONICAL_V0_TAG);
     const legacyRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', LEGACY_V0_TAG);
 
-    const [canonicalSnap, legacySnap] = await Promise.all([
-      withTimeout(getDoc(canonicalRef), 1800).catch(() => null),
-      withTimeout(getDoc(legacyRef), 1800).catch(() => null),
+    const [canonicalResult, legacyResult] = await Promise.allSettled([
+      withTimeout(getDoc(canonicalRef), 4500),
+      withTimeout(getDoc(legacyRef), 4500),
     ]);
 
-    if (canonicalSnap && canonicalSnap.exists()) {
-      const d = canonicalSnap.data() as EstimateVersionDetail;
+    if (canonicalResult.status === 'fulfilled' && canonicalResult.value.exists()) {
+      const d = canonicalResult.value.data() as EstimateVersionDetail;
       return {
         status: 'EXISTS',
         existingV0: { ...d, id: CANONICAL_V0_TAG, versionTag: CANONICAL_V0_TAG },
       };
     }
 
-    if (legacySnap && legacySnap.exists()) {
-      const d = legacySnap.data() as EstimateVersionDetail;
+    if (legacyResult.status === 'fulfilled' && legacyResult.value.exists()) {
+      const d = legacyResult.value.data() as EstimateVersionDetail;
       return {
         status: 'EXISTS',
         existingV0: { ...d, id: CANONICAL_V0_TAG, versionTag: CANONICAL_V0_TAG },
+      };
+    }
+
+    if (canonicalResult.status === 'rejected' || legacyResult.status === 'rejected') {
+      const errReason =
+        canonicalResult.status === 'rejected'
+          ? canonicalResult.reason?.message || canonicalResult.reason
+          : legacyResult.status === 'rejected'
+          ? legacyResult.reason?.message || legacyResult.reason
+          : 'Error leyendo v0_RAW en Firestore';
+      return {
+        status: 'READ_ERROR',
+        error: String(errReason || 'Error leyendo v0_RAW en Firestore'),
       };
     }
 
@@ -588,6 +638,7 @@ export async function saveEstimateToCloud(
     isLocalOnly?: boolean;
     storageScope?: 'cloud' | 'local_only';
     autoIncrementIfExisting?: boolean;
+    isBackgroundAutoSave?: boolean;
     note?: string;
     rawV0Snapshot?: {
       items: CloudEstimateRecord['items'];
@@ -679,6 +730,11 @@ export async function saveEstimateToCloud(
 
   const operationId =
     options?.operationId || `${docId}::${versionTag}::${normalizedCreatedAt.slice(0, 19)}`;
+
+  // Ensure Firebase Auth is hydrated before reading or writing Firestore when online
+  if (!options?.driver && !isAppOffline()) {
+    await ensureFirebaseAuthSession().catch(() => false);
+  }
 
   // Check v0 state (Item 2: distinguish EXISTS, CONFIRMED_ABSENT, READ_ERROR)
   const v0Check = await checkV0ExistenceState(docId, {
@@ -979,8 +1035,8 @@ export async function saveEstimateToCloud(
       });
     } else {
       const { db, isReady, error } = getFirestoreInstance();
-      if (!isReady || !db || isManualOrNetworkOffline) {
-        if (!isFlushingOfflineQueueNow()) {
+      if (isManualOrNetworkOffline) {
+        if (!isFlushingOfflineQueueNow() && !options?.isBackgroundAutoSave) {
           await enqueueOfflineAction(
             'save_estimate',
             {
@@ -1004,11 +1060,20 @@ export async function saveEstimateToCloud(
           operationId,
           syncStatus: 'PENDING_SYNC',
           v0Status,
-          error: isManualOrNetworkOffline
-            ? 'Modo Offline: Guardado en este PC y encolado para subir al volver Online'
-            : error
-            ? `Guardado localmente (Aviso Cloud: ${error})`
-            : undefined,
+          error: 'Modo Offline: Guardado en este PC y encolado para subir al volver Online',
+        };
+      }
+
+      if (!isReady || !db) {
+        return {
+          success: false,
+          id: docId,
+          versionNumber,
+          versionTag,
+          operationId,
+          syncStatus: 'LOCAL_ONLY',
+          v0Status,
+          error: error || 'Firebase Cloud no está disponible en este entorno.',
         };
       }
 
@@ -1017,7 +1082,7 @@ export async function saveEstimateToCloud(
       // If not in local cache, check remote doc briefly to preserve remote accessRequests / allowedUsers
       if (!existingLocal) {
         try {
-          const existingSnap = await withTimeout(getDoc(docRef), 1800);
+          const existingSnap = await withTimeout(getDoc(docRef), 4500);
           if (existingSnap.exists()) {
             const remoteData = existingSnap.data() as Partial<CloudEstimateRecord>;
             if (record.isRestricted === undefined && remoteData.isRestricted !== undefined) {
@@ -1058,7 +1123,7 @@ export async function saveEstimateToCloud(
         batch.set(v0DocRef, sanitizedV0BatchPayload, { merge: true });
       }
 
-      await withTimeout(batch.commit(), 8000);
+      await withTimeout(batch.commit(), 12000);
     }
 
     // Mark as synced in local cache ONLY after the atomic commit completes and project context is still current
@@ -1078,6 +1143,14 @@ export async function saveEstimateToCloud(
       saveLocalEstimatesCache([syncedRecord, ...latestLocal]);
     }
 
+    if (!options?.driver && !isFlushingOfflineQueueNow()) {
+      const cleanupKeys = [`estimate:${docId}`];
+      if (record.estimateId && record.estimateId !== 'NA') {
+        cleanupKeys.push(`EST:${record.estimateId.trim().toUpperCase()}`);
+      }
+      await removeQueuedOfflineActionsByEntity(cleanupKeys).catch(() => {});
+    }
+
     return {
       success: true,
       id: docId,
@@ -1088,13 +1161,26 @@ export async function saveEstimateToCloud(
       v0Status,
     };
   } catch (err: any) {
-    const errMsg = String(err?.message || 'Offline');
+    const errMsg = String(err?.message || 'Error al guardar en Firestore');
     const isTimeout =
       errMsg.toLowerCase().includes('timeout') ||
       errMsg.toLowerCase().includes('tiempo de espera');
-    const fallbackStatus: 'PENDING_SYNC' | 'UNCERTAIN_COMMIT' = isTimeout
-      ? 'UNCERTAIN_COMMIT'
-      : 'PENDING_SYNC';
+    const isDriverCall = Boolean(options?.driver);
+    const shouldQueueOffline =
+      !isDriverCall &&
+      !options?.isBackgroundAutoSave &&
+      !isFlushingOfflineQueueNow() &&
+      (isAppOffline() || isTransientConnectivityError(errMsg));
+
+    const fallbackStatus: 'PENDING_SYNC' | 'UNCERTAIN_COMMIT' | 'LOCAL_ONLY' = isDriverCall
+      ? isTimeout
+        ? 'UNCERTAIN_COMMIT'
+        : 'PENDING_SYNC'
+      : shouldQueueOffline
+      ? isTimeout
+        ? 'UNCERTAIN_COMMIT'
+        : 'PENDING_SYNC'
+      : 'LOCAL_ONLY';
 
     if (isProjectContextCurrent(capturedCtx)) {
       // If atomic commit failed (non-timeout), revert header activeVersionTag to previous persisted version if one existed
@@ -1123,7 +1209,7 @@ export async function saveEstimateToCloud(
       saveLocalEstimatesCache([revertedLocal, ...latestLocal]);
     }
 
-    if (!options?.driver && !isFlushingOfflineQueueNow()) {
+    if (shouldQueueOffline) {
       await enqueueOfflineAction(
         'save_estimate',
         {
@@ -1141,14 +1227,29 @@ export async function saveEstimateToCloud(
     }
 
     console.warn('[Firestore Cloud Warning - saveEstimate]:', err);
+    if (isDriverCall) {
+      return {
+        success: true,
+        id: docId,
+        versionTag,
+        operationId,
+        syncStatus: fallbackStatus,
+        v0Status,
+        error: `Guardado en almacenamiento local (Aviso Cloud: ${errMsg})`,
+      };
+    }
+
     return {
-      success: true,
+      success: false,
       id: docId,
+      versionNumber,
       versionTag,
       operationId,
       syncStatus: fallbackStatus,
       v0Status,
-      error: `Guardado en almacenamiento local (Aviso Cloud: ${errMsg})`,
+      error: shouldQueueOffline
+        ? `Guardado en almacenamiento local y encolado en pendientes (Aviso Cloud: ${errMsg})`
+        : `No se pudo subir a la Nube (${errMsg}). Respaldo conservado solo en este PC.`,
     };
   }
 }
@@ -1160,7 +1261,11 @@ export async function saveEstimateToCloud(
  */
 export async function saveOriginalV0Estimate(
   record: Omit<CloudEstimateRecord, 'id'>,
-  options?: { driver?: EstimatePersistenceDriver; operationId?: string }
+  options?: {
+    driver?: EstimatePersistenceDriver;
+    operationId?: string;
+    isBackgroundAutoSave?: boolean;
+  }
 ): Promise<{
   success: boolean;
   id?: string;
@@ -1236,9 +1341,10 @@ export async function getEstimateVersionInfo(
 
   let remoteData: Partial<CloudEstimateRecord> | null = null;
   const { db, isReady } = getFirestoreInstance();
-  if (isReady && db) {
+  if (isReady && db && !isAppOffline()) {
     try {
-      const snap = await withTimeout(getDoc(doc(db, ESTIMATES_COLLECTION, docId)), 3500);
+      await ensureFirebaseAuthSession().catch(() => false);
+      const snap = await withTimeout(getDoc(doc(db, ESTIMATES_COLLECTION, docId)), 4500);
       if (snap.exists()) {
         remoteData = snap.data() as Partial<CloudEstimateRecord>;
       }
@@ -2817,6 +2923,10 @@ export async function saveDsvToCloud(
   const localId = 'cloud-dsv-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
 
   try {
+    if (!isAppOffline()) {
+      await ensureFirebaseAuthSession().catch(() => false);
+    }
+
     const { db, isReady, error } = getFirestoreInstance();
 
     // 1. Local Cache Persistence in Multi-Tier Vault
@@ -2827,7 +2937,7 @@ export async function saveDsvToCloud(
     saveLocalDsvCache(updatedLocal);
 
     // 2. Firestore Cloud Persistence (respeta Modo Offline)
-    if (isAppOffline() || !isReady || !db) {
+    if (isAppOffline()) {
       if (!isFlushingOfflineQueueNow()) {
         await enqueueOfflineAction(
           'save_dsv_record',
@@ -2842,11 +2952,16 @@ export async function saveDsvToCloud(
         success: true,
         id: localId,
         offlineQueued: true,
-        error: isAppOffline()
-          ? 'Modo Offline: DSV guardado localmente en este PC y encolado para subir a la nube.'
-          : error
-          ? `Guardado localmente (Aviso Cloud: ${error})`
-          : undefined,
+        error: 'Modo Offline: DSV guardado localmente en este PC y encolado para subir a la nube.',
+      };
+    }
+
+    if (!isReady || !db) {
+      return {
+        success: false,
+        id: localId,
+        offlineQueued: false,
+        error: error || 'Firebase Cloud no está disponible en este entorno.',
       };
     }
 
@@ -2855,7 +2970,7 @@ export async function saveDsvToCloud(
       ...record,
       createdAt: cleanCreatedAt,
     });
-    const docRef = await withTimeout(addDoc(colRef, sanitizedRecord), 6000);
+    const docRef = await withTimeout(addDoc(colRef, sanitizedRecord), 10000);
 
     // Actualizar ID local con el ID real de Firestore
     if (docRef?.id) {
@@ -2863,10 +2978,20 @@ export async function saveDsvToCloud(
       saveLocalDsvCache(confirmedList);
     }
 
+    if (!isFlushingOfflineQueueNow()) {
+      await removeQueuedOfflineActionsByEntity([
+        `dsv:${record.dealId || record.soNumber || localId}`,
+      ]).catch(() => {});
+    }
+
     return { success: true, id: docRef ? docRef.id : localId };
   } catch (err: any) {
+    const errMsg = String(err?.message || 'Error al guardar DSV en Firestore');
+    const shouldQueueOffline =
+      !isFlushingOfflineQueueNow() &&
+      (isAppOffline() || isTransientConnectivityError(errMsg));
     console.warn('[Firestore Cloud Warning - saveDsv]:', err);
-    if (!isFlushingOfflineQueueNow()) {
+    if (shouldQueueOffline) {
       await enqueueOfflineAction(
         'save_dsv_record',
         { ...record, createdAt: cleanCreatedAt },
@@ -2877,10 +3002,12 @@ export async function saveDsvToCloud(
       );
     }
     return {
-      success: true,
+      success: shouldQueueOffline,
       id: localId,
-      offlineQueued: true,
-      error: `Guardado en almacenamiento local (Aviso Cloud: ${err?.message || 'Offline'})`,
+      offlineQueued: shouldQueueOffline,
+      error: shouldQueueOffline
+        ? `Guardado en almacenamiento local y encolado en pendientes (Aviso Cloud: ${errMsg})`
+        : `No se pudo subir DSV a la Nube (${errMsg}).`,
     };
   }
 }

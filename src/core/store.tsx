@@ -18,7 +18,7 @@ import {
   saveLocalPlatformConfig,
 } from './storage/localPlatformConfig';
 import { recalculateEstimateResult } from './calculations';
-import { enqueueOfflineAction, initOfflineSyncListeners } from './storage/offlineSyncQueue';
+import { initOfflineSyncListeners } from './storage/offlineSyncQueue';
 import { isAppOffline } from './storage/offlineModeManager';
 import { resolveEffectiveQuoteRates } from './exportUtils';
 import { formatShortUserFirstName } from '../utils/userNameUtils';
@@ -253,6 +253,7 @@ export interface CiscoAutomatedState {
     id?: string;
     versionNumber?: number;
     versionTag?: string;
+    syncStatus?: 'SYNCED' | 'PENDING_SYNC' | 'UNCERTAIN_COMMIT' | 'LOCAL_ONLY';
     error?: string;
   }>;
   logout: () => Promise<void>;
@@ -665,7 +666,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
                 currentUser,
                 DEFAULT_PARAMS
               );
-              saveOriginalV0Estimate(rawV0Payload).catch((e) =>
+              saveOriginalV0Estimate(rawV0Payload, { isBackgroundAutoSave: true }).catch((e) =>
                 console.warn('Background v0 auto-save warning:', e)
               );
               currentVerNum = 1;
@@ -1265,40 +1266,6 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         note: options?.note,
       });
 
-      if (
-        !res.success &&
-        !isLocalOnly &&
-        typeof navigator !== 'undefined' &&
-        (!navigator.onLine ||
-          res.error?.includes('network') ||
-          res.error?.includes('offline') ||
-          res.error?.includes('unavailable'))
-      ) {
-        await enqueueOfflineAction(
-          'save_estimate',
-          {
-            record: cloudPayload,
-            options: {
-              isLocalOnly,
-              storageScope: isLocalOnly ? 'local_only' : 'cloud',
-              autoIncrementIfExisting: options?.autoIncrementIfExisting,
-              note: options?.note,
-            },
-          },
-          {
-            entityKey:
-              cloudPayload.estimateId && cloudPayload.estimateId !== 'NA'
-                ? `EST:${cloudPayload.estimateId.trim().toUpperCase()}`
-                : undefined,
-            summary: `Estimate ${cloudPayload.estimateId || cloudPayload.originalFileName}`,
-          }
-        );
-        return {
-          success: true,
-          error:
-            '📡 Modo Offline: Sin conexión a internet. La cotización se encoló localmente y se sincronizará automáticamente al reconectar.',
-        };
-      }
       if (res.success) {
         if (res.versionNumber !== undefined) {
           setEstimateVersionNumber(res.versionNumber);

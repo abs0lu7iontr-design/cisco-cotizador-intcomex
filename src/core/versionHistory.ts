@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.33.3',
+    date: '2026-12-01',
+    commit: 'fix-online-estimate-save-and-offline-queue-hygiene',
+    title: 'Guardado Online de Estimates Confiable & Cero Falsos Pendientes Offline',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Auth & Check v0_RAW Seguro (firestoreService.ts): Hidratación Firebase Auth previa en checkV0ExistenceState / saveEstimateToCloud / getEstimateVersionInfo / saveDsvToCloud, Promise.allSettled para evitar falsos CONFIRMED_ABSENT que chocaban con la inmutabilidad de v0_RAW, y timeouts ajustados (4.5s lectura / 12s batch).',
+      'Cola Pendientes Limpia en Online (offlineSyncQueue.ts / store.tsx / SaveEstimateModal.tsx): Los fallos Online no transitorios y el auto-respaldo de v0_RAW ya no incrementan "pendientes"; al confirmarse un guardado SYNCED se limpian entradas previas con removeQueuedOfflineActionsByEntity y los modales reflejan el estado real sin falsos positivos.'
+    ]
+  },
+  {
     version: '2.33.2',
     date: '2026-12-01',
     commit: 'feat-christmas-login-logo-watermark-and-glass-ui',
     title: 'Login Navideño: Logo Ampliado, Fondo Transparente y Estilo Invernal',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Logo Navideño Ampliado & Marca de Agua (LoginScreen.tsx / brandingLogos.ts): Logo estacional ampliado a 112-128px con halo festivo y presencia como fondo transparente sutil detrás de tarjeta frosted glass.',

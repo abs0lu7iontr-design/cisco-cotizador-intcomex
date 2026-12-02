@@ -6,6 +6,20 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.33.3] - 2026-12-01
+
+### Corregido (Guardado Online de Estimates sin Falsos Pendientes Offline)
+- **Hidratación Firebase Auth & Timeouts Seguros en Estimates y DSV ([firestoreService.ts](src/modules/cloud/firestoreService.ts)):**
+  - `checkV0ExistenceState()`, `saveEstimateToCloud()`, `getEstimateVersionInfo()` y `saveDsvToCloud()` ahora invocan `ensureFirebaseAuthSession()` en Modo Online antes de leer o escribir en Firestore, evitando rechazos prematuros por `permission-denied` tras login o expiración de token.
+  - Corregido bug crítico en `checkV0ExistenceState()`: ante un timeout o error de lectura ahora retorna `READ_ERROR` (vía `Promise.allSettled`) en lugar de asumir erróneamente `CONFIRMED_ABSENT`, evitando intentos de sobreescribir el documento inmutable `versions/v0_RAW` que rechazaban el batch completo.
+  - Ampliados los timeouts de lectura (`1.8s` -> `4.5s`) y commit batch (`8s` -> `12s`) para soportar latencias reales de Firestore sin abortar prematuramente guardados en línea.
+- **Separación Estricta entre Modo Online y Cola Offline `pendientes` ([firestoreService.ts](src/modules/cloud/firestoreService.ts), [offlineSyncQueue.ts](src/core/storage/offlineSyncQueue.ts), [store.tsx](src/core/store.tsx)):**
+  - Errores no transitorios en Modo Online (`permission-denied`, validación, configuración faltante) y capturas automáticas de `v0_RAW` al abrir planillas (`isBackgroundAutoSave`) ya no se encolan en `offline_queue` ni incrementan el contador `pendientes` como si la app estuviera offline.
+  - Agregado `removeQueuedOfflineActionsByEntity()` para limpiar automáticamente cualquier registro pendiente (`estimate:<docId>` y `EST:<estimateId>`) apenas un guardado Online se confirma como `SYNCED`.
+  - Eliminado el fallback duplicado con clave inconsistente (`EST:...`) en `saveCurrentEstimateToCloud()` de `store.tsx`.
+- **Feedback Honesto en Modales de Guardado y Descarga ([SaveEstimateModal.tsx](src/components/SaveEstimateModal.tsx), [DownloadModal.tsx](src/components/DownloadModal.tsx)):**
+  - Si un guardado queda encolado (`PENDING_SYNC` / `UNCERTAIN_COMMIT`) o falla en Modo Online, los modales muestran el estado real o el error de nube en lugar de reportar falsamente que ya se compartió en Firestore.
+
 ## [v2.33.2] - 2026-12-01
 
 ### Mejorado (Estética Navideña del Login, Logo Ampliado y Fondo Marca de Agua)

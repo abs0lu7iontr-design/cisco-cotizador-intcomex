@@ -122,8 +122,13 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
 
       if (res.success) {
         const targetVersion = res.versionTag || `v${detectedNextVersion}`;
+        const isQueuedOffline =
+          res.syncStatus === 'PENDING_SYNC' || res.syncStatus === 'UNCERTAIN_COMMIT';
         const msg = isLocalOnly
           ? `💻 Cotización guardada de forma privada solo en este PC (${targetVersion}).`
+          : isQueuedOffline
+          ? res.error ||
+            `💾 Cotización guardada localmente (${targetVersion}) y encolada en "pendientes" para sincronizar al volver Online.`
           : isRestricted
           ? `🔒 Cotización guardada en la Nube (${targetVersion}) con datos sensibles restringidos.`
           : `☁️ Cotización compartida en la Nube (${targetVersion}) para todo el equipo.`;
@@ -131,7 +136,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
         onSuccess?.(msg);
         onClose();
       } else {
-        setErrorMessage(res.error || 'Error al guardar la cotización');
+        setErrorMessage(res.error || 'Error al guardar la cotización en la Nube');
       }
     } catch (err: any) {
       setErrorMessage(err?.message || 'Error inesperado al procesar guardado');

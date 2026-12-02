@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.33.2",
-  "git_commit": "4eedcd1",
+  "version": "2.33.3",
+  "git_commit": "fbab16b",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-02T01:25:30.613Z",
-  "release_notes": "perf(v2.33.1): preconnect Turnstile origin, preload script asynchronously, and auto-continue login submit",
+  "build_timestamp": "2026-12-02T01:50:13.369Z",
+  "release_notes": "feat(v2.33.2): enlarge Christmas login logo, add transparent watermark backdrop, snowfall, and dark autofill",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "e5c74a72a4a191a3ad437ef13b5e236cdcfaf13d73ceb4100023e7baa26cf9c2"
+  "desktop_bundle_sha256": "cf852bf4275ddb459b7f4073dc0bb887f692452aaf7ddf071cd28db0b8c3b823"
 }
