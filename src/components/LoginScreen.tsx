@@ -173,7 +173,39 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const pendingPasswordRef = useRef<string>('');
   const [turnstileToken, setTurnstileToken] = useState<string>('');
   const [turnstileUnavailable, setTurnstileUnavailable] = useState<boolean>(false);
+  const [isWaitingTurnstile, setIsWaitingTurnstile] = useState<boolean>(false);
+  const turnstileTokenRef = useRef<string>('');
+  const turnstileUnavailableRef = useRef<boolean>(false);
+  const turnstileWaitersRef = useRef<Array<(result: { token: string; unavailable: boolean; error?: string }) => void>>([]);
   const showTurnstileWidget = !isOffline && !isLocalOrDesktopLogin();
+
+  const resolveTurnstileWaiters = (result: { token: string; unavailable: boolean; error?: string }) => {
+    const waiters = turnstileWaitersRef.current.splice(0);
+    waiters.forEach((resolve) => resolve(result));
+  };
+
+  const waitForTurnstileToken = (
+    timeoutMs = 10000
+  ): Promise<{ token: string; unavailable: boolean; error?: string }> => {
+    if (turnstileTokenRef.current) {
+      return Promise.resolve({ token: turnstileTokenRef.current, unavailable: false });
+    }
+    if (turnstileUnavailableRef.current) {
+      return Promise.resolve({ token: '', unavailable: true });
+    }
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const wrapped = (res: { token: string; unavailable: boolean; error?: string }) => {
+        if (timer) clearTimeout(timer);
+        resolve(res);
+      };
+      turnstileWaitersRef.current.push(wrapped);
+      timer = setTimeout(() => {
+        turnstileWaitersRef.current = turnstileWaitersRef.current.filter((w) => w !== wrapped);
+        resolve({ token: '', unavailable: false });
+      }, timeoutMs);
+    });
+  };
 
   // Sync Cloud Users and check security on mount
   useEffect(() => {
@@ -317,9 +349,23 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
       return;
     }
 
-    if (showTurnstileWidget && !turnstileToken && !turnstileUnavailable) {
-      setErrorMsg('Por favor completa la verificación de seguridad Cloudflare Turnstile antes de ingresar.');
-      return;
+    let effectiveTurnstileToken = turnstileTokenRef.current || turnstileToken;
+    let effectiveUnavailable = turnstileUnavailableRef.current || turnstileUnavailable;
+
+    if (showTurnstileWidget && !effectiveTurnstileToken && !effectiveUnavailable) {
+      setIsWaitingTurnstile(true);
+      setIsLoading(true);
+      setErrorMsg(null);
+      const waitRes = await waitForTurnstileToken(10000);
+      setIsWaitingTurnstile(false);
+      effectiveTurnstileToken = waitRes.token;
+      effectiveUnavailable = waitRes.unavailable;
+
+      if (!effectiveTurnstileToken && !effectiveUnavailable) {
+        setIsLoading(false);
+        setErrorMsg('Por favor completa la verificación de seguridad Cloudflare Turnstile antes de ingresar.');
+        return;
+      }
     }
 
     setIsLoading(true);
@@ -360,7 +406,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
           if (!isOffline) {
             const edgeRes = await requestEdgeSessionToken(cleanUser, cleanPass, {
-              ...(turnstileToken ? { turnstileToken } : {}),
+              ...(effectiveTurnstileToken ? { turnstileToken: effectiveTurnstileToken } : {}),
             });
             if (edgeRes.requires2FA) {
               twoFactorChallenge = edgeRes.twoFactorChallenge;
@@ -411,7 +457,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
       if (!isOffline) {
         const edgeRes = await requestEdgeSessionToken(cleanUser, cleanPass, {
-          ...(turnstileToken ? { turnstileToken } : {}),
+          ...(effectiveTurnstileToken ? { turnstileToken: effectiveTurnstileToken } : {}),
         });
 
         if (edgeRes.requires2FA && edgeRes.user) {
@@ -794,15 +840,29 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             <TurnstileWidget
               theme="dark"
               onSuccess={(tok) => {
+                turnstileTokenRef.current = tok;
+                turnstileUnavailableRef.current = false;
                 setTurnstileToken(tok);
                 setTurnstileUnavailable(false);
+                resolveTurnstileWaiters({ token: tok, unavailable: false });
               }}
-              onExpire={() => setTurnstileToken('')}
-              onError={(errCode) => {
+              onExpire={() => {
+                turnstileTokenRef.current = '';
                 setTurnstileToken('');
-                if (errCode === '110600' || errCode === '300030') {
+              }}
+              onError={(errCode) => {
+                turnstileTokenRef.current = '';
+                setTurnstileToken('');
+                const isNetworkUnavailable = errCode === '110600' || errCode === '300030';
+                if (isNetworkUnavailable) {
+                  turnstileUnavailableRef.current = true;
                   setTurnstileUnavailable(true);
                 }
+                resolveTurnstileWaiters({
+                  token: '',
+                  unavailable: isNetworkUnavailable,
+                  error: errCode,
+                });
               }}
             />
           )}
@@ -815,7 +875,11 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             {isLoading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin text-white" aria-hidden="true" />
-                <span>Verificando Credenciales...</span>
+                <span>
+                  {isWaitingTurnstile
+                    ? 'Completando verificación Cloudflare...'
+                    : 'Verificando Credenciales...'}
+                </span>
               </>
             ) : isLocked ? (
               <>

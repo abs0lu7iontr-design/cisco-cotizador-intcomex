@@ -35,6 +35,41 @@ declare global {
   }
 }
 
+const TURNSTILE_SCRIPT_ID = 'cf-turnstile-script';
+const TURNSTILE_SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+
+function shouldPreloadTurnstileOnBoot(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  if (window.turnstile || Boolean((window as any).pywebview?.api)) return false;
+  const host = (window.location?.hostname || '').toLowerCase();
+  if (!window.location?.protocol?.startsWith('http')) return false;
+  if (host === 'localhost' || host === '127.0.0.1') return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  return true;
+}
+
+/**
+ * Inyecta de forma asíncrona (no bloqueante) el script de Turnstile antes del primer render
+ * para solapar descarga/handshake TLS con el montaje de React en web productiva.
+ */
+export function ensureTurnstileScriptLoaded(): HTMLScriptElement | null {
+  if (typeof document === 'undefined') return null;
+  let script = document.getElementById(TURNSTILE_SCRIPT_ID) as HTMLScriptElement | null;
+  if (!script && !window.turnstile) {
+    script = document.createElement('script');
+    script.id = TURNSTILE_SCRIPT_ID;
+    script.src = TURNSTILE_SCRIPT_SRC;
+    script.async = true;
+    script.defer = true;
+    document.head.appendChild(script);
+  }
+  return script;
+}
+
+if (shouldPreloadTurnstileOnBoot()) {
+  ensureTurnstileScriptLoaded();
+}
+
 export function TurnstileWidget({
   onSuccess,
   onError,
@@ -59,6 +94,7 @@ export function TurnstileWidget({
   useEffect(() => {
     let isSubscribed = true;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let loadScriptEl: HTMLScriptElement | null = null;
 
     const renderWidget = () => {
       if (!isSubscribed || !containerRef.current || !window.turnstile || widgetIdRef.current) return;
@@ -115,29 +151,37 @@ export function TurnstileWidget({
       }
     };
 
-    // Dynamic lazy-load on demand: only load script when Turnstile is actually mounted
+    const handleScriptLoad = () => {
+      if (window.turnstile) {
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        renderWidget();
+      }
+    };
+
+    // Render inmediato si ya se precargó o descarga asíncrona bajo demanda con evento load + polling fino
     if (window.turnstile) {
       renderWidget();
     } else {
-      if (typeof document !== 'undefined' && !document.getElementById('cf-turnstile-script')) {
-        const script = document.createElement('script');
-        script.id = 'cf-turnstile-script';
-        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-        script.async = true;
-        script.defer = true;
-        document.head.appendChild(script);
-      }
+      loadScriptEl = ensureTurnstileScriptLoaded();
+      loadScriptEl?.addEventListener('load', handleScriptLoad);
       pollTimer = setInterval(() => {
         if (window.turnstile) {
-          if (pollTimer) clearInterval(pollTimer);
+          if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+          }
           renderWidget();
         }
-      }, 100);
+      }, 25);
     }
 
     return () => {
       isSubscribed = false;
       if (pollTimer) clearInterval(pollTimer);
+      loadScriptEl?.removeEventListener('load', handleScriptLoad);
       if (widgetIdRef.current && window.turnstile) {
         try {
           window.turnstile.remove(widgetIdRef.current);

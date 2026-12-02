@@ -6,6 +6,15 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.33.1] - 2026-12-01
+
+### Optimizado (Velocidad de Inicio y Verificación Cloudflare Turnstile en Login)
+- **Preconexión TLS y Carga Anticipada No Bloqueante ([index.html](index.html), [TurnstileWidget.tsx](src/modules/security/TurnstileWidget.tsx)):**
+  - Agregados `<link rel="dns-prefetch">` y `<link rel="preconnect">` hacia `https://challenges.cloudflare.com` en `<head>` sin scripts bloqueantes.
+  - Precarga asíncrona del script de Turnstile (`ensureTurnstileScriptLoaded`) en web productiva apenas arranca la app (solapando descarga/handshake con el montaje de React) y render inmediato vía `load` event sin polling de 100ms.
+- **Continuación Automática al Completar Desafío ([LoginScreen.tsx](src/components/LoginScreen.tsx)):**
+  - Si el usuario presiona **Iniciar Sesión** mientras Turnstile aún muestra *"Verificando..."*, la UI espera brevemente (`Esperando validación Cloudflare...`, máx. 10s) y autentica automáticamente en la milésima de segundo en que Cloudflare entrega el token real, eliminando errores prematuros y segundos clics sin debilitar la validación servidor.
+
 ## [v2.33.0] - 2026-12-01
 
 ### Agregado & Corregido (Bodega ED Obligatoria para LIC-CW-E en BO/DSV y Claridad de Fórmula Margen ROS)

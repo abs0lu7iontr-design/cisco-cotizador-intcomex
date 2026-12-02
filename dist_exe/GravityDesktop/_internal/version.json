@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.33.0",
-  "git_commit": "fc1e0c0",
+  "version": "2.33.1",
+  "git_commit": "5c5d8e9",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-02T01:10:02.053Z",
-  "release_notes": "perf(v2.32.3): parallelize Firestore health probes and improve Edge AI / Gemini missing-key diagnostics",
+  "build_timestamp": "2026-12-02T01:18:08.406Z",
+  "release_notes": "feat(v2.33.0): route LIC-CW-* to ED in BO/DSV and clarify ROS margin formula",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "1d0268916231b437ba90426003fc0e9bced7db8b744cea827869ae5c7c19c511"
+  "desktop_bundle_sha256": "3f09c9ec5a9d50a63c29952fd008d84616c8982dd3558e8fa912d869e9f6fa39"
 }

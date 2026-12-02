@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.33.1',
+    date: '2026-12-01',
+    commit: 'perf-turnstile-preconnect-and-seamless-submit',
+    title: 'Optimización de Arranque y Acceso Fluido con Cloudflare Turnstile en Login',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Preconexión y Precarga Paralela (index.html / TurnstileWidget.tsx): dns-prefetch + preconnect hacia challenges.cloudflare.com e inicialización anticipada vía evento load (sin polling 100ms ni bloqueo de render).',
+      'Auto-Envío Fluido en Login (LoginScreen.tsx): Al hacer clic en Iniciar Sesión mientras Turnstile finaliza la verificación, espera el token real y entra automáticamente sin requerir segundo clic ni relajar la validación.'
+    ]
+  },
+  {
     version: '2.33.0',
     date: '2026-12-01',
     commit: 'feat-lic-cw-e-bo-ed-and-ros-margin-clarity',
     title: 'BO Bodega ED Obligatoria para LIC-CW-E (Mixto E1/ED + DSV) & Claridad Margen ROS',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'LIC-CW-E siempre a Bodega ED en BO (boTypes.ts / BoRequestModal.tsx / boEmailHelper.ts): En BOs mixtos con hardware E1, los SKUs LIC-CW-* se asignan y preservan en ED con toggle por fila y subtotales separados E1 vs ED (facturación SaaS distinta, no postea DSV).',
