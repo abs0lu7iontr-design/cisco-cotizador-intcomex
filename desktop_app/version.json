@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.9",
-  "git_commit": "87d1ac8",
+  "version": "2.35.10",
+  "git_commit": "93cf2b9",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-03T10:48:58.644Z",
-  "release_notes": "fix(v2.35.8): resolve Firestore Missing or insufficient permissions on estimate uploads and refresh auth tokens",
+  "build_timestamp": "2026-12-03T11:11:23.011Z",
+  "release_notes": "style(v2.35.9): keep Pride cascade animation strictly on Upload Estimate buttons",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "9e8367a7cb93acb517e5bad743662c9c12391cb1aa1d76effede180eeb3c2058"
+  "desktop_bundle_sha256": "5d17cdf8adc96a8262e75eb439144568242535357fd4aa0f5c945da5096a0708"
 }

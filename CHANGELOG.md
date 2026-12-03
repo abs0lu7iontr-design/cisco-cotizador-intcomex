@@ -6,6 +6,16 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.10] - 2026-12-03
+
+### Mejorado y Blindado (Verificación de Claims en Token Firebase & Aislamiento `v0_RAW` en Batch)
+- **Validación de Claims Reales en `ensureFirebaseAuthSession()` ([firebaseConfig.ts](src/modules/cloud/firebaseConfig.ts)):**
+  - `forceRefresh` ya no corta el flujo con `getIdToken(true)` sobre sesiones sin claims (`role`/`admin`/`username`), sino que solicita un Custom Token fresco a `/api/session-auth` (o `pyApi.refresh_firebase_token` en Desktop).
+  - Añadido `getFirebaseAuthDiagnostics()` para identificar `uid`, `role`, `admin`, `hasClaims` y `matchesExpected` sin exponer secretos.
+- **Recuperación Atómica Ante Conflicto de `v0_RAW` en Batch ([firestoreService.ts](src/modules/cloud/firestoreService.ts)):**
+  - Si un `batch.commit()` con `v0_RAW` incluido recibe rechazo de permisos por carrera con el auto-guardado previo en segundo plano de `v0_RAW`, verifica si `v0_RAW` ya existe y reintenta automáticamente el guardado de `v1..vN` sin sobrescribir `v0_RAW`.
+  - Diagnóstico detallado en el aviso de fallo si el token activo no coincide o carece de claims.
+
 ## [v2.35.9] - 2026-12-03
 
 ### Ajustado (Cascada Cisco Pride Limitada Solo a Subir Estimate)

@@ -31,6 +31,7 @@ import {
   registerProjectScopedCleanup,
   ensureFirebaseAuthSession,
   getFirebaseAuthInstance,
+  getFirebaseAuthDiagnostics,
 } from './firebaseConfig';
 import {
   CloudEstimateRecord,
@@ -1395,14 +1396,14 @@ export async function saveEstimateToCloud(
           } catch (_) {}
         }
 
-        const commitOnce = async () => {
+        const commitOnce = async (includeV0: boolean) => {
           const batch = writeBatch(db);
           const versionDocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', versionTag);
 
           batch.set(docRef, sanitizedRootPayload, { merge: true });
           batch.set(versionDocRef, sanitizedVersionPayload, { merge: true });
 
-          if (sanitizedV0BatchPayload && versionTag !== CANONICAL_V0_TAG) {
+          if (includeV0 && sanitizedV0BatchPayload && versionTag !== CANONICAL_V0_TAG) {
             const v0DocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', CANONICAL_V0_TAG);
             batch.set(v0DocRef, sanitizedV0BatchPayload, { merge: true });
           }
@@ -1411,7 +1412,7 @@ export async function saveEstimateToCloud(
         };
 
         try {
-          await commitOnce();
+          await commitOnce(Boolean(sanitizedV0BatchPayload));
         } catch (firstErr: any) {
           const firstMsg = formatFirestoreErrorText(firstErr);
           if (!isAppOffline() && isRetryableAuthOrCloudError(firstMsg)) {
@@ -1420,7 +1421,30 @@ export async function saveEstimateToCloud(
               forceRefresh: true,
               expectedUsername: record.creator?.username,
             }).catch(() => false);
-            await commitOnce();
+
+            let shouldIncludeV0OnRetry = Boolean(sanitizedV0BatchPayload);
+            if (shouldIncludeV0OnRetry && versionTag !== CANONICAL_V0_TAG) {
+              try {
+                const v0SnapNow = await withTimeout(
+                  getDoc(doc(db, ESTIMATES_COLLECTION, docId, 'versions', CANONICAL_V0_TAG)),
+                  3000
+                );
+                if (v0SnapNow.exists()) {
+                  shouldIncludeV0OnRetry = false;
+                }
+              } catch {}
+            }
+
+            try {
+              await commitOnce(shouldIncludeV0OnRetry);
+            } catch (secondErr: any) {
+              const secondMsg = formatFirestoreErrorText(secondErr);
+              if (shouldIncludeV0OnRetry && isPermissionOrAuthError(secondMsg)) {
+                await commitOnce(false);
+              } else {
+                throw secondErr;
+              }
+            }
           } else {
             throw firstErr;
           }
@@ -1482,7 +1506,18 @@ export async function saveEstimateToCloud(
       errFull.toLowerCase().includes('tiempo de espera') ||
       errFull.toLowerCase().includes('deadline-exceeded');
     const isPermissionIssue = isPermissionOrAuthError(errFull);
-    const hasFirebaseUser = Boolean(getFirebaseAuthInstance()?.currentUser);
+    const authDiag = isPermissionIssue
+      ? await getFirebaseAuthDiagnostics(record.creator?.username).catch(() => ({
+          uid: '',
+          role: '',
+          admin: false,
+          hasClaims: false,
+          matchesExpected: false,
+        }))
+      : { uid: '', role: '', admin: false, hasClaims: true, matchesExpected: true };
+    const hasFirebaseUser = Boolean(
+      authDiag.uid && authDiag.hasClaims && authDiag.matchesExpected
+    );
     const isDriverCall = Boolean(options?.driver);
     const shouldQueueOffline =
       !isDriverCall &&
@@ -1571,10 +1606,10 @@ export async function saveEstimateToCloud(
       v0Status,
       error: shouldQueueOffline
         ? isPermissionIssue && !hasFirebaseUser
-          ? `Sesión Firebase expirada o inactiva; respaldado en PC y encolado en "pendientes" (${errMsg})`
+          ? `Sesión Firebase expirada o sin credenciales activas (UID=${authDiag.uid || 'ninguno'}, role=${authDiag.role || 'ninguno'}); cierra sesión e inicia sesión nuevamente. Respaldado en PC y encolado en "pendientes".`
           : `Respaldado en PC y encolado en "pendientes" para reintentar subida (${errMsg})`
         : isPermissionIssue
-        ? `Permisos insuficientes en Firestore (${errMsg}). Verifica tu sesión o si el Estimate es privado de otro usuario.`
+        ? `Permisos insuficientes en Firestore (${errMsg}) [UID=${authDiag.uid || 'none'}, role=${authDiag.role || 'none'}, admin=${authDiag.admin}, v=${versionTag}]. Verifica tu sesión o si el Estimate es privado de otro usuario.`
         : `No se pudo subir a la Nube (${errMsg}). Respaldo conservado solo en este PC.`,
     };
   }

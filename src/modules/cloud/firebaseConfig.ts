@@ -493,12 +493,42 @@ export async function signOutFirebaseAuth(): Promise<void> {
   } catch {}
 }
 
+export interface FirebaseAuthDiagnostics {
+  uid: string;
+  role: string;
+  admin: boolean;
+  hasClaims: boolean;
+  matchesExpected: boolean;
+}
+
+export async function getFirebaseAuthDiagnostics(
+  expectedUsername?: string
+): Promise<FirebaseAuthDiagnostics> {
+  try {
+    const auth = getFirebaseAuthInstance();
+    if (!auth?.currentUser) {
+      return { uid: '', role: '', admin: false, hasClaims: false, matchesExpected: false };
+    }
+    const uid = (auth.currentUser.uid || '').trim().toLowerCase();
+    const expected = (expectedUsername || '').trim().toLowerCase();
+    const matchesExpected = !expected || uid === expected;
+    const tokenRes = await auth.currentUser.getIdTokenResult(false).catch(() => null);
+    const claims = (tokenRes?.claims || {}) as Record<string, any>;
+    const role = typeof claims.role === 'string' ? claims.role.trim() : '';
+    const admin = claims.admin === true || role.toLowerCase() === 'admin' || role.toLowerCase() === 'administrador';
+    const hasClaims = Boolean(role || claims.admin === true || claims.username);
+    return { uid, role, admin, hasClaims, matchesExpected };
+  } catch {
+    return { uid: '', role: '', admin: false, hasClaims: false, matchesExpected: false };
+  }
+}
+
 let pendingAuthEnsurePromise: Promise<boolean> | null = null;
 
 /**
  * Ensures Firebase Auth has completed initial persistence hydration (`authStateReady`)
  * and silently refreshes Firebase Custom Token via Edge session if `currentUser` is null,
- * mismatched, or expired (`forceRefresh`).
+ * mismatched, missing claims, or expired (`forceRefresh`).
  */
 export async function ensureFirebaseAuthSession(
   options?: boolean | { forceRefresh?: boolean; expectedUsername?: string }
@@ -529,20 +559,18 @@ export async function ensureFirebaseAuthSession(
         expectedUsername && currentUid && currentUid !== expectedUsername
       );
 
+      let hasValidClaims = false;
       if (auth.currentUser && !isUserMismatch) {
-        if (!forceRefresh) {
+        const tokenRes = await auth.currentUser.getIdTokenResult(false).catch(() => null);
+        const claims = (tokenRes?.claims || {}) as Record<string, any>;
+        hasValidClaims = Boolean(claims.role || claims.admin === true || claims.username);
+        if (!forceRefresh && hasValidClaims) {
           return true;
-        }
-        try {
-          await auth.currentUser.getIdToken(true);
-          return true;
-        } catch {
-          // Fall through to Edge custom token minting if ID token refresh failed
         }
       }
 
       if (typeof window === 'undefined' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
-        return Boolean(auth.currentUser && !isUserMismatch);
+        return Boolean(auth.currentUser && !isUserMismatch && hasValidClaims);
       }
 
       let edgeToken = '';
@@ -569,7 +597,13 @@ export async function ensureFirebaseAuthSession(
             return await signInFirebaseWithCustomToken(pyRes.firebaseCustomToken);
           }
         }
-        return Boolean(auth.currentUser && !isUserMismatch);
+        if (auth.currentUser && !isUserMismatch && hasValidClaims) {
+          try {
+            await auth.currentUser.getIdToken(true);
+            return true;
+          } catch {}
+        }
+        return Boolean(auth.currentUser && !isUserMismatch && hasValidClaims);
       }
 
       const res = await fetch('/api/session-auth', {
@@ -585,9 +619,22 @@ export async function ensureFirebaseAuthSession(
           return await signInFirebaseWithCustomToken(data.firebaseCustomToken);
         }
       }
-      return Boolean(auth.currentUser && !isUserMismatch);
+
+      if (auth.currentUser && !isUserMismatch) {
+        try {
+          await auth.currentUser.getIdToken(true);
+          const refreshedRes = await auth.currentUser.getIdTokenResult(false).catch(() => null);
+          const refreshedClaims = (refreshedRes?.claims || {}) as Record<string, any>;
+          return Boolean(
+            refreshedClaims.role || refreshedClaims.admin === true || refreshedClaims.username
+          );
+        } catch {
+          return false;
+        }
+      }
+      return false;
     } catch {
-      return Boolean(auth.currentUser);
+      return false;
     }
   };
 

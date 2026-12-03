@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.10',
+    date: '2026-12-03',
+    commit: 'fix-firebase-token-claim-verification-and-v0-batch-fallback',
+    title: 'Blindaje de Claims en Firebase Auth y Recuperación de Batch v0_RAW',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Renovación Real de Claims Firebase (firebaseConfig.ts): forceRefresh valida claims reales (role/admin) vía getIdTokenResult() y re-emite Custom Token desde Edge antes de escribir.',
+      'Reintento sin v0_RAW en Carrera de Batch (firestoreService.ts): Si v0_RAW se creó concurrentemente en segundo plano y bloquea el batch por inmutabilidad, reintenta la escritura del Estimate + versión activa automáticamente.'
+    ]
+  },
+  {
     version: '2.35.9',
     date: '2026-12-03',
     commit: 'style-pride-only-upload-estimate-buttons',
     title: 'Efecto Cisco Pride Limitado Exclusivamente a Subir Estimate',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Solo Subir Estimate con Cascada Pride (index.css, DashboardView.tsx, MobileMenuDrawer.tsx): Los demás botones e íconos (Descargar Excel, Guardar/Privacidad, USD, Estándar CCW, pestañas y vistas) recuperan su apariencia original.'
