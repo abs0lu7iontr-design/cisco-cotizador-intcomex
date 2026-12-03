@@ -6,6 +6,12 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.6] - 2026-12-03
+
+### Mejorado (Borde Láser Cisco Pride en Pantalla de Acceso)
+- **Contorno Láser Giratorio en Login ([LoginScreen.tsx](src/components/LoginScreen.tsx), [index.css](src/index.css)):**
+  - Agregado un efecto de borde láser **Cisco Pride** con espectro multicolor continuo (violeta, cyan, esmeralda, dorado, naranja, magenta) y halo luminoso suave que orbita lentamente (`14s`) alrededor del rectángulo principal de inicio de sesión mediante máscara CSS de perímetro (`mask-composite: exclude`).
+
 ## [v2.35.5] - 2026-12-03
 
 ### Corregido y Optimizado (Salud 100/100 ante Actualizaciones & Compactación LocalStorage -> SQLite)

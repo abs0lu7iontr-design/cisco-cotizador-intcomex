@@ -244,10 +244,78 @@ html[data-theme="cisco-pride"] button.cursor-not-allowed {
 @media (prefers-reduced-motion: reduce) {
   html[data-theme="cisco-pride"] #app-navbar::after,
   html[data-theme="cisco-pride"] button,
-  html[data-theme="cisco-pride"] a.bg-indigo-600 {
+  html[data-theme="cisco-pride"] a.bg-indigo-600,
+  .login-pride-laser-glow::before,
+  .login-pride-laser-border::before {
     animation: none !important;
     background-position: 0% 50% !important;
   }
+}
+
+/* ============================================================================
+   LOGIN CARD: CISCO PRIDE ROTATING LASER PERIMETER
+   ============================================================================ */
+@keyframes cisco-pride-laser-spin {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.login-pride-laser-shell {
+  position: relative;
+  border-radius: 1.5rem;
+}
+
+.login-pride-laser-glow,
+.login-pride-laser-border {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  overflow: hidden;
+  padding: 2px;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  z-index: 20;
+}
+
+.login-pride-laser-glow {
+  inset: -2px;
+  padding: 4px;
+  filter: blur(8px);
+  opacity: 0.72;
+  z-index: 0;
+}
+
+.login-pride-laser-glow::before,
+.login-pride-laser-border::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 240%;
+  aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%) rotate(0deg);
+  background: conic-gradient(
+    from 0deg,
+    rgba(148, 163, 184, 0.16) 0deg,
+    rgba(148, 163, 184, 0.14) 185deg,
+    rgba(139, 92, 246, 0.45) 210deg,
+    #06b6d4 242deg,
+    #10b981 274deg,
+    #facc15 304deg,
+    #f97316 330deg,
+    #ec4899 349deg,
+    #fef08a 357deg,
+    rgba(148, 163, 184, 0.16) 360deg
+  );
+  animation: cisco-pride-laser-spin 14s linear infinite;
+  will-change: transform;
 }
 
 @layer utilities {

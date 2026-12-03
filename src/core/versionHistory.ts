@@ -15,11 +15,22 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.6',
+    date: '2026-12-03',
+    commit: 'style-login-cisco-pride-rotating-laser-border',
+    title: 'Borde Láser Cisco Pride Orbitante en Pantalla de Inicio de Sesión',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Láser Cisco Pride en Login (LoginScreen.tsx, index.css): El contenedor principal del inicio de sesión incorpora ahora un haz láser multicolor Pride con estela luminosa que gira lentamente alrededor de todo el rectángulo.'
+    ]
+  },
+  {
     version: '2.35.5',
     date: '2026-12-03',
     commit: 'fix-cdn-health-on-updates-and-storage-offload',
     title: 'Salud 100/100 ante Actualizaciones y Compactación Temprana LocalStorage → SQLite',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Cero Falsas Alertas de Salud por Actualización (healthService.ts): Publicar una nueva versión en Cloudflare Pages mantiene Cloudflare CDN en estado healthy (100/100) mientras el banner superior informa la actualización pendiente.',

@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.5",
-  "git_commit": "087cb4c",
+  "version": "2.35.6",
+  "git_commit": "ca57203",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-03T03:50:17.513Z",
-  "release_notes": "fix(v2.35.4): remove unnecessary E1/ED billing/DSV explanations from copied BO email text",
+  "build_timestamp": "2026-12-03T03:55:53.731Z",
+  "release_notes": "fix(v2.35.5): keep CDN health 100/100 on updates and lower LocalStorage offload thresholds",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "4c963c599c4e20fe05d0f50468a326ef81ef35762c4032239627e0b43b470963"
+  "desktop_bundle_sha256": "f763350be7f5ca438e950b20cde6845874f1dfc302659ba68fffa446a86c2aff"
 }

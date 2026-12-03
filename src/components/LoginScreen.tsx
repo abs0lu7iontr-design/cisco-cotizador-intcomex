@@ -699,20 +699,16 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
         </div>
       )}
 
-      <div
-        className={`w-full max-w-md rounded-3xl p-6 sm:p-7 shadow-2xl relative overflow-hidden z-10 ${
-          isChristmasTheme
-            ? 'bg-slate-900/72 border border-emerald-400/25 backdrop-blur-2xl shadow-[0_24px_70px_-15px_rgba(16,185,129,0.22)] ring-1 ring-amber-300/15'
-            : 'bg-slate-900/90 border border-slate-800 backdrop-blur-xl'
-        }`}
-      >
-        {/* Franja superior festiva (pino, dorado y carmesí) en temporada navideña */}
-        {isChristmasTheme && (
-          <div
-            className="absolute top-0 inset-x-0 h-[3px] bg-gradient-to-r from-emerald-400/85 via-amber-300/90 to-rose-500/85"
-            aria-hidden="true"
-          />
-        )}
+      <div className="w-full max-w-md login-pride-laser-shell relative z-10">
+        {/* Halo luminoso y borde láser Cisco Pride girando lentamente por el rectángulo */}
+        <div className="login-pride-laser-glow" aria-hidden="true" />
+        <div
+          className={`w-full rounded-3xl p-6 sm:p-7 shadow-2xl relative overflow-hidden z-10 ${
+            isChristmasTheme
+              ? 'bg-slate-900/72 backdrop-blur-2xl shadow-[0_24px_70px_-15px_rgba(16,185,129,0.22)]'
+              : 'bg-slate-900/90 backdrop-blur-xl'
+          }`}
+        >
 
         {/* Subtle Ambient Glow */}
         <div
@@ -1025,6 +1021,8 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             © Cisco Automated &bull; Intcomex Chile SA
           </div>
         </div>
+        </div>
+        <div className="login-pride-laser-border" aria-hidden="true" />
       </div>
 
       {/* Adaptive 2FA Modal */}
