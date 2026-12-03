@@ -6,6 +6,14 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.5] - 2026-12-03
+
+### Corregido y Optimizado (Salud 100/100 ante Actualizaciones & Compactación LocalStorage -> SQLite)
+- **CDN Cloudflare Pages no Degrada Salud al Haber Nueva Versión ([healthService.ts](src/modules/health/healthService.ts), [healthService.test.ts](tests/healthService.test.ts)):**
+  - Extraído `evaluateCdnVersionHealth()` en `checkCloudflareCdnHealth()` para que una actualización disponible en Cloudflare (`remoteVersion !== APP_VERSION`) mantenga `status: 'healthy'` (`100/100`), ya que el banner de actualización en barra superior notifica sin generar falsa alerta de degradación (`95/100`).
+- **Auto-Compactación Temprana de LocalStorage hacia SQLite OPFS / IndexedDB ([modernStorageEngine.ts](src/core/storage/modernStorageEngine.ts), [healthService.ts](src/modules/health/healthService.ts), [HealthDashboardView.tsx](src/modules/health/HealthDashboardView.tsx)):**
+  - Reducido el umbral preventivo de compactación en `checkStorageHealth()` (`>= 10%` en lugar de `>= 20%`) y en `optimizeAndMigrateLocalStorage()` / `repairStorageCache()` (`> 6 KB` para bóvedas/cachés pesados como FedEx Tracking, auditoría web, perfiles duplicados e historial legacy, protegiendo las llaves críticas de lectura síncrona).
+
 ## [v2.35.4] - 2026-12-03
 
 ### Mejorado (Texto Limpio al Copiar Solicitud BO para Correo)

@@ -200,6 +200,32 @@ export async function checkFirestoreHealth(): Promise<HealthCheckResult> {
 }
 
 /**
+ * Evalúa el estado de salud del CDN Cloudflare Pages a partir del manifiesto version.json.
+ * Una versión nueva en la nube indica CDN operativo ('healthy'), no degradación del sistema;
+ * el banner de actualización en barra superior notifica al usuario sin bajar el score de salud.
+ */
+export function evaluateCdnVersionHealth(
+  remoteInfo: Record<string, any> | null,
+  latencyMs: number
+): HealthCheckResult {
+  const remoteVersion = remoteInfo?.version || 'unknown';
+  const isUpToDate = remoteVersion === APP_VERSION;
+
+  return {
+    id: 'cdn',
+    name: 'Cloudflare CDN & Artefactos',
+    category: 'cloud',
+    status: 'healthy',
+    latencyMs,
+    message: isUpToDate
+      ? `CDN Cloudflare respondiendo rápidamente (${latencyMs} ms). Versión sincronizada v${APP_VERSION}.`
+      : `CDN Cloudflare operativo (${latencyMs} ms). Actualización v${remoteVersion} lista en la nube (sesión actual: v${APP_VERSION}).`,
+    details: { localVersion: APP_VERSION, remoteVersion, isUpToDate, commit: remoteInfo?.git_commit },
+    lastChecked: new Date().toISOString(),
+  };
+}
+
+/**
  * Diagnostic Check: Cloudflare Pages CDN & version.json Reachability
  */
 export async function checkCloudflareCdnHealth(): Promise<HealthCheckResult> {
@@ -222,21 +248,7 @@ export async function checkCloudflareCdnHealth(): Promise<HealthCheckResult> {
     }
 
     const remoteInfo = (await res.json()) as Record<string, any>;
-    const remoteVersion = remoteInfo?.version || 'unknown';
-    const isUpToDate = remoteVersion === APP_VERSION;
-
-    return {
-      id: 'cdn',
-      name: 'Cloudflare CDN & Artefactos',
-      category: 'cloud',
-      status: isUpToDate ? 'healthy' : 'degraded',
-      latencyMs,
-      message: isUpToDate
-        ? `CDN Cloudflare respondiendo rápidamente (${latencyMs} ms). Versión sincronizada v${APP_VERSION}.`
-        : `Nueva versión disponible en la nube: v${remoteVersion} (Versión local: v${APP_VERSION}).`,
-      details: { localVersion: APP_VERSION, remoteVersion, isUpToDate, commit: remoteInfo?.git_commit },
-      lastChecked: new Date().toISOString(),
-    };
+    return evaluateCdnVersionHealth(remoteInfo, latencyMs);
   } catch (err: any) {
     const latencyMs = Math.round(performance.now() - start);
     return {
@@ -324,20 +336,22 @@ export async function checkStorageHealth(): Promise<{
   } else if (modernQuota.pctUsed > 85) {
     status = 'degraded';
     message = `Almacenamiento SQLite WASM / OPFS cercano al límite de cuota del dispositivo (${modernQuota.pctUsed}% usado).`;
-  } else if (ls.pct > 80) {
-    message = `Motor SQLite WASM / OPFS óptimo (${modernQuota.quotaFormatted}). Bóveda rápida LocalStorage (límite navegador 5 MB) en ${ls.formatted}; migrando caché a SQLite automáticamente.`;
-    // Disparar auto-migración y limpieza en segundo plano sin bloquear
-    setTimeout(() => {
-      optimizeAndMigrateLocalStorage().catch(() => {});
-    }, 50);
-  } else if (ls.pct >= 20) {
-    // Auto-compactar preventivamente LocalStorage hacia SQLite/IndexedDB antes de acercarse a los 5 MB del navegador
-    setTimeout(() => {
-      optimizeAndMigrateLocalStorage().catch(() => {});
-    }, 100);
-  } else if (queueSummary.total > 15) {
-    status = 'degraded';
-    message = `Hay ${queueSummary.total} operaciones en cola local esperando sincronización con la nube.`;
+  } else {
+    if (ls.pct > 80) {
+      message = `Motor SQLite WASM / OPFS óptimo (${modernQuota.quotaFormatted}). Bóveda rápida LocalStorage (límite navegador 5 MB) en ${ls.formatted}; migrando caché a SQLite automáticamente.`;
+      setTimeout(() => {
+        optimizeAndMigrateLocalStorage().catch(() => {});
+      }, 50);
+    } else if (ls.pct >= 10) {
+      // Auto-compactar preventivamente LocalStorage hacia SQLite/IndexedDB antes de acercarse a los 5 MB del navegador
+      setTimeout(() => {
+        optimizeAndMigrateLocalStorage().catch(() => {});
+      }, 100);
+    }
+    if (queueSummary.total > 15) {
+      status = 'degraded';
+      message = `Hay ${queueSummary.total} operaciones en cola local esperando sincronización con la nube.`;
+    }
   }
 
   const result: HealthCheckResult = {
@@ -744,19 +758,27 @@ export function repairStorageCache(): { clearedKeys: number; freedBytes: number 
         ) {
           keysToClear.push(key);
         }
-        // 2. Claves de catálogo masivo o bóvedas pesadas (> 15 KB) que deben migrarse a IndexedDB
+        // 2. Claves de catálogo masivo o bóvedas pesadas (> 6 KB) que deben migrarse a IndexedDB
+        // (protegiendo claves de lectura síncrona crítica y colas pendientes)
         else if (
-          val.length > 15_000 ||
-          key === 'cisco_automated_emergency_vault_backup_v1' ||
-          ((key.includes('_vault_') ||
-            key.includes('_mirror_') ||
-            key.includes('_backup_cache_') ||
-            key.includes('emergency_vault') ||
-            key.includes('cisco_cloud_dsv_cache') ||
-            key.includes('cisco_partners_xcl') ||
-            key.includes('cisco_bo_sku_catalog') ||
-            key.includes('cisco_shared_sku_rules')) &&
-            val.length > 15_000)
+          !key.includes('cisco_sku_overrides_v2') &&
+          !key.includes('cisco_partners_xcl_pending_writes_v1') &&
+          !key.includes('cisco_local_platform_config_v1') &&
+          !key.includes('cisco_pipeline_tombstones') &&
+          (val.length > 15_000 ||
+            key === 'cisco_automated_emergency_vault_backup_v1' ||
+            ((key.includes('_vault_') ||
+              key.includes('_mirror_') ||
+              key.includes('_backup_cache_') ||
+              key.includes('emergency_vault') ||
+              key.includes('cisco_cloud_dsv_cache') ||
+              key.includes('cisco_partners_xcl') ||
+              key.includes('cisco_bo_sku_catalog') ||
+              key.includes('cisco_shared_sku_rules') ||
+              key.includes('cisco_fedex_live_tracking') ||
+              key.includes('cisco_web_audit_logs') ||
+              key.includes('cisco_estimates_history')) &&
+              val.length > 6_000))
         ) {
           // Respaldar inmediatamente en IndexedDB antes de remover de LocalStorage
           try {

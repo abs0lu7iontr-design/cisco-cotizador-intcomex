@@ -136,6 +136,11 @@ const HEAVY_VAULT_KEYS_TO_MIGRATE = [
   'cisco_shared_sku_permanent_vault_v1',
   'cisco_sku_overrides_v2',
   'cisco_sku_overrides_vault_v1',
+  'cisco_partner_custom_params_vault_v1',
+  'cisco_estimates_history_v1',
+  'cisco_web_audit_logs',
+  'cisco_fedex_live_tracking',
+  'cisco_cloud_users_cache',
   'cisco_users_local',
 ];
 
@@ -227,16 +232,19 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
         key.includes('cisco_cloud_dsv_cache') ||
         key.includes('cisco_partners_xcl') ||
         key.includes('cisco_bo_sku_catalog') ||
+        key.includes('cisco_fedex_live_tracking') ||
+        key.includes('cisco_web_audit_logs') ||
+        key.includes('cisco_estimates_history') ||
         key.startsWith('idb_fallback_');
 
       // Primero evaluar compactación específica del caché de cabeceras de estimates
-      if (key.includes('cisco_cloud_estimates_cache_v2') && raw.length > 40_000) {
+      if (key.includes('cisco_cloud_estimates_cache_v2') && raw.length > 20_000) {
         try {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 15) {
+          if (Array.isArray(parsed) && parsed.length > 10) {
             const backedUp = await idbSet(STORES.KEYVAL, 'cisco_estimates_full_history_backup', parsed);
             if (backedUp) {
-              const trimmed = parsed.slice(0, 15).map((r: any) => ({
+              const trimmed = parsed.slice(0, 10).map((r: any) => ({
                 id: r.id,
                 estimateId: r.estimateId,
                 dealId: r.dealId,
@@ -253,14 +261,16 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
               freedBytes += Math.max(0, (raw.length - trimmedStr.length) * 2);
               localStorage.setItem(key, trimmedStr);
               migratedKeys++;
-              clearedKeys.push(`${key} (compactado a 15 registros)`);
+              clearedKeys.push(`${key} (compactado a 10 registros)`);
             }
           }
         } catch (_) {}
       } else if (
         !key.includes('cisco_sku_overrides_v2') &&
         !key.includes('cisco_partners_xcl_pending_writes_v1') &&
-        ((isHeavyVault && raw.length > 15_000) || raw.length > 30_000)
+        !key.includes('cisco_local_platform_config_v1') &&
+        !key.includes('cisco_pipeline_tombstones') &&
+        ((isHeavyVault && raw.length > 6_000) || raw.length > 15_000)
       ) {
         let migratedOk = false;
         try {

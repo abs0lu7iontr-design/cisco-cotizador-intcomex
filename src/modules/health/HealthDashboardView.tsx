@@ -443,7 +443,7 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
                   </span>
                 </div>
                 <span className="text-[10px] text-slate-500 block">
-                  Tope fijo de 5 MB del navegador solo para preferencias UI; BOMs, versiones y pendientes operan en SQLite WASM / OPFS (GB)
+                  Tope fijo del navegador (5 MB) solo para preferencias UI; datos, BOMs y cachés &gt; 12 KB se compactan automáticamente al archivo .sqlite (GB)
                 </span>
               </div>
 

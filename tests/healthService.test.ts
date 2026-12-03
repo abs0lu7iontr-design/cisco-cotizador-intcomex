@@ -34,6 +34,7 @@ import {
   checkExchangeRatesHealth,
   checkRuntimeEnvironment,
   calculateOverallHealth,
+  evaluateCdnVersionHealth,
   extractHealthAlertSummary,
   repairStorageCache,
   exportDiagnosticReportMarkdown,
@@ -262,4 +263,29 @@ const offlineAlert = extractHealthAlertSummary(expectedOfflineReport);
 assert.equal(offlineAlert.severity, 'healthy', 'Modo Offline esperado no debe disparar falso banner de error');
 console.log('  ✅ Test 8: Alertas proactivas, detección de 4 colecciones bloqueadas y filtro Offline validados.');
 
-console.log('🎉 ¡TODAS LAS PRUEBAS DE SALUD Y DIAGNÓSTICO (v2.32.2) PASARON AL 100%!');
+// Test 9: CDN con nueva actualización disponible no degrada la salud del sistema & protección de llaves críticas
+const outdatedCdnCheck = evaluateCdnVersionHealth({ version: '99.99.99', git_commit: 'deadbeef' }, 38);
+assert.equal(outdatedCdnCheck.status, 'healthy', 'Una nueva versión en CDN no debe marcar salud como degraded');
+assert.equal(outdatedCdnCheck.details?.isUpToDate, false);
+assert.equal(outdatedCdnCheck.details?.remoteVersion, '99.99.99');
+
+const overallWithUpdate = calculateOverallHealth([
+  outdatedCdnCheck,
+  { id: 'firestore', name: 'Cloud Firestore', category: 'cloud', status: 'healthy', latencyMs: 45, message: 'OK', lastChecked: '' },
+  { id: 'storage', name: 'Storage', category: 'storage', status: 'healthy', latencyMs: 2, message: 'OK', lastChecked: '' },
+]);
+assert.equal(overallWithUpdate.status, 'healthy');
+assert.equal(overallWithUpdate.score, 100);
+
+localStorage.clear();
+localStorage.setItem('cisco_sku_overrides_v2', JSON.stringify({ SKU1: 'x'.repeat(16000) }));
+localStorage.setItem('cisco_local_platform_config_v1', JSON.stringify({ themeId: 'cisco-pride', pad: 'y'.repeat(16000) }));
+localStorage.setItem('cisco_fedex_live_tracking_cache_v1', JSON.stringify({ payload: 'z'.repeat(7000) }));
+const cacheCleanRes = repairStorageCache();
+assert.ok(cacheCleanRes.clearedKeys >= 1, 'Debe limpiar cachés pesados (> 6 KB)');
+assert.ok(localStorage.getItem('cisco_sku_overrides_v2') !== null, 'Debe preservar cisco_sku_overrides_v2');
+assert.ok(localStorage.getItem('cisco_local_platform_config_v1') !== null, 'Debe preservar cisco_local_platform_config_v1');
+assert.equal(localStorage.getItem('cisco_fedex_live_tracking_cache_v1'), null, 'Debe liberar caché pesado de FedEx en LocalStorage');
+console.log('  ✅ Test 9: Salud CDN 100/100 con actualización pendiente y poda selectiva (> 6 KB) validados.');
+
+console.log('🎉 ¡TODAS LAS PRUEBAS DE SALUD Y DIAGNÓSTICO (v2.35.5) PASARON AL 100%!');

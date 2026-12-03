@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.5',
+    date: '2026-12-03',
+    commit: 'fix-cdn-health-on-updates-and-storage-offload',
+    title: 'Salud 100/100 ante Actualizaciones y Compactación Temprana LocalStorage → SQLite',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Cero Falsas Alertas de Salud por Actualización (healthService.ts): Publicar una nueva versión en Cloudflare Pages mantiene Cloudflare CDN en estado healthy (100/100) mientras el banner superior informa la actualización pendiente.',
+      'Compactación Preventiva Más Agresiva (modernStorageEngine.ts): Bóvedas y cachés > 6 KB (FedEx, logs, historial legacy, vaults duplicados) se migran automáticamente al motor SQLite OPFS / IndexedDB (GB) desde el 10% de uso.'
+    ]
+  },
+  {
     version: '2.35.4',
     date: '2026-12-03',
     commit: 'fix-bo-clipboard-concise-e1-ed-subtotals',
     title: 'Limpieza de Explicaciones Innecesarias al Copiar Solicitud BO (E1 / ED)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Portapapeles BO Limpio (boEmailHelper.ts): Al copiar la tabla HTML o texto plano para crear la BO en Outlook, los subtotales muestran directamente Subtotal Bodega E1 y Subtotal Bodega ED sin textos explicativos sobre contratos, facturación ni DSV.'
