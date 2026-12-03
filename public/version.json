@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.3",
-  "git_commit": "d85085d",
+  "version": "2.35.4",
+  "git_commit": "979af68",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-03T03:33:08.129Z",
-  "release_notes": "style(v2.35.2): animate Cisco Pride buttons with seamless rightward cascade",
+  "build_timestamp": "2026-12-03T03:40:34.273Z",
+  "release_notes": "ui(v2.35.3): move Vista Clásica/Aesthetic and Custom en Caliente into SettingsView",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "3b1271a13034a604fd06dd0cdbb9239314613f49495e638a1250b06a6bf36125"
+  "desktop_bundle_sha256": "c3b7ae919bb363b11900e0acfccdaefa3ae2777113439c6039b46545c4c6a115"
 }

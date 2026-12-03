@@ -15,11 +15,22 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.4',
+    date: '2026-12-03',
+    commit: 'fix-bo-clipboard-concise-e1-ed-subtotals',
+    title: 'Limpieza de Explicaciones Innecesarias al Copiar Solicitud BO (E1 / ED)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Portapapeles BO Limpio (boEmailHelper.ts): Al copiar la tabla HTML o texto plano para crear la BO en Outlook, los subtotales muestran directamente Subtotal Bodega E1 y Subtotal Bodega ED sin textos explicativos sobre contratos, facturación ni DSV.'
+    ]
+  },
+  {
     version: '2.35.3',
     date: '2026-12-03',
     commit: 'ui-move-view-switcher-and-live-studio-to-settings',
     title: 'Centralización de Vista Clásica/Aesthetic y Custom en Caliente en Configuración',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Navbar Simplificado (Navbar.tsx / SettingsView.tsx): Los botones Vista Clásica, Vista Aesthetic y Custom en Caliente salen de la barra superior y permanecen agrupados en Configuración del Sistema -> Aspecto Visual, Modo HUD & Temas.'

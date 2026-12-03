@@ -6,6 +6,12 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.4] - 2026-12-03
+
+### Mejorado (Texto Limpio al Copiar Solicitud BO para Correo)
+- **Subtotales E1/ED Concisos sin Explicaciones Innecesarias ([boEmailHelper.ts](src/modules/bo/boEmailHelper.ts), [boLineGrouping.test.ts](tests/boLineGrouping.test.ts)):**
+  - Eliminadas las notas explicativas sobre motivos de bodega, facturación o DSV dentro de la tabla HTML y texto plano copiados al portapapeles en el módulo BO, dejando únicamente `Subtotal Bodega E1 (N ítem/ítems)` y `Subtotal Bodega ED (N ítem/ítems)`.
+
 ## [v2.35.3] - 2026-12-03
 
 ### Mejorado (Reubicación de Controles Visuales en Configuración del Sistema)

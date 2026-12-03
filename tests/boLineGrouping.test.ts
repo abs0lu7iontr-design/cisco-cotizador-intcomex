@@ -307,8 +307,9 @@ assert.strictEqual(licCwRow?.bodega, 'ED', 'LIC-CW-E debe ir SIEMPRE a bodega ED
 const htmlMixedSplit = generateBoHtmlTable(mixedWithLicCw.lines, { groupByLine: false });
 assert.ok(htmlMixedSplit.includes('Subtotal Bodega E1'), 'HTML mixto debe detallar subtotal Bodega E1');
 assert.ok(htmlMixedSplit.includes('Subtotal Bodega ED'), 'HTML mixto debe detallar subtotal Bodega ED');
-assert.ok(htmlMixedSplit.includes('no postea DSV'), 'HTML mixto debe indicar relación con DSV y facturación distinta');
-console.log('✅ LIC-CW-E asignado obligatoriamente a ED y desglose E1/ED validados.');
+assert.ok(!htmlMixedSplit.includes('no postea DSV') && !htmlMixedSplit.includes('Postea DSV'), 'HTML BO no debe incluir explicaciones innecesarias sobre DSV o facturación');
+assert.ok(!htmlMixedSplit.includes('Facturación distinta'), 'HTML BO no debe incluir explicaciones de facturación');
+console.log('✅ LIC-CW-E asignado obligatoriamente a ED y desglose E1/ED limpio sin explicaciones innecesarias.');
 
 console.log('\n🎉 ¡TODAS LAS PRUEBAS DE AGRUPACIÓN, ENCABEZADOS Y OC PARTNER BO PASARON CON ÉXITO AL 100%!');
 

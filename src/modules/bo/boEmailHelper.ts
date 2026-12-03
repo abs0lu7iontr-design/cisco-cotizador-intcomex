@@ -225,7 +225,7 @@ export function generateBoHtmlTable(
     ? `Total General (Todas las Líneas):`
     : `Total General:`;
 
-  // Desglose automático si la BO combina Bodega E1 (física/DSV) y Bodega ED (LIC-CW-* / facturación SaaS distinta)
+  // Desglose de subtotales cuando la solicitud BO combina Bodega E1 y Bodega ED
   const e1Lines = activeLines.filter((l) => l.bodega !== 'ED');
   const edLines = activeLines.filter((l) => l.bodega === 'ED');
   const hasMixedBodegas = e1Lines.length > 0 && edLines.length > 0;
@@ -235,13 +235,13 @@ export function generateBoHtmlTable(
     ? `
       <tr style="font-family: Calibri, sans-serif; font-size: 10pt; background-color: #fffbeb; color: #92400e;">
         <td colspan="5" style="border: 1px solid #000; padding: 5px 8px; text-align: right;">
-          <strong>Subtotal Bodega E1</strong> (${e1Lines.length} ${e1Lines.length === 1 ? 'ítem físico/asociado' : 'ítems físicos/asociados'} • Postea DSV):
+          <strong>Subtotal Bodega E1</strong> (${e1Lines.length} ${e1Lines.length === 1 ? 'ítem' : 'ítems'}):
         </td>
         <td style="border: 1px solid #000; padding: 5px 8px; text-align: right; font-weight: bold;">$${formatCLP(e1Subtotal, 2)} USD</td>
       </tr>
       <tr style="font-family: Calibri, sans-serif; font-size: 10pt; background-color: #ecfeff; color: #155e75;">
         <td colspan="5" style="border: 1px solid #000; padding: 5px 8px; text-align: right;">
-          <strong>Subtotal Bodega ED</strong> (${edLines.length} ${edLines.length === 1 ? 'licencia SaaS/digital' : 'licencias SaaS/digitales'} • Facturación distinta, no postea DSV):
+          <strong>Subtotal Bodega ED</strong> (${edLines.length} ${edLines.length === 1 ? 'ítem' : 'ítems'}):
         </td>
         <td style="border: 1px solid #000; padding: 5px 8px; text-align: right; font-weight: bold;">$${formatCLP(edSubtotal, 2)} USD</td>
       </tr>`
@@ -414,10 +414,10 @@ export function generateBoPlainTextTable(
   const edLines = activeLines.filter((l) => l.bodega === 'ED');
   const splitText =
     e1Lines.length > 0 && edLines.length > 0
-      ? `\nSubtotal Bodega E1 (${e1Lines.length} ítem(s) físico/DSV):\t\t\t\t—\t$${formatCLP(
+      ? `\nSubtotal Bodega E1 (${e1Lines.length} ${e1Lines.length === 1 ? 'ítem' : 'ítems'}):\t\t\t\t—\t$${formatCLP(
           e1Lines.reduce((acc, l) => acc + (Number(l.extendedNetPrice) || 0), 0),
           2
-        )} USD\nSubtotal Bodega ED (${edLines.length} licencia(s) SaaS • Facturación distinta / No DSV):\t\t\t\t—\t$${formatCLP(
+        )} USD\nSubtotal Bodega ED (${edLines.length} ${edLines.length === 1 ? 'ítem' : 'ítems'}):\t\t\t\t—\t$${formatCLP(
           edLines.reduce((acc, l) => acc + (Number(l.extendedNetPrice) || 0), 0),
           2
         )} USD`
