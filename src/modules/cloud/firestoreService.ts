@@ -1235,12 +1235,27 @@ export async function saveEstimateToCloud(
 
   try {
     // Prepare sanitized atomic payloads for root document and version subcollection document(s)
+    const ALLOWED_ESTIMATE_ROOT_FIELDS = new Set([
+      'dealId', 'estimateId', 'partnerName', 'clientFinalName', 'modelName',
+      'originalFileName', 'createdAt', 'updatedAt', 'creator', 'financialSummary',
+      'headerInfo', 'itemsCount', 'items', 'customOverrideMap', 'fastTrackPromoMap',
+      'isRestricted', 'isLocalOnly', 'storageScope', 'privacyLevel', 'allowedUsers',
+      'accessRequests', 'syncedToCloud', 'syncStatus', 'lastOperationId', 'v0Status',
+      'lifecycleState', 'archivedAt', 'archivedBy', 'activeVersion', 'activeVersionTag',
+      'baselineV0Amount', 'currentAmount', 'versionsCount', 'versionsSummary',
+    ]);
     const { id: _omitId, ...rootPayloadRaw } = {
       ...pendingLocalRecord,
       syncedToCloud: true,
       syncStatus: 'SYNCED' as const,
     };
-    const sanitizedRootPayload = sanitizeForFirestore(rootPayloadRaw);
+    const whitelistedRootPayload: Record<string, any> = {};
+    for (const [k, v] of Object.entries(rootPayloadRaw)) {
+      if (ALLOWED_ESTIMATE_ROOT_FIELDS.has(k)) {
+        whitelistedRootPayload[k] = v;
+      }
+    }
+    const sanitizedRootPayload = sanitizeForFirestore(whitelistedRootPayload);
     const sanitizedVersionPayload = sanitizeForFirestore(versionDetailObject);
     const sanitizedV0BatchPayload = v0PayloadForBatch
       ? sanitizeForFirestore(v0PayloadForBatch)

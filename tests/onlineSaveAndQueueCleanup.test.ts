@@ -47,6 +47,7 @@ import {
   clearOfflineQueue,
   removeQueuedOfflineActionsByEntity,
 } from '../src/core/storage/offlineSyncQueue';
+import { resolveOfflineConflict, OfflineConflictItem } from '../src/core/storage/offlineConflictDetector';
 import {
   setManualOfflineMode,
   isAppOffline,
@@ -404,6 +405,56 @@ async function runTests() {
   assert.equal('privacyLevel' in capturedCollaboratorPayload, false, 'Colaborador no debe mutar privacyLevel');
   assert.equal('baselineV0Amount' in capturedCollaboratorPayload, false, 'Colaborador no debe mutar baselineV0Amount');
   assert.equal(capturedCollaboratorPayload.activeVersionTag, 'v4');
+
+  // 10. Root payload whitelist strips stray `note` field while preserving version note; fork_version resets retries and keeps root clean
+  let capturedRootWithStray: Record<string, any> = {};
+  let capturedVersionWithStray: Record<string, any> = {};
+  const strayFieldDriver: EstimatePersistenceDriver = {
+    async readRootDoc() {
+      return { exists: false };
+    },
+    async checkV0Doc() {
+      return { status: 'EXISTS' };
+    },
+    async commitAtomicEstimateAndVersion({ rootPayload, versionPayload }) {
+      capturedRootWithStray = rootPayload;
+      capturedVersionWithStray = versionPayload;
+    },
+  };
+  await saveEstimateToCloud(
+    {
+      ...makeSampleEstimate({ estimateId: 'EST-STRAY-NOTE' }),
+      note: 'nota suelta prohibida en raiz',
+    } as any,
+    { driver: strayFieldDriver, note: 'nota valida de version' }
+  );
+  assert.equal('note' in capturedRootWithStray, false, 'note NO debe incluirse en documento raiz estimates/{id}');
+  assert.equal(capturedVersionWithStray.note, 'nota valida de version', 'note sí se preserva en subcolección versions/{tag}');
+
+  await clearOfflineQueue();
+  const forkQueueId = await enqueueOfflineAction(
+    'save_estimate',
+    { record: makeSampleEstimate({ estimateId: 'EST-FORK-1', activeVersion: 1, activeVersionTag: 'v1' }) },
+    { entityKey: 'estimate:est_EST-FORK-1', summary: 'Estimate EST-FORK-1 (v1)' }
+  );
+  const forkConflict: OfflineConflictItem = {
+    queueItemId: forkQueueId,
+    action: 'save_estimate',
+    entityKey: 'EST-FORK-1',
+    entityTitle: 'Cotización CCW #EST-FORK-1',
+    conflictReason: 'Test fork',
+    local: { id: 'EST-FORK-1', title: 'C', author: 'mskill', timestamp: '' },
+    remote: { id: 'EST-FORK-1', title: 'C', author: 'mskill', timestamp: '', amountUsd: 11200 },
+    rawLocalPayload: makeSampleEstimate({ estimateId: 'EST-FORK-1' }),
+    rawRemoteSnapshot: { activeVersion: 1 },
+  };
+  const forkRes = await resolveOfflineConflict(forkConflict, 'fork_version');
+  assert.equal(forkRes.success, true);
+  const forkedItems = await getPendingOfflineActions();
+  assert.equal(forkedItems.length, 1);
+  assert.equal(forkedItems[0].retryCount, 0);
+  assert.equal('note' in (forkedItems[0].payload?.record || {}), false, 'fork_version no debe guardar note en record raíz');
+  assert.ok(forkedItems[0].payload?.options?.note, 'fork_version debe colocar note en options.note');
 
   await clearOfflineQueue();
   setManualOfflineMode(false);

@@ -5,8 +5,10 @@
 // ============================================================================
 
 import { OfflineQueueItem, OfflineActionType } from './offlineSyncQueue';
+import { notifyOfflineQueueChanged } from './offlineModeManager';
 import { idbGet, idbSet, idbDelete, STORES } from './indexedDbStorage';
 import { getEstimateVersionInfo, getCloudEstimates } from '../../modules/cloud/firestoreService';
+import { CloudEstimateRecord } from '../../modules/cloud/types';
 
 export interface ConflictRecordSummary {
   id: string;
@@ -37,7 +39,11 @@ export type ConflictResolutionMode = 'keep_cloud' | 'overwrite_local' | 'fork_ve
  * Inspecciona un ítem de la cola offline y verifica si existe una colisión concurrente
  * con los datos existentes en la nube o en la caché sincronizada.
  */
-export async function checkItemConflict(item: OfflineQueueItem): Promise<OfflineConflictItem | null> {
+export async function checkItemConflict(
+  item: OfflineQueueItem,
+  prefetchedCloudEstimates?: CloudEstimateRecord[],
+  prefetchedBoTrackings?: any[]
+): Promise<OfflineConflictItem | null> {
   if (item.payload?._forceOverwrite) {
     return null; // El usuario ya autorizó explícitamente forzar la sobrescritura
   }
@@ -51,24 +57,29 @@ export async function checkItemConflict(item: OfflineQueueItem): Promise<Offline
     if (!estId || localRec?.isLocalOnly) return null;
 
     try {
-      const vInfo = await getEstimateVersionInfo(estId, localRec.dealId, localRec.originalFileName);
-      if (vInfo && vInfo.exists) {
+      let cloudList = prefetchedCloudEstimates;
+      if (!cloudList) {
         const cloudRes = await getCloudEstimates();
-        const cloudList = cloudRes.success && Array.isArray(cloudRes.data) ? cloudRes.data : [];
-        const remoteRec = cloudList.find(
-          (c) =>
-            c.id === vInfo.docId ||
-            (c.estimateId && c.estimateId !== 'NA' && c.estimateId === estId)
-        );
+        cloudList = cloudRes.success && Array.isArray(cloudRes.data) ? cloudRes.data : [];
+      }
 
-        if (remoteRec) {
-          const remoteCreatedTs = remoteRec.createdAt ? new Date(remoteRec.createdAt).getTime() : 0;
-          const remoteUpdatedTs = (remoteRec as any).updatedAt
-            ? new Date((remoteRec as any).updatedAt).getTime()
-            : remoteCreatedTs;
+      let remoteRec = cloudList.find(
+        (c) => c.estimateId && c.estimateId !== 'NA' && c.estimateId === estId
+      );
+      if (!remoteRec) {
+        const vInfo = await getEstimateVersionInfo(estId, localRec.dealId, localRec.originalFileName);
+        if (vInfo && vInfo.exists) {
+          remoteRec = cloudList.find((c) => c.id === vInfo.docId);
+        }
+      }
 
-        // Se considera conflicto si la versión en la nube fue modificada después de que se encoló la versión offline,
-        // o si los montos o versiones activas difieren significativamente.
+      if (remoteRec) {
+        const remoteCreatedTs = remoteRec.createdAt ? new Date(remoteRec.createdAt).getTime() : 0;
+        const remoteUpdatedTs = (remoteRec as any).updatedAt
+          ? new Date((remoteRec as any).updatedAt).getTime()
+          : remoteCreatedTs;
+
+        // Se considera conflicto real cuando difiere versión/monto/ítems o otro usuario actualizó después
         const remoteIsNewer = remoteUpdatedTs > itemCreatedTs + 2000;
         const versionsDiffer =
           remoteRec.activeVersion !== undefined &&
@@ -77,17 +88,29 @@ export async function checkItemConflict(item: OfflineQueueItem): Promise<Offline
 
         const amountDiffers =
           Math.abs((remoteRec.currentAmount || 0) - (localRec.currentAmount || 0)) > 0.05;
+        const localItemsCount = localRec.itemsCount || (localRec.items || []).length;
+        const remoteItemsCount = remoteRec.itemsCount || (remoteRec.items || []).length;
+        const itemsCountDiffers = localItemsCount !== remoteItemsCount;
 
-          const localCreatedRaw = (localRec as any).createdAt;
-          const localCreatedTs =
-            typeof localCreatedRaw === 'number'
-              ? localCreatedRaw
-              : localCreatedRaw
-              ? new Date(localCreatedRaw).getTime()
-              : 0;
-          const safeLocalCreatedTs = Number.isFinite(localCreatedTs) ? localCreatedTs : 0;
+        const localAuthor = String(localRec.creator?.username || '').trim().toLowerCase();
+        const remoteAuthor = String(remoteRec.creator?.username || '').trim().toLowerCase();
+        const differentAuthor = Boolean(localAuthor && remoteAuthor && localAuthor !== remoteAuthor);
 
-          if (remoteIsNewer || versionsDiffer || (amountDiffers && remoteCreatedTs > safeLocalCreatedTs)) {
+        const localCreatedRaw = (localRec as any).createdAt;
+        const localCreatedTs =
+          typeof localCreatedRaw === 'number'
+            ? localCreatedRaw
+            : localCreatedRaw
+            ? new Date(localCreatedRaw).getTime()
+            : 0;
+        const safeLocalCreatedTs = Number.isFinite(localCreatedTs) ? localCreatedTs : 0;
+
+        const hasMaterialDiff = versionsDiffer || amountDiffers || itemsCountDiffers || differentAuthor;
+        if (
+          versionsDiffer ||
+          (remoteIsNewer && hasMaterialDiff) ||
+          (amountDiffers && remoteCreatedTs > safeLocalCreatedTs)
+        ) {
           return {
             queueItemId: item.id,
             action: item.action,
@@ -102,7 +125,7 @@ export async function checkItemConflict(item: OfflineQueueItem): Promise<Offline
               author: localRec.creator?.fullName || localRec.creator?.username || 'Tú (Offline)',
               timestamp: new Date(itemCreatedTs).toLocaleString('es-CL'),
               amountUsd: localRec.currentAmount || 0,
-              itemsCount: localRec.itemsCount || (localRec.items || []).length,
+              itemsCount: localItemsCount,
               versionTag: localRec.activeVersionTag || `v${localRec.activeVersion ?? 1}`,
             },
             remote: {
@@ -111,7 +134,7 @@ export async function checkItemConflict(item: OfflineQueueItem): Promise<Offline
               author: remoteRec.creator?.fullName || remoteRec.creator?.username || 'Usuario en Nube',
               timestamp: new Date(remoteUpdatedTs || remoteCreatedTs).toLocaleString('es-CL'),
               amountUsd: remoteRec.currentAmount || 0,
-              itemsCount: remoteRec.itemsCount || (remoteRec.items || []).length,
+              itemsCount: remoteItemsCount,
               versionTag: remoteRec.activeVersionTag || `v${remoteRec.activeVersion ?? 1}`,
             },
             rawLocalPayload: localRec,
@@ -119,8 +142,7 @@ export async function checkItemConflict(item: OfflineQueueItem): Promise<Offline
           };
         }
       }
-    }
-  } catch (e) {
+    } catch (e) {
       // Si falla la consulta a la nube (sin red), no se puede determinar conflicto
       console.warn('[ConflictDetector] No se pudo verificar versión remota para', estId, e);
     }
@@ -133,8 +155,11 @@ export async function checkItemConflict(item: OfflineQueueItem): Promise<Offline
     if (!orderId) return null;
 
     try {
-      const { getBoTrackings } = await import('../../modules/bo/boTrackingService');
-      const allTrackings = await getBoTrackings();
+      let allTrackings = prefetchedBoTrackings;
+      if (!allTrackings) {
+        const { getBoTrackings } = await import('../../modules/bo/boTrackingService');
+        allTrackings = await getBoTrackings();
+      }
       const existing = allTrackings.find((o) => o.id === orderId);
       if (existing) {
         const existingTs = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
@@ -171,15 +196,33 @@ export async function checkItemConflict(item: OfflineQueueItem): Promise<Offline
 }
 
 /**
- * Escanea la totalidad de la cola offline y devuelve los conflictos encontrados.
+ * Escanea la totalidad de la cola offline y devuelve los conflictos encontrados,
+ * pre-cargando snapshots en lote para evitar latencia O(N) en la UI.
  */
 export async function detectAllOfflineConflicts(
   queueItems: OfflineQueueItem[]
 ): Promise<OfflineConflictItem[]> {
   const conflicts: OfflineConflictItem[] = [];
+  let prefetchedEstimates: CloudEstimateRecord[] | undefined;
+  let prefetchedTrackings: any[] | undefined;
+
+  if (queueItems.some((i) => i.action === 'save_estimate' && !i.payload?._forceOverwrite)) {
+    try {
+      const cloudRes = await getCloudEstimates();
+      prefetchedEstimates = cloudRes.success && Array.isArray(cloudRes.data) ? cloudRes.data : [];
+    } catch {}
+  }
+
+  if (queueItems.some((i) => i.action === 'save_bo_tracking' && !i.payload?._forceOverwrite)) {
+    try {
+      const { getBoTrackings } = await import('../../modules/bo/boTrackingService');
+      prefetchedTrackings = await getBoTrackings();
+    } catch {}
+  }
+
   for (const item of queueItems) {
     try {
-      const conflict = await checkItemConflict(item);
+      const conflict = await checkItemConflict(item, prefetchedEstimates, prefetchedTrackings);
       if (conflict) {
         conflicts.push(conflict);
       }
@@ -209,6 +252,7 @@ export async function resolveOfflineConflict(
     if (resolution === 'keep_cloud') {
       // 1. Conservar versión de la nube: descartar ítem local de la cola
       await idbDelete(STORES.OFFLINE_QUEUE, conflict.queueItemId);
+      notifyOfflineQueueChanged();
       return {
         success: true,
         message: `Se conservó la versión de la nube. El cambio offline de "${conflict.entityTitle}" fue descartado con seguridad.`,
@@ -216,16 +260,33 @@ export async function resolveOfflineConflict(
     }
 
     if (resolution === 'overwrite_local') {
-      // 2. Sobrescribir con versión local: marcar con flag forzado
+      // 2. Sobrescribir con versión local: marcar con flag forzado y reiniciar reintentos
+      const cleanRecord = existingItem.payload?.record
+        ? (() => {
+            const { note: _dropNote, ...rest } = existingItem.payload.record;
+            return rest;
+          })()
+        : undefined;
       const updatedItem: OfflineQueueItem = {
         ...existingItem,
+        retryCount: 0,
+        lastError: undefined,
+        updatedAt: Date.now(),
         payload: {
           ...existingItem.payload,
+          ...(cleanRecord ? { record: cleanRecord } : {}),
+          options: {
+            ...(existingItem.payload?.options || {}),
+            autoIncrementIfExisting: false,
+          },
           _forceOverwrite: true,
         },
-        summary: `[Sobrescritura Forzada] ${existingItem.summary || conflict.entityTitle}`,
+        summary: existingItem.summary?.startsWith('[Sobrescritura Forzada]')
+          ? existingItem.summary
+          : `[Sobrescritura Forzada] ${existingItem.summary || conflict.entityTitle}`,
       };
       await idbSet(STORES.OFFLINE_QUEUE, conflict.queueItemId, updatedItem);
+      notifyOfflineQueueChanged();
       return {
         success: true,
         message: `Se configuró la versión local para sobrescribir con prioridad en la nube.`,
@@ -236,28 +297,42 @@ export async function resolveOfflineConflict(
       // 3. Crear nueva versión derivada (Cero Pérdida)
       if (conflict.action === 'save_estimate') {
         const localRec = existingItem.payload?.record || existingItem.payload;
-        const nextVersionNum = (conflict.remote.amountUsd !== undefined ? (conflict.rawRemoteSnapshot?.activeVersion ?? 1) : 1) + 1;
+        const { note: _omitRootNote, id: _omitRootId, ...safeLocalRec } = localRec || {};
+        const nextVersionNum =
+          Math.max(
+            Number(conflict.rawRemoteSnapshot?.activeVersion ?? 1),
+            Number(localRec?.activeVersion ?? 1)
+          ) + 1;
+        const forkTag = `v${nextVersionNum}_OFFLINE_SYNC`;
+        const forkNote = `Versión bifurcada automáticamente tras sincronización offline (${new Date().toLocaleDateString('es-CL')})`;
         const forkedRecord = {
-          ...localRec,
+          ...safeLocalRec,
           activeVersion: nextVersionNum,
-          activeVersionTag: `v${nextVersionNum}_OFFLINE_SYNC`,
-          id: `${localRec.id || localRec.estimateId}_v${nextVersionNum}`,
-          note: `Versión bifurcada automáticamente tras sincronización offline (${new Date().toLocaleDateString('es-CL')})`,
+          activeVersionTag: forkTag,
         };
 
         const updatedItem: OfflineQueueItem = {
           ...existingItem,
+          retryCount: 0,
+          lastError: undefined,
+          updatedAt: Date.now(),
           payload: {
             ...existingItem.payload,
             record: forkedRecord,
+            options: {
+              ...(existingItem.payload?.options || {}),
+              autoIncrementIfExisting: false,
+              note: forkNote,
+            },
             _forceOverwrite: true,
           },
-          summary: `[Nueva Versión v${nextVersionNum}] ${existingItem.summary || conflict.entityTitle}`,
+          summary: `[Nueva Versión ${forkTag}] ${existingItem.summary || conflict.entityTitle}`,
         };
         await idbSet(STORES.OFFLINE_QUEUE, conflict.queueItemId, updatedItem);
+        notifyOfflineQueueChanged();
         return {
           success: true,
-          message: `Se generó una nueva versión (v${nextVersionNum}) para preservar tanto los cambios de la nube como los locales.`,
+          message: `Se generó una nueva versión (${forkTag}) para preservar tanto los cambios de la nube como los locales.`,
         };
       }
 
@@ -273,6 +348,9 @@ export async function resolveOfflineConflict(
 
       const updatedItem: OfflineQueueItem = {
         ...existingItem,
+        retryCount: 0,
+        lastError: undefined,
+        updatedAt: Date.now(),
         payload: {
           ...existingItem.payload,
           record: forkedPayload,
@@ -282,6 +360,7 @@ export async function resolveOfflineConflict(
         summary: `[Copia Bifurcada] ${existingItem.summary || conflict.entityTitle}`,
       };
       await idbSet(STORES.OFFLINE_QUEUE, conflict.queueItemId, updatedItem);
+      notifyOfflineQueueChanged();
       return {
         success: true,
         message: `Se creó una copia separada para conservar ambos registros en paralelo sin colisión.`,

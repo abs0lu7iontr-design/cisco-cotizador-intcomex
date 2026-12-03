@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.10",
-  "git_commit": "93cf2b9",
+  "version": "2.35.11",
+  "git_commit": "28f87ed",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-03T11:11:23.011Z",
-  "release_notes": "style(v2.35.9): keep Pride cascade animation strictly on Upload Estimate buttons",
+  "build_timestamp": "2026-12-03T13:32:34.184Z",
+  "release_notes": "fix(v2.35.10): verify Firebase Auth custom claims on refresh and isolate v0_RAW batch races",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "5d17cdf8adc96a8262e75eb439144568242535357fd4aa0f5c945da5096a0708"
+  "desktop_bundle_sha256": "2a24be5200a4907cc82d22fe0ecd9cbc2d36a47f98b9e0866ce7a235977360f0"
 }

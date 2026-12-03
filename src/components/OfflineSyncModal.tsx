@@ -95,11 +95,34 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
 
     setIsUploading(true);
     setErrors([]);
-    setProgress({ processed: 0, total: totalPending });
 
     try {
-      // 1. Detección preventiva de conflictos concurrentes (multi-usuario)
-      const conflicts = await detectAllOfflineConflicts(items);
+      // Leer siempre la cola actualizada desde IndexedDB (evita usar estado React obsoleto tras resolver conflictos)
+      const freshSummary = await getOfflineQueueSummary();
+      const freshItems = freshSummary.items;
+      setItems(freshItems);
+      setByModule(freshSummary.byModule);
+
+      if (freshItems.length === 0) {
+        setManualOfflineMode(false);
+        onSyncFinished?.({
+          wentOnline: true,
+          uploadedCount: 0,
+          failedCount: 0,
+          remainingCount: 0,
+        });
+        onClose();
+        return;
+      }
+
+      setProgress({
+        processed: 0,
+        total: freshItems.length,
+        label: 'Verificando conflictos y estado remoto en la nube...',
+      });
+
+      // 1. Detección preventiva de conflictos concurrentes (con pre-carga única)
+      const conflicts = await detectAllOfflineConflicts(freshItems);
       if (conflicts.length > 0) {
         setDetectedConflicts(conflicts);
         setIsConflictModalOpen(true);
@@ -110,6 +133,7 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
       const result = await flushOfflineQueue({
         forceEvenIfManualOffline: true,
         hasUserConsent: true,
+        resetRetries: true,
         onProgress: (processed, total, currentItem) => {
           setProgress({
             processed,
@@ -119,7 +143,7 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
         },
       });
 
-      if (result.failedCount === 0) {
+      if (result.failedCount === 0 && result.remainingCount === 0) {
         setManualOfflineMode(false);
         onSyncFinished?.({
           wentOnline: true,
@@ -129,7 +153,11 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
         });
         onClose();
       } else {
-        setErrors(result.errors);
+        setErrors(
+          result.errors.length > 0
+            ? result.errors
+            : [`Quedaron ${result.remainingCount} cambios pendientes sin confirmar subida.`]
+        );
         await loadSummary();
         onSyncFinished?.({
           wentOnline: false,
@@ -253,18 +281,25 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
                   {items.map((it) => (
                     <div
                       key={it.id}
-                      className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800/80 text-[11px]"
+                      className="px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800/80 text-[11px] space-y-1"
                     >
-                      <div className="truncate pr-3">
-                        <span className="font-bold text-indigo-300 mr-2">
-                          [{it.moduleLabel || it.action}]
+                      <div className="flex items-center justify-between">
+                        <div className="truncate pr-3">
+                          <span className="font-bold text-indigo-300 mr-2">
+                            [{it.moduleLabel || it.action}]
+                          </span>
+                          <span className="text-slate-200">{it.summary || it.action}</span>
+                        </div>
+                        <span className="text-[10px] text-slate-500 shrink-0 flex items-center space-x-1">
+                          <Clock className="w-3 h-3" />
+                          <span>{new Date(it.createdAt).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}</span>
                         </span>
-                        <span className="text-slate-200">{it.summary || it.action}</span>
                       </div>
-                      <span className="text-[10px] text-slate-500 shrink-0 flex items-center space-x-1">
-                        <Clock className="w-3 h-3" />
-                        <span>{new Date(it.createdAt).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}</span>
-                      </span>
+                      {it.lastError && (
+                        <div className="text-[10px] text-rose-300/95 bg-rose-950/50 border border-rose-800/40 rounded-lg px-2 py-1 break-words">
+                          Último aviso: {it.lastError}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -452,9 +487,7 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
             setIsConflictModalOpen(false);
             setDetectedConflicts([]);
             await loadSummary();
-            setTimeout(() => {
-              handleUploadAndGoOnline();
-            }, 300);
+            await handleUploadAndGoOnline();
           }}
         />
       )}

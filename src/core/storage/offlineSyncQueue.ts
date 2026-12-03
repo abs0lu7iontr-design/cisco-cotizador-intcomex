@@ -272,13 +272,19 @@ export async function removeQueuedOfflineActionsByEntity(entityKeys: string[]): 
 async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean; error?: string }> {
   switch (item.action) {
     case 'save_estimate': {
-      const record = item.payload?.record || item.payload;
-      if (record?.isLocalOnly || record?.storageScope === 'local_only') {
+      const rawRecord = item.payload?.record || item.payload;
+      if (rawRecord?.isLocalOnly || rawRecord?.storageScope === 'local_only') {
         return { ok: true };
       }
+      const { note: strayRecordNote, ...cleanRecord } = rawRecord || {};
       const { saveEstimateToCloud } = await import('../../modules/cloud/firestoreService');
-      const options = item.payload?.options;
-      const res = await saveEstimateToCloud(record, options);
+      const baseOptions = item.payload?.options || {};
+      const resolvedOptions = {
+        ...baseOptions,
+        ...(strayRecordNote && !baseOptions.note ? { note: String(strayRecordNote) } : {}),
+        ...(item.payload?._forceOverwrite ? { autoIncrementIfExisting: false } : {}),
+      };
+      const res = await saveEstimateToCloud(cleanRecord, resolvedOptions);
       if (!res.success || res.syncStatus === 'PENDING_SYNC' || res.syncStatus === 'UNCERTAIN_COMMIT') {
         return { ok: false, error: res.error || 'Firestore aún no disponible para Estimate' };
       }
@@ -449,6 +455,7 @@ let activeFlushPromise: Promise<{
 export async function flushOfflineQueue(options?: {
   forceEvenIfManualOffline?: boolean;
   hasUserConsent?: boolean;
+  resetRetries?: boolean;
   onProgress?: (processed: number, total: number, currentItem?: OfflineQueueItem) => void;
 }): Promise<{
   successCount: number;
@@ -515,7 +522,10 @@ export async function flushOfflineQueue(options?: {
         }
         const item = items[idx];
         options?.onProgress?.(idx, items.length, item);
-        if ((item.retryCount || 0) >= MAX_OFFLINE_RETRIES) {
+        if (options?.resetRetries) {
+          item.retryCount = 0;
+        }
+        if (!options?.resetRetries && (item.retryCount || 0) >= MAX_OFFLINE_RETRIES) {
           failedCount++;
           errors.push(
             `${item.summary || item.action}: Máximo de reintentos (${MAX_OFFLINE_RETRIES}) alcanzado (${item.lastError || 'error persistente'}).`

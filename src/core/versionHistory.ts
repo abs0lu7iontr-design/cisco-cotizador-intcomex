@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.11',
+    date: '2026-12-03',
+    commit: 'fix-offline-queue-flush-conflicts-and-fork-whitelist',
+    title: 'Solución Integral de Pendientes Offline, Falsos Conflictos y Bifurcación',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Desbloqueo Real de Cola Offline (OfflineSyncModal.tsx, offlineSyncQueue.ts): Lectura fresca desde IndexedDB tras resolver conflictos, reinicio automático de reintentos al subir con autorización y reporte de error por ítem.',
+      'Corrección de Bifurcar Versión y Conflictos Idénticos (offlineConflictDetector.ts, firestoreService.ts): Evita falsos conflictos en copias idénticas, mueve note a options.note y aplica whitelist ALLOWED_ESTIMATE_ROOT_FIELDS sin comprometer la protección contra borrados de la BD.'
+    ]
+  },
+  {
     version: '2.35.10',
     date: '2026-12-03',
     commit: 'fix-firebase-token-claim-verification-and-v0-batch-fallback',
     title: 'Blindaje de Claims en Firebase Auth y Recuperación de Batch v0_RAW',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Renovación Real de Claims Firebase (firebaseConfig.ts): forceRefresh valida claims reales (role/admin) vía getIdTokenResult() y re-emite Custom Token desde Edge antes de escribir.',

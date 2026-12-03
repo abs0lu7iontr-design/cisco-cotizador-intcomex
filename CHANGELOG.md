@@ -6,6 +6,18 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.11] - 2026-12-03
+
+### Solucionado (Cola de Pendientes Offline Atascos, Falsos Conflictos y `Bifurcar Versión`)
+- **Cola de Pendientes y Resolución de Conflictos ([OfflineSyncModal.tsx](src/components/OfflineSyncModal.tsx), [offlineConflictDetector.ts](src/core/storage/offlineConflictDetector.ts), [offlineSyncQueue.ts](src/core/storage/offlineSyncQueue.ts)):**
+  - Eliminado el closure obsoleto en `OfflineSyncModal` tras resolver conflictos: `handleUploadAndGoOnline()` ahora lee siempre los ítems frescos directamente desde IndexedDB (`getOfflineQueueSummary()`) en vez de usar el estado React anterior.
+  - Pre-carga única del snapshot remoto en `detectAllOfflineConflicts()` (eliminando demoras secuenciales que dejaban la barra en `0 / N`) e indicación de etapa previa al envío.
+  - Evitados falsos conflictos cuando el registro local y remoto tienen versión, monto (`<= $0.05 USD`), cantidad de ítems y autor idénticos.
+  - Corregido **`Bifurcar Versión`**: `note` pasa a `options.note` (subcolección `versions/{tag}`) en lugar de escribirse en el documento raíz `estimates/{docId}` (donde `allowedEstimateFields()` lo rechazaba), y tanto `fork_version` como `overwrite_local` reinician `retryCount: 0`.
+  - Al autorizar manualmente **"Subir Cambios y Volver Online"**, `flushOfflineQueue({ resetRetries: true })` desbloquea automáticamente ítems que habían alcanzado 5 reintentos previos y muestra el último aviso de error en cada fila.
+- **Whitelist Estricto en Documento Raíz de Estimates ([firestoreService.ts](src/modules/cloud/firestoreService.ts), [onlineSaveAndQueueCleanup.test.ts](tests/onlineSaveAndQueueCleanup.test.ts)):**
+  - `saveEstimateToCloud()` filtra `rootPayloadRaw` contra `ALLOWED_ESTIMATE_ROOT_FIELDS` antes de enviar a Firestore, protegiendo la BD contra borrados accidentales (`v0_RAW` inmutable) sin bloquear actualizaciones ni bifurcaciones legítimas.
+
 ## [v2.35.10] - 2026-12-03
 
 ### Mejorado y Blindado (Verificación de Claims en Token Firebase & Aislamiento `v0_RAW` en Batch)
