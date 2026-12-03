@@ -74,6 +74,7 @@ interface DownloadModalProps {
   headerInfo?: EstimateHeaderInfo;
   isRecalculated?: boolean;
   isOnlyLicensing?: boolean;
+  onCloudSyncNotify?: (message: string, type: 'success' | 'error') => void;
 }
 
 export function DownloadModal({
@@ -91,6 +92,7 @@ export function DownloadModal({
   headerInfo,
   isRecalculated,
   isOnlyLicensing,
+  onCloudSyncNotify,
 }: DownloadModalProps) {
   const {
     saveCurrentEstimateToCloud,
@@ -169,6 +171,10 @@ export function DownloadModal({
     'cloud_public' | 'cloud_restricted' | 'local_only' | 'none'
   >('cloud_public');
   const [cloudSaveNote, setCloudSaveNote] = useState<string | null>(null);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<
+    'idle' | 'syncing' | 'synced' | 'queued' | 'error'
+  >('idle');
+  const [lastExportedFile, setLastExportedFile] = useState<string>('');
   const [emailNotice, setEmailNotice] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<{
@@ -227,6 +233,8 @@ export function DownloadModal({
       setShowPreview(false);
       setHistorySaveMode('cloud_public');
       setCloudSaveNote(null);
+      setCloudSyncStatus('idle');
+      setLastExportedFile('');
       setGuardrailConfirmed(false);
       const initialPartner = defaultPartner || headerInfo?.companyName || 'Intcomex';
       const initialClient = defaultClient || headerInfo?.customerName || 'Cliente Final';
@@ -324,9 +332,11 @@ export function DownloadModal({
     URL.revokeObjectURL(url);
   };
 
-  // Automatic Persistence right after download (asynchronous, non-blocking)
+  // Synchronous-feel Persistence right after download (awaited before completing modal action)
   const persistToCloudAfterDownload = async (cleanFile: string) => {
+    setLastExportedFile(cleanFile);
     if (historySaveMode === 'none') {
+      setCloudSyncStatus('idle');
       setCloudSaveNote('🚫 Archivo descargado sin guardar en historial (modo privado).');
       return;
     }
@@ -335,10 +345,11 @@ export function DownloadModal({
     const isLocalOnly = historySaveMode === 'local_only';
 
     try {
+      setCloudSyncStatus('syncing');
       setCloudSaveNote(
         isLocalOnly
           ? '💻 Guardando en almacenamiento local de este PC...'
-          : '☁️ Sincronizando respaldo con Historial Cloud...'
+          : '☁️ Subiendo respaldo a Historial Cloud (Firestore)...'
       );
       const cloudRes = await saveCurrentEstimateToCloud({
         partnerName: partnerName.trim() || defaultPartner || 'Intcomex',
@@ -355,25 +366,35 @@ export function DownloadModal({
         const vBadge = cloudRes.versionTag || `v${estimateVersionNumber}`;
         const isQueuedOffline =
           cloudRes.syncStatus === 'PENDING_SYNC' || cloudRes.syncStatus === 'UNCERTAIN_COMMIT';
-        setCloudSaveNote(
-          isLocalOnly
+        if (isQueuedOffline) {
+          const msg = `💾 Respaldo encolado en "pendientes" (${vBadge}) para subir automáticamente cuando esté Online.`;
+          setCloudSyncStatus('queued');
+          setCloudSaveNote(msg);
+          onCloudSyncNotify?.(msg, 'error');
+        } else {
+          const msg = isLocalOnly
             ? `💻 Guardado privado solo en este PC (${vBadge}).`
-            : isQueuedOffline
-            ? `💾 Respaldo encolado en "pendientes" (${vBadge}) hasta recuperar conexión Online.`
             : isRestricted
             ? `🔒 Guardado en Historial Cloud (${vBadge}) con acceso restringido.`
-            : `☁️ Guardado automáticamente en Historial Cloud (${vBadge} - visible para el equipo).`
-        );
+            : `☁️ Guardado automáticamente en Historial Cloud (${vBadge} - visible para el equipo).`;
+          setCloudSyncStatus('synced');
+          setCloudSaveNote(msg);
+          onCloudSyncNotify?.(msg, 'success');
+        }
       } else {
-        setCloudSaveNote(
-          cloudRes.error
-            ? `⚠️ Guardado en este PC (Nube: ${cloudRes.error}).`
-            : '💾 Guardado localmente en historial.'
-        );
+        const errText = cloudRes.error
+          ? `⚠️ Guardado en este PC, pero NO subió a la Nube: ${cloudRes.error}`
+          : '⚠️ Guardado localmente; pendiente de sincronizar con la nube.';
+        setCloudSyncStatus('error');
+        setCloudSaveNote(errText);
+        onCloudSyncNotify?.(errText, 'error');
       }
-    } catch (e) {
+    } catch (e: any) {
       console.warn('Auto cloud save warning:', e);
-      setCloudSaveNote('💾 Guardado localmente en historial.');
+      const errText = `⚠️ Error sincronizando con la Nube (${e?.message || 'revisar pendientes'}). Respaldo local conservado.`;
+      setCloudSyncStatus('error');
+      setCloudSaveNote(errText);
+      onCloudSyncNotify?.(errText, 'error');
     }
   };
 
@@ -408,8 +429,8 @@ export function DownloadModal({
             folder: res.folder,
             message: `Guardado en: gravity_storage › ${cleanPartner} › ${cleanClient} › ${res.month || ''} › ${res.filename || cleanFile}`,
           });
+          await persistToCloudAfterDownload(cleanFile);
           setIsSaving(false);
-          persistToCloudAfterDownload(cleanFile);
         } else {
           setErrorMessage(res?.error || 'Error guardando el archivo.');
           setIsSaving(false);
@@ -419,8 +440,8 @@ export function DownloadModal({
         setSaveSuccess({
           message: `Archivo '${cleanFile}' descargado exitosamente en tu carpeta de Descargas.`,
         });
+        await persistToCloudAfterDownload(cleanFile);
         setIsSaving(false);
-        persistToCloudAfterDownload(cleanFile);
       }
     } catch (err: any) {
       console.error('Error exportando estimate:', err);
@@ -440,8 +461,8 @@ export function DownloadModal({
         const res = await saveDesktopExcelFile(cleanFile, targetBuffer);
         if (res?.success) {
           setSaveSuccess({ filepath: res.filePath, message: `Guardado en: ${res.filePath}` });
+          await persistToCloudAfterDownload(cleanFile);
           setIsSaving(false);
-          persistToCloudAfterDownload(cleanFile);
         } else if (!res?.cancelled) {
           setErrorMessage(res?.error || 'Error al guardar.');
           setIsSaving(false);
@@ -451,8 +472,8 @@ export function DownloadModal({
       } else {
         await browserDownload(cleanFile, targetBuffer);
         setSaveSuccess({ message: `Archivo '${cleanFile}' descargado exitosamente.` });
+        await persistToCloudAfterDownload(cleanFile);
         setIsSaving(false);
-        persistToCloudAfterDownload(cleanFile);
       }
     } catch (err: any) {
       setErrorMessage('Error: ' + err?.message);
@@ -581,7 +602,8 @@ export function DownloadModal({
           </div>
           <button
             onClick={onClose}
-            className="text-slate-500 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+            disabled={isSaving || cloudSyncStatus === 'syncing'}
+            className="text-slate-500 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed p-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -606,10 +628,34 @@ export function DownloadModal({
 
           {/* Success State */}
           {saveSuccess ? (
-            <div className="p-4 bg-emerald-950/40 border border-emerald-500/40 rounded-2xl space-y-3">
-              <div className="flex items-center space-x-2 text-emerald-400 font-bold text-sm">
+            <div
+              className={`p-4 rounded-2xl space-y-3 border ${
+                cloudSyncStatus === 'error'
+                  ? 'bg-amber-950/35 border-amber-500/50'
+                  : 'bg-emerald-950/40 border-emerald-500/40'
+              }`}
+            >
+              <div
+                className={`flex items-center space-x-2 font-bold text-sm ${
+                  cloudSyncStatus === 'syncing'
+                    ? 'text-cyan-300'
+                    : cloudSyncStatus === 'error' || cloudSyncStatus === 'queued'
+                    ? 'text-amber-300'
+                    : 'text-emerald-400'
+                }`}
+              >
                 <CheckCircle2 className="w-5 h-5 shrink-0" />
-                <span>¡Archivo Exportado y Sincronizado!</span>
+                <span>
+                  {cloudSyncStatus === 'syncing'
+                    ? 'Archivo Descargado · Subiendo a la Nube...'
+                    : cloudSyncStatus === 'error'
+                    ? 'Archivo Descargado (Error al subir a la Nube)'
+                    : cloudSyncStatus === 'queued'
+                    ? 'Archivo Descargado (Encolado en Pendientes)'
+                    : historySaveMode === 'local_only' || historySaveMode === 'none'
+                    ? '¡Archivo Exportado!'
+                    : '¡Archivo Exportado y Sincronizado!'}
+                </span>
               </div>
               <p className="text-slate-300 break-words font-mono text-[10px] leading-relaxed">
                 {saveSuccess.message}
@@ -617,16 +663,18 @@ export function DownloadModal({
               {cloudSaveNote && (
                 <div
                   className={`p-2.5 rounded-xl border text-[10px] font-semibold flex items-center space-x-2 ${
-                    historySaveMode === 'cloud_restricted'
+                    cloudSyncStatus === 'error'
+                      ? 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+                      : cloudSyncStatus === 'queued' || historySaveMode === 'cloud_restricted'
                       ? 'bg-amber-950/50 border-amber-600/40 text-amber-300'
                       : 'bg-cyan-950/50 border-cyan-600/40 text-cyan-300'
                   }`}
                 >
-                  <Cloud className="w-3.5 h-3.5 shrink-0" />
+                  <Cloud className={`w-3.5 h-3.5 shrink-0 ${cloudSyncStatus === 'syncing' ? 'animate-pulse' : ''}`} />
                   <span>{cloudSaveNote}</span>
                 </div>
               )}
-              <div className="flex items-center space-x-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 {saveSuccess.folder && isDesktop && (
                   <button
                     onClick={handleOpenFolder}
@@ -636,11 +684,26 @@ export function DownloadModal({
                     <span>Abrir carpeta</span>
                   </button>
                 )}
+                {cloudSyncStatus === 'error' && lastExportedFile && (
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={async () => {
+                      setIsSaving(true);
+                      await persistToCloudAfterDownload(lastExportedFile);
+                      setIsSaving(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white font-bold text-[10px] cursor-pointer shadow-lg transition-all"
+                  >
+                    Reintentar subida a la Nube
+                  </button>
+                )}
                 <button
                   onClick={onClose}
-                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] cursor-pointer shadow-lg transition-all"
+                  disabled={cloudSyncStatus === 'syncing'}
+                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-[10px] cursor-pointer shadow-lg transition-all"
                 >
-                  Listo
+                  {cloudSyncStatus === 'syncing' ? 'Sincronizando...' : 'Listo'}
                 </button>
               </div>
             </div>

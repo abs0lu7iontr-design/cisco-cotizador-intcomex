@@ -73,6 +73,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { formatPartnerName, getUniqueFormattedPartners } from '../utils/partnerDbUtils';
+import { isAppOffline } from '../core/storage/offlineModeManager';
 import {
   normalizeIsoTimestamp,
   extractYearMonth,
@@ -206,9 +207,7 @@ export function EstimatesHistoryView() {
   // Pagination & Cache State (Item 3)
   const PAGE_SIZE = 50;
   const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
-  const [isFromCacheOnly, setIsFromCacheOnly] = useState<boolean>(
-    typeof navigator !== 'undefined' && navigator.onLine === false
-  );
+  const [isFromCacheOnly, setIsFromCacheOnly] = useState<boolean>(() => isAppOffline());
 
   // UI state
   const [isLoading, setIsLoading] = useState(false);

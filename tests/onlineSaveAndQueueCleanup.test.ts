@@ -35,6 +35,8 @@ import {
   putLocalEstimateVersionDetail,
   getLocalEstimateVersionDetail,
   hydrateEstimateVersionsVaultFromIdb,
+  hasActiveCloudUploads,
+  EstimatePersistenceDriver,
 } from '../src/modules/cloud/firestoreService';
 import { optimizeAndMigrateLocalStorage } from '../src/core/storage/modernStorageEngine';
 import {
@@ -274,6 +276,84 @@ async function runTests() {
   );
   const migratedVault = await hydrateEstimateVersionsVaultFromIdb(undefined, true);
   assert.ok(migratedVault['est_LEGACY_HEAVY']?.['v0_RAW'], 'La bóveda migrada debe seguir íntegra en IDB/SQLite');
+
+  // 8. Saving after v0_RAW must create v1 (never skip to v2) and atomically persist both v0_RAW + v1
+  assert.equal(hasActiveCloudUploads(), false, 'Sin uploads en curso inicialmente');
+  localStorage.clear();
+  setManualOfflineMode(false);
+  const remoteV0Docs = new Map<string, any>();
+  const remoteVersionsByEst = new Map<string, Map<string, any>>();
+  const mockAtomicDriver: EstimatePersistenceDriver = {
+    async readRootDoc(docId) {
+      const data = remoteV0Docs.get(docId);
+      return data ? { exists: true, data } : { exists: false };
+    },
+    async checkV0Doc(docId) {
+      const vers = remoteVersionsByEst.get(docId);
+      const v0 = vers?.get('v0_RAW');
+      return v0 ? { status: 'EXISTS', data: v0 } : { status: 'CONFIRMED_ABSENT' };
+    },
+    async commitAtomicEstimateAndVersion({ docId, rootPayload, versionTag, versionPayload, v0Payload }) {
+      remoteV0Docs.set(docId, rootPayload);
+      if (!remoteVersionsByEst.has(docId)) {
+        remoteVersionsByEst.set(docId, new Map());
+      }
+      const versMap = remoteVersionsByEst.get(docId)!;
+      versMap.set(versionTag, versionPayload);
+      if (v0Payload) {
+        versMap.set('v0_RAW', v0Payload);
+      }
+    },
+  };
+
+  const v0Sample = makeSampleEstimate({
+    estimateId: 'EST-V0-TO-V1',
+    dealId: 'DEAL-V0-TO-V1',
+    activeVersion: 0,
+    activeVersionTag: 'v0_RAW',
+    financialSummary: {
+      totalNetCisco: 10000,
+      totalCotizadoIntcomex: 10000,
+      gananciaIntcomexUsd: 0,
+      margenPct: 0,
+      currency: 'USD',
+      params: { internacionPct: 0, arancelPct: 0, margenPct: 0 },
+    },
+    items: [
+      {
+        ...makeSampleEstimate().items[0],
+        costoInternacion: 0,
+        costoTotalUnitario: 10000,
+        precioVentaUnitario: 10000,
+        precioVentaExtendido: 10000,
+      },
+    ],
+  });
+  const savedV0 = await saveOriginalV0Estimate(v0Sample, { driver: mockAtomicDriver });
+  assert.equal(savedV0.success, true);
+
+  const firstEditedSave = await saveEstimateToCloud(
+    makeSampleEstimate({
+      estimateId: 'EST-V0-TO-V1',
+      dealId: 'DEAL-V0-TO-V1',
+    }),
+    { driver: mockAtomicDriver, autoIncrementIfExisting: true }
+  );
+  assert.equal(firstEditedSave.success, true);
+  assert.equal(firstEditedSave.versionNumber, 1, 'Después de v0_RAW, la primera descarga debe ser v1 (no v2)');
+  assert.equal(firstEditedSave.versionTag, 'v1');
+  assert.equal(remoteVersionsByEst.get(firstEditedSave.id!)?.has('v0_RAW'), true);
+  assert.equal(remoteVersionsByEst.get(firstEditedSave.id!)?.has('v1'), true);
+
+  const secondEditedSave = await saveEstimateToCloud(
+    makeSampleEstimate({
+      estimateId: 'EST-V0-TO-V1',
+      dealId: 'DEAL-V0-TO-V1',
+    }),
+    { driver: mockAtomicDriver, autoIncrementIfExisting: true }
+  );
+  assert.equal(secondEditedSave.versionNumber, 2, 'La segunda modificación después de v1 debe ser v2');
+  assert.equal(secondEditedSave.versionTag, 'v2');
 
   await clearOfflineQueue();
   setManualOfflineMode(false);

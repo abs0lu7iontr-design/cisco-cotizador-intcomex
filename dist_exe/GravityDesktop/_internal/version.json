@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.0",
-  "git_commit": "e83eaf5",
+  "version": "2.35.1",
+  "git_commit": "81811b6",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-03T01:04:38.003Z",
-  "release_notes": "feat(v2.34.0): offload heavy version, DSV, BO, pipeline & forecast vaults from 5MB LocalStorage to SQLite WASM + OPFS",
+  "build_timestamp": "2026-12-03T01:59:18.854Z",
+  "release_notes": "feat(v2.35.0): add Cisco Pride Edition theme with themed front-end action buttons",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "733100197d04e67cd0d015342da4768a99fe5893873f8c987aa6bc9c07021862"
+  "desktop_bundle_sha256": "90ebd6810bf117bddabd972dbd1a5de3bdfb7981624aa0fb81895c7119e6ffe5"
 }

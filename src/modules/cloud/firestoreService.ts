@@ -598,6 +598,25 @@ export function isAuthenticRawV0Payload(
   return true;
 }
 
+let activeCloudUploadsCount = 0;
+
+export function hasActiveCloudUploads(): boolean {
+  return activeCloudUploadsCount > 0;
+}
+
+export function getActiveCloudUploadsCount(): number {
+  return activeCloudUploadsCount;
+}
+
+async function trackCloudUpload<T>(fn: () => Promise<T>): Promise<T> {
+  activeCloudUploadsCount += 1;
+  try {
+    return await fn();
+  } finally {
+    activeCloudUploadsCount = Math.max(0, activeCloudUploadsCount - 1);
+  }
+}
+
 function isTransientConnectivityError(errMsg: string): boolean {
   const lower = String(errMsg || '').toLowerCase();
   if (!lower) return false;
@@ -617,13 +636,38 @@ function isTransientConnectivityError(errMsg: string): boolean {
     lower.includes('offline') ||
     lower.includes('network') ||
     lower.includes('unavailable') ||
+    lower.includes('deadline-exceeded') ||
+    lower.includes('aborted') ||
+    lower.includes('cancelled') ||
+    lower.includes('internal') ||
+    lower.includes('unknown') ||
     lower.includes('failed to fetch') ||
+    lower.includes('failed to get document') ||
     lower.includes('networkerror') ||
     lower.includes('connection') ||
+    lower.includes('disconnected') ||
     lower.includes('econnreset') ||
     lower.includes('etimedout') ||
     lower.includes('timeout') ||
     lower.includes('tiempo de espera')
+  );
+}
+
+function isRetryableAuthOrCloudError(errMsg: string): boolean {
+  const lower = String(errMsg || '').toLowerCase();
+  if (!lower) return false;
+  if (
+    lower.includes('invalid-argument') ||
+    lower.includes('exceeds the maximum') ||
+    lower.includes('document too large')
+  ) {
+    return false;
+  }
+  return (
+    isTransientConnectivityError(lower) ||
+    lower.includes('permission-denied') ||
+    lower.includes('unauthenticated') ||
+    lower.includes('resource-exhausted')
   );
 }
 
@@ -635,7 +679,12 @@ function isTransientConnectivityError(errMsg: string): boolean {
  */
 export async function checkV0ExistenceState(
   docId: string,
-  options?: { driver?: EstimatePersistenceDriver; projectId?: string }
+  options?: {
+    driver?: EstimatePersistenceDriver;
+    projectId?: string;
+    verifyRemoteIfLocal?: boolean;
+    expectedUsername?: string;
+  }
 ): Promise<{
   status: 'EXISTS' | 'CONFIRMED_ABSENT' | 'READ_ERROR';
   existingV0?: EstimateVersionDetail;
@@ -662,18 +711,20 @@ export async function checkV0ExistenceState(
     return { status: 'CONFIRMED_ABSENT' };
   }
 
-  if (localV0) {
+  const { db, isReady } = getFirestoreInstance();
+  if (localV0 && (!options?.verifyRemoteIfLocal || !isReady || !db || isAppOffline())) {
     return { status: 'EXISTS', existingV0: localV0 };
   }
 
-  const { db, isReady } = getFirestoreInstance();
   if (!isReady || !db) {
     return { status: 'CONFIRMED_ABSENT' };
   }
 
   try {
     if (!isAppOffline()) {
-      await ensureFirebaseAuthSession().catch(() => false);
+      await ensureFirebaseAuthSession(
+        options?.expectedUsername ? { expectedUsername: options.expectedUsername } : undefined
+      ).catch(() => false);
     }
 
     const canonicalRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', CANONICAL_V0_TAG);
@@ -701,6 +752,9 @@ export async function checkV0ExistenceState(
     }
 
     if (canonicalResult.status === 'rejected' || legacyResult.status === 'rejected') {
+      if (localV0) {
+        return { status: 'EXISTS', existingV0: localV0 };
+      }
       const errReason =
         canonicalResult.status === 'rejected'
           ? canonicalResult.reason?.message || canonicalResult.reason
@@ -715,6 +769,9 @@ export async function checkV0ExistenceState(
 
     return { status: 'CONFIRMED_ABSENT' };
   } catch (err: any) {
+    if (localV0) {
+      return { status: 'EXISTS', existingV0: localV0 };
+    }
     return {
       status: 'READ_ERROR',
       error: err?.message || 'Error de lectura al verificar v0_RAW en Firestore',
@@ -798,15 +855,15 @@ export async function saveEstimateToCloud(
     // If the estimate already exists in the system and this is a new modification/save:
     const existingVersions = (existingLocal.versionsSummary || []).map((v) => v.versionNumber);
     const maxExisting = Math.max(
-      existingLocal.activeVersion ?? 1,
+      existingLocal.activeVersion ?? 0,
       ...existingVersions,
-      1
+      0
     );
     if (record.activeVersion !== undefined && record.activeVersion > maxExisting) {
       versionNumber = record.activeVersion;
     } else {
-      // Auto-increment version: v1 -> v2 -> v3
-      versionNumber = maxExisting + 1;
+      // Auto-increment version: v0 -> v1, v1 -> v2 -> v3
+      versionNumber = maxExisting <= 0 ? 1 : maxExisting + 1;
     }
   } else if (record.activeVersion !== undefined) {
     versionNumber = record.activeVersion;
@@ -834,13 +891,17 @@ export async function saveEstimateToCloud(
 
   // Ensure Firebase Auth is hydrated before reading or writing Firestore when online
   if (!options?.driver && !isAppOffline()) {
-    await ensureFirebaseAuthSession().catch(() => false);
+    await ensureFirebaseAuthSession(
+      record.creator?.username ? { expectedUsername: record.creator.username } : undefined
+    ).catch(() => false);
   }
 
   // Check v0 state (Item 2: distinguish EXISTS, CONFIRMED_ABSENT, READ_ERROR)
   const v0Check = await checkV0ExistenceState(docId, {
     driver: options?.driver,
     projectId: capturedCtx.projectId,
+    verifyRemoteIfLocal: Boolean(!options?.driver && (!existingLocal || !existingLocal.syncedToCloud)),
+    expectedUsername: record.creator?.username,
   });
 
   // If caller explicitly asked to save v0_RAW (`versionNumber === 0`):
@@ -965,6 +1026,38 @@ export async function saveEstimateToCloud(
         note: 'BOM Original CCW (Sin Márgenes)',
       };
       v0Status = 'PRESENT_IMMUTABLE';
+    } else {
+      const localV0Fallback = getLocalEstimateVersionDetail(
+        docId,
+        CANONICAL_V0_TAG,
+        capturedCtx.projectId
+      );
+      if (
+        localV0Fallback &&
+        Array.isArray(localV0Fallback.items) &&
+        isAuthenticRawV0Payload(
+          {
+            ...record,
+            activeVersion: 0,
+            activeVersionTag: CANONICAL_V0_TAG,
+            items: localV0Fallback.items,
+            financialSummary: {
+              ...record.financialSummary,
+              margenPct: Number(localV0Fallback.marginPct ?? 0),
+            },
+          },
+          0
+        )
+      ) {
+        v0PayloadForBatch = {
+          ...localV0Fallback,
+          id: CANONICAL_V0_TAG,
+          versionNumber: 0,
+          versionTag: CANONICAL_V0_TAG,
+          type: 'ORIGINAL_RAW',
+        };
+        v0Status = 'PRESENT_IMMUTABLE';
+      }
     }
   }
 
@@ -1064,25 +1157,36 @@ export async function saveEstimateToCloud(
     headerInfo: record.headerInfo,
   };
 
+  const isManualOrNetworkOffline = isAppOffline();
+  const shouldDeferLocalPreCache = Boolean(
+    versionNumber === 0 &&
+    options?.isBackgroundAutoSave &&
+    !isManualOrNetworkOffline &&
+    !options?.driver
+  );
+
   // Persist local version detail and pending estimate in local cache BEFORE remote call
-  putLocalEstimateVersionDetail(docId, versionTag, versionDetailObject, {
-    immutableIfV0: true,
-    projectId: capturedCtx.projectId,
-  });
-  if (v0PayloadForBatch) {
-    putLocalEstimateVersionDetail(docId, CANONICAL_V0_TAG, v0PayloadForBatch, {
+  // (deferred for background online v0_RAW saves so an aborted upload never poisons localV0 or activeVersion)
+  if (!shouldDeferLocalPreCache) {
+    putLocalEstimateVersionDetail(docId, versionTag, versionDetailObject, {
       immutableIfV0: true,
       projectId: capturedCtx.projectId,
     });
-  }
+    if (v0PayloadForBatch) {
+      putLocalEstimateVersionDetail(docId, CANONICAL_V0_TAG, v0PayloadForBatch, {
+        immutableIfV0: true,
+        projectId: capturedCtx.projectId,
+      });
+    }
 
-  const filteredLocal = localList.filter(
-    (x) =>
-      x.id !== docId &&
-      !(record.estimateId && record.estimateId !== 'NA' && x.estimateId === record.estimateId)
-  );
-  if (isProjectContextCurrent(capturedCtx)) {
-    saveLocalEstimatesCache([pendingLocalRecord, ...filteredLocal]);
+    const filteredLocal = localList.filter(
+      (x) =>
+        x.id !== docId &&
+        !(record.estimateId && record.estimateId !== 'NA' && x.estimateId === record.estimateId)
+    );
+    if (isProjectContextCurrent(capturedCtx)) {
+      saveLocalEstimatesCache([pendingLocalRecord, ...filteredLocal]);
+    }
   }
 
   // If user requested strictly local storage on this PC, do NOT upload or enqueue to cloud
@@ -1099,7 +1203,7 @@ export async function saveEstimateToCloud(
     };
   }
 
-  const isManualOrNetworkOffline = isAppOffline();
+  let firestoreConfigured = Boolean(options?.driver);
 
   try {
     // Prepare sanitized atomic payloads for root document and version subcollection document(s)
@@ -1178,57 +1282,89 @@ export async function saveEstimateToCloud(
         };
       }
 
+      firestoreConfigured = true;
       const docRef = doc(db, ESTIMATES_COLLECTION, docId);
 
-      // If not in local cache, check remote doc briefly to preserve remote accessRequests / allowedUsers
-      if (!existingLocal) {
-        try {
-          const existingSnap = await withTimeout(getDoc(docRef), 4500);
-          if (existingSnap.exists()) {
-            const remoteData = existingSnap.data() as Partial<CloudEstimateRecord>;
-            if (record.isRestricted === undefined && remoteData.isRestricted !== undefined) {
-              sanitizedRootPayload.isRestricted = Boolean(remoteData.isRestricted);
-              pendingLocalRecord.isRestricted = Boolean(remoteData.isRestricted);
+      await trackCloudUpload(async () => {
+        // If not in local cache, check remote doc briefly to preserve remote accessRequests / allowedUsers
+        if (!existingLocal) {
+          try {
+            const existingSnap = await withTimeout(getDoc(docRef), 4500);
+            if (existingSnap.exists()) {
+              const remoteData = existingSnap.data() as Partial<CloudEstimateRecord>;
+              if (record.isRestricted === undefined && remoteData.isRestricted !== undefined) {
+                sanitizedRootPayload.isRestricted = Boolean(remoteData.isRestricted);
+                pendingLocalRecord.isRestricted = Boolean(remoteData.isRestricted);
+              }
+              if (
+                remoteData.allowedUsers &&
+                (!pendingLocalRecord.allowedUsers || pendingLocalRecord.allowedUsers.length === 0)
+              ) {
+                sanitizedRootPayload.allowedUsers = remoteData.allowedUsers;
+                pendingLocalRecord.allowedUsers = remoteData.allowedUsers;
+              }
+              if (
+                remoteData.accessRequests &&
+                (!pendingLocalRecord.accessRequests || pendingLocalRecord.accessRequests.length === 0)
+              ) {
+                sanitizedRootPayload.accessRequests = remoteData.accessRequests;
+                pendingLocalRecord.accessRequests = remoteData.accessRequests;
+              }
+              if (remoteData.baselineV0Amount && !pendingLocalRecord.baselineV0Amount) {
+                sanitizedRootPayload.baselineV0Amount = remoteData.baselineV0Amount;
+                pendingLocalRecord.baselineV0Amount = remoteData.baselineV0Amount;
+              }
             }
-            if (
-              remoteData.allowedUsers &&
-              (!pendingLocalRecord.allowedUsers || pendingLocalRecord.allowedUsers.length === 0)
-            ) {
-              sanitizedRootPayload.allowedUsers = remoteData.allowedUsers;
-              pendingLocalRecord.allowedUsers = remoteData.allowedUsers;
-            }
-            if (
-              remoteData.accessRequests &&
-              (!pendingLocalRecord.accessRequests || pendingLocalRecord.accessRequests.length === 0)
-            ) {
-              sanitizedRootPayload.accessRequests = remoteData.accessRequests;
-              pendingLocalRecord.accessRequests = remoteData.accessRequests;
-            }
-            if (remoteData.baselineV0Amount && !pendingLocalRecord.baselineV0Amount) {
-              sanitizedRootPayload.baselineV0Amount = remoteData.baselineV0Amount;
-              pendingLocalRecord.baselineV0Amount = remoteData.baselineV0Amount;
-            }
+          } catch (_) {}
+        }
+
+        const commitOnce = async () => {
+          const batch = writeBatch(db);
+          const versionDocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', versionTag);
+
+          batch.set(docRef, sanitizedRootPayload, { merge: true });
+          batch.set(versionDocRef, sanitizedVersionPayload, { merge: true });
+
+          if (sanitizedV0BatchPayload && versionTag !== CANONICAL_V0_TAG) {
+            const v0DocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', CANONICAL_V0_TAG);
+            batch.set(v0DocRef, sanitizedV0BatchPayload, { merge: true });
           }
-        } catch (_) {}
-      }
 
-      // Single atomic writeBatch for root Estimate header + active Version doc (+ conditional v0_RAW doc)
-      const batch = writeBatch(db);
-      const versionDocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', versionTag);
+          await withTimeout(batch.commit(), 12000);
+        };
 
-      batch.set(docRef, sanitizedRootPayload, { merge: true });
-      batch.set(versionDocRef, sanitizedVersionPayload, { merge: true });
-
-      if (sanitizedV0BatchPayload && versionTag !== CANONICAL_V0_TAG) {
-        const v0DocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', CANONICAL_V0_TAG);
-        batch.set(v0DocRef, sanitizedV0BatchPayload, { merge: true });
-      }
-
-      await withTimeout(batch.commit(), 12000);
+        try {
+          await commitOnce();
+        } catch (firstErr: any) {
+          const firstMsg = String(firstErr?.message || firstErr?.code || '');
+          if (!isAppOffline() && isRetryableAuthOrCloudError(firstMsg)) {
+            await new Promise((r) => setTimeout(r, 350));
+            await ensureFirebaseAuthSession({
+              forceRefresh: true,
+              expectedUsername: record.creator?.username,
+            }).catch(() => false);
+            await commitOnce();
+          } else {
+            throw firstErr;
+          }
+        }
+      });
     }
 
     // Mark as synced in local cache ONLY after the atomic commit completes and project context is still current
     if (isProjectContextCurrent(capturedCtx)) {
+      if (shouldDeferLocalPreCache) {
+        putLocalEstimateVersionDetail(docId, versionTag, versionDetailObject, {
+          immutableIfV0: true,
+          projectId: capturedCtx.projectId,
+        });
+        if (v0PayloadForBatch) {
+          putLocalEstimateVersionDetail(docId, CANONICAL_V0_TAG, v0PayloadForBatch, {
+            immutableIfV0: true,
+            projectId: capturedCtx.projectId,
+          });
+        }
+      }
       const syncedRecord: CloudEstimateRecord = {
         ...pendingLocalRecord,
         syncedToCloud: true,
@@ -1265,13 +1401,15 @@ export async function saveEstimateToCloud(
     const errMsg = String(err?.message || 'Error al guardar en Firestore');
     const isTimeout =
       errMsg.toLowerCase().includes('timeout') ||
-      errMsg.toLowerCase().includes('tiempo de espera');
+      errMsg.toLowerCase().includes('tiempo de espera') ||
+      errMsg.toLowerCase().includes('deadline-exceeded');
     const isDriverCall = Boolean(options?.driver);
     const shouldQueueOffline =
       !isDriverCall &&
       !options?.isBackgroundAutoSave &&
       !isFlushingOfflineQueueNow() &&
-      (isAppOffline() || isTransientConnectivityError(errMsg));
+      firestoreConfigured &&
+      (isAppOffline() || isRetryableAuthOrCloudError(errMsg));
 
     const fallbackStatus: 'PENDING_SYNC' | 'UNCERTAIN_COMMIT' | 'LOCAL_ONLY' = isDriverCall
       ? isTimeout
@@ -1283,7 +1421,7 @@ export async function saveEstimateToCloud(
         : 'PENDING_SYNC'
       : 'LOCAL_ONLY';
 
-    if (isProjectContextCurrent(capturedCtx)) {
+    if (isProjectContextCurrent(capturedCtx) && !shouldDeferLocalPreCache) {
       // If atomic commit failed (non-timeout), revert header activeVersionTag to previous persisted version if one existed
       const revertedLocal: CloudEstimateRecord =
         !isTimeout && existingLocal && existingLocal.syncedToCloud
@@ -1349,7 +1487,7 @@ export async function saveEstimateToCloud(
       syncStatus: fallbackStatus,
       v0Status,
       error: shouldQueueOffline
-        ? `Guardado en almacenamiento local y encolado en pendientes (Aviso Cloud: ${errMsg})`
+        ? `Respaldado en PC y encolado en "pendientes" para reintentar subida (${errMsg})`
         : `No se pudo subir a la Nube (${errMsg}). Respaldo conservado solo en este PC.`,
     };
   }
@@ -1871,8 +2009,7 @@ export async function getCloudEstimates(
   try {
     const { db, isReady, error } = getFirestoreInstance();
     const localCache = getLocalEstimatesCache();
-    const isBrowserOffline =
-      typeof navigator !== 'undefined' && navigator.onLine === false;
+    const isOfflineNow = isAppOffline();
 
     const dedupMap = new Map<string, CloudEstimateRecord>();
 
@@ -1945,7 +2082,7 @@ export async function getCloudEstimates(
       }
     }
 
-    if (!isReady || !db || isBrowserOffline) {
+    if (!isReady || !db || isOfflineNow) {
       // Offline / Local Cache Mode: seed with localCache + desktopEsts
       for (const l of localCache) {
         const key =
@@ -1986,13 +2123,15 @@ export async function getCloudEstimates(
         success: true,
         data: mergedLocal,
         fromCacheOnly: true,
-        error: isBrowserOffline
+        error: isOfflineNow
           ? 'Modo sin conexión activo (mostrando caché local)'
           : error
           ? `Modo local activo (${error})`
           : undefined,
       };
     }
+
+    await ensureFirebaseAuthSession().catch(() => false);
 
     const colRef = collection(db, ESTIMATES_COLLECTION);
     const targetMax = Math.max(limitCount || 1000, 300);
@@ -2201,37 +2340,69 @@ export async function getCloudEstimates(
       }
     }
 
-    // Check local cache for any unsynced or older cached records and push unsynced ones to Firestore in background
+    // Check local cache for any unsynced cloud-intended records (missing remotely or newer locally)
+    // Never optimistically flip `syncedToCloud: true` until atomic saveEstimateToCloud confirms!
+    const pendingReconciliation: CloudEstimateRecord[] = [];
     for (const l of localCache) {
       const key =
         l.estimateId && l.estimateId !== 'NA'
           ? `EST:${l.estimateId.trim().toUpperCase()}`
           : `ID:${l.id}`;
-      if (!dedupMap.has(key)) {
-        if (l.isLocalOnly || l.storageScope === 'local_only') {
-          // Keep strictly local-only estimates in memory/UI for this PC without pushing to cloud
+      const isStrictlyLocal = Boolean(
+        l.isLocalOnly || l.storageScope === 'local_only' || l.privacyLevel === 'local_only'
+      );
+      const remoteExisting = dedupMap.get(key);
+
+      if (!remoteExisting) {
+        if (isStrictlyLocal) {
           dedupMap.set(key, l);
           continue;
         }
         const targetId = buildEstimateDocId(l.estimateId, l.dealId, l.originalFileName);
-        const promoted: CloudEstimateRecord = {
+        const unconfirmedRecord: CloudEstimateRecord = {
           ...l,
           id: targetId,
           isRestricted: Boolean(l.isRestricted),
           allowedUsers: Array.isArray(l.allowedUsers) ? l.allowedUsers : [],
           accessRequests: Array.isArray(l.accessRequests) ? l.accessRequests : [],
-          syncedToCloud: true,
+          syncedToCloud: false,
+          syncStatus: l.syncStatus === 'UNCERTAIN_COMMIT' ? 'UNCERTAIN_COMMIT' : 'PENDING_SYNC',
         };
-        dedupMap.set(key, promoted);
-
-        // Background push to Firestore if it wasn't synced yet and not local-only
+        dedupMap.set(key, unconfirmedRecord);
         if (!l.syncedToCloud) {
-          const { id: _omit, ...payload } = promoted;
-          setDoc(doc(db, ESTIMATES_COLLECTION, targetId), sanitizeForFirestore(payload), {
-            merge: true,
-          }).catch(() => {});
+          pendingReconciliation.push(unconfirmedRecord);
+        }
+      } else if (!isStrictlyLocal && !l.syncedToCloud) {
+        const localTime = l.updatedAt || l.createdAt || '';
+        const remoteTime = remoteExisting.updatedAt || remoteExisting.createdAt || '';
+        const localVer = l.activeVersion ?? 0;
+        const remoteVer = remoteExisting.activeVersion ?? 0;
+        if (localVer > remoteVer || (localTime > remoteTime && localVer >= remoteVer)) {
+          const targetId = remoteExisting.id || buildEstimateDocId(l.estimateId, l.dealId, l.originalFileName);
+          const newerLocal: CloudEstimateRecord = {
+            ...l,
+            id: targetId,
+            syncedToCloud: false,
+            syncStatus: l.syncStatus === 'UNCERTAIN_COMMIT' ? 'UNCERTAIN_COMMIT' : 'PENDING_SYNC',
+          };
+          dedupMap.set(key, newerLocal);
+          pendingReconciliation.push(newerLocal);
         }
       }
+    }
+
+    if (pendingReconciliation.length > 0) {
+      // Atomic backfill in background (writes BOTH root doc + version subcollection)
+      void (async () => {
+        for (const rec of pendingReconciliation.slice(0, 10)) {
+          const { id: _omitId, ...payload } = rec;
+          await saveEstimateToCloud(payload, {
+            operationId: rec.lastOperationId,
+            autoIncrementIfExisting: false,
+            isBackgroundAutoSave: true,
+          }).catch(() => {});
+        }
+      })();
     }
 
     const merged = Array.from(dedupMap.values()).sort(
@@ -2308,8 +2479,7 @@ export async function queryCloudEstimatesPaginated(
   options: EstimateQueryOptions & { cachedRecords?: CloudEstimateRecord[] } = {}
 ): Promise<EstimatePaginatedResult> {
   if (Array.isArray(options.cachedRecords)) {
-    const isOffline =
-      typeof navigator !== 'undefined' && navigator.onLine === false;
+    const isOffline = isAppOffline();
     const paged = paginateAndFilterEstimates(options.cachedRecords, options);
     return {
       ...paged,

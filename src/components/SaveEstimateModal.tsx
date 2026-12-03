@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useCiscoAutomatedStore } from '../core/store';
 import { getLocalEstimatesCache } from '../modules/cloud/firestoreService';
+import { useOfflineMode } from '../core/storage/offlineModeManager';
 
 interface SaveEstimateModalProps {
   isOpen: boolean;
@@ -44,7 +45,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
     estimateVersionNumber,
   } = useCiscoAutomatedStore();
 
-  const isOffline = typeof navigator !== 'undefined' ? !navigator.onLine : false;
+  const { isOffline } = useOfflineMode();
 
   const [privacyChoice, setPrivacyChoice] = useState<EstimatePrivacyChoice>('cloud_public');
   const [partnerName, setPartnerName] = useState('');
@@ -70,8 +71,8 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
       return { existingRecord: null, detectedNextVersion: 1 };
     }
     const existingVersions = (found.versionsSummary || []).map((v) => v.versionNumber);
-    const maxVer = Math.max(found.activeVersion ?? 1, ...existingVersions, 1);
-    return { existingRecord: found, detectedNextVersion: maxVer + 1 };
+    const maxVer = Math.max(found.activeVersion ?? 0, ...existingVersions, 0);
+    return { existingRecord: found, detectedNextVersion: maxVer <= 0 ? 1 : maxVer + 1 };
   }, [estimateId, isOpen]);
 
   useEffect(() => {
@@ -90,12 +91,9 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
       setModelName(defaultModel || 'Cisco');
       setVersionNote('');
       setErrorMessage(null);
-      // If system is offline, default to local_only
-      if (isOffline) {
-        setPrivacyChoice('local_only');
-      }
+      setPrivacyChoice('cloud_public');
     }
-  }, [isOpen, defaultPartner, defaultClient, defaultModel, processedResult, detectedPartner, isOffline]);
+  }, [isOpen, defaultPartner, defaultClient, defaultModel, processedResult, detectedPartner]);
 
   if (!isOpen || !processedResult) return null;
 
@@ -391,6 +389,15 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
               className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500"
             />
           </div>
+
+          {isOffline && privacyChoice !== 'local_only' && (
+            <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-200 text-xs flex items-center space-x-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
+              <span>
+                Modo Offline activo: se guardará en este PC y quedará en &quot;pendientes&quot; para subir a la Nube al volver Online.
+              </span>
+            </div>
+          )}
 
           {errorMessage && (
             <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-rose-200 text-xs flex items-center space-x-2">

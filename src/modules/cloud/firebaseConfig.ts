@@ -497,24 +497,48 @@ let pendingAuthEnsurePromise: Promise<boolean> | null = null;
 
 /**
  * Ensures Firebase Auth has completed initial persistence hydration (`authStateReady`)
- * and silently refreshes Firebase Custom Token via Edge session if `currentUser` is null.
+ * and silently refreshes Firebase Custom Token via Edge session if `currentUser` is null,
+ * mismatched, or expired (`forceRefresh`).
  */
-export async function ensureFirebaseAuthSession(): Promise<boolean> {
+export async function ensureFirebaseAuthSession(
+  options?: boolean | { forceRefresh?: boolean; expectedUsername?: string }
+): Promise<boolean> {
+  const forceRefresh =
+    typeof options === 'boolean' ? options : Boolean(options?.forceRefresh);
+  const expectedUsername =
+    typeof options === 'object' && options?.expectedUsername
+      ? options.expectedUsername.trim().toLowerCase()
+      : '';
+
   const auth = getFirebaseAuthInstance();
   if (!auth) return false;
 
-  if (pendingAuthEnsurePromise) {
+  if (pendingAuthEnsurePromise && !forceRefresh) {
     return pendingAuthEnsurePromise;
   }
 
-  pendingAuthEnsurePromise = (async () => {
+  const runEnsure = async (): Promise<boolean> => {
     try {
       const anyAuth = auth as any;
       if (typeof anyAuth.authStateReady === 'function') {
         await anyAuth.authStateReady();
       }
-      if (auth.currentUser) {
-        return true;
+
+      const currentUid = (auth.currentUser?.uid || '').trim().toLowerCase();
+      const isUserMismatch = Boolean(
+        expectedUsername && currentUid && currentUid !== expectedUsername
+      );
+
+      if (auth.currentUser && !isUserMismatch) {
+        if (!forceRefresh) {
+          return true;
+        }
+        try {
+          await auth.currentUser.getIdToken(true);
+          return true;
+        } catch {
+          // Fall through to Edge custom token minting if ID token refresh failed
+        }
       }
 
       if (
@@ -522,12 +546,15 @@ export async function ensureFirebaseAuthSession(): Promise<boolean> {
         !window.location?.protocol?.startsWith('http') ||
         (typeof navigator !== 'undefined' && navigator.onLine === false)
       ) {
-        return Boolean(auth.currentUser);
+        return Boolean(auth.currentUser && !isUserMismatch);
       }
 
       let edgeHeaders: Record<string, string> = {};
       try {
-        const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('cisco_edge_session_v1') : null;
+        const raw =
+          typeof sessionStorage !== 'undefined'
+            ? sessionStorage.getItem('cisco_edge_session_v1')
+            : null;
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed?.token && Number(parsed.expiresAt) > Date.now() + 30_000) {
@@ -549,13 +576,19 @@ export async function ensureFirebaseAuthSession(): Promise<boolean> {
           return await signInFirebaseWithCustomToken(data.firebaseCustomToken);
         }
       }
-      return Boolean(auth.currentUser);
+      return Boolean(auth.currentUser && !isUserMismatch);
     } catch {
       return Boolean(auth.currentUser);
-    } finally {
-      pendingAuthEnsurePromise = null;
     }
-  })();
+  };
+
+  if (forceRefresh) {
+    return runEnsure();
+  }
+
+  pendingAuthEnsurePromise = runEnsure().finally(() => {
+    pendingAuthEnsurePromise = null;
+  });
 
   return pendingAuthEnsurePromise;
 }

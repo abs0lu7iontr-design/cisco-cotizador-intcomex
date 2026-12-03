@@ -6,6 +6,19 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.1] - 2026-12-02
+
+### Corregido (Sincronización Real de Estimates en la Nube & Flujo Online/Offline)
+- **Confirmación Sincrónica de Subida al Descargar y Protección de Cierre ([DownloadModal.tsx](src/components/DownloadModal.tsx), [App.tsx](src/App.tsx), [firestoreService.ts](src/modules/cloud/firestoreService.ts)):**
+  - `handleSave()` y `handleChooseLocation()` ahora esperan (`await`) la finalización real de `persistToCloudAfterDownload()` antes de mostrar `¡Archivo Exportado y Sincronizado!`, incorporan botón de reintento ante fallos y emiten notificaciones toast globales si una subida falla o queda en cola.
+  - Agregado rastreador `hasActiveCloudUploads()` y guarda `beforeunload` en `App.tsx` para advertir antes de cerrar o recargar mientras haya una escritura a Firestore en vuelo.
+- **Recuperación Automática de Sesión Auth, Reintento Online y Cero Bloqueo `LOCAL_ONLY` ([firestoreService.ts](src/modules/cloud/firestoreService.ts), [firebaseConfig.ts](src/modules/cloud/firebaseConfig.ts)):**
+  - `ensureFirebaseAuthSession()` ahora soporta `forceRefresh` y valida coincidencia del usuario activo frente a `auth.currentUser`. Si `batch.commit()` falla en Online por token vencido o error transitorio (`deadline-exceeded`, `aborted`, `unavailable`, `permission-denied`), refresca credenciales y reintenta automáticamente una vez.
+  - Cuando un guardado Cloud explícito falla en Firestore pese a estar Online, ya no queda oculto como `LOCAL_ONLY` con 0 pendientes: pasa a `PENDING_SYNC` / `UNCERTAIN_COMMIT` en `offlineSyncQueue` para recuperarlo en 1 clic.
+- **Corrección de Race `v0_RAW`, Versionado `v1` y Reconciliación Real en `getCloudEstimates()` ([firestoreService.ts](src/modules/cloud/firestoreService.ts), [store.tsx](src/core/store.tsx), [SaveEstimateModal.tsx](src/components/SaveEstimateModal.tsx), [EstimatesHistoryView.tsx](src/components/EstimatesHistoryView.tsx)):**
+  - Eliminado el salto erróneo de `v0_RAW` a `v2` (ahora la primera edición sobre `v0_RAW` genera `v1`) y diferido el caché local de `v0_RAW` en segundo plano hasta confirmar escritura en Firestore (pasando `rawV0Snapshot` desde `store.tsx` como respaldo atómico).
+  - `getCloudEstimates()` y `SaveEstimateModal` ahora respetan `isAppOffline()` completo (incluyendo Modo Offline manual) y `getCloudEstimates()` nunca marca `syncedToCloud: true` sin confirmación real, reconciliando de forma atómica registros locales pendientes.
+
 ## [v2.35.0] - 2026-12-02
 
 ### Agregado (Tema Oficial Cisco Pride Edition & Botones Front-End Tematizados)

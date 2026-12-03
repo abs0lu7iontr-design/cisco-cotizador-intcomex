@@ -497,8 +497,15 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   // Hidrata y renueva silenciosamente el token de Firebase Auth cuando hay sesión activa en Online
   useEffect(() => {
     if (!currentUser || isAppOffline()) return;
-    ensureFirebaseAuthSession().catch(() => {});
+    ensureFirebaseAuthSession({ expectedUsername: currentUser.username }).catch(() => {});
   }, [currentUser]);
+
+  const rawV0SnapshotRef = useRef<{
+    estimateId: string;
+    items: CloudEstimateRecord['items'];
+    totalNetCisco: number;
+    createdAt: string;
+  } | null>(null);
 
   // Recálculo centralizado con cola protegida ante ejecuciones concurrentes
   const isComputingRef = useRef(false);
@@ -650,14 +657,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         let baseV0Cost = rawResult?.originalProductTotal || 0;
 
         if (rawEstId && rawEstId.toUpperCase() !== 'NA' && rawEstId.toUpperCase() !== 'ESTIMATE') {
-          try {
-            const verInfo = await getEstimateVersionInfo(
-              rawEstId,
-              rawResult?.headerInfo?.dealId,
-              fileName
-            );
-            if (!verInfo.exists && rawResult) {
-              const rawV0Payload = buildRawV0EstimatePayload(
+          const rawV0Payload = rawResult
+            ? buildRawV0EstimatePayload(
                 rawResult,
                 rawEstId,
                 partner,
@@ -665,23 +666,44 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
                 baseV0Cost,
                 currentUser,
                 DEFAULT_PARAMS
-              );
+              )
+            : null;
+          if (rawV0Payload) {
+            rawV0SnapshotRef.current = {
+              estimateId: rawEstId,
+              items: rawV0Payload.items,
+              totalNetCisco: baseV0Cost,
+              createdAt: rawV0Payload.createdAt,
+            };
+          } else {
+            rawV0SnapshotRef.current = null;
+          }
+
+          try {
+            const verInfo = await getEstimateVersionInfo(
+              rawEstId,
+              rawResult?.headerInfo?.dealId,
+              fileName
+            );
+            if (!verInfo.exists && rawV0Payload) {
               saveOriginalV0Estimate(rawV0Payload, { isBackgroundAutoSave: true }).catch((e) =>
                 console.warn('Background v0 auto-save warning:', e)
               );
               currentVerNum = 1;
               currentVerTag = 'v1';
             } else if (verInfo.exists) {
-              currentVerNum = verInfo.nextVersionNumber;
-              currentVerTag = verInfo.nextVersionTag;
+              currentVerNum = verInfo.activeVersion === 0 ? 1 : verInfo.nextVersionNumber;
+              currentVerTag = `v${currentVerNum}`;
               if (verInfo.baselineV0Amount > 0) {
                 baseV0Cost = verInfo.baselineV0Amount;
               }
-              setIsRecalculated(true);
+              setIsRecalculated(currentVerNum > 1);
             }
           } catch (verErr) {
             console.warn('Error verificando versión de estimate:', verErr);
           }
+        } else {
+          rawV0SnapshotRef.current = null;
         }
 
         setEstimateVersionNumber(currentVerNum);
@@ -993,6 +1015,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   const loadCloudEstimateIntoStore = useCallback(async (record: CloudEstimateRecord) => {
     try {
       setIsProcessing(true);
+      rawV0SnapshotRef.current = null;
       setRawWorkbookBuffer(null);
       setDetectedAudit(null);
       setIsDetectedAuditModalOpen(false);
@@ -1089,6 +1112,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   }, []);
 
   const loadDirectEstimateIntoStore = useCallback((estimate: ProcessedEstimateResult) => {
+    rawV0SnapshotRef.current = null;
     setRawWorkbookBuffer(null);
     setCustomOverrideMap({});
     setFastTrackPromoMap({});
@@ -1259,11 +1283,25 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         })),
       };
 
+      const matchingRawV0 =
+        rawV0SnapshotRef.current &&
+        cloudPayload.estimateId &&
+        cloudPayload.estimateId !== 'NA' &&
+        rawV0SnapshotRef.current.estimateId.trim().toUpperCase() ===
+          cloudPayload.estimateId.trim().toUpperCase()
+          ? {
+              items: rawV0SnapshotRef.current.items,
+              totalNetCisco: rawV0SnapshotRef.current.totalNetCisco,
+              createdAt: rawV0SnapshotRef.current.createdAt,
+            }
+          : undefined;
+
       const res = await saveEstimateToCloud(cloudPayload, {
         isLocalOnly,
         storageScope: isLocalOnly ? 'local_only' : 'cloud',
         autoIncrementIfExisting: options?.autoIncrementIfExisting,
         note: options?.note,
+        rawV0Snapshot: matchingRawV0,
       });
 
       if (res.success) {
@@ -1391,6 +1429,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     computeSeqRef.current += 1;
     pendingRecomputeRef.current = null;
     isLoadingBufferRef.current = false;
+    rawV0SnapshotRef.current = null;
     setRawWorkbookBuffer(null);
     setCurrentFileName('');
     setProcessedResult(null);

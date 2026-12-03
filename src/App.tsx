@@ -51,6 +51,7 @@ import {
   OFFLINE_SYNC_COMPLETED_EVENT,
 } from './core/storage/offlineModeManager';
 import { getOfflineQueueSummary } from './core/storage/offlineSyncQueue';
+import { hasActiveCloudUploads } from './modules/cloud';
 import {
   subscribeSystemHealth,
   triggerBackgroundHealthCheck,
@@ -421,10 +422,20 @@ function AuthenticatedApp() {
     refreshQueueCount();
     window.addEventListener(OFFLINE_QUEUE_UPDATED_EVENT, refreshQueueCount);
     window.addEventListener(OFFLINE_SYNC_COMPLETED_EVENT, refreshQueueCount);
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (hasActiveCloudUploads()) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
     return () => {
       active = false;
       window.removeEventListener(OFFLINE_QUEUE_UPDATED_EVENT, refreshQueueCount);
       window.removeEventListener(OFFLINE_SYNC_COMPLETED_EVENT, refreshQueueCount);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, []);
 
@@ -1007,6 +1018,7 @@ function AuthenticatedApp() {
               promoNetPrices={fastTrackPromoMap}
               headerInfo={processedResult.headerInfo}
               isOnlyLicensing={isOnlyLicensing}
+              onCloudSyncNotify={(msg, type) => showCloudToast(msg, type, 5500)}
               isRecalculated={
                 isRecalculated ||
                 (!isOnlyLicensing && params.internacionPct !== 7.0) ||

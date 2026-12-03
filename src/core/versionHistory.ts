@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.1',
+    date: '2026-12-02',
+    commit: 'fix-cloud-estimate-sync-await-retry-and-offline-online-reconciliation',
+    title: 'Sincronización Real de Estimates en Nube, Reintento Auth & Blindaje Online/Offline',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Subida Esperada al Descargar y Guarda Anti-Cierre (DownloadModal.tsx / App.tsx): El modal ahora espera la confirmación real de Firestore antes de reportar sincronización, muestra notificaciones globales ante errores/cola y advierte al cerrar la pestaña con envíos en vuelo.',
+      'Reintento Auth + Cola Segura ante Fallos Online (firebaseConfig.ts / firestoreService.ts): Refresh forzado de Firebase Auth y reintento automático en batch.commit(); los fallos persistentes ya no quedan ocultos como LOCAL_ONLY sino visibles en pendientes para recuperación segura.',
+      'Corrección v0_RAW -> v1 y Reconciliación Real (store.tsx / firestoreService.ts / SaveEstimateModal.tsx): La primera edición tras v0_RAW genera v1 con respaldo atómico rawV0Snapshot y getCloudEstimates() reconcilia registros no subidos sin marcar syncedToCloud prematuramente.'
+    ]
+  },
+  {
     version: '2.35.0',
     date: '2026-12-02',
     commit: 'feat-cisco-pride-theme-and-frontend-buttons',
     title: 'Tema Cisco Pride Edition 🏳️‍🌈 & Botones Front-End con Espectro Pride',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Tema Cisco Pride Edition (themeEngine.ts / ThemeSelectorModal.tsx / LiveStudioModal.tsx / AmbientMeshGlow.tsx): Nuevo tema oficial en Cisco & Intcomex y preset en Live Studio con franja superior arcoíris, reflejos ambientales multicolor y sincronización instantánea.',
