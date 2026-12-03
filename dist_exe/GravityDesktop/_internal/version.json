@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.7",
-  "git_commit": "ea6f30e",
+  "version": "2.35.8",
+  "git_commit": "872ea02",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-03T04:00:31.662Z",
-  "release_notes": "style(v2.35.6): add slowly rotating Cisco Pride laser border on login card",
+  "build_timestamp": "2026-12-03T10:39:41.719Z",
+  "release_notes": "style(v2.35.7): restore original cyan and amber styles for Cisco API and Generar DSV buttons",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "7878c0b3dcb00235b12d3c7075ffc93ea143d2244238450608bcee260104d61d"
+  "desktop_bundle_sha256": "d0b4bf63068072fde3f6385e74a743fc0e7905988751e2f8506a70f178b019cf"
 }

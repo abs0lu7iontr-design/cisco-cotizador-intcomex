@@ -159,6 +159,38 @@ class DesktopBridge:
         except Exception as e:
             return {"success": False, "isEdgeUnavailable": True, "error": str(e)}
 
+    def refresh_firebase_token(self, session_token=""):
+        """Silently mints/refreshes a Firebase Custom Token from Desktop using active Edge session token."""
+        try:
+            tok = str(session_token or "").strip()
+            if not tok:
+                return {"success": False, "error": "Sesión Edge requerida."}
+            req = urllib.request.Request(
+                "https://develop.cisco-automated.pages.dev/api/session-auth",
+                data=json.dumps({"action": "firebase_token"}).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "Origin": "https://develop.cisco-automated.pages.dev",
+                    "X-Session-Token": tok,
+                    "User-Agent": "CiscoAutomatedDesktop/2.35",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                return json.loads(raw)
+        except urllib.error.HTTPError as he:
+            try:
+                body = he.read().decode("utf-8", errors="replace")
+                parsed = json.loads(body)
+                if isinstance(parsed, dict):
+                    return parsed
+            except Exception:
+                pass
+            return {"success": False, "status": he.code}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     def logout_user(self):
         self._auth.logout()
         return {"success": True}
@@ -474,7 +506,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.35.7",
+            "version": "2.35.8",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -490,7 +522,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.35.7")
+        current_version = local_meta.get("version", "2.35.8")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 

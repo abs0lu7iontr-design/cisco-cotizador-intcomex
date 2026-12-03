@@ -75,7 +75,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
-      const role = current.role || 'user';
+      const rawRole = String(current.role || 'user').trim().toLowerCase();
+      const role = rawRole === 'administrador' ? 'admin' : rawRole;
       const firebaseCustomToken = await mintFirebaseCustomToken(
         current.username,
         {
@@ -233,11 +234,13 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
+    const normalizedVerifiedRole = String(verifiedUser.role || 'user').trim().toLowerCase();
+    const isVerifiedAdmin = normalizedVerifiedRole === 'admin' || normalizedVerifiedRole === 'administrador';
     const firebaseCustomToken = await mintFirebaseCustomToken(
       verifiedUser.username,
       {
-        role: verifiedUser.role,
-        admin: verifiedUser.role === 'admin',
+        role: isVerifiedAdmin ? 'admin' : verifiedUser.role,
+        admin: isVerifiedAdmin,
         username: verifiedUser.username,
         email: verifiedUser.email || undefined,
       },

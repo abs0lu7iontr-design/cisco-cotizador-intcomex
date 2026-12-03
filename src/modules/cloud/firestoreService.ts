@@ -30,6 +30,7 @@ import {
   getActiveProjectScopeKey,
   registerProjectScopedCleanup,
   ensureFirebaseAuthSession,
+  getFirebaseAuthInstance,
 } from './firebaseConfig';
 import {
   CloudEstimateRecord,
@@ -653,7 +654,25 @@ function isTransientConnectivityError(errMsg: string): boolean {
   );
 }
 
-function isRetryableAuthOrCloudError(errMsg: string): boolean {
+export function formatFirestoreErrorText(err: any): string {
+  const code = String(err?.code || '').trim();
+  const msg = String(err?.message || '').trim();
+  return [code, msg].filter(Boolean).join(' ');
+}
+
+export function isPermissionOrAuthError(errMsg: string): boolean {
+  const lower = String(errMsg || '').toLowerCase();
+  if (!lower) return false;
+  return (
+    lower.includes('permission-denied') ||
+    lower.includes('permission_denied') ||
+    lower.includes('insufficient permissions') ||
+    lower.includes('missing or insufficient') ||
+    lower.includes('unauthenticated')
+  );
+}
+
+export function isRetryableAuthOrCloudError(errMsg: string): boolean {
   const lower = String(errMsg || '').toLowerCase();
   if (!lower) return false;
   if (
@@ -665,8 +684,7 @@ function isRetryableAuthOrCloudError(errMsg: string): boolean {
   }
   return (
     isTransientConnectivityError(lower) ||
-    lower.includes('permission-denied') ||
-    lower.includes('unauthenticated') ||
+    isPermissionOrAuthError(lower) ||
     lower.includes('resource-exhausted')
   );
 }
@@ -1117,9 +1135,18 @@ export async function saveEstimateToCloud(
 
   // Preserve previous activeVersionTag on local record until atomic commit succeeds if we want strict consistency,
   // while storing the full pending version in local cache marked as `syncedToCloud: false, syncStatus: 'PENDING_SYNC'`
+  // Also preserve original creator if updating an existing cloud estimate so shared updates keep attribution intact.
+  const preservedCreator =
+    existingLocal?.creator &&
+    existingLocal.creator.username &&
+    existingLocal.creator.username !== 'anonymous'
+      ? existingLocal.creator
+      : record.creator;
+
   const pendingLocalRecord: CloudEstimateRecord = {
     ...record,
     id: docId,
+    creator: preservedCreator,
     createdAt: normalizedCreatedAt,
     updatedAt: normalizedUpdatedAt,
     activeVersion: versionNumber,
@@ -1218,14 +1245,86 @@ export async function saveEstimateToCloud(
       ? sanitizeForFirestore(v0PayloadForBatch)
       : null;
 
+    const actorUsername = String(record.creator?.username || '').trim().toLowerCase();
+    const stripGovernanceFieldsForCollaborator = (hasRemoteBaseline: boolean) => {
+      for (const govField of [
+        'creator',
+        'isRestricted',
+        'allowedUsers',
+        'accessRequests',
+        'isLocalOnly',
+        'storageScope',
+        'privacyLevel',
+        'archivedAt',
+        'archivedBy',
+        'lifecycleState',
+      ]) {
+        delete sanitizedRootPayload[govField];
+      }
+      if (hasRemoteBaseline) {
+        delete sanitizedRootPayload.baselineV0Amount;
+      }
+    };
+
+    const mergeRemoteGovernanceMetadata = (remoteData: Partial<CloudEstimateRecord>) => {
+      if (record.isRestricted === undefined && remoteData.isRestricted !== undefined) {
+        sanitizedRootPayload.isRestricted = Boolean(remoteData.isRestricted);
+        pendingLocalRecord.isRestricted = Boolean(remoteData.isRestricted);
+      }
+      if (
+        remoteData.allowedUsers &&
+        (!pendingLocalRecord.allowedUsers || pendingLocalRecord.allowedUsers.length === 0)
+      ) {
+        sanitizedRootPayload.allowedUsers = remoteData.allowedUsers;
+        pendingLocalRecord.allowedUsers = remoteData.allowedUsers;
+      }
+      if (
+        remoteData.accessRequests &&
+        (!pendingLocalRecord.accessRequests || pendingLocalRecord.accessRequests.length === 0)
+      ) {
+        sanitizedRootPayload.accessRequests = remoteData.accessRequests;
+        pendingLocalRecord.accessRequests = remoteData.accessRequests;
+      }
+      if (remoteData.baselineV0Amount !== undefined) {
+        sanitizedRootPayload.baselineV0Amount = remoteData.baselineV0Amount;
+        pendingLocalRecord.baselineV0Amount = remoteData.baselineV0Amount;
+      }
+      if (remoteData.creator && remoteData.creator.username && remoteData.creator.username !== 'anonymous') {
+        sanitizedRootPayload.creator = sanitizeForFirestore(remoteData.creator);
+        pendingLocalRecord.creator = remoteData.creator;
+      }
+
+      const remoteOwner = String(remoteData.creator?.username || '').trim().toLowerCase();
+      if (!remoteOwner || (actorUsername && remoteOwner !== actorUsername)) {
+        if (remoteData.isRestricted !== undefined) {
+          pendingLocalRecord.isRestricted = Boolean(remoteData.isRestricted);
+        }
+        if (remoteData.privacyLevel) {
+          pendingLocalRecord.privacyLevel = remoteData.privacyLevel;
+        }
+        if (remoteData.storageScope) {
+          pendingLocalRecord.storageScope = remoteData.storageScope;
+        }
+        if (remoteData.lifecycleState) {
+          pendingLocalRecord.lifecycleState = remoteData.lifecycleState;
+        }
+        stripGovernanceFieldsForCollaborator(remoteData.baselineV0Amount !== undefined);
+      }
+    };
+
+    if (existingLocal && existingLocal.syncedToCloud) {
+      const localOwner = String(existingLocal.creator?.username || '').trim().toLowerCase();
+      if (!localOwner || (actorUsername && localOwner !== actorUsername)) {
+        stripGovernanceFieldsForCollaborator(existingLocal.baselineV0Amount !== undefined);
+      }
+    }
+
     if (options?.driver) {
       if (!existingLocal && options.driver.readRootDoc) {
         try {
           const remoteSnap = await options.driver.readRootDoc(docId);
           if (remoteSnap.exists && remoteSnap.data) {
-            if (record.isRestricted === undefined && remoteSnap.data.isRestricted !== undefined) {
-              sanitizedRootPayload.isRestricted = Boolean(remoteSnap.data.isRestricted);
-            }
+            mergeRemoteGovernanceMetadata(remoteSnap.data);
           }
         } catch {}
       }
@@ -1286,34 +1385,12 @@ export async function saveEstimateToCloud(
       const docRef = doc(db, ESTIMATES_COLLECTION, docId);
 
       await trackCloudUpload(async () => {
-        // If not in local cache, check remote doc briefly to preserve remote accessRequests / allowedUsers
+        // If not in local cache, check remote doc briefly to preserve remote governance / accessRequests / allowedUsers
         if (!existingLocal) {
           try {
             const existingSnap = await withTimeout(getDoc(docRef), 4500);
             if (existingSnap.exists()) {
-              const remoteData = existingSnap.data() as Partial<CloudEstimateRecord>;
-              if (record.isRestricted === undefined && remoteData.isRestricted !== undefined) {
-                sanitizedRootPayload.isRestricted = Boolean(remoteData.isRestricted);
-                pendingLocalRecord.isRestricted = Boolean(remoteData.isRestricted);
-              }
-              if (
-                remoteData.allowedUsers &&
-                (!pendingLocalRecord.allowedUsers || pendingLocalRecord.allowedUsers.length === 0)
-              ) {
-                sanitizedRootPayload.allowedUsers = remoteData.allowedUsers;
-                pendingLocalRecord.allowedUsers = remoteData.allowedUsers;
-              }
-              if (
-                remoteData.accessRequests &&
-                (!pendingLocalRecord.accessRequests || pendingLocalRecord.accessRequests.length === 0)
-              ) {
-                sanitizedRootPayload.accessRequests = remoteData.accessRequests;
-                pendingLocalRecord.accessRequests = remoteData.accessRequests;
-              }
-              if (remoteData.baselineV0Amount && !pendingLocalRecord.baselineV0Amount) {
-                sanitizedRootPayload.baselineV0Amount = remoteData.baselineV0Amount;
-                pendingLocalRecord.baselineV0Amount = remoteData.baselineV0Amount;
-              }
+              mergeRemoteGovernanceMetadata(existingSnap.data() as Partial<CloudEstimateRecord>);
             }
           } catch (_) {}
         }
@@ -1336,7 +1413,7 @@ export async function saveEstimateToCloud(
         try {
           await commitOnce();
         } catch (firstErr: any) {
-          const firstMsg = String(firstErr?.message || firstErr?.code || '');
+          const firstMsg = formatFirestoreErrorText(firstErr);
           if (!isAppOffline() && isRetryableAuthOrCloudError(firstMsg)) {
             await new Promise((r) => setTimeout(r, 350));
             await ensureFirebaseAuthSession({
@@ -1399,17 +1476,23 @@ export async function saveEstimateToCloud(
     };
   } catch (err: any) {
     const errMsg = String(err?.message || 'Error al guardar en Firestore');
+    const errFull = formatFirestoreErrorText(err) || errMsg;
     const isTimeout =
-      errMsg.toLowerCase().includes('timeout') ||
-      errMsg.toLowerCase().includes('tiempo de espera') ||
-      errMsg.toLowerCase().includes('deadline-exceeded');
+      errFull.toLowerCase().includes('timeout') ||
+      errFull.toLowerCase().includes('tiempo de espera') ||
+      errFull.toLowerCase().includes('deadline-exceeded');
+    const isPermissionIssue = isPermissionOrAuthError(errFull);
+    const hasFirebaseUser = Boolean(getFirebaseAuthInstance()?.currentUser);
     const isDriverCall = Boolean(options?.driver);
     const shouldQueueOffline =
       !isDriverCall &&
       !options?.isBackgroundAutoSave &&
       !isFlushingOfflineQueueNow() &&
       firestoreConfigured &&
-      (isAppOffline() || isRetryableAuthOrCloudError(errMsg));
+      (isAppOffline() ||
+        isTransientConnectivityError(errFull) ||
+        (isPermissionIssue && !hasFirebaseUser) ||
+        errFull.toLowerCase().includes('resource-exhausted'));
 
     const fallbackStatus: 'PENDING_SYNC' | 'UNCERTAIN_COMMIT' | 'LOCAL_ONLY' = isDriverCall
       ? isTimeout
@@ -1487,7 +1570,11 @@ export async function saveEstimateToCloud(
       syncStatus: fallbackStatus,
       v0Status,
       error: shouldQueueOffline
-        ? `Respaldado en PC y encolado en "pendientes" para reintentar subida (${errMsg})`
+        ? isPermissionIssue && !hasFirebaseUser
+          ? `Sesión Firebase expirada o inactiva; respaldado en PC y encolado en "pendientes" (${errMsg})`
+          : `Respaldado en PC y encolado en "pendientes" para reintentar subida (${errMsg})`
+        : isPermissionIssue
+        ? `Permisos insuficientes en Firestore (${errMsg}). Verifica tu sesión o si el Estimate es privado de otro usuario.`
         : `No se pudo subir a la Nube (${errMsg}). Respaldo conservado solo en este PC.`,
     };
   }

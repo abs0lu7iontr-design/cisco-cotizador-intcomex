@@ -36,6 +36,8 @@ import {
   getLocalEstimateVersionDetail,
   hydrateEstimateVersionsVaultFromIdb,
   hasActiveCloudUploads,
+  isPermissionOrAuthError,
+  isRetryableAuthOrCloudError,
   EstimatePersistenceDriver,
 } from '../src/modules/cloud/firestoreService';
 import { optimizeAndMigrateLocalStorage } from '../src/core/storage/modernStorageEngine';
@@ -354,6 +356,54 @@ async function runTests() {
   );
   assert.equal(secondEditedSave.versionNumber, 2, 'La segunda modificación después de v1 debe ser v2');
   assert.equal(secondEditedSave.versionTag, 'v2');
+
+  // 9. Non-owner collaborator update omits immutable governance keys so firestore.rules allow v4 updates cleanly
+  assert.equal(isPermissionOrAuthError('Missing or insufficient permissions.'), true);
+  assert.equal(isRetryableAuthOrCloudError('Missing or insufficient permissions.'), true);
+
+  let capturedCollaboratorPayload: Record<string, any> = {};
+  const collaboratorDriver: EstimatePersistenceDriver = {
+    async readRootDoc(docId) {
+      return {
+        exists: true,
+        data: {
+          id: docId,
+          estimateId: 'EST-V0-TO-V1',
+          creator: { username: 'mskill', fullName: 'Mauricio Skill', role: 'admin' },
+          isRestricted: false,
+          privacyLevel: 'public',
+          storageScope: 'cloud',
+          baselineV0Amount: 10000,
+          activeVersion: 3,
+          activeVersionTag: 'v3',
+        },
+      };
+    },
+    async checkV0Doc() {
+      return { status: 'EXISTS' };
+    },
+    async commitAtomicEstimateAndVersion({ rootPayload }) {
+      capturedCollaboratorPayload = rootPayload;
+    },
+  };
+
+  localStorage.clear();
+  const collabSave = await saveEstimateToCloud(
+    makeSampleEstimate({
+      estimateId: 'EST-V0-TO-V1',
+      dealId: 'DEAL-V0-TO-V1',
+      activeVersion: 4,
+      activeVersionTag: 'v4',
+      creator: { username: 'pm_teammate', fullName: 'PM Teammate', role: 'pm' },
+    }),
+    { driver: collaboratorDriver, autoIncrementIfExisting: false }
+  );
+  assert.equal(collabSave.success, true);
+  assert.equal('creator' in capturedCollaboratorPayload, false, 'Colaborador no debe mutar creator');
+  assert.equal('isRestricted' in capturedCollaboratorPayload, false, 'Colaborador no debe mutar isRestricted');
+  assert.equal('privacyLevel' in capturedCollaboratorPayload, false, 'Colaborador no debe mutar privacyLevel');
+  assert.equal('baselineV0Amount' in capturedCollaboratorPayload, false, 'Colaborador no debe mutar baselineV0Amount');
+  assert.equal(capturedCollaboratorPayload.activeVersionTag, 'v4');
 
   await clearOfflineQueue();
   setManualOfflineMode(false);

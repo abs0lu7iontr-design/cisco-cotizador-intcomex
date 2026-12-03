@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.8',
+    date: '2026-12-03',
+    commit: 'fix-firestore-permissions-and-auth-refresh-on-estimate-save',
+    title: 'Solución a Missing or insufficient permissions al Subir Cotizaciones a la Nube',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Reglas Firestore Desplegadas (firestore.rules): Soporte completo para guardar v2..vN en cotizaciones compartidas o con permiso sin tocar campos de gobernanza, normalización admin/viewer y validación nullable.',
+      'Auto-Renovación Firebase Auth + Reintento (firestoreService.ts, firebaseConfig.ts, desktop_window.py): Detección de "Missing or insufficient permissions." para refrescar token vía Edge/Desktop y reintentar el guardado, preservando creator y gobernanza.'
+    ]
+  },
+  {
     version: '2.35.7',
     date: '2026-12-03',
     commit: 'style-pride-preserve-cisco-api-and-dsv-buttons',
     title: 'Restauración de Colores Originales en Botones Cisco API y Generar DSV',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Botones Cisco API y Generar DSV (index.css): En el tema Cisco Pride Edition se excluyen #btn-cisco-cloud-sync y #btn-generate-dsv para que conserven sus colores originales cyan y ámbar.'

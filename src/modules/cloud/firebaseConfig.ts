@@ -541,14 +541,11 @@ export async function ensureFirebaseAuthSession(
         }
       }
 
-      if (
-        typeof window === 'undefined' ||
-        !window.location?.protocol?.startsWith('http') ||
-        (typeof navigator !== 'undefined' && navigator.onLine === false)
-      ) {
+      if (typeof window === 'undefined' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
         return Boolean(auth.currentUser && !isUserMismatch);
       }
 
+      let edgeToken = '';
       let edgeHeaders: Record<string, string> = {};
       try {
         const raw =
@@ -558,10 +555,22 @@ export async function ensureFirebaseAuthSession(
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed?.token && Number(parsed.expiresAt) > Date.now() + 30_000) {
-            edgeHeaders = { 'X-Session-Token': String(parsed.token) };
+            edgeToken = String(parsed.token);
+            edgeHeaders = { 'X-Session-Token': edgeToken };
           }
         }
       } catch {}
+
+      if (!window.location?.protocol?.startsWith('http')) {
+        const pyApi = (window as any).pywebview?.api;
+        if (edgeToken && pyApi && typeof pyApi.refresh_firebase_token === 'function') {
+          const pyRes: any = await pyApi.refresh_firebase_token(edgeToken).catch(() => null);
+          if (pyRes?.success && pyRes?.firebaseCustomToken) {
+            return await signInFirebaseWithCustomToken(pyRes.firebaseCustomToken);
+          }
+        }
+        return Boolean(auth.currentUser && !isUserMismatch);
+      }
 
       const res = await fetch('/api/session-auth', {
         method: 'POST',

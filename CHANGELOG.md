@@ -6,6 +6,18 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.8] - 2026-12-03
+
+### Corregido (Error `Missing or insufficient permissions.` al Subir Estimate a la Nube)
+- **Reglas de Colaboración y Roles en Firestore ([firestore.rules](firestore.rules), desplegado en vivo):**
+  - Normalizado `isAdmin()` para reconocer también `'administrador'` en minúsculas (alineado con `verifyEdgeSessionToken`) e `isNotViewer()` sin sensibilidad a mayúsculas.
+  - Permitida la actualización colaborativa y creación/edición de versiones (`v1..vN`, excluyendo `v0_RAW`/`v0`) por usuarios autenticados no-viewer sobre cotizaciones compartidas (`!isRestricted`) o autorizadas (`allowedUsers`), bloqueando cualquier mutación de campos de gobernanza (`creator`, `isRestricted`, `allowedUsers`, `accessRequests`, `privacyLevel`, `storageScope`, `lifecycleState`, `baselineV0Amount`) y preservando la inmutabilidad estricta de `v0_RAW`/`v0`.
+  - Alineadas las validaciones opcionales nullables para campos heredados en `estimates` y `versions`.
+- **Refresco de Sesión Firebase y Protección de Gobernanza en Cliente ([firestoreService.ts](src/modules/cloud/firestoreService.ts), [firebaseConfig.ts](src/modules/cloud/firebaseConfig.ts), [session-auth.ts](functions/api/session-auth.ts), [desktop_window.py](desktop_app/desktop_window.py)):**
+  - Detectado `Missing or insufficient permissions.` (`err.code` + `err.message`) en `isPermissionOrAuthError()` / `isRetryableAuthOrCloudError()` para ejecutar automáticamente `ensureFirebaseAuthSession({ forceRefresh: true })` y reintentar la subida antes de fallar o encolar en pendientes cuando la sesión Firebase caducó.
+  - Añadido `refresh_firebase_token` en el puente PyWebView Desktop para renovar Custom Tokens Firebase sin depender de origen `http:`.
+  - Preservado el `creator` y campos de gobernanza al actualizar cotizaciones compartidas de otro creador para cumplir las reglas atómicas sin rechazos por permisos.
+
 ## [v2.35.7] - 2026-12-03
 
 ### Ajustado (Botones Cisco API y Generar DSV en Tema Cisco Pride)

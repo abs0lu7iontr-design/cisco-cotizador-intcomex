@@ -12,25 +12,34 @@ rules_version = '2';
 // are completely disabled across every collection and subcollection.
 //
 // Collection 1: estimates/{estimateId}
-//   - id, dealId, estimateId, partnerName, clientFinalName, modelName, originalFileName: string
-//   - createdAt, updatedAt, archivedAt: string (ISO 8601)
-//   - creator, financialSummary, headerInfo: map
-//   - itemsCount, activeVersion, versionsCount: number (>= 0)
-//   - baselineV0Amount, currentAmount: number
-//   - items: list (<= 2500)
-//   - customOverrideMap, fastTrackPromoMap: map (<= 2500)
-//   - isRestricted, isLocalOnly, syncedToCloud: bool
-//   - storageScope, privacyLevel, syncStatus, lastOperationId, v0Status, lifecycleState, archivedBy, activeVersionTag: string
-//   - allowedUsers, accessRequests, versionsSummary: list (<= 500)
+//   - id, dealId, estimateId, partnerName, clientFinalName, modelName, originalFileName: string (optional/nullable)
+//   - createdAt, updatedAt, archivedAt: string (ISO 8601, optional/nullable)
+//   - creator, financialSummary, headerInfo: map (optional/nullable)
+//   - itemsCount, activeVersion, versionsCount: number (>= 0, optional/nullable)
+//   - baselineV0Amount, currentAmount: number (optional/nullable; baselineV0Amount immutable once set for non-admin/non-owner)
+//   - items: list (<= 2500, optional/nullable)
+//   - customOverrideMap, fastTrackPromoMap: map (<= 2500, optional/nullable)
+//   - isRestricted, isLocalOnly, syncedToCloud: bool (optional/nullable)
+//   - storageScope, privacyLevel, syncStatus, lastOperationId, v0Status, lifecycleState, archivedBy, activeVersionTag: string (optional/nullable)
+//   - allowedUsers, accessRequests, versionsSummary: list (<= 500, optional/nullable)
+//   - Collaborator updates: non-viewer teammates may update shared public estimates (isRestricted != true)
+//     or restricted estimates where they are listed in allowedUsers, without mutating governance/ownership fields
+//     ('creator', 'isRestricted', 'allowedUsers', 'accessRequests', 'isLocalOnly', 'storageScope', 'privacyLevel',
+//      'archivedAt', 'archivedBy', 'lifecycleState') or existing baselineV0Amount.
+//   - Delete strictly restricted to isAdmin() || isDocOwner(resource.data) when neither v0_RAW nor v0 exists.
 //
 //   Subcollection 1.1: estimates/{estimateId}/versions/{versionId}
-//     - id, estimateId, versionTag, type, createdAt, creatorUsername, creatorFullName, originalFileName, note: string
+//     - id, estimateId, type, createdAt, creatorUsername, creatorFullName, originalFileName, note: string (optional/nullable)
+//     - versionTag: string (required, 1..50 chars)
 //     - versionNumber: number (required, >= 0)
-//     - totalAmount, netCiscoTotal, marginPct, internacionPct, arancelPct, itemsCount: number
-//     - items: list (<= 2500)
-//     - customOverrideMap, fastTrackPromoMap: map (<= 2500)
-//     - headerInfo: map (<= 40)
-//     - v0_RAW / v0 versions are immutable once created; orphaned versions without parent are blocked.
+//     - totalAmount, netCiscoTotal, marginPct, internacionPct, arancelPct: number (optional/nullable; allows negative margins)
+//     - itemsCount: number (>= 0, optional/nullable)
+//     - items: list (<= 2500, optional/nullable)
+//     - customOverrideMap, fastTrackPromoMap: map (<= 2500, optional/nullable)
+//     - headerInfo: map (<= 40, optional/nullable)
+//     - v0_RAW / v0 versions are strictly immutable on update/delete; only admin/owner may create initial v0_RAW/v0;
+//       non-viewer collaborators on readable/allowed estimates may create/update non-v0 versions (versionNumber > 0);
+//       orphaned versions without parent are blocked.
 //
 //   Subcollection 1.2: estimates/{estimateId}/access_requests/{requesterId}
 //     - requester_username / username, requester_name / fullName, requested_at / requestedAt, status: string
@@ -132,14 +141,16 @@ service cloud.firestore {
       return isAuthenticated() && (
         ('role' in request.auth.token && (
           request.auth.token.role == 'admin' ||
-          request.auth.token.role == 'Administrador'
+          request.auth.token.role == 'Administrador' ||
+          request.auth.token.role == 'administrador'
         )) ||
         ('admin' in request.auth.token && request.auth.token.admin == true)
       );
     }
 
     function isNotViewer() {
-      return !('role' in request.auth.token) || request.auth.token.role != 'viewer';
+      return !('role' in request.auth.token) ||
+        !(request.auth.token.role is string && request.auth.token.role.lower() == 'viewer');
     }
 
     function isOwner(userId) {
@@ -179,17 +190,54 @@ service cloud.firestore {
       );
     }
 
+    function isUserInAllowedUsers(estData) {
+      return 'allowedUsers' in estData &&
+        estData.allowedUsers is list &&
+        (
+          request.auth.uid in estData.allowedUsers ||
+          request.auth.uid.lower() in estData.allowedUsers ||
+          ('username' in request.auth.token &&
+            request.auth.token.username is string &&
+            (request.auth.token.username in estData.allowedUsers ||
+             request.auth.token.username.lower() in estData.allowedUsers))
+        );
+    }
+
     function canReadEstimate(estData) {
       return estData is map && (
         !('isRestricted' in estData) ||
         estData.isRestricted != true ||
         isAdmin() ||
         isDocOwner(estData) ||
-        ('allowedUsers' in estData &&
-          estData.allowedUsers is list &&
-          (('username' in request.auth.token && request.auth.token.username is string && request.auth.token.username in estData.allowedUsers) ||
-           request.auth.uid in estData.allowedUsers))
+        isUserInAllowedUsers(estData)
       );
+    }
+
+    function canCollaborateOnEstimate(estData) {
+      return isAuthenticated() &&
+        isNotViewer() &&
+        estData is map && (
+          isAdmin() ||
+          isDocOwner(estData) ||
+          !('isRestricted' in estData) ||
+          estData.isRestricted != true ||
+          isUserInAllowedUsers(estData)
+        );
+    }
+
+    function estimateGovernanceFields() {
+      return [
+        'creator', 'isRestricted', 'allowedUsers', 'accessRequests',
+        'isLocalOnly', 'storageScope', 'privacyLevel',
+        'archivedAt', 'archivedBy', 'lifecycleState'
+      ];
+    }
+
+    function isBaselineV0AmountUnchangedIfSet() {
+      return !('baselineV0Amount' in resource.data) ||
+        resource.data.baselineV0Amount == null ||
+        ('baselineV0Amount' in request.resource.data &&
+         request.resource.data.baselineV0Amount == resource.data.baselineV0Amount);
     }
 
     function uidUnchanged() {
@@ -251,6 +299,40 @@ service cloud.firestore {
       return !(field in data) || (data[field] is map && data[field].size() <= maxSize);
     }
 
+    function isValidOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNullableNumber(data, field, minVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number && data[field] >= minVal);
+    }
+
+    function isValidOptionalNullableAnyNumber(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is number;
+    }
+
+    function isValidOptionalNullableBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    function isValidOptionalNullableList(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isValidOptionalNullableMap(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is map && data[field].size() <= maxSize);
+    }
+
     // ===============================================================
     // Domain Validators (Used in BOTH create and update)
     // ===============================================================
@@ -269,42 +351,46 @@ service cloud.firestore {
 
     function isValidEstimate(data) {
       return isValidPayloadSize(data) &&
-        ('estimateId' in data || 'dealId' in data || 'items' in data) &&
-        isValidOptionalString(data, 'id', 0, 500) &&
-        isValidOptionalString(data, 'estimateId', 0, 500) &&
-        isValidOptionalString(data, 'dealId', 0, 500) &&
-        isValidOptionalString(data, 'partnerName', 0, 500) &&
-        isValidOptionalString(data, 'clientFinalName', 0, 500) &&
-        isValidOptionalString(data, 'modelName', 0, 500) &&
-        isValidOptionalString(data, 'originalFileName', 0, 500) &&
-        isValidOptionalString(data, 'createdAt', 0, 100) &&
-        isValidOptionalString(data, 'updatedAt', 0, 100) &&
-        isValidOptionalString(data, 'archivedAt', 0, 100) &&
-        isValidOptionalString(data, 'archivedBy', 0, 200) &&
-        isValidOptionalString(data, 'storageScope', 0, 50) &&
-        isValidOptionalString(data, 'privacyLevel', 0, 50) &&
-        isValidOptionalString(data, 'syncStatus', 0, 50) &&
-        isValidOptionalString(data, 'lastOperationId', 0, 200) &&
-        isValidOptionalString(data, 'v0Status', 0, 100) &&
-        isValidOptionalString(data, 'lifecycleState', 0, 50) &&
-        isValidOptionalString(data, 'activeVersionTag', 0, 50) &&
-        isValidOptionalMap(data, 'creator', 15) &&
-        isValidOptionalMap(data, 'financialSummary', 30) &&
-        isValidOptionalMap(data, 'headerInfo', 40) &&
-        isValidOptionalMap(data, 'customOverrideMap', 2500) &&
-        isValidOptionalMap(data, 'fastTrackPromoMap', 2500) &&
-        isValidOptionalNumber(data, 'itemsCount', 0) &&
-        isValidOptionalNumber(data, 'activeVersion', 0) &&
-        isValidOptionalNumber(data, 'versionsCount', 0) &&
-        (!('baselineV0Amount' in data) || data.baselineV0Amount is number) &&
-        (!('currentAmount' in data) || data.currentAmount is number) &&
-        isValidOptionalBool(data, 'isRestricted') &&
-        isValidOptionalBool(data, 'isLocalOnly') &&
-        isValidOptionalBool(data, 'syncedToCloud') &&
-        isValidOptionalList(data, 'items', 2500) &&
-        isValidOptionalList(data, 'allowedUsers', 500) &&
-        isValidOptionalList(data, 'accessRequests', 500) &&
-        isValidOptionalList(data, 'versionsSummary', 500);
+        (
+          ('estimateId' in data && data.estimateId is string) ||
+          ('dealId' in data && data.dealId is string) ||
+          ('items' in data && data.items is list)
+        ) &&
+        isValidOptionalNullableString(data, 'id', 0, 500) &&
+        isValidOptionalNullableString(data, 'estimateId', 0, 500) &&
+        isValidOptionalNullableString(data, 'dealId', 0, 500) &&
+        isValidOptionalNullableString(data, 'partnerName', 0, 500) &&
+        isValidOptionalNullableString(data, 'clientFinalName', 0, 500) &&
+        isValidOptionalNullableString(data, 'modelName', 0, 500) &&
+        isValidOptionalNullableString(data, 'originalFileName', 0, 500) &&
+        isValidOptionalNullableString(data, 'createdAt', 0, 100) &&
+        isValidOptionalNullableString(data, 'updatedAt', 0, 100) &&
+        isValidOptionalNullableString(data, 'archivedAt', 0, 100) &&
+        isValidOptionalNullableString(data, 'archivedBy', 0, 200) &&
+        isValidOptionalNullableString(data, 'storageScope', 0, 50) &&
+        isValidOptionalNullableString(data, 'privacyLevel', 0, 50) &&
+        isValidOptionalNullableString(data, 'syncStatus', 0, 50) &&
+        isValidOptionalNullableString(data, 'lastOperationId', 0, 200) &&
+        isValidOptionalNullableString(data, 'v0Status', 0, 100) &&
+        isValidOptionalNullableString(data, 'lifecycleState', 0, 50) &&
+        isValidOptionalNullableString(data, 'activeVersionTag', 0, 50) &&
+        isValidOptionalNullableMap(data, 'creator', 15) &&
+        isValidOptionalNullableMap(data, 'financialSummary', 30) &&
+        isValidOptionalNullableMap(data, 'headerInfo', 40) &&
+        isValidOptionalNullableMap(data, 'customOverrideMap', 2500) &&
+        isValidOptionalNullableMap(data, 'fastTrackPromoMap', 2500) &&
+        isValidOptionalNullableNumber(data, 'itemsCount', 0) &&
+        isValidOptionalNullableNumber(data, 'activeVersion', 0) &&
+        isValidOptionalNullableNumber(data, 'versionsCount', 0) &&
+        isValidOptionalNullableAnyNumber(data, 'baselineV0Amount') &&
+        isValidOptionalNullableAnyNumber(data, 'currentAmount') &&
+        isValidOptionalNullableBool(data, 'isRestricted') &&
+        isValidOptionalNullableBool(data, 'isLocalOnly') &&
+        isValidOptionalNullableBool(data, 'syncedToCloud') &&
+        isValidOptionalNullableList(data, 'items', 2500) &&
+        isValidOptionalNullableList(data, 'allowedUsers', 500) &&
+        isValidOptionalNullableList(data, 'accessRequests', 500) &&
+        isValidOptionalNullableList(data, 'versionsSummary', 500);
     }
 
     function allowedEstimateVersionFields() {
@@ -320,24 +406,24 @@ service cloud.firestore {
       return isValidPayloadSize(data) &&
         'versionNumber' in data && data.versionNumber is number && data.versionNumber >= 0 &&
         'versionTag' in data && data.versionTag is string && data.versionTag.size() >= 1 && data.versionTag.size() <= 50 &&
-        isValidOptionalString(data, 'id', 0, 100) &&
-        isValidOptionalString(data, 'estimateId', 0, 500) &&
-        isValidOptionalString(data, 'type', 0, 50) &&
-        (!('totalAmount' in data) || data.totalAmount is number) &&
-        (!('netCiscoTotal' in data) || data.netCiscoTotal is number) &&
-        (!('marginPct' in data) || data.marginPct is number) &&
-        (!('internacionPct' in data) || data.internacionPct is number) &&
-        (!('arancelPct' in data) || data.arancelPct is number) &&
-        isValidOptionalNumber(data, 'itemsCount', 0) &&
-        isValidOptionalString(data, 'createdAt', 0, 100) &&
-        isValidOptionalString(data, 'creatorUsername', 0, 200) &&
-        isValidOptionalString(data, 'creatorFullName', 0, 200) &&
-        isValidOptionalString(data, 'originalFileName', 0, 500) &&
-        isValidOptionalString(data, 'note', 0, 2000) &&
-        isValidOptionalList(data, 'items', 2500) &&
-        isValidOptionalMap(data, 'customOverrideMap', 2500) &&
-        isValidOptionalMap(data, 'fastTrackPromoMap', 2500) &&
-        isValidOptionalMap(data, 'headerInfo', 40);
+        isValidOptionalNullableString(data, 'id', 0, 100) &&
+        isValidOptionalNullableString(data, 'estimateId', 0, 500) &&
+        isValidOptionalNullableString(data, 'type', 0, 50) &&
+        isValidOptionalNullableAnyNumber(data, 'totalAmount') &&
+        isValidOptionalNullableAnyNumber(data, 'netCiscoTotal') &&
+        isValidOptionalNullableAnyNumber(data, 'marginPct') &&
+        isValidOptionalNullableAnyNumber(data, 'internacionPct') &&
+        isValidOptionalNullableAnyNumber(data, 'arancelPct') &&
+        isValidOptionalNullableNumber(data, 'itemsCount', 0) &&
+        isValidOptionalNullableString(data, 'createdAt', 0, 100) &&
+        isValidOptionalNullableString(data, 'creatorUsername', 0, 200) &&
+        isValidOptionalNullableString(data, 'creatorFullName', 0, 200) &&
+        isValidOptionalNullableString(data, 'originalFileName', 0, 500) &&
+        isValidOptionalNullableString(data, 'note', 0, 2000) &&
+        isValidOptionalNullableList(data, 'items', 2500) &&
+        isValidOptionalNullableMap(data, 'customOverrideMap', 2500) &&
+        isValidOptionalNullableMap(data, 'fastTrackPromoMap', 2500) &&
+        isValidOptionalNullableMap(data, 'headerInfo', 40);
     }
 
     function allowedEstimateAccessRequestFields() {
@@ -808,7 +894,15 @@ service cloud.firestore {
         isNotViewer() &&
         affectedKeysOnlyAllowed(allowedEstimateFields()) &&
         isValidEstimate(request.resource.data) &&
-        (isAdmin() || isDocOwner(resource.data));
+        (
+          isAdmin() ||
+          isDocOwner(resource.data) ||
+          (
+            canCollaborateOnEstimate(resource.data) &&
+            areImmutableFieldsUnchanged(estimateGovernanceFields()) &&
+            isBaselineV0AmountUnchangedIfSet()
+          )
+        );
       allow delete: if isAuthenticated() &&
         isNotViewer() &&
         (isAdmin() || isDocOwner(resource.data)) &&
@@ -825,8 +919,24 @@ service cloud.firestore {
           isNotViewer() &&
           hasOnlyAllowedFields(allowedEstimateVersionFields()) &&
           isValidEstimateVersion(request.resource.data) &&
-          existsAfter(/databases/$(database)/documents/estimates/$(estimateId)) &&
-          (isAdmin() || isDocOwner(getAfter(/databases/$(database)/documents/estimates/$(estimateId)).data));
+          (
+            (
+              existsAfter(/databases/$(database)/documents/estimates/$(estimateId)) &&
+              (
+                isAdmin() ||
+                isDocOwner(getAfter(/databases/$(database)/documents/estimates/$(estimateId)).data)
+              )
+            ) ||
+            (
+              versionId != 'v0_RAW' &&
+              versionId != 'v0' &&
+              request.resource.data.versionNumber > 0 &&
+              request.resource.data.versionTag != 'v0_RAW' &&
+              request.resource.data.versionTag != 'v0' &&
+              exists(/databases/$(database)/documents/estimates/$(estimateId)) &&
+              canCollaborateOnEstimate(get(/databases/$(database)/documents/estimates/$(estimateId)).data)
+            )
+          );
         allow update: if isAuthenticated() &&
           isNotViewer() &&
           versionId != 'v0_RAW' &&
@@ -834,7 +944,16 @@ service cloud.firestore {
           affectedKeysOnlyAllowed(allowedEstimateVersionFields()) &&
           isValidEstimateVersion(request.resource.data) &&
           exists(/databases/$(database)/documents/estimates/$(estimateId)) &&
-          (isAdmin() || isDocOwner(get(/databases/$(database)/documents/estimates/$(estimateId)).data));
+          (
+            isAdmin() ||
+            isDocOwner(get(/databases/$(database)/documents/estimates/$(estimateId)).data) ||
+            (
+              request.resource.data.versionNumber > 0 &&
+              request.resource.data.versionTag != 'v0_RAW' &&
+              request.resource.data.versionTag != 'v0' &&
+              canCollaborateOnEstimate(get(/databases/$(database)/documents/estimates/$(estimateId)).data)
+            )
+          );
         allow delete: if isAuthenticated() &&
           versionId != 'v0_RAW' &&
           versionId != 'v0' &&
