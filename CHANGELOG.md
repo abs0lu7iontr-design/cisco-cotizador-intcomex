@@ -6,6 +6,16 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.13] - 2026-12-03
+
+### Mejorado y Corregido (Fallback Ordenado Anti-Batch para Subida Cloud de Estimates y Auditoría Completa)
+- **Fallback Ordenado en 3 Pasos Ante Rechazo de `writeBatch` ([firestoreService.ts](src/modules/cloud/firestoreService.ts)):**
+  - Si `batch.commit()` (con `existsAfter` en la subcolección `versions/{versionId}`) devuelve `Missing or insufficient permissions.`, tras refrescar el token Firebase (`getIdToken(true)` + Custom Token), `saveEstimateToCloud()` ejecuta `commitOrderedFallback()`:
+    - Para documentos nuevos (`est=new`): crea primero el documento padre en estado pendiente (`v0_RAW`), persiste `versions/{versionTag}` (y `v0_RAW` si aplica) con el padre ya confirmado en Firestore, y finalmente actualiza el encabezado raíz (`activeVersionTag`, `syncedToCloud: true`), revirtiendo el staging si la versión fallara para mantener intacta la consistencia atómica.
+    - Para documentos existentes (`est=exists`): persiste primero `versions/{versionTag}` y luego actualiza el documento raíz, garantizando que `activeVersionTag` nunca apunte a una versión no persistida.
+- **Diagnóstico Completo de Todos los Tipos/Cotas de `firestore.rules` ([firestoreService.ts](src/modules/cloud/firestoreService.ts), [onlineSaveAndQueueCleanup.test.ts](tests/onlineSaveAndQueueCleanup.test.ts)):**
+  - Ampliado `diagnoseEstimateRulesCompatibility()` para validar los 35 campos raíz y los 20 campos de versión (tipos booleanos, mapas, listas, strings, números y límites) e incluir `step=root_create|version_create|root_finalize|version_update|root_update` si alguna etapa individual recibiera rechazo.
+
 ## [v2.35.12] - 2026-12-03
 
 ### Corregido y Endurecido (Subida Cloud de Estimates Modificados, Reglas Batch `versions` y Sanitización de Esquema)

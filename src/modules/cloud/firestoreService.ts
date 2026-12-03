@@ -925,18 +925,76 @@ export function diagnoseEstimateRulesCompatibility(
   versionPayload: Record<string, any> | null
 ): string[] {
   const issues: string[] = [];
+  const checkOptNullStr = (obj: Record<string, any>, prefix: string, key: string, maxLen: number) => {
+    if (!(key in obj) || obj[key] === null) return;
+    if (typeof obj[key] !== 'string') issues.push(`${prefix}.${key}:type=${typeof obj[key]}`);
+    else if (obj[key].length > maxLen) issues.push(`${prefix}.${key}:len=${obj[key].length}>${maxLen}`);
+  };
+  const checkOptNullMap = (obj: Record<string, any>, prefix: string, key: string, maxKeys: number) => {
+    if (!(key in obj) || obj[key] === null) return;
+    if (typeof obj[key] !== 'object' || Array.isArray(obj[key])) {
+      issues.push(`${prefix}.${key}:notMap=${Array.isArray(obj[key]) ? 'array' : typeof obj[key]}`);
+    } else if (Object.keys(obj[key]).length > maxKeys) {
+      issues.push(`${prefix}.${key}:size=${Object.keys(obj[key]).length}>${maxKeys}`);
+    }
+  };
+  const checkOptNullList = (obj: Record<string, any>, prefix: string, key: string, maxItems: number) => {
+    if (!(key in obj) || obj[key] === null) return;
+    if (!Array.isArray(obj[key])) issues.push(`${prefix}.${key}:notList=${typeof obj[key]}`);
+    else if (obj[key].length > maxItems) issues.push(`${prefix}.${key}:len=${obj[key].length}>${maxItems}`);
+  };
+  const checkOptNullNum = (obj: Record<string, any>, prefix: string, key: string, nonNeg: boolean) => {
+    if (!(key in obj) || obj[key] === null) return;
+    if (typeof obj[key] !== 'number' || !Number.isFinite(obj[key])) {
+      issues.push(`${prefix}.${key}:notNum=${String(obj[key])}`);
+    } else if (nonNeg && obj[key] < 0) {
+      issues.push(`${prefix}.${key}:neg=${obj[key]}`);
+    }
+  };
+  const checkOptNullBool = (obj: Record<string, any>, prefix: string, key: string) => {
+    if (!(key in obj) || obj[key] === null) return;
+    if (typeof obj[key] !== 'boolean') issues.push(`${prefix}.${key}:notBool=${typeof obj[key]}`);
+  };
+
   if (rootPayload) {
     const keys = Object.keys(rootPayload);
     if (keys.length === 0 || keys.length >= 120) issues.push(`root.keys=${keys.length}`);
     for (const k of keys) {
       if (!ALLOWED_ESTIMATE_ROOT_FIELDS.has(k)) issues.push(`root.extra=${k}`);
     }
-    if (rootPayload.headerInfo && Object.keys(rootPayload.headerInfo).length > 60) {
-      issues.push(`root.headerInfo=${Object.keys(rootPayload.headerInfo).length}`);
+    if (
+      typeof rootPayload.estimateId !== 'string' &&
+      typeof rootPayload.dealId !== 'string' &&
+      !Array.isArray(rootPayload.items)
+    ) {
+      issues.push('root.missingIdentity');
     }
-    if (Array.isArray(rootPayload.items) && rootPayload.items.length > 2500) {
-      issues.push(`root.items=${rootPayload.items.length}`);
+    for (const [k, max] of [
+      ['id', 500], ['estimateId', 500], ['dealId', 500], ['partnerName', 500],
+      ['clientFinalName', 500], ['modelName', 500], ['originalFileName', 1000],
+      ['createdAt', 100], ['updatedAt', 100], ['archivedAt', 100], ['archivedBy', 200],
+      ['storageScope', 50], ['privacyLevel', 50], ['syncStatus', 50],
+      ['lastOperationId', 300], ['v0Status', 100], ['lifecycleState', 50], ['activeVersionTag', 50],
+    ] as Array<[string, number]>) {
+      checkOptNullStr(rootPayload, 'root', k, max);
     }
+    checkOptNullMap(rootPayload, 'root', 'creator', 25);
+    checkOptNullMap(rootPayload, 'root', 'financialSummary', 40);
+    checkOptNullMap(rootPayload, 'root', 'headerInfo', 60);
+    checkOptNullMap(rootPayload, 'root', 'customOverrideMap', 2500);
+    checkOptNullMap(rootPayload, 'root', 'fastTrackPromoMap', 2500);
+    checkOptNullNum(rootPayload, 'root', 'itemsCount', true);
+    checkOptNullNum(rootPayload, 'root', 'activeVersion', true);
+    checkOptNullNum(rootPayload, 'root', 'versionsCount', true);
+    checkOptNullNum(rootPayload, 'root', 'baselineV0Amount', false);
+    checkOptNullNum(rootPayload, 'root', 'currentAmount', false);
+    checkOptNullBool(rootPayload, 'root', 'isRestricted');
+    checkOptNullBool(rootPayload, 'root', 'isLocalOnly');
+    checkOptNullBool(rootPayload, 'root', 'syncedToCloud');
+    checkOptNullList(rootPayload, 'root', 'items', 2500);
+    checkOptNullList(rootPayload, 'root', 'allowedUsers', 500);
+    checkOptNullList(rootPayload, 'root', 'accessRequests', 500);
+    checkOptNullList(rootPayload, 'root', 'versionsSummary', 500);
   }
   if (versionPayload) {
     const keys = Object.keys(versionPayload);
@@ -944,12 +1002,26 @@ export function diagnoseEstimateRulesCompatibility(
     for (const k of keys) {
       if (!ALLOWED_ESTIMATE_VERSION_FIELDS.has(k)) issues.push(`ver.extra=${k}`);
     }
-    if (typeof versionPayload.versionNumber !== 'number' || versionPayload.versionNumber < 0) {
+    if (typeof versionPayload.versionNumber !== 'number' || !Number.isFinite(versionPayload.versionNumber) || versionPayload.versionNumber < 0) {
       issues.push(`ver.num=${versionPayload.versionNumber}`);
     }
-    if (typeof versionPayload.versionTag !== 'string' || !versionPayload.versionTag) {
+    if (typeof versionPayload.versionTag !== 'string' || versionPayload.versionTag.length < 1 || versionPayload.versionTag.length > 50) {
       issues.push(`ver.tag=${String(versionPayload.versionTag)}`);
     }
+    for (const [k, max] of [
+      ['id', 100], ['estimateId', 500], ['type', 50], ['createdAt', 100],
+      ['creatorUsername', 200], ['creatorFullName', 200], ['originalFileName', 1000], ['note', 5000],
+    ] as Array<[string, number]>) {
+      checkOptNullStr(versionPayload, 'ver', k, max);
+    }
+    for (const k of ['totalAmount', 'netCiscoTotal', 'marginPct', 'internacionPct', 'arancelPct']) {
+      checkOptNullNum(versionPayload, 'ver', k, false);
+    }
+    checkOptNullNum(versionPayload, 'ver', 'itemsCount', true);
+    checkOptNullList(versionPayload, 'ver', 'items', 2500);
+    checkOptNullMap(versionPayload, 'ver', 'customOverrideMap', 2500);
+    checkOptNullMap(versionPayload, 'ver', 'fastTrackPromoMap', 2500);
+    checkOptNullMap(versionPayload, 'ver', 'headerInfo', 60);
   }
   return issues;
 }
@@ -1570,6 +1642,70 @@ export async function saveEstimateToCloud(
           await withTimeout(batch.commit(), 12000);
         };
 
+        const commitOrderedFallback = async () => {
+          const remoteEstSnap = await withTimeout(getDoc(docRef), 3500).catch(() => null);
+          const remoteEstExists = Boolean(remoteEstSnap?.exists());
+          const versionDocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', versionTag);
+
+          if (!remoteEstExists) {
+            const stagingRootPayload: Record<string, any> = {
+              ...sanitizedRootPayload,
+              activeVersion: 0,
+              activeVersionTag: CANONICAL_V0_TAG,
+              syncedToCloud: false,
+              syncStatus: 'PENDING_SYNC',
+            };
+            try {
+              await withTimeout(setDoc(docRef, stagingRootPayload), 6000);
+            } catch (stepErr: any) {
+              if (stepErr && typeof stepErr === 'object') stepErr.__failedStep = 'root_create';
+              throw stepErr;
+            }
+            try {
+              await withTimeout(setDoc(versionDocRef, sanitizedVersionPayload), 6000);
+            } catch (stepErr: any) {
+              await withTimeout(deleteDoc(docRef), 4000).catch(() => {});
+              if (stepErr && typeof stepErr === 'object') stepErr.__failedStep = 'version_create';
+              throw stepErr;
+            }
+            if (sanitizedV0BatchPayload && versionTag !== CANONICAL_V0_TAG) {
+              const v0DocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', CANONICAL_V0_TAG);
+              await withTimeout(setDoc(v0DocRef, sanitizedV0BatchPayload), 4500).catch(() => {});
+            }
+            try {
+              await withTimeout(setDoc(docRef, sanitizedRootPayload, { merge: true }), 6000);
+            } catch (stepErr: any) {
+              if (stepErr && typeof stepErr === 'object') stepErr.__failedStep = 'root_finalize';
+              throw stepErr;
+            }
+            return;
+          }
+
+          const remoteVerSnap = await withTimeout(getDoc(versionDocRef), 3000).catch(() => null);
+          const remoteVerExists = Boolean(remoteVerSnap?.exists());
+          try {
+            await withTimeout(setDoc(versionDocRef, sanitizedVersionPayload, { merge: true }), 6000);
+          } catch (stepErr: any) {
+            if (stepErr && typeof stepErr === 'object') {
+              stepErr.__failedStep = remoteVerExists ? 'version_update' : 'version_create';
+            }
+            throw stepErr;
+          }
+          if (sanitizedV0BatchPayload && versionTag !== CANONICAL_V0_TAG) {
+            const v0DocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', CANONICAL_V0_TAG);
+            const v0Snap = await withTimeout(getDoc(v0DocRef), 3000).catch(() => null);
+            if (v0Snap && !v0Snap.exists()) {
+              await withTimeout(setDoc(v0DocRef, sanitizedV0BatchPayload), 4500).catch(() => {});
+            }
+          }
+          try {
+            await withTimeout(setDoc(docRef, sanitizedRootPayload, { merge: true }), 6000);
+          } catch (stepErr: any) {
+            if (stepErr && typeof stepErr === 'object') stepErr.__failedStep = 'root_update';
+            throw stepErr;
+          }
+        };
+
         try {
           await commitOnce(Boolean(sanitizedV0BatchPayload));
         } catch (firstErr: any) {
@@ -1577,6 +1713,7 @@ export async function saveEstimateToCloud(
           if (!isAppOffline() && isRetryableAuthOrCloudError(firstMsg)) {
             await new Promise((r) => setTimeout(r, 350));
             await ensureFirebaseAuthSession({ forceRefresh: true }).catch(() => false);
+            await getFirebaseAuthInstance()?.currentUser?.getIdToken(true).catch(() => {});
 
             let shouldIncludeV0OnRetry = Boolean(sanitizedV0BatchPayload);
             if (shouldIncludeV0OnRetry && versionTag !== CANONICAL_V0_TAG) {
@@ -1595,8 +1732,18 @@ export async function saveEstimateToCloud(
               await commitOnce(shouldIncludeV0OnRetry);
             } catch (secondErr: any) {
               const secondMsg = formatFirestoreErrorText(secondErr);
-              if (shouldIncludeV0OnRetry && isPermissionOrAuthError(secondMsg)) {
-                await commitOnce(false);
+              if (isPermissionOrAuthError(secondMsg)) {
+                if (shouldIncludeV0OnRetry) {
+                  try {
+                    await commitOnce(false);
+                    return;
+                  } catch (thirdErr: any) {
+                    if (!isPermissionOrAuthError(formatFirestoreErrorText(thirdErr))) {
+                      throw thirdErr;
+                    }
+                  }
+                }
+                await commitOrderedFallback();
               } else {
                 throw secondErr;
               }
@@ -1676,6 +1823,8 @@ export async function saveEstimateToCloud(
     if (isPermissionIssue) {
       const schemaIssues = diagnoseEstimateRulesCompatibility(diagRootPayload, diagVersionPayload);
       const parts: string[] = [];
+      const failedStep = String((err as any)?.__failedStep || '').trim();
+      if (failedStep) parts.push(`step=${failedStep}`);
       if (activeCloudProjectId) parts.push(`proj=${activeCloudProjectId}`);
       if (schemaIssues.length > 0) parts.push(`schema=${schemaIssues.join('|')}`);
       if (!options?.driver && !isAppOffline()) {

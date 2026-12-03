@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.13',
+    date: '2026-12-03',
+    commit: 'fix-ordered-estimate-commit-fallback-and-full-schema-diag',
+    title: 'Fallback Ordenado Anti-Batch para Estimates Cloud y Diagnóstico de Etapas',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Recuperación Ordenada en 3 Pasos (firestoreService.ts): Ante rechazo de permisos en writeBatch, refresca el ID token y persiste padre (staging) -> versión -> encabezado final manteniendo consistencia atómica sin huérfanos.',
+      'Validación Completa de Esquema y Etapa Exacta (firestoreService.ts): Verifica todos los campos, mapas, listas y booleanos contra firestore.rules y reporta la etapa exacta ante cualquier rechazo.'
+    ]
+  },
+  {
     version: '2.35.12',
     date: '2026-12-03',
     commit: 'fix-estimate-cloud-upload-rules-and-schema-sanitization',
     title: 'Blindaje de Reglas Firestore y Sanitización Completa de Subida Cloud',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Reglas Firestore Desplegadas Sin Advertencias (firestore.rules): Prioriza validación isAdmin() && existsAfter(...) antes de getAfter() en batches de versions/{versionId}, unifica existsAfter en update, amplía cotas seguras para documentos heredados y mantiene intacta la inmutabilidad de v0_RAW/v0 y bloqueos de borrado.',

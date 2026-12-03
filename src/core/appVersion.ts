@@ -6,13 +6,13 @@
 
 export const APP_NAME = 'cisco-automated';
 export const APP_DISPLAY_NAME = 'Cisco Automated';
-export const APP_VERSION = '2.35.12';
+export const APP_VERSION = '2.35.13';
 export const APP_CHANNEL = 'develop';
 export const APP_EDITION = 'Enterprise Suite (Cloud & Desktop Ready)';
 export const APP_ENGINE_VERSION = 'ExcelJS CCW Engine v2.35';
 
 /**
- * Returns formatted version string, e.g. "v2.35.12"
+ * Returns formatted version string, e.g. "v2.35.13"
  */
 export function getFormattedAppVersion(prefix: boolean = true): string {
   return prefix ? `v${APP_VERSION}` : APP_VERSION;

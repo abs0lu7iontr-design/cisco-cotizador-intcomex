@@ -490,6 +490,13 @@ async function runTests() {
   assert.equal(dirtyVer.note.length, 5000);
   assert.equal(dirtyVer.itemsCount, 0);
   assert.deepEqual(diagnoseEstimateRulesCompatibility(dirtyRoot, dirtyVer), []);
+  const invalidDiag = diagnoseEstimateRulesCompatibility(
+    { ...dirtyRoot, isRestricted: 'nope', creator: [] } as any,
+    { ...dirtyVer, headerInfo: 'bad' } as any
+  );
+  assert.ok(invalidDiag.some((s) => s.includes('root.isRestricted')));
+  assert.ok(invalidDiag.some((s) => s.includes('root.creator')));
+  assert.ok(invalidDiag.some((s) => s.includes('ver.headerInfo')));
 
   await clearOfflineQueue();
   setManualOfflineMode(false);
