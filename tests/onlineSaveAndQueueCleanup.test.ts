@@ -38,6 +38,9 @@ import {
   hasActiveCloudUploads,
   isPermissionOrAuthError,
   isRetryableAuthOrCloudError,
+  sanitizeEstimateRootPayloadForFirestore,
+  sanitizeEstimateVersionPayloadForFirestore,
+  diagnoseEstimateRulesCompatibility,
   EstimatePersistenceDriver,
 } from '../src/modules/cloud/firestoreService';
 import { optimizeAndMigrateLocalStorage } from '../src/core/storage/modernStorageEngine';
@@ -455,6 +458,38 @@ async function runTests() {
   assert.equal(forkedItems[0].retryCount, 0);
   assert.equal('note' in (forkedItems[0].payload?.record || {}), false, 'fork_version no debe guardar note en record raíz');
   assert.ok(forkedItems[0].payload?.options?.note, 'fork_version debe colocar note en options.note');
+
+  // 11. Sanitization and rules compatibility checks strip stray keys and clamp oversized fields for root & version docs
+  const dirtyRoot = sanitizeEstimateRootPayloadForFirestore({
+    estimateId: 'EST-SCHEMA-1',
+    dealId: 'D'.repeat(700),
+    originalFileName: 'F'.repeat(1300),
+    itemsCount: -4,
+    activeVersion: -1,
+    strayFieldNotAllowed: 'should_drop',
+    syncedToCloud: true,
+    syncStatus: 'SYNCED',
+  });
+  const dirtyVer = sanitizeEstimateVersionPayloadForFirestore({
+    id: 'v1',
+    estimateId: 'EST-SCHEMA-1',
+    versionNumber: 1,
+    versionTag: 'v1',
+    originalFileName: 'F'.repeat(1300),
+    note: 'N'.repeat(6000),
+    itemsCount: -3,
+    syncedToCloud: true,
+    strayVerField: 123,
+  });
+  assert.equal('strayFieldNotAllowed' in dirtyRoot, false);
+  assert.equal('syncedToCloud' in dirtyVer, false);
+  assert.equal('strayVerField' in dirtyVer, false);
+  assert.equal(dirtyRoot.dealId.length, 500);
+  assert.equal(dirtyRoot.originalFileName.length, 1000);
+  assert.equal(dirtyRoot.itemsCount, 0);
+  assert.equal(dirtyVer.note.length, 5000);
+  assert.equal(dirtyVer.itemsCount, 0);
+  assert.deepEqual(diagnoseEstimateRulesCompatibility(dirtyRoot, dirtyVer), []);
 
   await clearOfflineQueue();
   setManualOfflineMode(false);

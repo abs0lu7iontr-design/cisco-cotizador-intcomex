@@ -36,7 +36,7 @@ rules_version = '2';
 //     - itemsCount: number (>= 0, optional/nullable)
 //     - items: list (<= 2500, optional/nullable)
 //     - customOverrideMap, fastTrackPromoMap: map (<= 2500, optional/nullable)
-//     - headerInfo: map (<= 40, optional/nullable)
+//     - headerInfo: map (<= 60, optional/nullable)
 //     - v0_RAW / v0 versions are strictly immutable on update/delete; only admin/owner may create initial v0_RAW/v0;
 //       non-viewer collaborators on readable/allowed estimates may create/update non-v0 versions (versionNumber > 0);
 //       orphaned versions without parent are blocked.
@@ -240,18 +240,8 @@ service cloud.firestore {
          request.resource.data.baselineV0Amount == resource.data.baselineV0Amount);
     }
 
-    function uidUnchanged() {
-      return !('uid' in request.resource.data) ||
-        (isAuthenticated() && request.resource.data.uid == request.auth.uid);
-    }
-
-    function uidNotModified() {
-      return !('uid' in request.resource.data) ||
-        ('uid' in resource.data && request.resource.data.uid == resource.data.uid);
-    }
-
     function isValidPayloadSize(data) {
-      return data is map && data.size() > 0 && data.size() < 80;
+      return data is map && data.size() > 0 && data.size() < 120;
     }
 
     function hasOnlyAllowedFields(fields) {
@@ -362,7 +352,7 @@ service cloud.firestore {
         isValidOptionalNullableString(data, 'partnerName', 0, 500) &&
         isValidOptionalNullableString(data, 'clientFinalName', 0, 500) &&
         isValidOptionalNullableString(data, 'modelName', 0, 500) &&
-        isValidOptionalNullableString(data, 'originalFileName', 0, 500) &&
+        isValidOptionalNullableString(data, 'originalFileName', 0, 1000) &&
         isValidOptionalNullableString(data, 'createdAt', 0, 100) &&
         isValidOptionalNullableString(data, 'updatedAt', 0, 100) &&
         isValidOptionalNullableString(data, 'archivedAt', 0, 100) &&
@@ -370,13 +360,13 @@ service cloud.firestore {
         isValidOptionalNullableString(data, 'storageScope', 0, 50) &&
         isValidOptionalNullableString(data, 'privacyLevel', 0, 50) &&
         isValidOptionalNullableString(data, 'syncStatus', 0, 50) &&
-        isValidOptionalNullableString(data, 'lastOperationId', 0, 200) &&
+        isValidOptionalNullableString(data, 'lastOperationId', 0, 300) &&
         isValidOptionalNullableString(data, 'v0Status', 0, 100) &&
         isValidOptionalNullableString(data, 'lifecycleState', 0, 50) &&
         isValidOptionalNullableString(data, 'activeVersionTag', 0, 50) &&
-        isValidOptionalNullableMap(data, 'creator', 15) &&
-        isValidOptionalNullableMap(data, 'financialSummary', 30) &&
-        isValidOptionalNullableMap(data, 'headerInfo', 40) &&
+        isValidOptionalNullableMap(data, 'creator', 25) &&
+        isValidOptionalNullableMap(data, 'financialSummary', 40) &&
+        isValidOptionalNullableMap(data, 'headerInfo', 60) &&
         isValidOptionalNullableMap(data, 'customOverrideMap', 2500) &&
         isValidOptionalNullableMap(data, 'fastTrackPromoMap', 2500) &&
         isValidOptionalNullableNumber(data, 'itemsCount', 0) &&
@@ -418,12 +408,12 @@ service cloud.firestore {
         isValidOptionalNullableString(data, 'createdAt', 0, 100) &&
         isValidOptionalNullableString(data, 'creatorUsername', 0, 200) &&
         isValidOptionalNullableString(data, 'creatorFullName', 0, 200) &&
-        isValidOptionalNullableString(data, 'originalFileName', 0, 500) &&
-        isValidOptionalNullableString(data, 'note', 0, 2000) &&
+        isValidOptionalNullableString(data, 'originalFileName', 0, 1000) &&
+        isValidOptionalNullableString(data, 'note', 0, 5000) &&
         isValidOptionalNullableList(data, 'items', 2500) &&
         isValidOptionalNullableMap(data, 'customOverrideMap', 2500) &&
         isValidOptionalNullableMap(data, 'fastTrackPromoMap', 2500) &&
-        isValidOptionalNullableMap(data, 'headerInfo', 40);
+        isValidOptionalNullableMap(data, 'headerInfo', 60);
     }
 
     function allowedEstimateAccessRequestFields() {
@@ -920,12 +910,10 @@ service cloud.firestore {
           hasOnlyAllowedFields(allowedEstimateVersionFields()) &&
           isValidEstimateVersion(request.resource.data) &&
           (
+            (isAdmin() && existsAfter(/databases/$(database)/documents/estimates/$(estimateId))) ||
             (
               existsAfter(/databases/$(database)/documents/estimates/$(estimateId)) &&
-              (
-                isAdmin() ||
-                isDocOwner(getAfter(/databases/$(database)/documents/estimates/$(estimateId)).data)
-              )
+              isDocOwner(getAfter(/databases/$(database)/documents/estimates/$(estimateId)).data)
             ) ||
             (
               versionId != 'v0_RAW' &&
@@ -943,14 +931,17 @@ service cloud.firestore {
           versionId != 'v0' &&
           affectedKeysOnlyAllowed(allowedEstimateVersionFields()) &&
           isValidEstimateVersion(request.resource.data) &&
-          exists(/databases/$(database)/documents/estimates/$(estimateId)) &&
           (
-            isAdmin() ||
-            isDocOwner(get(/databases/$(database)/documents/estimates/$(estimateId)).data) ||
+            (isAdmin() && existsAfter(/databases/$(database)/documents/estimates/$(estimateId))) ||
+            (
+              existsAfter(/databases/$(database)/documents/estimates/$(estimateId)) &&
+              isDocOwner(getAfter(/databases/$(database)/documents/estimates/$(estimateId)).data)
+            ) ||
             (
               request.resource.data.versionNumber > 0 &&
               request.resource.data.versionTag != 'v0_RAW' &&
               request.resource.data.versionTag != 'v0' &&
+              exists(/databases/$(database)/documents/estimates/$(estimateId)) &&
               canCollaborateOnEstimate(get(/databases/$(database)/documents/estimates/$(estimateId)).data)
             )
           );

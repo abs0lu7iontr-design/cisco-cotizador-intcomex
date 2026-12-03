@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.11",
-  "git_commit": "28f87ed",
+  "version": "2.35.12",
+  "git_commit": "d43913b",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-03T13:32:34.184Z",
-  "release_notes": "fix(v2.35.10): verify Firebase Auth custom claims on refresh and isolate v0_RAW batch races",
+  "build_timestamp": "2026-12-03T14:43:41.613Z",
+  "release_notes": "fix(v2.35.11): resolve offline sync queue stuck items, identical conflict false-positives, and fork_version root note rejection",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "2a24be5200a4907cc82d22fe0ecd9cbc2d36a47f98b9e0866ce7a235977360f0"
+  "desktop_bundle_sha256": "1e05fd49f88c274aaac5120f1f235e997ae051f05ee84c1c32d9da6bca29ca12"
 }

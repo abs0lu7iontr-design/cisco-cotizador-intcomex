@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.12',
+    date: '2026-12-03',
+    commit: 'fix-estimate-cloud-upload-rules-and-schema-sanitization',
+    title: 'Blindaje de Reglas Firestore y Sanitización Completa de Subida Cloud',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Reglas Firestore Desplegadas Sin Advertencias (firestore.rules): Prioriza validación isAdmin() && existsAfter(...) antes de getAfter() en batches de versions/{versionId}, unifica existsAfter en update, amplía cotas seguras para documentos heredados y mantiene intacta la inmutabilidad de v0_RAW/v0 y bloqueos de borrado.',
+      'Sanitización Raíz + Versiones y Diagnóstico Exacto (firestoreService.ts): Whitelist estricto para raíz (34 campos) y subcolección versions (20 campos), eliminación de falso desajuste de UID en cotizaciones compartidas de otros PMs y sonda diagnóstica de esquema/existencia.'
+    ]
+  },
+  {
     version: '2.35.11',
     date: '2026-12-03',
     commit: 'fix-offline-queue-flush-conflicts-and-fork-whitelist',
     title: 'Solución Integral de Pendientes Offline, Falsos Conflictos y Bifurcación',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Desbloqueo Real de Cola Offline (OfflineSyncModal.tsx, offlineSyncQueue.ts): Lectura fresca desde IndexedDB tras resolver conflictos, reinicio automático de reintentos al subir con autorización y reporte de error por ítem.',

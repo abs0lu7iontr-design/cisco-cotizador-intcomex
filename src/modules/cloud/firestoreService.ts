@@ -798,6 +798,162 @@ export async function checkV0ExistenceState(
   }
 }
 
+const ALLOWED_ESTIMATE_ROOT_FIELDS = new Set([
+  'dealId', 'estimateId', 'partnerName', 'clientFinalName', 'modelName',
+  'originalFileName', 'createdAt', 'updatedAt', 'creator', 'financialSummary',
+  'headerInfo', 'itemsCount', 'items', 'customOverrideMap', 'fastTrackPromoMap',
+  'isRestricted', 'isLocalOnly', 'storageScope', 'privacyLevel', 'allowedUsers',
+  'accessRequests', 'syncedToCloud', 'syncStatus', 'lastOperationId', 'v0Status',
+  'lifecycleState', 'archivedAt', 'archivedBy', 'activeVersion', 'activeVersionTag',
+  'baselineV0Amount', 'currentAmount', 'versionsCount', 'versionsSummary',
+]);
+
+const ALLOWED_ESTIMATE_VERSION_FIELDS = new Set([
+  'id', 'estimateId', 'versionNumber', 'versionTag', 'type', 'totalAmount',
+  'netCiscoTotal', 'marginPct', 'internacionPct', 'arancelPct', 'itemsCount',
+  'createdAt', 'creatorUsername', 'creatorFullName', 'originalFileName', 'note',
+  'items', 'customOverrideMap', 'fastTrackPromoMap', 'headerInfo',
+]);
+
+function clampRuleString(val: unknown, maxLen: number): string | undefined {
+  if (val === undefined || val === null) return undefined;
+  return String(val).slice(0, maxLen);
+}
+
+function clampRuleNonNegNumber(val: unknown, fallback = 0): number {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return n;
+}
+
+function clampRuleAnyNumber(val: unknown, fallback = 0): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function clampRuleMap(val: unknown, maxKeys: number): Record<string, any> | undefined {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return undefined;
+  const entries = Object.entries(val as Record<string, any>);
+  if (entries.length <= maxKeys) return val as Record<string, any>;
+  return Object.fromEntries(entries.slice(0, maxKeys));
+}
+
+function pickWhitelistedFields(raw: Record<string, any>, allowedSet: Set<string>): Record<string, any> {
+  const picked: Record<string, any> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (allowedSet.has(k) && v !== undefined) {
+      picked[k] = v;
+    }
+  }
+  return picked;
+}
+
+/**
+ * Normalizes and whitelists a root `estimates/{docId}` payload to guarantee full conformance
+ * with `firestore.rules` (`allowedEstimateFields()` and `isValidEstimate()`).
+ */
+export function sanitizeEstimateRootPayloadForFirestore(raw: Record<string, any>): Record<string, any> {
+  const root = sanitizeForFirestore(pickWhitelistedFields(raw, ALLOWED_ESTIMATE_ROOT_FIELDS));
+  const stringBounds: Array<[string, number]> = [
+    ['estimateId', 500], ['dealId', 500], ['partnerName', 500], ['clientFinalName', 500],
+    ['modelName', 500], ['originalFileName', 1000], ['createdAt', 100], ['updatedAt', 100],
+    ['archivedAt', 100], ['archivedBy', 200], ['storageScope', 50], ['privacyLevel', 50],
+    ['syncStatus', 50], ['lastOperationId', 300], ['v0Status', 100], ['lifecycleState', 50],
+    ['activeVersionTag', 50],
+  ];
+  for (const [key, maxLen] of stringBounds) {
+    if (key in root && root[key] !== null) {
+      root[key] = clampRuleString(root[key], maxLen);
+    }
+  }
+  if (!root.estimateId && !root.dealId && !Array.isArray(root.items)) {
+    root.estimateId = 'NA';
+  }
+  if ('itemsCount' in root && root.itemsCount !== null) root.itemsCount = clampRuleNonNegNumber(root.itemsCount, 0);
+  if ('activeVersion' in root && root.activeVersion !== null) root.activeVersion = clampRuleNonNegNumber(root.activeVersion, 0);
+  if ('versionsCount' in root && root.versionsCount !== null) root.versionsCount = clampRuleNonNegNumber(root.versionsCount, 0);
+  if ('baselineV0Amount' in root && root.baselineV0Amount !== null) root.baselineV0Amount = clampRuleAnyNumber(root.baselineV0Amount, 0);
+  if ('currentAmount' in root && root.currentAmount !== null) root.currentAmount = clampRuleAnyNumber(root.currentAmount, 0);
+  if (Array.isArray(root.items) && root.items.length > 2500) root.items = root.items.slice(0, 2500);
+  if (Array.isArray(root.allowedUsers) && root.allowedUsers.length > 500) root.allowedUsers = root.allowedUsers.slice(0, 500);
+  if (Array.isArray(root.accessRequests) && root.accessRequests.length > 500) root.accessRequests = root.accessRequests.slice(0, 500);
+  if (Array.isArray(root.versionsSummary) && root.versionsSummary.length > 500) root.versionsSummary = root.versionsSummary.slice(-500);
+  if (root.creator && typeof root.creator === 'object') root.creator = clampRuleMap(root.creator, 25);
+  if (root.financialSummary && typeof root.financialSummary === 'object') root.financialSummary = clampRuleMap(root.financialSummary, 40);
+  if (root.headerInfo && typeof root.headerInfo === 'object') root.headerInfo = clampRuleMap(root.headerInfo, 60);
+  if (root.customOverrideMap && typeof root.customOverrideMap === 'object') root.customOverrideMap = clampRuleMap(root.customOverrideMap, 2500);
+  if (root.fastTrackPromoMap && typeof root.fastTrackPromoMap === 'object') root.fastTrackPromoMap = clampRuleMap(root.fastTrackPromoMap, 2500);
+  return root;
+}
+
+/**
+ * Normalizes and whitelists a version subcollection payload (`versions/{versionTag}` / `v0_RAW`)
+ * to guarantee full conformance with `firestore.rules` (`allowedEstimateVersionFields()` and `isValidEstimateVersion()`).
+ */
+export function sanitizeEstimateVersionPayloadForFirestore(raw: Record<string, any>): Record<string, any> {
+  const ver = sanitizeForFirestore(pickWhitelistedFields(raw, ALLOWED_ESTIMATE_VERSION_FIELDS));
+  ver.versionNumber = clampRuleNonNegNumber(ver.versionNumber, 0);
+  ver.versionTag = (clampRuleString(ver.versionTag || (ver.versionNumber === 0 ? CANONICAL_V0_TAG : `v${ver.versionNumber}`), 50) || 'v1').trim() || 'v1';
+  const stringBounds: Array<[string, number]> = [
+    ['id', 100], ['estimateId', 500], ['type', 50], ['createdAt', 100],
+    ['creatorUsername', 200], ['creatorFullName', 200], ['originalFileName', 1000], ['note', 5000],
+  ];
+  for (const [key, maxLen] of stringBounds) {
+    if (key in ver && ver[key] !== null) {
+      ver[key] = clampRuleString(ver[key], maxLen);
+    }
+  }
+  for (const numKey of ['totalAmount', 'netCiscoTotal', 'marginPct', 'internacionPct', 'arancelPct']) {
+    if (numKey in ver && ver[numKey] !== null) {
+      ver[numKey] = clampRuleAnyNumber(ver[numKey], 0);
+    }
+  }
+  if ('itemsCount' in ver && ver.itemsCount !== null) ver.itemsCount = clampRuleNonNegNumber(ver.itemsCount, 0);
+  if (Array.isArray(ver.items) && ver.items.length > 2500) ver.items = ver.items.slice(0, 2500);
+  if (ver.customOverrideMap && typeof ver.customOverrideMap === 'object') ver.customOverrideMap = clampRuleMap(ver.customOverrideMap, 2500);
+  if (ver.fastTrackPromoMap && typeof ver.fastTrackPromoMap === 'object') ver.fastTrackPromoMap = clampRuleMap(ver.fastTrackPromoMap, 2500);
+  if (ver.headerInfo && typeof ver.headerInfo === 'object') ver.headerInfo = clampRuleMap(ver.headerInfo, 60);
+  return ver;
+}
+
+/**
+ * Checks root and version payloads against `firestore.rules` constraints to surface exact diagnostics
+ * if a security rule unexpectedly rejects a write.
+ */
+export function diagnoseEstimateRulesCompatibility(
+  rootPayload: Record<string, any> | null,
+  versionPayload: Record<string, any> | null
+): string[] {
+  const issues: string[] = [];
+  if (rootPayload) {
+    const keys = Object.keys(rootPayload);
+    if (keys.length === 0 || keys.length >= 120) issues.push(`root.keys=${keys.length}`);
+    for (const k of keys) {
+      if (!ALLOWED_ESTIMATE_ROOT_FIELDS.has(k)) issues.push(`root.extra=${k}`);
+    }
+    if (rootPayload.headerInfo && Object.keys(rootPayload.headerInfo).length > 60) {
+      issues.push(`root.headerInfo=${Object.keys(rootPayload.headerInfo).length}`);
+    }
+    if (Array.isArray(rootPayload.items) && rootPayload.items.length > 2500) {
+      issues.push(`root.items=${rootPayload.items.length}`);
+    }
+  }
+  if (versionPayload) {
+    const keys = Object.keys(versionPayload);
+    if (keys.length === 0 || keys.length >= 120) issues.push(`ver.keys=${keys.length}`);
+    for (const k of keys) {
+      if (!ALLOWED_ESTIMATE_VERSION_FIELDS.has(k)) issues.push(`ver.extra=${k}`);
+    }
+    if (typeof versionPayload.versionNumber !== 'number' || versionPayload.versionNumber < 0) {
+      issues.push(`ver.num=${versionPayload.versionNumber}`);
+    }
+    if (typeof versionPayload.versionTag !== 'string' || !versionPayload.versionTag) {
+      issues.push(`ver.tag=${String(versionPayload.versionTag)}`);
+    }
+  }
+  return issues;
+}
+
 /**
  * Saves or updates a completed CCW Estimate record and its active version atomically in Firestore.
  * Guarantees:
@@ -910,9 +1066,7 @@ export async function saveEstimateToCloud(
 
   // Ensure Firebase Auth is hydrated before reading or writing Firestore when online
   if (!options?.driver && !isAppOffline()) {
-    await ensureFirebaseAuthSession(
-      record.creator?.username ? { expectedUsername: record.creator.username } : undefined
-    ).catch(() => false);
+    await ensureFirebaseAuthSession().catch(() => false);
   }
 
   // Check v0 state (Item 2: distinguish EXISTS, CONFIRMED_ABSENT, READ_ERROR)
@@ -920,7 +1074,6 @@ export async function saveEstimateToCloud(
     driver: options?.driver,
     projectId: capturedCtx.projectId,
     verifyRemoteIfLocal: Boolean(!options?.driver && (!existingLocal || !existingLocal.syncedToCloud)),
-    expectedUsername: record.creator?.username,
   });
 
   // If caller explicitly asked to save v0_RAW (`versionNumber === 0`):
@@ -1232,34 +1385,24 @@ export async function saveEstimateToCloud(
   }
 
   let firestoreConfigured = Boolean(options?.driver);
+  let diagRootPayload: Record<string, any> | null = null;
+  let diagVersionPayload: Record<string, any> | null = null;
+  let activeCloudProjectId = capturedCtx.projectId || '';
 
   try {
     // Prepare sanitized atomic payloads for root document and version subcollection document(s)
-    const ALLOWED_ESTIMATE_ROOT_FIELDS = new Set([
-      'dealId', 'estimateId', 'partnerName', 'clientFinalName', 'modelName',
-      'originalFileName', 'createdAt', 'updatedAt', 'creator', 'financialSummary',
-      'headerInfo', 'itemsCount', 'items', 'customOverrideMap', 'fastTrackPromoMap',
-      'isRestricted', 'isLocalOnly', 'storageScope', 'privacyLevel', 'allowedUsers',
-      'accessRequests', 'syncedToCloud', 'syncStatus', 'lastOperationId', 'v0Status',
-      'lifecycleState', 'archivedAt', 'archivedBy', 'activeVersion', 'activeVersionTag',
-      'baselineV0Amount', 'currentAmount', 'versionsCount', 'versionsSummary',
-    ]);
     const { id: _omitId, ...rootPayloadRaw } = {
       ...pendingLocalRecord,
       syncedToCloud: true,
       syncStatus: 'SYNCED' as const,
     };
-    const whitelistedRootPayload: Record<string, any> = {};
-    for (const [k, v] of Object.entries(rootPayloadRaw)) {
-      if (ALLOWED_ESTIMATE_ROOT_FIELDS.has(k)) {
-        whitelistedRootPayload[k] = v;
-      }
-    }
-    const sanitizedRootPayload = sanitizeForFirestore(whitelistedRootPayload);
-    const sanitizedVersionPayload = sanitizeForFirestore(versionDetailObject);
+    const sanitizedRootPayload = sanitizeEstimateRootPayloadForFirestore(rootPayloadRaw);
+    const sanitizedVersionPayload = sanitizeEstimateVersionPayloadForFirestore(versionDetailObject);
     const sanitizedV0BatchPayload = v0PayloadForBatch
-      ? sanitizeForFirestore(v0PayloadForBatch)
+      ? sanitizeEstimateVersionPayloadForFirestore(v0PayloadForBatch)
       : null;
+    diagRootPayload = sanitizedRootPayload;
+    diagVersionPayload = sanitizedVersionPayload;
 
     const actorUsername = String(record.creator?.username || '').trim().toLowerCase();
     const stripGovernanceFieldsForCollaborator = (hasRemoteBaseline: boolean) => {
@@ -1354,7 +1497,8 @@ export async function saveEstimateToCloud(
         operationId,
       });
     } else {
-      const { db, isReady, error } = getFirestoreInstance();
+      const { db, isReady, error, projectId } = getFirestoreInstance();
+      if (projectId) activeCloudProjectId = projectId;
       if (isManualOrNetworkOffline) {
         if (!isFlushingOfflineQueueNow() && !options?.isBackgroundAutoSave) {
           await enqueueOfflineAction(
@@ -1432,10 +1576,7 @@ export async function saveEstimateToCloud(
           const firstMsg = formatFirestoreErrorText(firstErr);
           if (!isAppOffline() && isRetryableAuthOrCloudError(firstMsg)) {
             await new Promise((r) => setTimeout(r, 350));
-            await ensureFirebaseAuthSession({
-              forceRefresh: true,
-              expectedUsername: record.creator?.username,
-            }).catch(() => false);
+            await ensureFirebaseAuthSession({ forceRefresh: true }).catch(() => false);
 
             let shouldIncludeV0OnRetry = Boolean(sanitizedV0BatchPayload);
             if (shouldIncludeV0OnRetry && versionTag !== CANONICAL_V0_TAG) {
@@ -1522,7 +1663,7 @@ export async function saveEstimateToCloud(
       errFull.toLowerCase().includes('deadline-exceeded');
     const isPermissionIssue = isPermissionOrAuthError(errFull);
     const authDiag = isPermissionIssue
-      ? await getFirebaseAuthDiagnostics(record.creator?.username).catch(() => ({
+      ? await getFirebaseAuthDiagnostics().catch(() => ({
           uid: '',
           role: '',
           admin: false,
@@ -1530,9 +1671,42 @@ export async function saveEstimateToCloud(
           matchesExpected: false,
         }))
       : { uid: '', role: '', admin: false, hasClaims: true, matchesExpected: true };
-    const hasFirebaseUser = Boolean(
-      authDiag.uid && authDiag.hasClaims && authDiag.matchesExpected
-    );
+    const hasFirebaseUser = Boolean(authDiag.uid && authDiag.hasClaims);
+    let permDiagExtra = '';
+    if (isPermissionIssue) {
+      const schemaIssues = diagnoseEstimateRulesCompatibility(diagRootPayload, diagVersionPayload);
+      const parts: string[] = [];
+      if (activeCloudProjectId) parts.push(`proj=${activeCloudProjectId}`);
+      if (schemaIssues.length > 0) parts.push(`schema=${schemaIssues.join('|')}`);
+      if (!options?.driver && !isAppOffline()) {
+        try {
+          const { db } = getFirestoreInstance();
+          if (db) {
+            const [rootSnap, verSnap] = await Promise.all([
+              withTimeout(getDoc(doc(db, ESTIMATES_COLLECTION, docId)), 3000).catch(() => null),
+              withTimeout(getDoc(doc(db, ESTIMATES_COLLECTION, docId, 'versions', versionTag)), 3000).catch(() => null),
+            ]);
+            if (rootSnap) {
+              parts.push(`est=${rootSnap.exists() ? 'exists' : 'new'}`);
+              if (rootSnap.exists()) {
+                const rData = rootSnap.data() as Record<string, any>;
+                const rOwner = String(rData?.creator?.username || '').trim();
+                if (rOwner) parts.push(`owner=${rOwner}`);
+                if (rData?.isRestricted) parts.push('restricted=true');
+              }
+            } else {
+              parts.push('est=readErr');
+            }
+            if (verSnap) {
+              parts.push(`ver=${verSnap.exists() ? 'exists' : 'new'}`);
+            }
+          }
+        } catch {}
+      }
+      if (parts.length > 0) {
+        permDiagExtra = `, ${parts.join(', ')}`;
+      }
+    }
     const isDriverCall = Boolean(options?.driver);
     const shouldQueueOffline =
       !isDriverCall &&
@@ -1624,7 +1798,7 @@ export async function saveEstimateToCloud(
           ? `Sesión Firebase expirada o sin credenciales activas (UID=${authDiag.uid || 'ninguno'}, role=${authDiag.role || 'ninguno'}); cierra sesión e inicia sesión nuevamente. Respaldado en PC y encolado en "pendientes".`
           : `Respaldado en PC y encolado en "pendientes" para reintentar subida (${errMsg})`
         : isPermissionIssue
-        ? `Permisos insuficientes en Firestore (${errMsg}) [UID=${authDiag.uid || 'none'}, role=${authDiag.role || 'none'}, admin=${authDiag.admin}, v=${versionTag}]. Verifica tu sesión o si el Estimate es privado de otro usuario.`
+        ? `Permisos insuficientes en Firestore (${errMsg}) [UID=${authDiag.uid || 'none'}, role=${authDiag.role || 'none'}, admin=${authDiag.admin}, v=${versionTag}${permDiagExtra}]. Verifica tu sesión o si el Estimate es privado de otro usuario.`
         : `No se pudo subir a la Nube (${errMsg}). Respaldo conservado solo en este PC.`,
     };
   }

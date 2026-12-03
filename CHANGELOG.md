@@ -6,6 +6,18 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.12] - 2026-12-03
+
+### Corregido y Endurecido (Subida Cloud de Estimates Modificados, Reglas Batch `versions` y Sanitización de Esquema)
+- **Reglas Firestore para Batches `estimates` y `versions` ([firestore.rules](firestore.rules), desplegado en vivo en `cisco-automated`):**
+  - En `versions/{versionId}` (`allow create` y `allow update`), se evalúa `(isAdmin() && existsAfter(...))` antes de leer `getAfter(...).data` en `isDocOwner(...)`, y `allow update` usa `existsAfter(...)` igual que `allow create` para soportar fusiones atómicas en `writeBatch` manteniendo estricta la inmutabilidad de `v0_RAW`/`v0` y bloqueo a rol `viewer`.
+  - Ajustados límites seguros en `isValidPayloadSize` (`< 120`), `isValidEstimate` y `isValidEstimateVersion` (`originalFileName <= 1000`, `note <= 5000`, `headerInfo <= 60`, `financialSummary <= 40`, `creator <= 25`) para evitar rechazos sobre documentos heredados sin debilitar la seguridad de la BD.
+  - Eliminadas funciones no utilizadas (`uidUnchanged`, `uidNotModified`) logrando compilación limpia sin advertencias.
+- **Sanitización Completa y Diagnóstico Exacto de Permisos ([firestoreService.ts](src/modules/cloud/firestoreService.ts), [onlineSaveAndQueueCleanup.test.ts](tests/onlineSaveAndQueueCleanup.test.ts)):**
+  - Añadidos `sanitizeEstimateRootPayloadForFirestore()` y `sanitizeEstimateVersionPayloadForFirestore()` con whitelist estricto tanto para raíz (`ALLOWED_ESTIMATE_ROOT_FIELDS`) como para subcolección (`ALLOWED_ESTIMATE_VERSION_FIELDS`, incluyendo `v0_RAW`) y acotado automático de strings, números y mapas según `firestore.rules`.
+  - Corregido falso `isUserMismatch` al guardar o sincronizar Estimates compartidos creados originalmente por otro PM (eliminando `expectedUsername: record.creator?.username` en `ensureFirebaseAuthSession` y `getFirebaseAuthDiagnostics`).
+  - Incorporado `diagnoseEstimateRulesCompatibility()` y sonda de solo lectura (`est`, `ver`, `proj`, `schema`, `owner`) ante rechazos de permisos para identificar de inmediato cualquier discrepancia residual.
+
 ## [v2.35.11] - 2026-12-03
 
 ### Solucionado (Cola de Pendientes Offline Atascos, Falsos Conflictos y `Bifurcar Versión`)
