@@ -15,11 +15,22 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.2',
+    date: '2026-12-02',
+    commit: 'style-cisco-pride-buttons-rightward-cascade',
+    title: 'Efecto Cascada Continua hacia la Derecha en Botones Cisco Pride',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Gradientes Pride Animados en Cascada (index.css): Los botones activos del Navbar, acciones de módulos e Iniciar Sesión desplazan sus colores suavemente hacia la derecha con desfase escalonado y sin saltos visuales, respetando prefers-reduced-motion y botones deshabilitados.'
+    ]
+  },
+  {
     version: '2.35.1',
     date: '2026-12-02',
     commit: 'fix-cloud-estimate-sync-await-retry-and-offline-online-reconciliation',
     title: 'Sincronización Real de Estimates en Nube, Reintento Auth & Blindaje Online/Offline',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Subida Esperada al Descargar y Guarda Anti-Cierre (DownloadModal.tsx / App.tsx): El modal ahora espera la confirmación real de Firestore antes de reportar sincronización, muestra notificaciones globales ante errores/cola y advierte al cerrar la pestaña con envíos en vuelo.',

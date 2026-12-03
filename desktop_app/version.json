@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.1",
-  "git_commit": "81811b6",
+  "version": "2.35.2",
+  "git_commit": "061d37b",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-03T01:59:18.854Z",
-  "release_notes": "feat(v2.35.0): add Cisco Pride Edition theme with themed front-end action buttons",
+  "build_timestamp": "2026-12-03T02:05:51.735Z",
+  "release_notes": "fix(v2.35.1): await cloud sync on download, retry auth/transient errors & reconcile online/offline estimates",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "90ebd6810bf117bddabd972dbd1a5de3bdfb7981624aa0fb81895c7119e6ffe5"
+  "desktop_bundle_sha256": "3deed35010853e5528390ddbe147891ebbed7701237bf3dc33c603e365e91716"
 }

@@ -56,6 +56,8 @@ function runTests() {
   assert.ok(indexCss.includes('#btn-cisco-cloud-sync:not(:disabled)'), 'Debe tematizar botón Cisco API');
   assert.ok(indexCss.includes('#btn-generate-dsv:not(:disabled)'), 'Debe tematizar botón Generar DSV');
   assert.ok(indexCss.includes('#btn-download-excel:not(:disabled)'), 'Debe tematizar botón Descargar Excel');
+  assert.ok(indexCss.includes('@keyframes cisco-pride-cascade-right'), 'Debe incluir animación en cascada hacia la derecha');
+  assert.ok(indexCss.includes('background-size: 200% 100%'), 'Gradiente animado debe usar 200% de ancho sin saltos');
   assert.ok(indexCss.includes('button:disabled'), 'Debe preservar estado visual deshabilitado');
 
   const liveStudioSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'LiveStudioModal.tsx'), 'utf8');

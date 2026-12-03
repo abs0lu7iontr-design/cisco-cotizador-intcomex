@@ -6,6 +6,12 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.2] - 2026-12-02
+
+### Mejorado (Efecto Cascada Continua hacia la Derecha en Botones Cisco Pride)
+- **Animación Pride en Cascada Continua ([index.css](src/index.css), [ciscoPrideTheme.test.ts](tests/ciscoPrideTheme.test.ts)):**
+  - Incorporado `@keyframes cisco-pride-cascade-right` con gradientes cíclicos sin cortes (`background-size: 200% 100%`) para que los colores de todos los botones activos (`Subir Excel`, `Cisco API`, `Generar DSV`, `Descargar Excel`, primarios/CTA e `Iniciar Sesión`) y la franja superior del Navbar fluyan suavemente hacia la derecha en cascada escalonada, respetando `@media (prefers-reduced-motion: reduce)` y estados `:disabled`.
+
 ## [v2.35.1] - 2026-12-02
 
 ### Corregido (Sincronización Real de Estimates en la Nube & Flujo Online/Offline)
