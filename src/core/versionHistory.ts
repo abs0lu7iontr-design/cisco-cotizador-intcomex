@@ -15,11 +15,22 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.3',
+    date: '2026-12-03',
+    commit: 'ui-move-view-switcher-and-live-studio-to-settings',
+    title: 'Centralización de Vista Clásica/Aesthetic y Custom en Caliente en Configuración',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Navbar Simplificado (Navbar.tsx / SettingsView.tsx): Los botones Vista Clásica, Vista Aesthetic y Custom en Caliente salen de la barra superior y permanecen agrupados en Configuración del Sistema -> Aspecto Visual, Modo HUD & Temas.'
+    ]
+  },
+  {
     version: '2.35.2',
     date: '2026-12-02',
     commit: 'style-cisco-pride-buttons-rightward-cascade',
     title: 'Efecto Cascada Continua hacia la Derecha en Botones Cisco Pride',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Gradientes Pride Animados en Cascada (index.css): Los botones activos del Navbar, acciones de módulos e Iniciar Sesión desplazan sus colores suavemente hacia la derecha con desfase escalonado y sin saltos visuales, respetando prefers-reduced-motion y botones deshabilitados.'

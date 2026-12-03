@@ -631,36 +631,41 @@ export function SettingsView({
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex items-center p-0.5 bg-slate-900 rounded-xl border border-slate-800">
               <button
+                id="btn-view-classic"
                 type="button"
                 onClick={() => changeUiMode('classic')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5 ${
                   !isAesthetic
                     ? 'bg-slate-800 text-white shadow border border-slate-700'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                🏛️ Vista Clásica
+                <span>🏛️</span>
+                <span>Vista Clásica</span>
               </button>
               <button
+                id="btn-view-aesthetic"
                 type="button"
                 onClick={() => changeUiMode('aesthetic')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5 ${
                   isAesthetic
                     ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow ring-1 ring-indigo-400/50'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                ✨ Vista Aesthetic
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>Vista Aesthetic</span>
               </button>
             </div>
 
             {isAesthetic && onOpenLiveStudio && (
               <button
+                id="btn-open-live-studio"
                 type="button"
                 onClick={onOpenLiveStudio}
-                className="px-3 py-1.5 rounded-xl bg-purple-950/80 hover:bg-purple-900 border border-purple-500/50 text-purple-300 hover:text-white text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5 shadow"
+                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-700 to-indigo-700 hover:from-purple-600 hover:to-indigo-600 border border-purple-400/50 text-white text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5 shadow"
               >
-                <Palette className="w-3.5 h-3.5 text-purple-400" />
+                <Palette className="w-3.5 h-3.5 text-purple-200" />
                 <span>Custom en Caliente</span>
               </button>
             )}

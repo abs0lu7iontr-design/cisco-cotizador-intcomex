@@ -21,7 +21,6 @@ import {
   Mail,
   Check,
   Sparkles,
-  Palette,
   ClipboardPaste,
   Eye,
   EyeOff,
@@ -67,7 +66,6 @@ interface NavbarProps {
   isProcessing: boolean;
   hasData: boolean;
   fileName?: string;
-  onOpenLiveStudio?: () => void;
   onOpenQuickIngest?: () => void;
   isClientMode?: boolean;
   onToggleClientMode?: () => void;
@@ -104,7 +102,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   isProcessing,
   hasData,
   fileName,
-  onOpenLiveStudio,
   onOpenQuickIngest,
   isClientMode = false,
   onToggleClientMode,
@@ -112,7 +109,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleOfflineMode,
   onOpenOfflineSyncModal,
 }) => {
-  const { mode, changeMode, isAesthetic } = useUiExperience();
+  const { isAesthetic } = useUiExperience();
   const { isOffline, isNavigatorOffline } = useOfflineMode();
   const { hasUpdate, latestVersion, isApplying } = useAutoUpdate();
 
@@ -340,56 +337,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </button>
           )}
-          {/* Dual-View Mode Switcher: Clásica vs Aesthetic */}
-          <div className="flex items-center p-0.5 bg-slate-950/80 rounded-2xl border border-slate-800 shadow-inner">
-            <button
-              id="btn-view-classic"
-              type="button"
-              onClick={() => changeMode('classic')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5 ${
-                !isAesthetic
-                  ? 'bg-slate-800 text-white shadow-md border border-slate-700/80'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Vista Clásica: Estilo corporativo tradicional probado"
-            >
-              <span>🏛️</span>
-              <span className="hidden sm:inline">Vista Clásica</span>
-              <span className="sm:hidden">Clásica</span>
-            </button>
-
-            <button
-              id="btn-view-aesthetic"
-              type="button"
-              onClick={() => changeMode('aesthetic')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5 ${
-                isAesthetic
-                  ? 'bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-600 text-white shadow-lg shadow-indigo-600/40 ring-1 ring-indigo-400/50'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Vista Ultra-Moderna & Aesthetic con mejoras visuales avanzadas"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-pulse" />
-              <span className="hidden sm:inline">Vista Aesthetic</span>
-              <span className="sm:hidden">Aesthetic</span>
-            </button>
-          </div>
-
-          {/* Botón Custom en Caliente (Activo en modo Aesthetic) */}
-          {isAesthetic && onOpenLiveStudio && (
-            <button
-              id="btn-open-live-studio"
-              type="button"
-              onClick={onOpenLiveStudio}
-              className="inline-flex items-center space-x-1.5 text-xs font-extrabold px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-950/90 to-indigo-950/90 border border-purple-500/50 text-purple-300 hover:text-white hover:border-purple-400 shadow-md shadow-purple-950/40 transition-all cursor-pointer"
-              title="Personalizar en Caliente (colores, blur, densidad y esquinas a tu gusto)"
-            >
-              <Palette className="w-3.5 h-3.5 text-purple-400" />
-              <span className="hidden xl:inline">Custom en Caliente</span>
-              <span className="xl:hidden">Custom</span>
-            </button>
-          )}
-
           {/* Contextual Quote Tools & Badges (Visible only when hasData) */}
           {hasData && (
             <>

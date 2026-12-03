@@ -1107,7 +1107,6 @@ function AuthenticatedApp() {
           isProcessing={isProcessing}
           hasData={Boolean(processedResult)}
           fileName={currentFileName}
-          onOpenLiveStudio={() => setIsLiveStudioOpen(true)}
           onOpenQuickIngest={() => setIsQuickIngestOpen(true)}
           isClientMode={isClientMode}
           onToggleClientMode={toggleClientMode}

@@ -6,6 +6,12 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.3] - 2026-12-03
+
+### Mejorado (Reubicación de Controles Visuales en Configuración del Sistema)
+- **Barra Superior más Limpia ([Navbar.tsx](src/components/Navbar.tsx), [App.tsx](src/App.tsx), [SettingsView.tsx](src/components/SettingsView.tsx)):**
+  - Movidos los botones de cambio de vista (**Vista Clásica / Vista Aesthetic**) y **Custom en Caliente** fuera de la barra de navegación superior, centralizándolos en **Configuración del Sistema → Aspecto Visual, Modo HUD & Temas** junto a la vista previa del tema y selector de paletas.
+
 ## [v2.35.2] - 2026-12-02
 
 ### Mejorado (Efecto Cascada Continua hacia la Derecha en Botones Cisco Pride)
