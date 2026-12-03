@@ -6,6 +6,12 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.14] - 2026-12-03
+
+### Mejorado (Aislamiento Campo-a-Campo en Documento Raíz de Estimates y Sonda Remota)
+- **Recuperación e Identificación Exacta de Rechazo en `estimates/{docId}` ([firestoreService.ts](src/modules/cloud/firestoreService.ts)):**
+  - Si `root_create` o `root_update` dentro de `commitOrderedFallback()` recibe rechazo de permisos aun cuando `versions/{versionTag}` ya pasa correctamente, `isolateAndMergeRootFields()` escribe el núcleo mínimo válido (`estimateId`, `dealId`, `creator` o campos de versión activa) y fusiona el resto en bloques de 6 campos hasta aislar cualquier clave rechazada (`probe=rejected:... | even_single_field_denied | minimal_update_denied` y `remoteExtra`/`remoteKeys`).
+
 ## [v2.35.13] - 2026-12-03
 
 ### Mejorado y Corregido (Fallback Ordenado Anti-Batch para Subida Cloud de Estimates y Auditoría Completa)

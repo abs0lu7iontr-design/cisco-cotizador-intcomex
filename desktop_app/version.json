@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.13",
-  "git_commit": "120770f",
+  "version": "2.35.14",
+  "git_commit": "5a8446e",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-03T20:59:14.578Z",
-  "release_notes": "fix(v2.35.12): harden estimate/version Firestore rules, strict schema sanitization and permission diagnostics",
+  "build_timestamp": "2026-12-03T21:56:17.018Z",
+  "release_notes": "fix(v2.35.13): add 3-stage ordered Firestore commit fallback and full schema diagnostics",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "822979f2d588f9d9146cae63c6e6d121e409a221f1908a3a65adf8db2c86aef7"
+  "desktop_bundle_sha256": "abb57d81a704d66ec417c874592ad9c4c98c08d46bd3b3f59005e0a78b232e84"
 }

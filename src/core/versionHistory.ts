@@ -15,11 +15,22 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.14',
+    date: '2026-12-03',
+    commit: 'fix-root-estimate-field-isolation-and-probe',
+    title: 'Aislamiento Campo-a-Campo en Raíz Estimates y Sonda Remota',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Aislamiento y Recuperación por Campo en estimates/{docId} (firestoreService.ts): Permite guardar el documento raíz en núcleo mínimo + bloques si un campo específico bloqueaba root_create o root_update, o diagnosticar exactamente si el rechazo ocurre incluso con un único campo o por claves legadas remotas.'
+    ]
+  },
+  {
     version: '2.35.13',
     date: '2026-12-03',
     commit: 'fix-ordered-estimate-commit-fallback-and-full-schema-diag',
     title: 'Fallback Ordenado Anti-Batch para Estimates Cloud y Diagnóstico de Etapas',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Recuperación Ordenada en 3 Pasos (firestoreService.ts): Ante rechazo de permisos en writeBatch, refresca el ID token y persiste padre (staging) -> versión -> encabezado final manteniendo consistencia atómica sin huérfanos.',

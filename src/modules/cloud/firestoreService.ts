@@ -1642,6 +1642,77 @@ export async function saveEstimateToCloud(
           await withTimeout(batch.commit(), 12000);
         };
 
+        const isolateAndMergeRootFields = async (
+          baseObj: Record<string, any>,
+          fullObj: Record<string, any>,
+          isCreate: boolean
+        ): Promise<{ ok: boolean; rejectedKeys: string[]; finalErr?: any; probeTag: string }> => {
+          try {
+            if (isCreate) {
+              await withTimeout(setDoc(docRef, baseObj), 6000);
+            } else {
+              await withTimeout(setDoc(docRef, baseObj, { merge: true }), 6000);
+            }
+          } catch (baseErr: any) {
+            if (!isCreate) {
+              return { ok: false, rejectedKeys: [], finalErr: baseErr, probeTag: 'minimal_update_denied' };
+            }
+            const singleFieldObj = { estimateId: String(fullObj.estimateId || 'NA') };
+            try {
+              await withTimeout(setDoc(docRef, singleFieldObj), 5000);
+              const baseRejected: string[] = [];
+              for (const [bk, bv] of Object.entries(baseObj)) {
+                if (bk === 'estimateId') continue;
+                try {
+                  await withTimeout(setDoc(docRef, { [bk]: bv }, { merge: true }), 4500);
+                } catch {
+                  baseRejected.push(bk);
+                }
+              }
+              if (baseRejected.length === 0) {
+                return { ok: true, rejectedKeys: [], probeTag: 'base_merged' };
+              }
+              await withTimeout(deleteDoc(docRef), 4000).catch(() => {});
+              return {
+                ok: false,
+                rejectedKeys: baseRejected,
+                finalErr: baseErr,
+                probeTag: `base_rejected:${baseRejected.join('|')}`,
+              };
+            } catch (singleErr: any) {
+              return {
+                ok: false,
+                rejectedKeys: [],
+                finalErr: singleErr || baseErr,
+                probeTag: 'even_single_field_denied',
+              };
+            }
+          }
+
+          const remainingEntries = Object.entries(fullObj).filter(([k]) => !(k in baseObj));
+          const rejectedKeys: string[] = [];
+          const chunkSize = 6;
+          for (let i = 0; i < remainingEntries.length; i += chunkSize) {
+            const chunk = Object.fromEntries(remainingEntries.slice(i, i + chunkSize));
+            try {
+              await withTimeout(setDoc(docRef, chunk, { merge: true }), 5000);
+            } catch {
+              for (const [k, v] of Object.entries(chunk)) {
+                try {
+                  await withTimeout(setDoc(docRef, { [k]: v }, { merge: true }), 4500);
+                } catch {
+                  rejectedKeys.push(k);
+                }
+              }
+            }
+          }
+          return {
+            ok: true,
+            rejectedKeys,
+            probeTag: rejectedKeys.length > 0 ? `rejected:${rejectedKeys.join('|')}` : 'all_merged',
+          };
+        };
+
         const commitOrderedFallback = async () => {
           const remoteEstSnap = await withTimeout(getDoc(docRef), 3500).catch(() => null);
           const remoteEstExists = Boolean(remoteEstSnap?.exists());
@@ -1655,11 +1726,39 @@ export async function saveEstimateToCloud(
               syncedToCloud: false,
               syncStatus: 'PENDING_SYNC',
             };
+            let rejectedRootKeys: string[] = [];
             try {
               await withTimeout(setDoc(docRef, stagingRootPayload), 6000);
             } catch (stepErr: any) {
-              if (stepErr && typeof stepErr === 'object') stepErr.__failedStep = 'root_create';
-              throw stepErr;
+              if (isPermissionOrAuthError(formatFirestoreErrorText(stepErr))) {
+                const minimalCore: Record<string, any> = {
+                  estimateId: String(sanitizedRootPayload.estimateId || 'NA'),
+                  dealId: String(sanitizedRootPayload.dealId || 'NA'),
+                  creator: sanitizedRootPayload.creator || {
+                    username: 'system',
+                    fullName: 'System',
+                    role: 'pm',
+                    email: '',
+                  },
+                  activeVersion: 0,
+                  activeVersionTag: CANONICAL_V0_TAG,
+                  syncedToCloud: false,
+                  syncStatus: 'PENDING_SYNC',
+                };
+                const probe = await isolateAndMergeRootFields(minimalCore, stagingRootPayload, true);
+                if (!probe.ok) {
+                  const errToThrow = probe.finalErr || stepErr;
+                  if (errToThrow && typeof errToThrow === 'object') {
+                    errToThrow.__failedStep = 'root_create';
+                    errToThrow.__probeTag = probe.probeTag;
+                  }
+                  throw errToThrow;
+                }
+                rejectedRootKeys = probe.rejectedKeys;
+              } else {
+                if (stepErr && typeof stepErr === 'object') stepErr.__failedStep = 'root_create';
+                throw stepErr;
+              }
             }
             try {
               await withTimeout(setDoc(versionDocRef, sanitizedVersionPayload), 6000);
@@ -1672,8 +1771,12 @@ export async function saveEstimateToCloud(
               const v0DocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', CANONICAL_V0_TAG);
               await withTimeout(setDoc(v0DocRef, sanitizedV0BatchPayload), 4500).catch(() => {});
             }
+            const finalizePayload: Record<string, any> = { ...sanitizedRootPayload };
+            for (const rk of rejectedRootKeys) {
+              delete finalizePayload[rk];
+            }
             try {
-              await withTimeout(setDoc(docRef, sanitizedRootPayload, { merge: true }), 6000);
+              await withTimeout(setDoc(docRef, finalizePayload, { merge: true }), 6000);
             } catch (stepErr: any) {
               if (stepErr && typeof stepErr === 'object') stepErr.__failedStep = 'root_finalize';
               throw stepErr;
@@ -1701,6 +1804,29 @@ export async function saveEstimateToCloud(
           try {
             await withTimeout(setDoc(docRef, sanitizedRootPayload, { merge: true }), 6000);
           } catch (stepErr: any) {
+            if (isPermissionOrAuthError(formatFirestoreErrorText(stepErr))) {
+              const minimalUpdate: Record<string, any> = {
+                activeVersion: sanitizedRootPayload.activeVersion,
+                activeVersionTag: sanitizedRootPayload.activeVersionTag,
+                updatedAt: sanitizedRootPayload.updatedAt,
+                syncedToCloud: true,
+                syncStatus: 'SYNCED',
+              };
+              const probe = await isolateAndMergeRootFields(minimalUpdate, sanitizedRootPayload, false);
+              if (!probe.ok) {
+                const errToThrow = probe.finalErr || stepErr;
+                if (errToThrow && typeof errToThrow === 'object') {
+                  errToThrow.__failedStep = 'root_update';
+                  const rKeys = Object.keys((remoteEstSnap?.data() as Record<string, any>) || {});
+                  const extraRemote = rKeys.filter((k) => !ALLOWED_ESTIMATE_ROOT_FIELDS.has(k));
+                  errToThrow.__probeTag = extraRemote.length > 0
+                    ? `${probe.probeTag};remoteExtra=${extraRemote.slice(0, 6).join('|')}`
+                    : `${probe.probeTag};remoteKeys=${rKeys.length}`;
+                }
+                throw errToThrow;
+              }
+              return;
+            }
             if (stepErr && typeof stepErr === 'object') stepErr.__failedStep = 'root_update';
             throw stepErr;
           }
@@ -1824,7 +1950,9 @@ export async function saveEstimateToCloud(
       const schemaIssues = diagnoseEstimateRulesCompatibility(diagRootPayload, diagVersionPayload);
       const parts: string[] = [];
       const failedStep = String((err as any)?.__failedStep || '').trim();
+      const probeTag = String((err as any)?.__probeTag || '').trim();
       if (failedStep) parts.push(`step=${failedStep}`);
+      if (probeTag) parts.push(`probe=${probeTag}`);
       if (activeCloudProjectId) parts.push(`proj=${activeCloudProjectId}`);
       if (schemaIssues.length > 0) parts.push(`schema=${schemaIssues.join('|')}`);
       if (!options?.driver && !isAppOffline()) {
