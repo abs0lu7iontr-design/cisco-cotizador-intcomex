@@ -6,6 +6,15 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.0] - 2026-12-02
+
+### Agregado (Tema Oficial Cisco Pride Edition & Botones Front-End Tematizados)
+- **Nuevo Tema `Cisco Pride Edition 🏳️‍🌈` ([themeEngine.ts](src/core/themeEngine.ts), [ThemeSelectorModal.tsx](src/components/ThemeSelectorModal.tsx), [LiveStudioModal.tsx](src/components/LiveStudioModal.tsx), [AmbientMeshGlow.tsx](src/components/AmbientMeshGlow.tsx), [SettingsView.tsx](src/components/SettingsView.tsx)):**
+  - Incorporado `cisco-pride` en la categoría oficial `Cisco & Intcomex` (13 temas totales), accesible tanto desde *Explorar Paletas* en Configuración como desde *Custom en Caliente (Live Studio)* con muestra arcoíris `.pride-swatch-bar` y resplandor ambiental multicolor.
+  - Sincronización automática del atributo `data-theme` en `applyLiveStudioToDom()` y evento reactivo `cisco-theme-changed` para reflejar cambios al instante en toda la UI.
+- **Paleta Pride para Botones en Todo el Front-End ([index.css](src/index.css)):**
+  - Bajo `html[data-theme="cisco-pride"]`, los botones primarios, de envío (`Iniciar Sesión`, modales, vistas IA/Comerciales) y acciones principales del Navbar (`Subir Excel`, `Cisco API`, `Generar DSV`, `Descargar Excel`, `Quick Ingest`) adoptan gradientes del espectro Pride de alto contraste con texto blanco legible, preservando intactos los estados `:disabled`.
+
 ## [v2.34.0] - 2026-12-01
 
 ### Mejorado (Capacidad Real de Almacenamiento Local: Migración Completa de Bóvedas a SQLite WASM + OPFS)

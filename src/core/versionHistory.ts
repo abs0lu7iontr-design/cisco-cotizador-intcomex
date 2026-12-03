@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.0',
+    date: '2026-12-02',
+    commit: 'feat-cisco-pride-theme-and-frontend-buttons',
+    title: 'Tema Cisco Pride Edition 🏳️‍🌈 & Botones Front-End con Espectro Pride',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Tema Cisco Pride Edition (themeEngine.ts / ThemeSelectorModal.tsx / LiveStudioModal.tsx / AmbientMeshGlow.tsx): Nuevo tema oficial en Cisco & Intcomex y preset en Live Studio con franja superior arcoíris, reflejos ambientales multicolor y sincronización instantánea.',
+      'Botones Tematizados en Todo el Front-End (index.css): Botones primarios, submit y barra superior (Subir Excel, Cisco API, Generar DSV, Descargar Excel, Quick Ingest) adaptan su paleta a gradientes Pride de alto contraste respetando estados deshabilitados.'
+    ]
+  },
+  {
     version: '2.34.0',
     date: '2026-12-01',
     commit: 'perf-offload-heavy-vaults-to-sqlite-opfs',
     title: 'Liberación Total de Bóveda Rápida (5 MB) hacia SQLite WASM + OPFS (Gigabytes)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Bóvedas Pesadas Fuera de LocalStorage (firestoreService.ts / boTrackingService.ts / pipelineStorage.ts / forecastStorage.ts): Versiones v0_RAW..vN con BOMs completos, DSV, Tracking BO, Pipeline, Forecast y mirror de Estimates pasan a operar en SQLite WASM + IndexedDB (GB), dejando LocalStorage solo para preferencias ligeras.',

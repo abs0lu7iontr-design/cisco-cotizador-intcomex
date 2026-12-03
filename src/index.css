@@ -41,6 +41,126 @@ input:-webkit-autofill:focus {
   }
 }
 
+/* ============================================================================
+   CISCO PRIDE EDITION THEME (FRONT-END BUTTONS & SPECTRUM ACCENTS)
+   ============================================================================ */
+.pride-swatch-bar {
+  background: linear-gradient(90deg, #e11d48 0%, #f97316 20%, #eab308 40%, #10b981 60%, #0ea5e9 80%, #8b5cf6 100%);
+}
+
+html[data-theme="cisco-pride"] #app-navbar {
+  position: relative;
+  border-bottom-color: rgba(236, 72, 153, 0.35) !important;
+}
+
+html[data-theme="cisco-pride"] #app-navbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, #e11d48 0%, #f97316 20%, #facc15 40%, #10b981 60%, #06b6d4 80%, #8b5cf6 100%);
+  opacity: 0.92;
+}
+
+/* Botones primarios, submit y acciones principales en todo el front-end */
+html[data-theme="cisco-pride"] button:not(:disabled).bg-indigo-600,
+html[data-theme="cisco-pride"] button:not(:disabled).bg-indigo-500,
+html[data-theme="cisco-pride"] a.bg-indigo-600,
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-indigo-"],
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-purple-"],
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-violet-"],
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-blue-"],
+html[data-theme="cisco-pride"] #btn-upload-file:not(:disabled) {
+  background-image: linear-gradient(
+    125deg,
+    #be185d 0%,
+    #c2410c 24%,
+    #b45309 42%,
+    #047857 62%,
+    #0284c7 82%,
+    #7c3aed 100%
+  ) !important;
+  background-color: #db2777 !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow: 0 8px 22px -6px rgba(236, 72, 153, 0.48), 0 0 14px -4px rgba(14, 165, 233, 0.35) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+html[data-theme="cisco-pride"] button:not(:disabled).bg-indigo-600:hover,
+html[data-theme="cisco-pride"] button:not(:disabled).bg-indigo-500:hover,
+html[data-theme="cisco-pride"] a.bg-indigo-600:hover,
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-indigo-"]:hover,
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-purple-"]:hover,
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-violet-"]:hover,
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-blue-"]:hover,
+html[data-theme="cisco-pride"] #btn-upload-file:not(:disabled):hover {
+  background-image: linear-gradient(
+    125deg,
+    #db2777 0%,
+    #ea580c 24%,
+    #d97706 42%,
+    #059669 62%,
+    #0ea5e9 82%,
+    #8b5cf6 100%
+  ) !important;
+  filter: brightness(1.06);
+}
+
+/* Variantes Pride para botones de acciones de módulo (Cisco API, DSV, Exportar Excel) */
+html[data-theme="cisco-pride"] #btn-cisco-cloud-sync:not(:disabled),
+html[data-theme="cisco-pride"] button:not(:disabled).bg-cyan-600,
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="bg-cyan-700"],
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-cyan-"],
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-sky-"] {
+  background-image: linear-gradient(125deg, #0284c7 0%, #6366f1 52%, #db2777 100%) !important;
+  color: #ffffff !important;
+  border-color: rgba(244, 114, 182, 0.45) !important;
+  box-shadow: 0 8px 20px -6px rgba(14, 165, 233, 0.42) !important;
+}
+
+html[data-theme="cisco-pride"] #btn-generate-dsv:not(:disabled),
+html[data-theme="cisco-pride"] button:not(:disabled).bg-amber-600,
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-amber-"] {
+  background-image: linear-gradient(125deg, #be123c 0%, #ea580c 52%, #ca8a04 100%) !important;
+  color: #ffffff !important;
+  border-color: rgba(251, 191, 36, 0.45) !important;
+  box-shadow: 0 8px 20px -6px rgba(244, 63, 94, 0.42) !important;
+}
+
+html[data-theme="cisco-pride"] #btn-download-excel:not(:disabled),
+html[data-theme="cisco-pride"] button:not(:disabled).bg-emerald-600,
+html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-emerald-"] {
+  background-image: linear-gradient(125deg, #059669 0%, #0d9488 38%, #0284c7 70%, #7c3aed 100%) !important;
+  color: #ffffff !important;
+  border-color: rgba(52, 211, 153, 0.45) !important;
+  box-shadow: 0 8px 20px -6px rgba(16, 185, 129, 0.42) !important;
+}
+
+/* Botones secundarios y switchers activos */
+html[data-theme="cisco-pride"] #btn-quick-ingest:not(:disabled),
+html[data-theme="cisco-pride"] #btn-view-classic:not(:disabled),
+html[data-theme="cisco-pride"] #btn-view-aesthetic:not(:disabled) {
+  border-color: rgba(236, 72, 153, 0.4) !important;
+}
+
+html[data-theme="cisco-pride"] #btn-quick-ingest:not(:disabled):hover,
+html[data-theme="cisco-pride"] button:not(:disabled).bg-slate-800:hover {
+  border-color: rgba(244, 114, 182, 0.7) !important;
+  box-shadow: 0 0 14px -4px rgba(236, 72, 153, 0.4) !important;
+}
+
+/* Garantiza estado visual deshabilitado inequívoco */
+html[data-theme="cisco-pride"] button:disabled,
+html[data-theme="cisco-pride"] button.cursor-not-allowed {
+  background-image: none !important;
+  box-shadow: none !important;
+  opacity: 0.52 !important;
+}
+
 @layer utilities {
   /* Print Stylesheet for 100% Offline Client-Side PDF Generation */
   @media print {

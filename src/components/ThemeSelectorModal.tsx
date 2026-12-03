@@ -1,5 +1,5 @@
 // ============================================================================
-// CISCO AUTOMATED - THEME SELECTOR MODAL (12 THEMES)
+// CISCO AUTOMATED - THEME SELECTOR MODAL (13 THEMES)
 // ============================================================================
 
 import React, { useState } from 'react';
@@ -85,20 +85,26 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({
                     >
                       {/* Swatch & Check */}
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-1.5 p-1 bg-slate-900/80 rounded-xl border border-slate-800">
-                          <span
-                            className="w-4 h-4 rounded-full border border-white/20 shadow-inner"
-                            style={{ backgroundColor: theme.swatchColors[0] }}
-                          />
-                          <span
-                            className="w-4 h-4 rounded-full border border-white/20 shadow-inner"
-                            style={{ backgroundColor: theme.swatchColors[1] }}
-                          />
-                          <span
-                            className="w-4 h-4 rounded-full border border-white/20 shadow-inner"
-                            style={{ backgroundColor: theme.swatchColors[2] }}
-                          />
-                        </div>
+                        {theme.id === 'cisco-pride' ? (
+                          <div className="flex items-center space-x-2 p-1 bg-slate-900/80 rounded-xl border border-pink-500/40">
+                            <span className="w-12 h-4 rounded-full pride-swatch-bar border border-white/30 shadow-inner" />
+                          </div>
+                        ) : (
+                          <div className="flex items-center space-x-1.5 p-1 bg-slate-900/80 rounded-xl border border-slate-800">
+                            <span
+                              className="w-4 h-4 rounded-full border border-white/20 shadow-inner"
+                              style={{ backgroundColor: theme.swatchColors[0] }}
+                            />
+                            <span
+                              className="w-4 h-4 rounded-full border border-white/20 shadow-inner"
+                              style={{ backgroundColor: theme.swatchColors[1] }}
+                            />
+                            <span
+                              className="w-4 h-4 rounded-full border border-white/20 shadow-inner"
+                              style={{ backgroundColor: theme.swatchColors[2] }}
+                            />
+                          </div>
+                        )}
 
                         {isSelected && (
                           <span className="p-1 rounded-full bg-indigo-600 text-white shadow-md">

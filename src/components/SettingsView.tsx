@@ -237,7 +237,14 @@ export function SettingsView({
     setAiSettings(next);
   };
 
-  const activeThemeId = getSavedThemeId();
+  const [activeThemeId, setActiveThemeId] = useState<string>(() => getSavedThemeId());
+
+  useEffect(() => {
+    const syncTheme = () => setActiveThemeId(getSavedThemeId());
+    window.addEventListener('cisco-theme-changed', syncTheme);
+    return () => window.removeEventListener('cisco-theme-changed', syncTheme);
+  }, []);
+
   const currentTheme = APP_THEMES.find((t) => t.id === activeThemeId) || APP_THEMES[0];
 
   const handleTestDB = async () => {

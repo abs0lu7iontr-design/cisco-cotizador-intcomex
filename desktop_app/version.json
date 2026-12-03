@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.34.0",
-  "git_commit": "fd60418",
+  "version": "2.35.0",
+  "git_commit": "e83eaf5",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-02T02:09:37.474Z",
-  "release_notes": "fix(v2.33.3): ensure Firebase Auth hydration, fix v0_RAW read-error check, and keep online saves out of offline queue",
+  "build_timestamp": "2026-12-03T01:04:38.003Z",
+  "release_notes": "feat(v2.34.0): offload heavy version, DSV, BO, pipeline & forecast vaults from 5MB LocalStorage to SQLite WASM + OPFS",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "447d487d9a784fb38b733f55b1e0926d127544d94cb301bf946095efee716e32"
+  "desktop_bundle_sha256": "733100197d04e67cd0d015342da4768a99fe5893873f8c987aa6bc9c07021862"
 }

@@ -21,6 +21,8 @@ import {
   useUiExperience,
   LiveStudioConfig,
   DEFAULT_LIVE_STUDIO_CONFIG,
+  applyTheme,
+  getSavedThemeId,
 } from '../core/themeEngine';
 
 interface LiveStudioModalProps {
@@ -31,12 +33,14 @@ interface LiveStudioModalProps {
 const PRESETS: Array<{
   name: string;
   category: string;
+  themeId?: string;
   colors: [string, string, string]; // [Primary, Secondary, Bg]
   config: Partial<LiveStudioConfig>;
 }> = [
   {
     name: 'Cisco Executive',
     category: 'Oficial',
+    themeId: 'cisco-blue',
     colors: ['#4f46e5', '#06b6d4', '#020617'],
     config: {
       accentPrimary: '#4f46e5',
@@ -47,6 +51,24 @@ const PRESETS: Array<{
       bgCard: '#0f172a',
       borderCard: 'rgba(79, 70, 229, 0.35)',
       textHighlight: '#818cf8',
+      borderRadius: 'modern',
+      glassBlur: 16,
+    },
+  },
+  {
+    name: 'Cisco Pride 🏳️‍🌈',
+    category: 'Pride Edition',
+    themeId: 'cisco-pride',
+    colors: ['#e11d48', '#10b981', '#7c3aed'],
+    config: {
+      accentPrimary: '#db2777',
+      accentSecondary: '#8b5cf6',
+      accentGlow: 'rgba(236, 72, 153, 0.35)',
+      bgApp: '#070614',
+      bgPanel: '#110d24',
+      bgCard: '#1a1336',
+      borderCard: 'rgba(236, 72, 153, 0.42)',
+      textHighlight: '#f472b6',
       borderRadius: 'modern',
       glassBlur: 16,
     },
@@ -198,6 +220,11 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({ isOpen, onClos
                 <button
                   key={p.name}
                   onClick={() => {
+                    if (p.themeId) {
+                      applyTheme(p.themeId);
+                    } else if (getSavedThemeId() === 'cisco-pride') {
+                      applyTheme('cisco-blue');
+                    }
                     changeMode('aesthetic');
                     updateConfig(p.config);
                   }}
@@ -209,20 +236,24 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({ isOpen, onClos
                     </p>
                     <p className="text-[10px] text-slate-500">{p.category}</p>
                   </div>
-                  <div className="flex items-center -space-x-1">
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-white/20 shadow-sm"
-                      style={{ backgroundColor: p.colors[0] }}
-                    />
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-white/20 shadow-sm"
-                      style={{ backgroundColor: p.colors[1] }}
-                    />
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-white/20 shadow-sm"
-                      style={{ backgroundColor: p.colors[2] }}
-                    />
-                  </div>
+                  {p.themeId === 'cisco-pride' ? (
+                    <span className="w-10 h-3.5 rounded-full pride-swatch-bar border border-white/30 shadow-sm shrink-0" />
+                  ) : (
+                    <div className="flex items-center -space-x-1">
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-white/20 shadow-sm"
+                        style={{ backgroundColor: p.colors[0] }}
+                      />
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-white/20 shadow-sm"
+                        style={{ backgroundColor: p.colors[1] }}
+                      />
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-white/20 shadow-sm"
+                        style={{ backgroundColor: p.colors[2] }}
+                      />
+                    </div>
+                  )}
                 </button>
               ))}
             </div>

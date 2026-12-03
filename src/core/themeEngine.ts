@@ -1,5 +1,5 @@
 // ============================================================================
-// CISCO AUTOMATED - ADVANCED THEME ENGINE (12 THEMES + DUAL VIEW & LIVE STUDIO)
+// CISCO AUTOMATED - ADVANCED THEME ENGINE (13 THEMES + DUAL VIEW & LIVE STUDIO)
 // ============================================================================
 
 import React, { useState, useEffect } from 'react';
@@ -76,6 +76,23 @@ export const APP_THEMES: AppTheme[] = [
       '--accent-secondary': '#6366f1',
       '--accent-glow': 'rgba(99, 102, 241, 0.25)',
       '--text-highlight': '#818cf8',
+    },
+  },
+  {
+    id: 'cisco-pride',
+    name: 'Cisco Pride Edition 🏳️‍🌈',
+    category: 'Cisco & Intcomex',
+    description: 'Edición Cisco Pride con espectro arcoíris de alto contraste, acentos luminosos y botones tematizados en todo el front-end.',
+    swatchColors: ['#e11d48', '#10b981', '#7c3aed'],
+    cssVars: {
+      '--bg-app': '#070614',
+      '--bg-panel': '#110d24',
+      '--bg-card': '#1a1336',
+      '--border-card': 'rgba(236, 72, 153, 0.4)',
+      '--accent-primary': '#db2777',
+      '--accent-secondary': '#8b5cf6',
+      '--accent-glow': 'rgba(236, 72, 153, 0.28)',
+      '--text-highlight': '#f472b6',
     },
   },
   {
@@ -416,6 +433,7 @@ export function applyLiveStudioToDom(
 
   const activeThemeId = getSavedThemeId();
   const activeTheme = APP_THEMES.find((t) => t.id === activeThemeId) || APP_THEMES[0];
+  root.setAttribute('data-theme', activeTheme.id);
 
   const primaryAccent = mode === 'aesthetic' ? config.accentPrimary : activeTheme.cssVars['--accent-primary'];
   const secondaryAccent = mode === 'aesthetic' ? config.accentSecondary : activeTheme.cssVars['--accent-secondary'];
@@ -511,6 +529,13 @@ export function applyTheme(themeId: string): AppTheme {
     });
 
     applyLiveStudioToDom();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('cisco-theme-changed', {
+          detail: { themeId: theme.id, theme },
+        })
+      );
+    }
   } catch (e) {
     console.warn('Error applying theme:', e);
   }
