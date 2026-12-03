@@ -136,6 +136,7 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
           <div className="grid grid-cols-2 gap-2.5">
             {onUploadClick && (
               <button
+                id="btn-mobile-upload-file"
                 type="button"
                 onClick={() => {
                   onClose();

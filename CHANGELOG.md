@@ -6,6 +6,12 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.9] - 2026-12-03
+
+### Ajustado (Cascada Cisco Pride Limitada Solo a Subir Estimate)
+- **Botones Originales Restaurados en Toda la Interfaz ([index.css](src/index.css), [DashboardView.tsx](src/components/DashboardView.tsx), [MobileMenuDrawer.tsx](src/components/mobile/MobileMenuDrawer.tsx), [ciscoPrideTheme.test.ts](tests/ciscoPrideTheme.test.ts)):**
+  - En el tema `cisco-pride`, la cascada animada multicolor se aplica exclusivamente a los botones de carga de Estimate (`#btn-upload-file`, `#btn-dashboard-upload-estimate`, `#btn-mobile-upload-file`), devolviendo todos los demás botones e íconos (**Descargar Excel**, **Guardar / Privacidad**, **USD**, **Estándar CCW**, **Vista Hoja Excel CCW**, **Versión con Margen**, etc.) a sus colores originales.
+
 ## [v2.35.8] - 2026-12-03
 
 ### Corregido (Error `Missing or insufficient permissions.` al Subir Estimate a la Nube)

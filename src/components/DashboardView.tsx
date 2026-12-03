@@ -520,6 +520,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
           </button>
 
           <button
+            id="btn-dashboard-upload-estimate"
             onClick={onOpenUpload}
             className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-indigo-300 text-xs font-bold flex items-center gap-2 border border-indigo-500/30 transition-all cursor-pointer"
           >

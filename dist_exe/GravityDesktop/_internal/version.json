@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.8",
-  "git_commit": "872ea02",
+  "version": "2.35.9",
+  "git_commit": "87d1ac8",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-03T10:39:41.719Z",
-  "release_notes": "style(v2.35.7): restore original cyan and amber styles for Cisco API and Generar DSV buttons",
+  "build_timestamp": "2026-12-03T10:48:58.644Z",
+  "release_notes": "fix(v2.35.8): resolve Firestore Missing or insufficient permissions on estimate uploads and refresh auth tokens",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "d0b4bf63068072fde3f6385e74a743fc0e7905988751e2f8506a70f178b019cf"
+  "desktop_bundle_sha256": "9e8367a7cb93acb517e5bad743662c9c12391cb1aa1d76effede180eeb3c2058"
 }

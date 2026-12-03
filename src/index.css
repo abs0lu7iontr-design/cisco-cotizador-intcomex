@@ -91,15 +91,10 @@ html[data-theme="cisco-pride"] #app-navbar::after {
   opacity: 0.92;
 }
 
-/* Botones primarios, submit y acciones principales con cascada Pride continua hacia la derecha */
-html[data-theme="cisco-pride"] button:not(:disabled).bg-indigo-600,
-html[data-theme="cisco-pride"] button:not(:disabled).bg-indigo-500,
-html[data-theme="cisco-pride"] a.bg-indigo-600,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-indigo-"],
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-purple-"],
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-violet-"],
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-blue-"],
-html[data-theme="cisco-pride"] #btn-upload-file:not(:disabled) {
+/* Solo los botones de Subir Estimate / Subir Excel mantienen la cascada Pride animada */
+html[data-theme="cisco-pride"] #btn-upload-file:not(:disabled),
+html[data-theme="cisco-pride"] #btn-dashboard-upload-estimate:not(:disabled),
+html[data-theme="cisco-pride"] #btn-mobile-upload-file:not(:disabled) {
   background-image: linear-gradient(
     90deg,
     #be185d 0%,
@@ -125,112 +120,16 @@ html[data-theme="cisco-pride"] #btn-upload-file:not(:disabled) {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-html[data-theme="cisco-pride"] button:not(:disabled).bg-indigo-600:hover,
-html[data-theme="cisco-pride"] button:not(:disabled).bg-indigo-500:hover,
-html[data-theme="cisco-pride"] a.bg-indigo-600:hover,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-indigo-"]:hover,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-purple-"]:hover,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-violet-"]:hover,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-blue-"]:hover,
 html[data-theme="cisco-pride"] #btn-upload-file:not(:disabled):hover,
-html[data-theme="cisco-pride"] #btn-download-excel:not(:disabled):hover,
-html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync).bg-cyan-600:hover,
-html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync)[class*="bg-cyan-700"]:hover,
-html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync)[class*="from-cyan-"]:hover,
-html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync)[class*="from-sky-"]:hover,
-html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-generate-dsv).bg-amber-600:hover,
-html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-generate-dsv)[class*="from-amber-"]:hover,
-html[data-theme="cisco-pride"] button:not(:disabled).bg-emerald-600:hover,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-emerald-"]:hover {
+html[data-theme="cisco-pride"] #btn-dashboard-upload-estimate:not(:disabled):hover,
+html[data-theme="cisco-pride"] #btn-mobile-upload-file:not(:disabled):hover {
   filter: brightness(1.12);
 }
 
-/* Variantes Pride con desfase en cascada continua hacia la derecha (preservando Cisco API y Generar DSV originales) */
-html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync).bg-cyan-600,
-html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync)[class*="bg-cyan-700"],
-html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync)[class*="from-cyan-"],
-html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync)[class*="from-sky-"] {
-  background-image: linear-gradient(
-    90deg,
-    #0284c7 0%,
-    #4f46e5 12.5%,
-    #9333ea 25%,
-    #db2777 37.5%,
-    #0284c7 50%,
-    #4f46e5 62.5%,
-    #9333ea 75%,
-    #db2777 87.5%,
-    #0284c7 100%
-  ) !important;
-  background-size: 200% 100% !important;
-  animation: cisco-pride-cascade-right 5.5s linear infinite !important;
-  animation-delay: -1.1s !important;
-  color: #ffffff !important;
-  border-color: rgba(244, 114, 182, 0.45) !important;
-  box-shadow: 0 8px 20px -6px rgba(14, 165, 233, 0.42) !important;
-}
-
-html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-generate-dsv).bg-amber-600,
-html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-generate-dsv)[class*="from-amber-"] {
-  background-image: linear-gradient(
-    90deg,
-    #be123c 0%,
-    #ea580c 12.5%,
-    #ca8a04 25%,
-    #db2777 37.5%,
-    #be123c 50%,
-    #ea580c 62.5%,
-    #ca8a04 75%,
-    #db2777 87.5%,
-    #be123c 100%
-  ) !important;
-  background-size: 200% 100% !important;
-  animation: cisco-pride-cascade-right 5.5s linear infinite !important;
-  animation-delay: -2.2s !important;
-  color: #ffffff !important;
-  border-color: rgba(251, 191, 36, 0.45) !important;
-  box-shadow: 0 8px 20px -6px rgba(244, 63, 94, 0.42) !important;
-}
-
-html[data-theme="cisco-pride"] #btn-download-excel:not(:disabled),
-html[data-theme="cisco-pride"] button:not(:disabled).bg-emerald-600,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-emerald-"] {
-  background-image: linear-gradient(
-    90deg,
-    #059669 0%,
-    #0d9488 12.5%,
-    #0284c7 25%,
-    #7c3aed 37.5%,
-    #059669 50%,
-    #0d9488 62.5%,
-    #0284c7 75%,
-    #7c3aed 87.5%,
-    #059669 100%
-  ) !important;
-  background-size: 200% 100% !important;
-  animation: cisco-pride-cascade-right 5.5s linear infinite !important;
-  animation-delay: -3.3s !important;
-  color: #ffffff !important;
-  border-color: rgba(52, 211, 153, 0.45) !important;
-  box-shadow: 0 8px 20px -6px rgba(16, 185, 129, 0.42) !important;
-}
-
-/* Botones secundarios y switchers activos */
-html[data-theme="cisco-pride"] #btn-quick-ingest:not(:disabled),
-html[data-theme="cisco-pride"] #btn-view-classic:not(:disabled),
-html[data-theme="cisco-pride"] #btn-view-aesthetic:not(:disabled) {
-  border-color: rgba(236, 72, 153, 0.4) !important;
-}
-
-html[data-theme="cisco-pride"] #btn-quick-ingest:not(:disabled):hover,
-html[data-theme="cisco-pride"] button:not(:disabled).bg-slate-800:hover {
-  border-color: rgba(244, 114, 182, 0.7) !important;
-  box-shadow: 0 0 14px -4px rgba(236, 72, 153, 0.4) !important;
-}
-
 /* Garantiza estado visual deshabilitado inequívoco */
-html[data-theme="cisco-pride"] button:disabled,
-html[data-theme="cisco-pride"] button.cursor-not-allowed {
+html[data-theme="cisco-pride"] #btn-upload-file:disabled,
+html[data-theme="cisco-pride"] #btn-dashboard-upload-estimate:disabled,
+html[data-theme="cisco-pride"] #btn-mobile-upload-file:disabled {
   background-image: none !important;
   animation: none !important;
   box-shadow: none !important;
@@ -239,8 +138,9 @@ html[data-theme="cisco-pride"] button.cursor-not-allowed {
 
 @media (prefers-reduced-motion: reduce) {
   html[data-theme="cisco-pride"] #app-navbar::after,
-  html[data-theme="cisco-pride"] button,
-  html[data-theme="cisco-pride"] a.bg-indigo-600,
+  html[data-theme="cisco-pride"] #btn-upload-file,
+  html[data-theme="cisco-pride"] #btn-dashboard-upload-estimate,
+  html[data-theme="cisco-pride"] #btn-mobile-upload-file,
   .login-pride-laser-glow::before,
   .login-pride-laser-border::before {
     animation: none !important;

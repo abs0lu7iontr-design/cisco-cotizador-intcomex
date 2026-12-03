@@ -15,11 +15,22 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.9',
+    date: '2026-12-03',
+    commit: 'style-pride-only-upload-estimate-buttons',
+    title: 'Efecto Cisco Pride Limitado Exclusivamente a Subir Estimate',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Solo Subir Estimate con Cascada Pride (index.css, DashboardView.tsx, MobileMenuDrawer.tsx): Los demás botones e íconos (Descargar Excel, Guardar/Privacidad, USD, Estándar CCW, pestañas y vistas) recuperan su apariencia original.'
+    ]
+  },
+  {
     version: '2.35.8',
     date: '2026-12-03',
     commit: 'fix-firestore-permissions-and-auth-refresh-on-estimate-save',
     title: 'Solución a Missing or insufficient permissions al Subir Cotizaciones a la Nube',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Reglas Firestore Desplegadas (firestore.rules): Soporte completo para guardar v2..vN en cotizaciones compartidas o con permiso sin tocar campos de gobernanza, normalización admin/viewer y validación nullable.',

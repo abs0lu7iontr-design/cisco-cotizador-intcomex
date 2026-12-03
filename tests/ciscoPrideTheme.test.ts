@@ -53,12 +53,14 @@ function runTests() {
   const indexCss = fs.readFileSync(path.join(rootDir, 'src', 'index.css'), 'utf8');
   assert.ok(indexCss.includes('html[data-theme="cisco-pride"]'), 'index.css debe contener reglas html[data-theme="cisco-pride"]');
   assert.ok(indexCss.includes('#btn-upload-file:not(:disabled)'), 'Debe tematizar botón Subir Excel');
-  assert.ok(indexCss.includes('#btn-cisco-cloud-sync:not(:disabled)'), 'Debe tematizar botón Cisco API');
-  assert.ok(indexCss.includes('#btn-generate-dsv:not(:disabled)'), 'Debe tematizar botón Generar DSV');
-  assert.ok(indexCss.includes('#btn-download-excel:not(:disabled)'), 'Debe tematizar botón Descargar Excel');
+  assert.ok(indexCss.includes('#btn-dashboard-upload-estimate:not(:disabled)'), 'Debe tematizar botón Subir Estimate del Dashboard');
+  assert.ok(!indexCss.includes('#btn-cisco-cloud-sync'), 'Cisco API debe conservar sus colores originales');
+  assert.ok(!indexCss.includes('#btn-generate-dsv'), 'Generar DSV debe conservar sus colores originales');
+  assert.ok(!indexCss.includes('#btn-download-excel'), 'Descargar Excel debe conservar sus colores originales');
+  assert.ok(!indexCss.includes('button:not(:disabled).bg-indigo-600'), 'Botones generales no deben sobreescribirse con gradiente Pride');
   assert.ok(indexCss.includes('@keyframes cisco-pride-cascade-right'), 'Debe incluir animación en cascada hacia la derecha');
   assert.ok(indexCss.includes('background-size: 200% 100%'), 'Gradiente animado debe usar 200% de ancho sin saltos');
-  assert.ok(indexCss.includes('button:disabled'), 'Debe preservar estado visual deshabilitado');
+  assert.ok(indexCss.includes('#btn-upload-file:disabled'), 'Debe preservar estado visual deshabilitado en Subir Excel');
 
   const liveStudioSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'LiveStudioModal.tsx'), 'utf8');
   assert.ok(liveStudioSrc.includes('cisco-pride'), 'LiveStudioModal debe incluir preset rápido Cisco Pride');
