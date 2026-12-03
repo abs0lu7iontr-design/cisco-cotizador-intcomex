@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.6",
-  "git_commit": "ca57203",
+  "version": "2.35.7",
+  "git_commit": "ea6f30e",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-03T03:55:53.731Z",
-  "release_notes": "fix(v2.35.5): keep CDN health 100/100 on updates and lower LocalStorage offload thresholds",
+  "build_timestamp": "2026-12-03T04:00:31.662Z",
+  "release_notes": "style(v2.35.6): add slowly rotating Cisco Pride laser border on login card",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "f763350be7f5ca438e950b20cde6845874f1dfc302659ba68fffa446a86c2aff"
+  "desktop_bundle_sha256": "7878c0b3dcb00235b12d3c7075ffc93ea143d2244238450608bcee260104d61d"
 }

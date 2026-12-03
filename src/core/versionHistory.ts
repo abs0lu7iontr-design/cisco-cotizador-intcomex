@@ -15,11 +15,22 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.7',
+    date: '2026-12-03',
+    commit: 'style-pride-preserve-cisco-api-and-dsv-buttons',
+    title: 'Restauración de Colores Originales en Botones Cisco API y Generar DSV',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Botones Cisco API y Generar DSV (index.css): En el tema Cisco Pride Edition se excluyen #btn-cisco-cloud-sync y #btn-generate-dsv para que conserven sus colores originales cyan y ámbar.'
+    ]
+  },
+  {
     version: '2.35.6',
     date: '2026-12-03',
     commit: 'style-login-cisco-pride-rotating-laser-border',
     title: 'Borde Láser Cisco Pride Orbitante en Pantalla de Inicio de Sesión',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Láser Cisco Pride en Login (LoginScreen.tsx, index.css): El contenedor principal del inicio de sesión incorpora ahora un haz láser multicolor Pride con estela luminosa que gira lentamente alrededor de todo el rectángulo.'

@@ -133,26 +133,23 @@ html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-purple-"]:hove
 html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-violet-"]:hover,
 html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-blue-"]:hover,
 html[data-theme="cisco-pride"] #btn-upload-file:not(:disabled):hover,
-html[data-theme="cisco-pride"] #btn-cisco-cloud-sync:not(:disabled):hover,
-html[data-theme="cisco-pride"] #btn-generate-dsv:not(:disabled):hover,
 html[data-theme="cisco-pride"] #btn-download-excel:not(:disabled):hover,
-html[data-theme="cisco-pride"] button:not(:disabled).bg-cyan-600:hover,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="bg-cyan-700"]:hover,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-cyan-"]:hover,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-sky-"]:hover,
-html[data-theme="cisco-pride"] button:not(:disabled).bg-amber-600:hover,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-amber-"]:hover,
+html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync).bg-cyan-600:hover,
+html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync)[class*="bg-cyan-700"]:hover,
+html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync)[class*="from-cyan-"]:hover,
+html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync)[class*="from-sky-"]:hover,
+html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-generate-dsv).bg-amber-600:hover,
+html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-generate-dsv)[class*="from-amber-"]:hover,
 html[data-theme="cisco-pride"] button:not(:disabled).bg-emerald-600:hover,
 html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-emerald-"]:hover {
   filter: brightness(1.12);
 }
 
-/* Variantes Pride con desfase en cascada continua hacia la derecha */
-html[data-theme="cisco-pride"] #btn-cisco-cloud-sync:not(:disabled),
-html[data-theme="cisco-pride"] button:not(:disabled).bg-cyan-600,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="bg-cyan-700"],
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-cyan-"],
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-sky-"] {
+/* Variantes Pride con desfase en cascada continua hacia la derecha (preservando Cisco API y Generar DSV originales) */
+html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync).bg-cyan-600,
+html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync)[class*="bg-cyan-700"],
+html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync)[class*="from-cyan-"],
+html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-cisco-cloud-sync)[class*="from-sky-"] {
   background-image: linear-gradient(
     90deg,
     #0284c7 0%,
@@ -173,9 +170,8 @@ html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-sky-"] {
   box-shadow: 0 8px 20px -6px rgba(14, 165, 233, 0.42) !important;
 }
 
-html[data-theme="cisco-pride"] #btn-generate-dsv:not(:disabled),
-html[data-theme="cisco-pride"] button:not(:disabled).bg-amber-600,
-html[data-theme="cisco-pride"] button:not(:disabled)[class*="from-amber-"] {
+html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-generate-dsv).bg-amber-600,
+html[data-theme="cisco-pride"] button:not(:disabled):not(#btn-generate-dsv)[class*="from-amber-"] {
   background-image: linear-gradient(
     90deg,
     #be123c 0%,

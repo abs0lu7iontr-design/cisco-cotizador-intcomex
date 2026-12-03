@@ -6,6 +6,12 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.7] - 2026-12-03
+
+### Ajustado (Botones Cisco API y Generar DSV en Tema Cisco Pride)
+- **Colores Originales Restaurados en Barra Superior ([index.css](src/index.css), [Navbar.tsx](src/components/Navbar.tsx)):**
+  - Excluidos los botones **Cisco API** (`#btn-cisco-cloud-sync`) y **Generar DSV** (`#btn-generate-dsv`) de los gradientes Pride en cascada cuando el tema `cisco-pride` está activo, preservando sus fondos originales cyan y ámbar.
+
 ## [v2.35.6] - 2026-12-03
 
 ### Mejorado (Borde Láser Cisco Pride en Pantalla de Acceso)
