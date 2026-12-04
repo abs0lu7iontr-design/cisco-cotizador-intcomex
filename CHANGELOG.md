@@ -6,6 +6,17 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.19] - 2026-12-04
+
+### Corregido (Preventa IA: Guardado Persistente de Claves Google `AQ.`/`AIzaSy` y Conexión a Gemini / Vertex Express)
+- **Desbloqueo y Persistencia del Pool de API Keys ([aiProviderManager.ts](src/modules/configuriator/aiProviderManager.ts)):**
+  - Acotado `LEGACY_EXPOSED_SEED_PREFIXES` a los identificadores específicos filtrados históricamente (`AQ.Ab8RN6Igw18tSbQ`, etc.) para evitar que el filtro corto (`AQ.Ab8RN6`) eliminara silenciosamente las API Keys nuevas de Google del usuario al guardarlas.
+  - Agregada persistencia en IndexedDB (`STORES.KEYVAL`) escopeada por proyecto/usuario además de `sessionStorage` y Desktop DPAPI, evitando perder el Pool tras recargar el navegador o actualizar versión, y preservando el modelo Gemini elegido (`gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-3.8-flash`, etc.).
+- **Enrutamiento Oficial Vertex AI Express (`AQ.`) vs AI Studio (`AIza...`) y Cascada Real ([aiBomExtractor.ts](src/modules/configuriator/aiBomExtractor.ts), [ai-proxy.ts](functions/api/ai-proxy.ts), [aiFeedbackAdvisor.ts](src/modules/feedback/aiFeedbackAdvisor.ts)):**
+  - Incorporado `buildGeminiGenerateContentUrl()` para enviar claves Google `AQ.` al endpoint oficial Vertex AI Express (`https://aiplatform.googleapis.com/v1/publishers/google/models/...`) y claves `AIza...` a `generativelanguage.googleapis.com/v1beta`, junto con hidratación automática desde IndexedDB/Desktop al consultar la IA y cascada de modelos GA (`gemini-2.5-flash`, `gemini-flash-latest`, `gemini-2.5-flash-lite`, `gemini-2.5-pro`, `3.6/3.5/3.8`).
+- **UX del Modal ([ConfiguriatorView.tsx](src/modules/configuriator/ConfiguriatorView.tsx), [ApiManagementModal.tsx](src/modules/configuriator/components/ApiManagementModal.tsx)):**
+  - Al pulsar **Listo** (o `Enter`) con una clave escrita en el formulario, se guarda automáticamente en el Pool con toast de confirmación inmediata.
+
 ## [v2.35.18] - 2026-12-04
 
 ### Corregido (Cabecera Excel sin Duplicación de Aviso Legal ni Desplazamiento de Dirección/Teléfono al Re-importar)

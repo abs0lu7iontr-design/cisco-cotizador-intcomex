@@ -4,7 +4,7 @@
 // ============================================================================
 
 import { FeedbackTicket } from './types';
-import { loadAiSettings } from '../configuriator/aiProviderManager';
+import { buildGeminiGenerateContentUrl, loadAiSettings } from '../configuriator/aiProviderManager';
 import { getEdgeSessionHeaders, getEdgeSessionToken } from '../security/edgeSessionService';
 import { APP_DISPLAY_NAME, getFormattedAppVersion } from '../../core/appVersion';
 
@@ -147,7 +147,7 @@ Descripción del Usuario:
 Evalúa si es posible realizar lo solicitado, diagnostica la causa raíz y detalla qué solución darías (sin implementarla). Responde en JSON.`;
 
     if (canUseEdgeProxy || activeKey?.provider === 'gemini') {
-      const model = activeKey?.model || 'gemini-3.6-flash';
+      const model = activeKey?.model || 'gemini-2.5-flash';
       const geminiPayload = {
         systemInstruction: {
           parts: [{ text: getSystemInstructionAiAdvisor() }],
@@ -166,7 +166,7 @@ Evalúa si es posible realizar lo solicitado, diagnostica la causa raíz y detal
       };
       const url = canUseEdgeProxy
         ? '/api/ai-proxy'
-        : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(activeKey!.apiKey.trim())}`;
+        : buildGeminiGenerateContentUrl(model, activeKey!.apiKey.trim());
 
       const res = await fetch(url, {
         method: 'POST',

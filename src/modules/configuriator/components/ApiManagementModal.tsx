@@ -155,6 +155,12 @@ export const ApiManagementModal: React.FC<ApiManagementModalProps> = ({
               type="password"
               value={newKeyValue}
               onChange={(e) => setNewKeyValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && newKeyValue.trim()) {
+                  e.preventDefault();
+                  onAddKey();
+                }
+              }}
               placeholder={PROVIDER_META[newProvider].placeholder}
               className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white font-mono"
             />

@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.18",
-  "git_commit": "0f6c61e",
+  "version": "2.35.19",
+  "git_commit": "785d0ad",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-04T04:48:13.964Z",
-  "release_notes": "security(v2.35.17): enforce Edge CSRF/security headers, complete rate limiting, XSS SVG/clipboard guards, single-use 2FA proof and cleanup unused/vulnerable deps",
+  "build_timestamp": "2026-12-04T05:04:48.677Z",
+  "release_notes": "fix(v2.35.18): prevent duplicated legal notice and shifted address/phone rows on re-imported Estimate headers",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "3ddf8836bc46e80df942e2bf74835fd2f0f3b0fbf068b64a2440b256c4099861"
+  "desktop_bundle_sha256": "6851710a5e435ad4f567f6ed6d70bfa8ed72309b63d8eb1518267f56bcf7af23"
 }

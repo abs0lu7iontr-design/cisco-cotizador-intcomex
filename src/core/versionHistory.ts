@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.19',
+    date: '2026-12-04',
+    commit: 'fix-preventa-ia-google-api-key-pool-and-vertex-routing',
+    title: 'Preventa IA: Guardado Persistente de Claves Google y Conexión Vertex/Gemini',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Pool de API Keys Persistente (aiProviderManager.ts): Corrige la purga falsa de claves Google nuevas AQ.Ab8RN6..., guarda el pool también en IndexedDB (además de sessionStorage y Desktop DPAPI) y auto-guarda al pulsar Listo.',
+      'Conexión Real a IA Google (aiBomExtractor.ts, ai-proxy.ts): Enruta claves AQ. al endpoint oficial Vertex AI Express (aiplatform.googleapis.com) y claves AIzaSy a Google AI Studio (generativelanguage.googleapis.com), respetando el modelo seleccionado y cascada GA (gemini-2.5-flash/pro).'
+    ]
+  },
+  {
     version: '2.35.18',
     date: '2026-12-04',
     commit: 'fix-excel-header-disclaimer-duplication',
     title: 'Cabecera Excel sin Duplicación de Aviso Legal ni Filas Desplazadas',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Normalización Automática de Cabecera (excelEngine.ts): Evita que archivos re-importados o guardados con formato compacto arrastren el aviso legal de Cisco a la fila de dirección/país o "Date:" al teléfono al descargar el Excel modificado.'

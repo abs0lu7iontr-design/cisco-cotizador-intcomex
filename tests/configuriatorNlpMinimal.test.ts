@@ -24,6 +24,7 @@ try {
   (globalThis as any).localStorage = mockStorageObj;
 }
 
+import assert from 'node:assert/strict';
 import {
   extractWithLocalDeterministicEngine,
   healClientTypoString,
@@ -35,6 +36,9 @@ import {
 import {
   PROVIDER_META,
   AiConfigSettings,
+  addApiKeyToPool,
+  buildGeminiGenerateContentUrl,
+  loadAiSettings,
 } from '../src/modules/configuriator/aiProviderManager';
 import { resolveChassisRule } from '../src/modules/configuriator/catalogRules';
 
@@ -253,12 +257,52 @@ async function runConfiguriatorNlpMinimalTests() {
   );
   console.log('✅ Test 9: Protección contra "Failed to execute \'fetch\' on \'Window\': Illegal invocation" verificada al 100%.');
 
+  // --------------------------------------------------------------------------
+  // Test 10: Claves Google nuevas AQ.Ab8RN6... guardadas en Pool + enrutamiento Vertex Express vs AI Studio
+  // --------------------------------------------------------------------------
+  const sessionMockStore = new Map<string, string>();
+  (globalThis as any).sessionStorage = {
+    getItem: (k: string) => sessionMockStore.get(k) ?? null,
+    setItem: (k: string, v: string) => sessionMockStore.set(k, String(v)),
+    removeItem: (k: string) => sessionMockStore.delete(k),
+    clear: () => sessionMockStore.clear(),
+  };
+
+  const addedAq = addApiKeyToPool({
+    provider: 'gemini',
+    label: 'Cuenta Google Vertex',
+    apiKey: 'AQ.Ab8RN6UserOwnVertexKey987654321',
+    model: 'gemini-3.8-flash',
+  });
+  assert.ok(
+    addedAq.keys.length === 1 &&
+      addedAq.keys[0].apiKey === 'AQ.Ab8RN6UserOwnVertexKey987654321' &&
+      addedAq.keys[0].model === 'gemini-3.8-flash',
+    'Error: Clave Google AQ.Ab8RN6 nueva debe guardarse en el Pool sin ser purgada ni sobrescribir el modelo elegido'
+  );
+  assert.strictEqual(
+    loadAiSettings().keys.length,
+    1,
+    'Error: loadAiSettings debe recuperar inmediatamente la clave guardada'
+  );
+  const vertexUrl = buildGeminiGenerateContentUrl('gemini-2.5-flash', 'AQ.Ab8RN6UserOwnVertexKey987654321');
+  assert.ok(
+    vertexUrl.startsWith('https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key='),
+    `Error: Clave AQ. debe enrutarse a Vertex AI Express (aiplatform.googleapis.com): ${vertexUrl}`
+  );
+  const studioUrl = buildGeminiGenerateContentUrl('gemini-2.5-flash', 'AIzaSyUserTestKey12345');
+  assert.ok(
+    studioUrl.startsWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key='),
+    `Error: Clave AIzaSy debe enrutarse a Google AI Studio (generativelanguage.googleapis.com): ${studioUrl}`
+  );
+  console.log('✅ Test 10: Guardado de claves Google AQ./AIzaSy y enrutamiento Vertex Express vs AI Studio verificados.');
+
   console.log('\n🎉 ¡TODAS LAS PRUEBAS DE NLP DEDUCTIVO Y ENSAMBLADO MADRE-HIJO PASARON EXITOSAMENTE!');
 }
 
-runConfiguriatorNlpMinimalTests().catch((err) => {
-  console.error('❌ Error ejecutando pruebas de NLP:', err);
-  process.exit(1);
-});
-
-process.exit(0);
+runConfiguriatorNlpMinimalTests()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error('❌ Error ejecutando pruebas de NLP:', err);
+    process.exit(1);
+  });

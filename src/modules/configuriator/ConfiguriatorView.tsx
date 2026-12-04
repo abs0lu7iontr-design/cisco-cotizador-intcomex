@@ -1036,16 +1036,29 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
 
   // Gestión del Pool de API Keys
   const handleAddKey = () => {
-    if (!newKeyValue.trim()) return;
+    const cleanVal = newKeyValue.trim();
+    if (!cleanVal) {
+      triggerActionToast('⚠️ Ingresa una API Key válida antes de guardar en el Pool.');
+      return;
+    }
     const updated = addApiKeyToPool({
       provider: newProvider,
       label: newKeyLabel,
-      apiKey: newKeyValue,
+      apiKey: cleanVal,
       model: newKeyModel,
     });
     setAiSettings(updated);
     setNewKeyValue('');
     setNewKeyLabel('');
+    setErrorMsg(null);
+    triggerActionToast(`✅ API Key de ${newProvider.toUpperCase()} guardada en el Pool (${updated.keys.length} registradas).`);
+  };
+
+  const handleCloseApiModal = () => {
+    if (newKeyValue.trim()) {
+      handleAddKey();
+    }
+    setIsApiModalOpen(false);
   };
 
   const handleToggleKey = (keyId: string) => {
@@ -3294,7 +3307,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
       {/* MODAL DE GESTIÓN MULTI-API Y ROTACIÓN DE TOKENS */}
       <ApiManagementModal
         isOpen={isApiModalOpen}
-        onClose={() => setIsApiModalOpen(false)}
+        onClose={handleCloseApiModal}
         aiSettings={aiSettings}
         onToggleWebGrounding={handleToggleWebGrounding}
         newProvider={newProvider}

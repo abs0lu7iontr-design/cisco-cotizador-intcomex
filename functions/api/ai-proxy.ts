@@ -162,7 +162,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     if (provider === 'gemini') {
-      const targetUrl = `${cfg.endpoint}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const targetUrl = apiKey.startsWith('AQ.')
+        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
+        : `${cfg.endpoint}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
       const upstream = await fetch(targetUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -12,7 +12,9 @@
 import {
   loadAiSettings,
   saveAiSettings,
+  syncAiSettingsFromDesktopBridge,
   markApiKeyStatus,
+  buildGeminiGenerateContentUrl,
   ApiKeyEntry,
   AiProviderId,
   EDGE_AI_SENTINEL,
@@ -531,25 +533,23 @@ async function callGeminiProvider(
   const cleanKey = keyEntry.apiKey.trim();
   const hasImage = Boolean(input.imageBase64 && input.mimeType);
 
-  const preferredModel =
-    keyEntry.model === 'gemini-2.5-flash' ||
-    keyEntry.model === 'gemini-2.5-pro' ||
-    keyEntry.model === 'gemini-3.7-flash' ||
-    keyEntry.model === 'gemini-3.8-flash'
-      ? 'gemini-3.6-flash'
-      : keyEntry.model || 'gemini-3.6-flash';
+  const preferredModel = keyEntry.model || 'gemini-2.5-flash';
 
   const modelCascade = Array.from(
     new Set([
       preferredModel,
+      'gemini-2.5-flash',
+      'gemini-flash-latest',
+      'gemini-2.5-flash-lite',
+      'gemini-flash-lite-latest',
+      'gemini-2.5-pro',
       'gemini-3.6-flash',
       'gemini-3.5-flash',
       'gemini-3.1-flash-lite',
-      'gemini-flash-lite-latest',
       'gemini-3.5-flash-lite',
-      'gemini-flash-latest',
       'gemini-3.7-flash',
       'gemini-3.8-flash',
+      'gemini-2.0-flash',
     ].filter(Boolean))
   );
 
@@ -587,7 +587,7 @@ async function callGeminiProvider(
       const usingEdgeProxy = cleanKey === EDGE_AI_SENTINEL;
       const url = usingEdgeProxy
         ? '/api/ai-proxy'
-        : `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(cleanKey)}`;
+        : buildGeminiGenerateContentUrl(modelName, cleanKey);
       const geminiPayload = {
         systemInstruction: {
           parts: [{ text: SYSTEM_INSTRUCTION }],
@@ -1979,7 +1979,10 @@ export async function extractBOMRequirementsFromInput(
     throw new AiExtractionError('Extracción cancelada por el usuario.', 'USER_ABORTED', []);
   }
 
-  const settings = loadAiSettings();
+  let settings = loadAiSettings();
+  if (settings.keys.length === 0 && !opts.explicitApiKey) {
+    settings = await syncAiSettingsFromDesktopBridge().catch(() => settings);
+  }
   const rotatedKeysLog: string[] = [];
 
   const candidateKeys: ApiKeyEntry[] = [];

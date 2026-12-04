@@ -5,6 +5,9 @@
 // cuando se ingresa una Provisioning Key de OpenRouter.
 // ============================================================================
 
+import { idbGet, idbSet, STORES } from '../../core/storage/indexedDbStorage';
+import { getActiveProjectScopeKey } from '../cloud/firebaseConfig';
+
 export type AiProviderId = 'gemini' | 'openrouter' | 'groq' | 'deepseek' | 'local_deterministic';
 
 export interface ApiKeyEntry {
@@ -32,16 +35,39 @@ const LEGACY_GEMINI_KEY = 'cisco_gemini_api_key';
 
 export const EDGE_AI_SENTINEL = '__EDGE_MANAGED__';
 
-// Prefijos heredados de versiones anteriores que deben purgarse del caché del navegador
+// Prefijos largos específicos de semillas históricas filtradas (sin bloquear claves AQ.Ab8RN6... nuevas del usuario)
 const LEGACY_EXPOSED_SEED_PREFIXES = [
-  'AQ.Ab8RN6',
-  'sk-or-v1-b20c3b7e',
+  'AQ.Ab8RN6Igw18tSbQ',
+  'AQ.Ab8RN6TestLegacySeed',
+  'sk-or-v1-b20c3b7e916d',
   'sk-or-v1-f946b521696ae58a',
 ];
 
 function isLegacyExposedSeed(key: string): boolean {
   const clean = (key || '').trim();
   return LEGACY_EXPOSED_SEED_PREFIXES.some((prefix) => clean.startsWith(prefix));
+}
+
+export function isVertexExpressGeminiKey(key: string): boolean {
+  return (key || '').trim().startsWith('AQ.');
+}
+
+export function buildGeminiGenerateContentUrl(modelName: string, apiKey: string): string {
+  const cleanKey = (apiKey || '').trim();
+  const encodedModel = encodeURIComponent(modelName);
+  const encodedKey = encodeURIComponent(cleanKey);
+  if (isVertexExpressGeminiKey(cleanKey)) {
+    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent?key=${encodedKey}`;
+  }
+  return `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent?key=${encodedKey}`;
+}
+
+function getScopedAiIdbKey(): string {
+  try {
+    return `${AI_CONFIG_STORAGE_KEY}::${getActiveProjectScopeKey()}`;
+  } catch {
+    return AI_CONFIG_STORAGE_KEY;
+  }
 }
 
 export const PROVIDER_META: Record<
@@ -57,10 +83,13 @@ export const PROVIDER_META: Record<
 > = {
   gemini: {
     name: 'Google Gemini (Oficial Multimodal + Cisco.com)',
-    badge: 'Prioridad #1 (3.6 Flash Visión / 3.5 Flash Lite)',
-    defaultModel: 'gemini-3.6-flash',
+    badge: 'Prioridad #1 (2.5 Flash / 3.6 Flash Multimodal)',
+    defaultModel: 'gemini-2.5-flash',
     models: [
-      { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Prioridad #1 Multimodal Visión + Texto • Estable)', supportsVision: true },
+      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Recomendado • Estable Visión + Texto)', supportsVision: true },
+      { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite (Ultra Rápido • Alta Cuota)', supportsVision: true },
+      { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Razonamiento Lógico Profundo • 1M Contexto)', supportsVision: true },
+      { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Multimodal Visión + Texto)', supportsVision: true },
       { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (Ultra Rápido • Máxima Resiliencia)', supportsVision: true },
       { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash (Equilibrado)', supportsVision: true },
       { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite (Rápido)', supportsVision: true },
@@ -68,7 +97,6 @@ export const PROVIDER_META: Record<
       { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash (Lenguaje Natural)', supportsVision: false },
       { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Última Generación)', supportsVision: true },
       { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro (Razonamiento Complejo Preventa)', supportsVision: true },
-      { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Razonamiento Lógico Profundo • 1M Contexto)', supportsVision: true },
     ],
     getKeyUrl: 'https://aistudio.google.com/app/apikey',
     placeholder: 'AQ.... o AIzaSy...',
@@ -138,14 +166,9 @@ export function sanitizeAndMigrateSettings(rawSettings: AiConfigSettings): AiCon
     let model = k.model;
     if (
       k.provider === 'gemini' &&
-      (model === 'gemini-2.5-flash' ||
-        model === 'gemini-2.5-pro' ||
-        model === 'gemini-2.0-flash' ||
-        model === 'gemini-3.7-flash' ||
-        model === 'gemini-3.8-flash' ||
-        !model)
+      (!model || model.startsWith('gemini-1.5-') || model === 'gemini-1.0-pro')
     ) {
-      model = 'gemini-3.6-flash';
+      model = 'gemini-2.5-flash';
     }
 
     migratedKeys.push({
@@ -217,6 +240,10 @@ export function saveAiSettings(settings: AiConfigSettings): void {
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.setItem(AI_CONFIG_STORAGE_KEY, raw);
     }
+    // Persistir también en IndexedDB escopeado (sobrevive recargas y actualizaciones sin texto plano en localStorage)
+    if (typeof indexedDB !== 'undefined') {
+      idbSet(STORES.KEYVAL, getScopedAiIdbKey(), settings).catch(() => {});
+    }
     // Limpiar claves BYOK heredadas de localStorage para no dejar API keys persistentes en claro
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(AI_CONFIG_STORAGE_KEY);
@@ -235,12 +262,35 @@ export function saveAiSettings(settings: AiConfigSettings): void {
 
 export async function syncAiSettingsFromDesktopBridge(): Promise<AiConfigSettings> {
   const local = loadAiSettings();
+  let mergedKeys = [...local.keys];
+  let mergedBase: AiConfigSettings = { ...local };
+  let foundPersistentSource = false;
+
+  try {
+    if (typeof indexedDB !== 'undefined') {
+      const idbCfg = await idbGet<AiConfigSettings>(STORES.KEYVAL, getScopedAiIdbKey()).catch(() => null);
+      if (idbCfg && Array.isArray(idbCfg.keys)) {
+        for (const idbKey of idbCfg.keys) {
+          if (
+            idbKey?.apiKey &&
+            !mergedKeys.some(
+              (k) => k.apiKey.trim() === idbKey.apiKey.trim() && k.provider === idbKey.provider
+            )
+          ) {
+            mergedKeys.push(idbKey);
+          }
+        }
+        mergedBase = { ...mergedBase, ...idbCfg };
+        foundPersistentSource = true;
+      }
+    }
+  } catch (_) {}
+
   try {
     const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
     if (pyApi && typeof pyApi.get_ai_config === 'function') {
       const res = await pyApi.get_ai_config();
       if (res && res.success && res.config && Array.isArray(res.config.keys)) {
-        const mergedKeys = [...local.keys];
         for (const diskKey of res.config.keys as ApiKeyEntry[]) {
           if (
             diskKey.apiKey &&
@@ -249,16 +299,20 @@ export async function syncAiSettingsFromDesktopBridge(): Promise<AiConfigSetting
             mergedKeys.push(diskKey);
           }
         }
-        const merged = sanitizeAndMigrateSettings({
-          ...local,
-          ...res.config,
-          keys: mergedKeys,
-        });
-        saveAiSettings(merged);
-        return merged;
+        mergedBase = { ...mergedBase, ...res.config };
+        foundPersistentSource = true;
       }
     }
   } catch (_) {}
+
+  if (foundPersistentSource) {
+    const merged = sanitizeAndMigrateSettings({
+      ...mergedBase,
+      keys: mergedKeys,
+    });
+    saveAiSettings(merged);
+    return merged;
+  }
   return local;
 }
 
