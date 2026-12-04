@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { getAuth } from 'firebase/auth';
+import { APP_VERSION } from '../../core/appVersion';
 import {
   collection,
   addDoc,
@@ -1506,22 +1507,29 @@ export async function saveEstimateToCloud(
         remoteData.allowedUsers &&
         (!pendingLocalRecord.allowedUsers || pendingLocalRecord.allowedUsers.length === 0)
       ) {
-        sanitizedRootPayload.allowedUsers = remoteData.allowedUsers;
+        sanitizedRootPayload.allowedUsers = Array.isArray(remoteData.allowedUsers)
+          ? remoteData.allowedUsers.slice(0, 500)
+          : [];
         pendingLocalRecord.allowedUsers = remoteData.allowedUsers;
       }
       if (
         remoteData.accessRequests &&
         (!pendingLocalRecord.accessRequests || pendingLocalRecord.accessRequests.length === 0)
       ) {
-        sanitizedRootPayload.accessRequests = remoteData.accessRequests;
+        sanitizedRootPayload.accessRequests = Array.isArray(remoteData.accessRequests)
+          ? remoteData.accessRequests.slice(0, 500)
+          : [];
         pendingLocalRecord.accessRequests = remoteData.accessRequests;
       }
       if (remoteData.baselineV0Amount !== undefined) {
-        sanitizedRootPayload.baselineV0Amount = remoteData.baselineV0Amount;
+        sanitizedRootPayload.baselineV0Amount =
+          remoteData.baselineV0Amount === null
+            ? null
+            : clampRuleAnyNumber(remoteData.baselineV0Amount, 0);
         pendingLocalRecord.baselineV0Amount = remoteData.baselineV0Amount;
       }
       if (remoteData.creator && remoteData.creator.username && remoteData.creator.username !== 'anonymous') {
-        sanitizedRootPayload.creator = sanitizeForFirestore(remoteData.creator);
+        sanitizedRootPayload.creator = clampRuleMap(sanitizeForFirestore(remoteData.creator), 25);
         pendingLocalRecord.creator = remoteData.creator;
       }
 
@@ -1948,7 +1956,7 @@ export async function saveEstimateToCloud(
     let permDiagExtra = '';
     if (isPermissionIssue) {
       const schemaIssues = diagnoseEstimateRulesCompatibility(diagRootPayload, diagVersionPayload);
-      const parts: string[] = [];
+      const parts: string[] = [`app=${APP_VERSION}`];
       const failedStep = String((err as any)?.__failedStep || '').trim();
       const probeTag = String((err as any)?.__probeTag || '').trim();
       if (failedStep) parts.push(`step=${failedStep}`);
@@ -1970,13 +1978,14 @@ export async function saveEstimateToCloud(
                 const rOwner = String(rData?.creator?.username || '').trim();
                 if (rOwner) parts.push(`owner=${rOwner}`);
                 if (rData?.isRestricted) parts.push('restricted=true');
+                const isFirestoreTimestampObj = (v: unknown): boolean =>
+                  Boolean(v && typeof v === 'object' && typeof (v as any).toDate === 'function');
                 const rIssues = diagnoseEstimateRulesCompatibility(rData, null).filter(
                   (msg) =>
                     !(
-                      (msg.startsWith('root.createdAt:type=') ||
-                        msg.startsWith('root.updatedAt:type=') ||
-                        msg.startsWith('root.archivedAt:type=')) &&
-                      msg.endsWith('object')
+                      (msg.startsWith('root.createdAt:type=object') && isFirestoreTimestampObj(rData?.createdAt)) ||
+                      (msg.startsWith('root.updatedAt:type=object') && isFirestoreTimestampObj(rData?.updatedAt)) ||
+                      (msg.startsWith('root.archivedAt:type=object') && isFirestoreTimestampObj(rData?.archivedAt))
                     ) &&
                     !((msg.startsWith('root.id:type=') || msg.startsWith('root.estimateId:type=') || msg.startsWith('root.dealId:type=')) && msg.endsWith('number'))
                 );

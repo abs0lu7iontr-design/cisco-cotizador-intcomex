@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.16',
+    date: '2026-12-04',
+    commit: 'fix-firestore-update-diff-validation-and-diag',
+    title: 'Validación Diff-Scoped en Firestore Update y Diagnóstico AppVersion',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Reglas Firestore Diff-Scoped (firestore.rules): allow update en estimates y versiones no-v0 valida estrictamente solo las claves modificadas/agregadas (affectedKeys), evitando rechazos por campos históricos intactos en documentos antiguos.',
+      'Diagnóstico y Saneamiento (firestoreService.ts): Incluye versión exacta de la app en errores de permisos y distingue mapas serializados de Timestamp nativos.'
+    ]
+  },
+  {
     version: '2.35.15',
     date: '2026-12-04',
     commit: 'fix-firestore-rules-legacy-types-and-rschema',
     title: 'Reglas Firestore para Tipos Legados y Sonda rSchema',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Compatibilidad de Documentos Raíz Históricos (firestore.rules): Acepta Timestamp/string en fechas y number/string en IDs de estimates y versiones heredadas para destrabar root_update y la cola offline, además de normalizar isAdmin().',

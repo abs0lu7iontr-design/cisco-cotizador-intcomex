@@ -398,6 +398,51 @@ service cloud.firestore {
         isValidOptionalNullableList(data, 'versionsSummary', 500);
     }
 
+    function isValidEstimateUpdate(data, diffKeys) {
+      return isValidPayloadSize(data) &&
+        (
+          !diffKeys.hasAny(['estimateId', 'dealId', 'items']) ||
+          ('estimateId' in data && (data.estimateId is string || data.estimateId is number)) ||
+          ('dealId' in data && (data.dealId is string || data.dealId is number)) ||
+          ('items' in data && data.items is list)
+        ) &&
+        (!diffKeys.hasAny(['id']) || isValidOptionalNullableStringOrNumber(data, 'id', 0, 500)) &&
+        (!diffKeys.hasAny(['estimateId']) || isValidOptionalNullableStringOrNumber(data, 'estimateId', 0, 500)) &&
+        (!diffKeys.hasAny(['dealId']) || isValidOptionalNullableStringOrNumber(data, 'dealId', 0, 500)) &&
+        (!diffKeys.hasAny(['partnerName']) || isValidOptionalNullableString(data, 'partnerName', 0, 500)) &&
+        (!diffKeys.hasAny(['clientFinalName']) || isValidOptionalNullableString(data, 'clientFinalName', 0, 500)) &&
+        (!diffKeys.hasAny(['modelName']) || isValidOptionalNullableString(data, 'modelName', 0, 500)) &&
+        (!diffKeys.hasAny(['originalFileName']) || isValidOptionalNullableString(data, 'originalFileName', 0, 1000)) &&
+        (!diffKeys.hasAny(['createdAt']) || isValidOptionalNullableStringOrTimestamp(data, 'createdAt', 0, 100)) &&
+        (!diffKeys.hasAny(['updatedAt']) || isValidOptionalNullableStringOrTimestamp(data, 'updatedAt', 0, 100)) &&
+        (!diffKeys.hasAny(['archivedAt']) || isValidOptionalNullableStringOrTimestamp(data, 'archivedAt', 0, 100)) &&
+        (!diffKeys.hasAny(['archivedBy']) || isValidOptionalNullableString(data, 'archivedBy', 0, 200)) &&
+        (!diffKeys.hasAny(['storageScope']) || isValidOptionalNullableString(data, 'storageScope', 0, 50)) &&
+        (!diffKeys.hasAny(['privacyLevel']) || isValidOptionalNullableString(data, 'privacyLevel', 0, 50)) &&
+        (!diffKeys.hasAny(['syncStatus']) || isValidOptionalNullableString(data, 'syncStatus', 0, 50)) &&
+        (!diffKeys.hasAny(['lastOperationId']) || isValidOptionalNullableString(data, 'lastOperationId', 0, 300)) &&
+        (!diffKeys.hasAny(['v0Status']) || isValidOptionalNullableString(data, 'v0Status', 0, 100)) &&
+        (!diffKeys.hasAny(['lifecycleState']) || isValidOptionalNullableString(data, 'lifecycleState', 0, 50)) &&
+        (!diffKeys.hasAny(['activeVersionTag']) || isValidOptionalNullableString(data, 'activeVersionTag', 0, 50)) &&
+        (!diffKeys.hasAny(['creator']) || isValidOptionalNullableMap(data, 'creator', 25)) &&
+        (!diffKeys.hasAny(['financialSummary']) || isValidOptionalNullableMap(data, 'financialSummary', 40)) &&
+        (!diffKeys.hasAny(['headerInfo']) || isValidOptionalNullableMap(data, 'headerInfo', 60)) &&
+        (!diffKeys.hasAny(['customOverrideMap']) || isValidOptionalNullableMap(data, 'customOverrideMap', 2500)) &&
+        (!diffKeys.hasAny(['fastTrackPromoMap']) || isValidOptionalNullableMap(data, 'fastTrackPromoMap', 2500)) &&
+        (!diffKeys.hasAny(['itemsCount']) || isValidOptionalNullableNumber(data, 'itemsCount', 0)) &&
+        (!diffKeys.hasAny(['activeVersion']) || isValidOptionalNullableNumber(data, 'activeVersion', 0)) &&
+        (!diffKeys.hasAny(['versionsCount']) || isValidOptionalNullableNumber(data, 'versionsCount', 0)) &&
+        (!diffKeys.hasAny(['baselineV0Amount']) || isValidOptionalNullableAnyNumber(data, 'baselineV0Amount')) &&
+        (!diffKeys.hasAny(['currentAmount']) || isValidOptionalNullableAnyNumber(data, 'currentAmount')) &&
+        (!diffKeys.hasAny(['isRestricted']) || isValidOptionalNullableBool(data, 'isRestricted')) &&
+        (!diffKeys.hasAny(['isLocalOnly']) || isValidOptionalNullableBool(data, 'isLocalOnly')) &&
+        (!diffKeys.hasAny(['syncedToCloud']) || isValidOptionalNullableBool(data, 'syncedToCloud')) &&
+        (!diffKeys.hasAny(['items']) || isValidOptionalNullableList(data, 'items', 2500)) &&
+        (!diffKeys.hasAny(['allowedUsers']) || isValidOptionalNullableList(data, 'allowedUsers', 500)) &&
+        (!diffKeys.hasAny(['accessRequests']) || isValidOptionalNullableList(data, 'accessRequests', 500)) &&
+        (!diffKeys.hasAny(['versionsSummary']) || isValidOptionalNullableList(data, 'versionsSummary', 500));
+    }
+
     function allowedEstimateVersionFields() {
       return [
         'id', 'estimateId', 'versionNumber', 'versionTag', 'type', 'totalAmount',
@@ -429,6 +474,30 @@ service cloud.firestore {
         isValidOptionalNullableMap(data, 'customOverrideMap', 2500) &&
         isValidOptionalNullableMap(data, 'fastTrackPromoMap', 2500) &&
         isValidOptionalNullableMap(data, 'headerInfo', 60);
+    }
+
+    function isValidEstimateVersionUpdate(data, diffKeys) {
+      return isValidPayloadSize(data) &&
+        (!diffKeys.hasAny(['versionNumber']) || ('versionNumber' in data && data.versionNumber is number && data.versionNumber >= 0)) &&
+        (!diffKeys.hasAny(['versionTag']) || ('versionTag' in data && data.versionTag is string && data.versionTag.size() >= 1 && data.versionTag.size() <= 50)) &&
+        (!diffKeys.hasAny(['id']) || isValidOptionalNullableString(data, 'id', 0, 100)) &&
+        (!diffKeys.hasAny(['estimateId']) || isValidOptionalNullableStringOrNumber(data, 'estimateId', 0, 500)) &&
+        (!diffKeys.hasAny(['type']) || isValidOptionalNullableString(data, 'type', 0, 50)) &&
+        (!diffKeys.hasAny(['totalAmount']) || isValidOptionalNullableAnyNumber(data, 'totalAmount')) &&
+        (!diffKeys.hasAny(['netCiscoTotal']) || isValidOptionalNullableAnyNumber(data, 'netCiscoTotal')) &&
+        (!diffKeys.hasAny(['marginPct']) || isValidOptionalNullableAnyNumber(data, 'marginPct')) &&
+        (!diffKeys.hasAny(['internacionPct']) || isValidOptionalNullableAnyNumber(data, 'internacionPct')) &&
+        (!diffKeys.hasAny(['arancelPct']) || isValidOptionalNullableAnyNumber(data, 'arancelPct')) &&
+        (!diffKeys.hasAny(['itemsCount']) || isValidOptionalNullableNumber(data, 'itemsCount', 0)) &&
+        (!diffKeys.hasAny(['createdAt']) || isValidOptionalNullableStringOrTimestamp(data, 'createdAt', 0, 100)) &&
+        (!diffKeys.hasAny(['creatorUsername']) || isValidOptionalNullableString(data, 'creatorUsername', 0, 200)) &&
+        (!diffKeys.hasAny(['creatorFullName']) || isValidOptionalNullableString(data, 'creatorFullName', 0, 200)) &&
+        (!diffKeys.hasAny(['originalFileName']) || isValidOptionalNullableString(data, 'originalFileName', 0, 1000)) &&
+        (!diffKeys.hasAny(['note']) || isValidOptionalNullableString(data, 'note', 0, 5000)) &&
+        (!diffKeys.hasAny(['items']) || isValidOptionalNullableList(data, 'items', 2500)) &&
+        (!diffKeys.hasAny(['customOverrideMap']) || isValidOptionalNullableMap(data, 'customOverrideMap', 2500)) &&
+        (!diffKeys.hasAny(['fastTrackPromoMap']) || isValidOptionalNullableMap(data, 'fastTrackPromoMap', 2500)) &&
+        (!diffKeys.hasAny(['headerInfo']) || isValidOptionalNullableMap(data, 'headerInfo', 60));
     }
 
     function allowedEstimateAccessRequestFields() {
@@ -898,7 +967,10 @@ service cloud.firestore {
       allow update: if isAuthenticated() &&
         isNotViewer() &&
         affectedKeysOnlyAllowed(allowedEstimateFields()) &&
-        isValidEstimate(request.resource.data) &&
+        isValidEstimateUpdate(
+          request.resource.data,
+          request.resource.data.diff(resource.data).affectedKeys()
+        ) &&
         (
           isAdmin() ||
           isDocOwner(resource.data) ||
@@ -945,7 +1017,10 @@ service cloud.firestore {
           versionId != 'v0_RAW' &&
           versionId != 'v0' &&
           affectedKeysOnlyAllowed(allowedEstimateVersionFields()) &&
-          isValidEstimateVersion(request.resource.data) &&
+          isValidEstimateVersionUpdate(
+            request.resource.data,
+            request.resource.data.diff(resource.data).affectedKeys()
+          ) &&
           (
             (isAdmin() && existsAfter(/databases/$(database)/documents/estimates/$(estimateId))) ||
             (

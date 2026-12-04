@@ -6,6 +6,14 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.16] - 2026-12-04
+
+### Corregido (Validación Diff-Scoped en Reglas Firestore para Updates Legados y Diagnóstico de Versión)
+- **Validación por Claves Modificadas en `allow update` ([firestore.rules](firestore.rules)):**
+  - Incorporadas `isValidEstimateUpdate(data, diffKeys)` e `isValidEstimateVersionUpdate(data, diffKeys)` usando `request.resource.data.diff(resource.data).affectedKeys()` para validar estrictamente cada campo añadido o modificado (manteniendo intactos `isAdmin`, `isDocOwner`, `canCollaborateOnEstimate`, campos de gobernanza e inmutabilidad `v0_RAW`/`baselineV0Amount`), sin rechazar actualizaciones por campos históricos intactos en `resource.data`.
+- **Sonda y Saneamiento Remoto ([firestoreService.ts](src/modules/cloud/firestoreService.ts)):**
+  - Incluido `app=<APP_VERSION>` en el diagnóstico de permisos, detección precisa de instancias `Timestamp` vs mapas `{ seconds, nanoseconds }` serializados en `rSchema`, y acotación de metadatos de gobernanza heredados en `mergeRemoteGovernanceMetadata`.
+
 ## [v2.35.15] - 2026-12-04
 
 ### Corregido (Reglas Firestore para Campos Legados en Documento Raíz de Estimates y Sonda `rSchema`)
