@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.15',
+    date: '2026-12-04',
+    commit: 'fix-firestore-rules-legacy-types-and-rschema',
+    title: 'Reglas Firestore para Tipos Legados y Sonda rSchema',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Compatibilidad de Documentos Raíz Históricos (firestore.rules): Acepta Timestamp/string en fechas y number/string en IDs de estimates y versiones heredadas para destrabar root_update y la cola offline, además de normalizar isAdmin().',
+      'Diagnóstico rSchema en Cliente (firestoreService.ts): Informa directamente en pantalla cualquier campo remoto con tipo atípico si Firestore vuelve a rechazar un update.'
+    ]
+  },
+  {
     version: '2.35.14',
     date: '2026-12-03',
     commit: 'fix-root-estimate-field-isolation-and-probe',
     title: 'Aislamiento Campo-a-Campo en Raíz Estimates y Sonda Remota',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Aislamiento y Recuperación por Campo en estimates/{docId} (firestoreService.ts): Permite guardar el documento raíz en núcleo mínimo + bloques si un campo específico bloqueaba root_create o root_update, o diagnosticar exactamente si el rechazo ocurre incluso con un único campo o por claves legadas remotas.'

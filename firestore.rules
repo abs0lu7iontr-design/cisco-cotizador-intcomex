@@ -12,8 +12,9 @@ rules_version = '2';
 // are completely disabled across every collection and subcollection.
 //
 // Collection 1: estimates/{estimateId}
-//   - id, dealId, estimateId, partnerName, clientFinalName, modelName, originalFileName: string (optional/nullable)
-//   - createdAt, updatedAt, archivedAt: string (ISO 8601, optional/nullable)
+//   - id, dealId, estimateId: string or number (optional/nullable; legacy docs may hold numeric dealId/estimateId)
+//   - partnerName, clientFinalName, modelName, originalFileName: string (optional/nullable)
+//   - createdAt, updatedAt, archivedAt: string (ISO 8601) or timestamp (optional/nullable)
 //   - creator, financialSummary, headerInfo: map (optional/nullable)
 //   - itemsCount, activeVersion, versionsCount: number (>= 0, optional/nullable)
 //   - baselineV0Amount, currentAmount: number (optional/nullable; baselineV0Amount immutable once set for non-admin/non-owner)
@@ -29,7 +30,9 @@ rules_version = '2';
 //   - Delete strictly restricted to isAdmin() || isDocOwner(resource.data) when neither v0_RAW nor v0 exists.
 //
 //   Subcollection 1.1: estimates/{estimateId}/versions/{versionId}
-//     - id, estimateId, type, createdAt, creatorUsername, creatorFullName, originalFileName, note: string (optional/nullable)
+//     - id, type, creatorUsername, creatorFullName, originalFileName, note: string (optional/nullable)
+//     - estimateId: string or number (optional/nullable)
+//     - createdAt: string (ISO 8601) or timestamp (optional/nullable)
 //     - versionTag: string (required, 1..50 chars)
 //     - versionNumber: number (required, >= 0)
 //     - totalAmount, netCiscoTotal, marginPct, internacionPct, arancelPct: number (optional/nullable; allows negative margins)
@@ -139,11 +142,9 @@ service cloud.firestore {
 
     function isAdmin() {
       return isAuthenticated() && (
-        ('role' in request.auth.token && (
-          request.auth.token.role == 'admin' ||
-          request.auth.token.role == 'Administrador' ||
-          request.auth.token.role == 'administrador'
-        )) ||
+        ('role' in request.auth.token &&
+          request.auth.token.role is string &&
+          request.auth.token.role.lower() in ['admin', 'administrador']) ||
         ('admin' in request.auth.token && request.auth.token.admin == true)
       );
     }
@@ -295,6 +296,20 @@ service cloud.firestore {
         (data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen);
     }
 
+    function isValidOptionalNullableStringOrTimestamp(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is timestamp ||
+        (data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNullableStringOrNumber(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is number ||
+        (data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen);
+    }
+
     function isValidOptionalNullableNumber(data, field, minVal) {
       return !(field in data) ||
         data[field] == null ||
@@ -342,20 +357,20 @@ service cloud.firestore {
     function isValidEstimate(data) {
       return isValidPayloadSize(data) &&
         (
-          ('estimateId' in data && data.estimateId is string) ||
-          ('dealId' in data && data.dealId is string) ||
+          ('estimateId' in data && (data.estimateId is string || data.estimateId is number)) ||
+          ('dealId' in data && (data.dealId is string || data.dealId is number)) ||
           ('items' in data && data.items is list)
         ) &&
-        isValidOptionalNullableString(data, 'id', 0, 500) &&
-        isValidOptionalNullableString(data, 'estimateId', 0, 500) &&
-        isValidOptionalNullableString(data, 'dealId', 0, 500) &&
+        isValidOptionalNullableStringOrNumber(data, 'id', 0, 500) &&
+        isValidOptionalNullableStringOrNumber(data, 'estimateId', 0, 500) &&
+        isValidOptionalNullableStringOrNumber(data, 'dealId', 0, 500) &&
         isValidOptionalNullableString(data, 'partnerName', 0, 500) &&
         isValidOptionalNullableString(data, 'clientFinalName', 0, 500) &&
         isValidOptionalNullableString(data, 'modelName', 0, 500) &&
         isValidOptionalNullableString(data, 'originalFileName', 0, 1000) &&
-        isValidOptionalNullableString(data, 'createdAt', 0, 100) &&
-        isValidOptionalNullableString(data, 'updatedAt', 0, 100) &&
-        isValidOptionalNullableString(data, 'archivedAt', 0, 100) &&
+        isValidOptionalNullableStringOrTimestamp(data, 'createdAt', 0, 100) &&
+        isValidOptionalNullableStringOrTimestamp(data, 'updatedAt', 0, 100) &&
+        isValidOptionalNullableStringOrTimestamp(data, 'archivedAt', 0, 100) &&
         isValidOptionalNullableString(data, 'archivedBy', 0, 200) &&
         isValidOptionalNullableString(data, 'storageScope', 0, 50) &&
         isValidOptionalNullableString(data, 'privacyLevel', 0, 50) &&
@@ -397,7 +412,7 @@ service cloud.firestore {
         'versionNumber' in data && data.versionNumber is number && data.versionNumber >= 0 &&
         'versionTag' in data && data.versionTag is string && data.versionTag.size() >= 1 && data.versionTag.size() <= 50 &&
         isValidOptionalNullableString(data, 'id', 0, 100) &&
-        isValidOptionalNullableString(data, 'estimateId', 0, 500) &&
+        isValidOptionalNullableStringOrNumber(data, 'estimateId', 0, 500) &&
         isValidOptionalNullableString(data, 'type', 0, 50) &&
         isValidOptionalNullableAnyNumber(data, 'totalAmount') &&
         isValidOptionalNullableAnyNumber(data, 'netCiscoTotal') &&
@@ -405,7 +420,7 @@ service cloud.firestore {
         isValidOptionalNullableAnyNumber(data, 'internacionPct') &&
         isValidOptionalNullableAnyNumber(data, 'arancelPct') &&
         isValidOptionalNullableNumber(data, 'itemsCount', 0) &&
-        isValidOptionalNullableString(data, 'createdAt', 0, 100) &&
+        isValidOptionalNullableStringOrTimestamp(data, 'createdAt', 0, 100) &&
         isValidOptionalNullableString(data, 'creatorUsername', 0, 200) &&
         isValidOptionalNullableString(data, 'creatorFullName', 0, 200) &&
         isValidOptionalNullableString(data, 'originalFileName', 0, 1000) &&

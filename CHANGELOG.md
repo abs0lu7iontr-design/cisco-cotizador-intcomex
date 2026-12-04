@@ -6,6 +6,14 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.15] - 2026-12-04
+
+### Corregido (Reglas Firestore para Campos Legados en Documento Raíz de Estimates y Sonda `rSchema`)
+- **Compatibilidad de Documentos Legados en `firestore.rules`:**
+  - Actualizado `isValidEstimate` e `isValidEstimateVersion` para aceptar `string` o `number` en identificadores (`id`, `estimateId`, `dealId`) y `string` o `timestamp` en fechas (`createdAt`, `updatedAt`, `archivedAt`) cuando documentos históricos en la nube conservan tipos antiguos durante un `update` del documento raíz (`remoteKeys=25` / `minimal_update_denied`), además de normalizar `isAdmin()` a lectura segura de `request.auth.token.role` en minúsculas.
+- **Sonda de Tipos Remotos `rSchema` ([firestoreService.ts](src/modules/cloud/firestoreService.ts)):**
+  - Añadido diagnóstico compacto `rSchema` en errores de permisos de `saveEstimateToCloud()` para reportar exactamente cualquier clave remota con tipo inusual si una actualización vuelve a ser rechazada.
+
 ## [v2.35.14] - 2026-12-03
 
 ### Mejorado (Aislamiento Campo-a-Campo en Documento Raíz de Estimates y Sonda Remota)

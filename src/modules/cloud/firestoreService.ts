@@ -1970,6 +1970,19 @@ export async function saveEstimateToCloud(
                 const rOwner = String(rData?.creator?.username || '').trim();
                 if (rOwner) parts.push(`owner=${rOwner}`);
                 if (rData?.isRestricted) parts.push('restricted=true');
+                const rIssues = diagnoseEstimateRulesCompatibility(rData, null).filter(
+                  (msg) =>
+                    !(
+                      (msg.startsWith('root.createdAt:type=') ||
+                        msg.startsWith('root.updatedAt:type=') ||
+                        msg.startsWith('root.archivedAt:type=')) &&
+                      msg.endsWith('object')
+                    ) &&
+                    !((msg.startsWith('root.id:type=') || msg.startsWith('root.estimateId:type=') || msg.startsWith('root.dealId:type=')) && msg.endsWith('number'))
+                );
+                if (rIssues.length > 0) {
+                  parts.push(`rSchema=${rIssues.slice(0, 6).join('|')}`);
+                }
               }
             } else {
               parts.push('est=readErr');
