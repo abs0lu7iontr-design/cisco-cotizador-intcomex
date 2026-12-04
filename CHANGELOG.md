@@ -6,6 +6,14 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.18] - 2026-12-04
+
+### Corregido (Cabecera Excel sin Duplicación de Aviso Legal ni Desplazamiento de Dirección/Teléfono al Re-importar)
+- **Normalización de `EstimateHeaderInfo` en Lectura y Exportación ([excelEngine.ts](src/core/excelEngine.ts)):**
+  - Al re-importar o recargar un Estimate ya exportado en formato compacto (7 filas de cabecera), `parseEstimateWorkbook()` interpretaba erróneamente la fila 7 roja (*"Price Estimate for planning and information purposes only..."*) como `country`, la fila 8 (`Date: ...`) como `phone`, la fila 5 (`Ph no:...`) como `address` y la fila 4 como `companyName`, generando filas `A3`/`A4`/`A5` concatenadas y el aviso legal duplicado dentro de `A4`.
+  - Se incorporó `normalizeEstimateHeaderInfo()` y detección automática de cabecera compacta (`A3` con `|` / `A7` aviso legal / `A8` fecha) tanto al parsear como antes de sintetizar o modificar el Excel (`A3`-`A8`), saneando incluso cotizaciones previamente guardadas con la cabecera desplazada.
+- **Pruebas:** Añadida suite [excelHeaderNormalization.test.ts](tests/excelHeaderNormalization.test.ts) cubriendo el caso exacto reportado y round-trip de 2ª/3ª generación.
+
 ## [v2.35.17] - 2026-12-04
 
 ### Seguridad (Auditoría Integral 10 Puntos: CSRF, CORS, Cabeceras API, XSS, Rate Limit, 2FA Anti-Replay y Dependencias)

@@ -41,6 +41,144 @@ import {
 
 export type { EstimateExportGroupingOptions };
 
+const CISCO_ESTIMATE_LEGAL_NOTICE =
+  'Price Estimate for planning and information purposes only and is not a binding offer from Cisco.';
+
+const isLegalDisclaimerText = (val: string): boolean =>
+  /price estimate for planning and information purposes only|not a binding offer from cisco/i.test(val);
+
+const stripLegalDisclaimerText = (val: string): string =>
+  val
+    .replace(
+      /,?\s*Price Estimate for planning and information purposes only and is not a binding offer from Cisco\.?/gi,
+      ''
+    )
+    .replace(/,?\s*is not a binding offer from Cisco\.?/gi, '')
+    .trim()
+    .replace(/^,+\s*|\s*,+$/g, '')
+    .trim();
+
+const isPhoneLineText = (val: string): boolean =>
+  /^(?:ph\s*no\s*:|tel\s*:|phone\s*:|tlf\s*:)/i.test(val.trim());
+
+const isDateLineText = (val: string): boolean =>
+  /^(?:date|fecha|created_date)\s*:/i.test(val.trim());
+
+const looksLikeStreetAddressText = (val: string): boolean =>
+  /\b(?:rosario\s+norte|piso\s+\d+|av\.?\s+|avenida\s+|calle\s+|pasaje\s+)\b/i.test(val) ||
+  /,\s*santiago(?:\s*,|\s*$)/i.test(val);
+
+/**
+ * Normaliza y sanea `EstimateHeaderInfo` tanto al parsear archivos CCW/re-importados
+ * como antes de generar la hoja Excel, evitando que filas desplazadas (ej. Row 7 aviso legal
+ * o Row 8 Date:) terminen concatenadas dentro de `A3`, `A4` o `A5`.
+ */
+export function normalizeEstimateHeaderInfo(raw: EstimateHeaderInfo): EstimateHeaderInfo {
+  let customerName = stripLegalDisclaimerText(String(raw.customerName || '').trim());
+  let companyName = stripLegalDisclaimerText(String(raw.companyName || '').trim());
+  let address = stripLegalDisclaimerText(String(raw.address || '').trim());
+  let city = stripLegalDisclaimerText(String(raw.city || '').trim());
+  let country = stripLegalDisclaimerText(String(raw.country || '').trim());
+  let phone = stripLegalDisclaimerText(String(raw.phone || '').trim());
+  let date = stripLegalDisclaimerText(String(raw.date || '').trim());
+
+  // 1. Rescatar Date: si quedó atrapado en `phone` o `address`
+  if (isDateLineText(phone)) {
+    if (!date || date === '09-Aug-2026') {
+      date = phone;
+    }
+    phone = '';
+  }
+  if (isDateLineText(address)) {
+    if (!date || date === '09-Aug-2026') {
+      date = address;
+    }
+    address = '';
+  }
+
+  // 2. Rescatar `Ph no:...` si quedó atrapado dentro de `address` (ej. formato compacto re-importado)
+  if (isPhoneLineText(address)) {
+    const addrParts = address.split(',').map((s) => s.trim()).filter(Boolean);
+    const phonePart = addrParts.find((p) => isPhoneLineText(p)) || address;
+    if (!phone) {
+      phone = phonePart;
+    }
+    const nonPhoneParts = addrParts.filter((p) => !isPhoneLineText(p));
+    if (nonPhoneParts.length > 0 && !city) {
+      city = nonPhoneParts.join(', ');
+    }
+    address = '';
+  }
+
+  // 3. Separar `customerName` si venía combinado con `|` desde A3 (ej. "Mauricio Skill | INTCOMEX CHILE SA | ...")
+  if (customerName.includes('|')) {
+    const pipeParts = customerName.split('|').map((p) => p.trim()).filter(Boolean);
+    customerName = pipeParts[0] || '';
+    if (pipeParts.length >= 2) {
+      if (companyName && looksLikeStreetAddressText(companyName) && !address) {
+        address = companyName;
+      }
+      if (!companyName || looksLikeStreetAddressText(companyName) || pipeParts[1].toLowerCase() === companyName.toLowerCase()) {
+        companyName = pipeParts[1];
+      } else if (pipeParts.length >= 3 && !address) {
+        address = pipeParts.slice(2).join(', ');
+      }
+    }
+    if (pipeParts.length >= 3 && !address) {
+      const rest = pipeParts.slice(2).join(', ');
+      if (looksLikeStreetAddressText(rest)) {
+        address = rest;
+      }
+    }
+  }
+
+  // 4. Si `companyName` contiene en realidad la dirección de calle (y customerName quedó solo o igual), moverla a `address`
+  if (looksLikeStreetAddressText(companyName)) {
+    if (!address) {
+      address = companyName;
+    }
+    companyName = customerName ? 'INTCOMEX CHILE SA' : '';
+  }
+
+  // 5. Evitar duplicación entre `address`, `city` y `country` cuando `address` ya incluye ciudad/país
+  if (isLegalDisclaimerText(city)) city = '';
+  if (isLegalDisclaimerText(country)) country = '';
+  if (address) {
+    const addrLower = address.toLowerCase();
+    const cleanCityCheck = city.replace(/,?\s*0-0/g, '').trim().toLowerCase();
+    if (cleanCityCheck && addrLower.includes(cleanCityCheck)) {
+      city = '';
+    }
+    if (country && addrLower.includes(country.toLowerCase())) {
+      country = '';
+    }
+  }
+
+  // 6. Fallback limpio si la dirección/teléfono de Intcomex quedaron vacíos tras limpiar campos desplazados
+  if (!address && !city && !country && companyName.toUpperCase().includes('INTCOMEX')) {
+    address = 'ROSARIO NORTE 615, PISO 6';
+    city = 'SANTIAGO';
+    country = 'CHILE';
+  }
+  if (!phone && companyName.toUpperCase().includes('INTCOMEX')) {
+    phone = 'Ph no:+56 223637100';
+  }
+
+  return {
+    ...raw,
+    customerName: customerName || 'Mauricio Skill',
+    companyName: companyName || 'INTCOMEX CHILE SA',
+    address,
+    city,
+    country,
+    phone,
+    estimateId: String(raw.estimateId || '011682708571Z').trim(),
+    dealId: String(raw.dealId || 'NA').trim(),
+    priceList: String(raw.priceList || 'Global Price List Latin America Availability (USD)').trim(),
+    date: date || '09-Aug-2026',
+  };
+}
+
 function getCellString(cell: ExcelJS.Cell | null | undefined): string {
   if (!cell || cell.value === null || cell.value === undefined) return '';
   if (typeof cell.value === 'object') {
@@ -683,18 +821,53 @@ export async function parseEstimateWorkbook(
     detectedDate = getCellString(worksheet.getCell(13, 1));
   }
 
-  const headerInfo: EstimateHeaderInfo = {
-    customerName: detectedCustomerName || getCellString(worksheet.getCell(3, 1)) || 'Mauricio Skill',
-    companyName: detectedCompanyName || getCellString(worksheet.getCell(4, 1)) || 'INTCOMEX CHILE SA',
-    address: getCellString(worksheet.getCell(5, 1)) || 'ROSARIO NORTE 615, PISO 6',
-    city: getCellString(worksheet.getCell(6, 1)) || 'SANTIAGO, 0-0',
-    country: getCellString(worksheet.getCell(7, 1)) || 'CHILE',
-    phone: getCellString(worksheet.getCell(8, 1)) || 'Ph no:+56 223637100',
-    estimateId: detectedEstimateId || '011682708571Z',
-    dealId: detectedDealId || 'NA',
-    priceList: detectedPriceList || 'Global Price List Latin America Availability (USD)',
-    date: detectedDate || '09-Aug-2026',
-  };
+  const row3Text = getCellString(worksheet.getCell(3, 1)).trim();
+  const row4Text = getCellString(worksheet.getCell(4, 1)).trim();
+  const row5Text = getCellString(worksheet.getCell(5, 1)).trim();
+  const row6Text = getCellString(worksheet.getCell(6, 1)).trim();
+  const row7Text = getCellString(worksheet.getCell(7, 1)).trim();
+  const row8Text = getCellString(worksheet.getCell(8, 1)).trim();
+
+  const isCompactExportHeader =
+    row3Text.includes('|') ||
+    isLegalDisclaimerText(row7Text) ||
+    isDateLineText(row8Text) ||
+    isPhoneLineText(row5Text);
+
+  const safeRowVal = (val: string): string =>
+    isLegalDisclaimerText(val) || isDateLineText(val) ? '' : val;
+
+  const headerInfo: EstimateHeaderInfo = normalizeEstimateHeaderInfo(
+    isCompactExportHeader
+      ? {
+          customerName: detectedCustomerName || row3Text || 'Mauricio Skill',
+          companyName: detectedCompanyName || '',
+          address: safeRowVal(isPhoneLineText(row4Text) ? '' : row4Text),
+          city: safeRowVal(isPhoneLineText(row6Text) ? '' : row6Text),
+          country: safeRowVal(row7Text),
+          phone: isPhoneLineText(row5Text)
+            ? row5Text
+            : isPhoneLineText(row8Text)
+            ? row8Text
+            : '',
+          estimateId: detectedEstimateId || '011682708571Z',
+          dealId: detectedDealId || 'NA',
+          priceList: detectedPriceList || 'Global Price List Latin America Availability (USD)',
+          date: detectedDate || (isDateLineText(row8Text) ? row8Text : '') || '09-Aug-2026',
+        }
+      : {
+          customerName: detectedCustomerName || row3Text || 'Mauricio Skill',
+          companyName: detectedCompanyName || safeRowVal(row4Text) || 'INTCOMEX CHILE SA',
+          address: safeRowVal(row5Text) || 'ROSARIO NORTE 615, PISO 6',
+          city: safeRowVal(row6Text) || 'SANTIAGO, 0-0',
+          country: safeRowVal(row7Text) || 'CHILE',
+          phone: isDateLineText(row8Text) ? '' : safeRowVal(row8Text) || 'Ph no:+56 223637100',
+          estimateId: detectedEstimateId || '011682708571Z',
+          dealId: detectedDealId || 'NA',
+          priceList: detectedPriceList || 'Global Price List Latin America Availability (USD)',
+          date: detectedDate || (isDateLineText(row8Text) ? row8Text : '') || '09-Aug-2026',
+        }
+  );
 
   const items: EstimateLineItem[] = [];
   let calculatedProductTotal = 0;
@@ -2030,9 +2203,10 @@ export async function generateOptimizedWorkbook(
     worksheet.mergeCells('A2:G2');
 
     // Fila 3: Creador y Empresa (Dinámico y Fusión Horizontal)
+    const normalizedHeader = normalizeEstimateHeaderInfo(headerInfo);
     safeUnmerge(worksheet, 'A3:D3');
-    const creatorName = (headerInfo.customerName || '').trim();
-    const companyName = (headerInfo.companyName || '').trim();
+    const creatorName = (normalizedHeader.customerName || '').trim();
+    const companyName = (normalizedHeader.companyName || '').trim();
     worksheet.getCell('A3').value = [creatorName, companyName].filter(Boolean).join(' | ');
     worksheet.getCell('A3').font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
     worksheet.getCell('A3').alignment = { horizontal: 'left', vertical: 'middle' };
@@ -2041,8 +2215,8 @@ export async function generateOptimizedWorkbook(
 
     // Fila 4: Dirección Completa Concatenada (Limpieza de "0-0")
     safeUnmerge(worksheet, 'A4:D4');
-    const cleanCity = (headerInfo.city || '').replace(/,?\s*0-0/g, '').trim();
-    const fullAddress = [headerInfo.address, cleanCity, headerInfo.country]
+    const cleanCity = (normalizedHeader.city || '').replace(/,?\s*0-0/g, '').trim();
+    const fullAddress = [normalizedHeader.address, cleanCity, normalizedHeader.country]
       .filter(Boolean)
       .join(', ');
       
@@ -2054,7 +2228,7 @@ export async function generateOptimizedWorkbook(
 
     // Fila 5: Teléfono de Contacto
     safeUnmerge(worksheet, 'A5:D5');
-    worksheet.getCell('A5').value = headerInfo.phone || '';
+    worksheet.getCell('A5').value = normalizedHeader.phone || '';
     worksheet.getCell('A5').font = { name: 'Arial', size: 9, color: { argb: 'FF475569' } };
     worksheet.getCell('A5').alignment = { horizontal: 'left', vertical: 'middle' };
     worksheet.getCell('A5').border = undefined as any;
@@ -2064,15 +2238,14 @@ export async function generateOptimizedWorkbook(
     safeUnmerge(worksheet, 'A7:G7');
     safeUnmerge(worksheet, 'A7:L7');
     const noticeCell = worksheet.getCell('A7');
-    noticeCell.value =
-      'Price Estimate for planning and information purposes only and is not a binding offer from Cisco.';
+    noticeCell.value = CISCO_ESTIMATE_LEGAL_NOTICE;
     noticeCell.font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FFBE123C' } };
     noticeCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     noticeCell.border = undefined as any;
     worksheet.mergeCells('A7:G7');
 
     // Rows 8-10: Clean Date & Metadata (Columns A and E-G)
-    const cleanDate = (headerInfo.date || '').replace(/^date:\s*/i, '').trim();
+    const cleanDate = (normalizedHeader.date || '').replace(/^date:\s*/i, '').trim();
     worksheet.getCell('A8').value = 'Date: ' + (cleanDate || '18-Aug-2026');
     worksheet.getCell('A8').font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF334155' } };
     worksheet.getCell('A8').border = undefined as any;
@@ -2524,16 +2697,19 @@ export async function synthesizeOfficialEstimateWorkbook(
   worksheet.mergeCells('A2:G2');
 
   // Row 3: Creator | Partner
-  const creatorName = (headerInfo.customerName || '').trim();
-  const companyName = (headerInfo.companyName || '').trim();
+  const normalizedHeaderClean = normalizeEstimateHeaderInfo(headerInfo);
+  const creatorName = (normalizedHeaderClean.customerName || '').trim();
+  const companyName = (normalizedHeaderClean.companyName || '').trim();
   worksheet.getCell('A3').value = [creatorName, companyName].filter(Boolean).join(' | ') || 'Intcomex';
   worksheet.getCell('A3').font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
   worksheet.getCell('A3').alignment = { horizontal: 'left', vertical: 'middle' };
   worksheet.mergeCells('A3:D3');
 
   // Row 4: Address
-  const cleanCity = (headerInfo.city || '').replace(/,?\s*0-0/g, '').trim();
-  const fullAddress = [headerInfo.address, cleanCity, headerInfo.country].filter(Boolean).join(', ');
+  const cleanCity = (normalizedHeaderClean.city || '').replace(/,?\s*0-0/g, '').trim();
+  const fullAddress = [normalizedHeaderClean.address, cleanCity, normalizedHeaderClean.country]
+    .filter(Boolean)
+    .join(', ');
   if (fullAddress) {
     worksheet.getCell('A4').value = fullAddress;
     worksheet.getCell('A4').font = { name: 'Arial', size: 9, color: { argb: 'FF334155' } };
@@ -2542,8 +2718,8 @@ export async function synthesizeOfficialEstimateWorkbook(
   }
 
   // Row 5: Phone
-  if (headerInfo.phone) {
-    worksheet.getCell('A5').value = headerInfo.phone;
+  if (normalizedHeaderClean.phone) {
+    worksheet.getCell('A5').value = normalizedHeaderClean.phone;
     worksheet.getCell('A5').font = { name: 'Arial', size: 9, color: { argb: 'FF475569' } };
     worksheet.getCell('A5').alignment = { horizontal: 'left', vertical: 'middle' };
     worksheet.mergeCells('A5:D5');
@@ -2551,14 +2727,13 @@ export async function synthesizeOfficialEstimateWorkbook(
 
   // Row 7: Legal Disclaimer
   const noticeCell = worksheet.getCell('A7');
-  noticeCell.value =
-    'Price Estimate for planning and information purposes only and is not a binding offer from Cisco.';
+  noticeCell.value = CISCO_ESTIMATE_LEGAL_NOTICE;
   noticeCell.font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FFBE123C' } };
   noticeCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
   worksheet.mergeCells('A7:G7');
 
   // Rows 8-10: Date & Metadata
-  const cleanDate = (headerInfo.date || '').replace(/^date:\s*/i, '').trim();
+  const cleanDate = (normalizedHeaderClean.date || '').replace(/^date:\s*/i, '').trim();
   worksheet.getCell('A8').value = 'Date: ' + (cleanDate || new Date().toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' }));
   worksheet.getCell('A8').font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF334155' } };
 

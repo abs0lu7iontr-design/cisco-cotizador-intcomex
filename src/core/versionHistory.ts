@@ -15,11 +15,22 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.18',
+    date: '2026-12-04',
+    commit: 'fix-excel-header-disclaimer-duplication',
+    title: 'Cabecera Excel sin Duplicación de Aviso Legal ni Filas Desplazadas',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Normalización Automática de Cabecera (excelEngine.ts): Evita que archivos re-importados o guardados con formato compacto arrastren el aviso legal de Cisco a la fila de dirección/país o "Date:" al teléfono al descargar el Excel modificado.'
+    ]
+  },
+  {
     version: '2.35.17',
     date: '2026-12-04',
     commit: 'security-10-point-audit-and-hardening',
     title: 'Auditoría Integral y Endurecimiento de Seguridad (CSRF, XSS, Rate Limit y Dependencias)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Anti-CSRF, CORS y Cabeceras API (edgeCors.ts, functions/api/*): Validación Origin/Referer/Sec-Fetch-Site en todos los endpoints POST, cabeceras nosniff/DENY/HSTS/no-store en respuestas Edge y bloqueo de CORS localhost hacia producción.',

@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.17",
-  "git_commit": "f45db88",
+  "version": "2.35.18",
+  "git_commit": "0f6c61e",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-04T04:14:46.469Z",
-  "release_notes": "fix(v2.35.16): validate only affectedKeys in Firestore update rules for legacy estimates and add appVersion diagnostic",
+  "build_timestamp": "2026-12-04T04:48:13.964Z",
+  "release_notes": "security(v2.35.17): enforce Edge CSRF/security headers, complete rate limiting, XSS SVG/clipboard guards, single-use 2FA proof and cleanup unused/vulnerable deps",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "dcf5e5925e6461e63666181e7c846eff68eac47c822672d2e0e54aa0353cd7aa"
+  "desktop_bundle_sha256": "3ddf8836bc46e80df942e2bf74835fd2f0f3b0fbf068b64a2440b256c4099861"
 }
