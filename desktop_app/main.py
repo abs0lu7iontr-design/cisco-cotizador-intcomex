@@ -32,10 +32,13 @@ class GravityDesktopApp:
         print(" 2) madasme   (Rol: ESTÁNDAR - M. Adasme)")
         print(" 3) rcuevas   (Rol: ESTÁNDAR - R. Cuevas)")
         print(" 4) jvalancia (Rol: ESTÁNDAR - J. Valancia)")
-        print("Contraseña por defecto: Intcomex2026!\n")
+        print("Configure INITIAL_ADMIN_PASSWORD o ingrese credenciales reales.\n")
 
-        # Simulate login as mskill (Admin)
-        success, msg = self.auth.login("mskill", "Intcomex2026!")
+        demo_pwd = os.getenv("INITIAL_ADMIN_PASSWORD", "")
+        if not demo_pwd:
+            print("[*] Demo CLI omitido: defina INITIAL_ADMIN_PASSWORD en el entorno para autenticar.")
+            return
+        success, msg = self.auth.login("mskill", demo_pwd)
         print(f"[*] Resultado Login mskill: {msg}")
 
         # Simulate file upload with strict regex naming: [Partner]_[ClienteFinal]_name.xlsx

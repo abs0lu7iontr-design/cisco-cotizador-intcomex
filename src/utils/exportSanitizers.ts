@@ -76,8 +76,8 @@ export function sanitizeRichClipboardHtml(rawHtml: string): string {
     cleaned = cleaned
       .replace(/<(script|iframe|svg|math|style|form)[\s\S]*?<\/\1>/gi, '')
       .replace(/<(object|embed|link|meta|base|input|button|textarea|select)[^>]*>/gi, '')
-      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-      .replace(/(?:javascript|vbscript|data\s*:\s*text\/html)\s*:/gi, 'blocked:');
+      .replace(/\s(?:on[a-z]+|srcdoc|formaction)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/(?:javascript|vbscript|data\s*:\s*(?:text\/html|image\/svg\+xml))\s*:/gi, 'blocked:');
   }
   return cleaned;
 }
@@ -132,6 +132,21 @@ export function sanitizeSafeMailtoUrl(rawUrl?: string | null): string {
     }
   }
   return trimmed;
+}
+
+const SAFE_RASTER_IMAGE_DATA_URL_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+
+/**
+ * Permite únicamente imágenes raster seguras (PNG/JPEG/WEBP/GIF en Base64 o HTTPS),
+ * bloqueando `data:image/svg+xml` y esquemas activos (`javascript:`).
+ */
+export function sanitizeSafeImageDataUrl(rawUrl?: string | null): string {
+  const trimmed = String(rawUrl ?? '').trim();
+  if (!trimmed) return '';
+  if (SAFE_RASTER_IMAGE_DATA_URL_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return sanitizeSafeHttpUrl(trimmed);
 }
 
 /**

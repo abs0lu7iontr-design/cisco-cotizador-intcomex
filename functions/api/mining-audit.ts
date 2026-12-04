@@ -5,8 +5,8 @@
 
 import { runMiningAudit } from '../../src/modules/mining/miningAuditor';
 import { CustomerMatchInput } from '../../src/modules/mining/customerMatcher';
-import { buildEdgeCorsHeaders } from '../../src/utils/edgeCors';
-import { EdgeEnv, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
+import { checkEdgeRateLimit, EdgeEnv, verifyEdgeSessionToken } from '../lib/edgeAuth';
 
 const MAX_MINING_ITEMS = 2500;
 
@@ -24,6 +24,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     'Content-Type, Authorization, X-Session-Token, X-Edge-Session'
   );
   try {
+    const csrf = verifyEdgeCsrfOrigin(context.request);
+    if (!csrf.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: csrf.error || 'Solicitud rechazada (CSRF).' }),
+        { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
     const session = await verifyEdgeSessionToken(context.request, context.env);
     if (!session.valid) {
       return new Response(
@@ -32,6 +40,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           status: 401,
           headers: { 'Content-Type': 'application/json', ...corsHeaders },
         }
+      );
+    }
+
+    const rate = await checkEdgeRateLimit(`mining-audit:${session.username || 'anon'}`, 30, 300);
+    if (!rate.allowed) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Límite de auditorías por minuto alcanzado.' }),
+        { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
       );
     }
 

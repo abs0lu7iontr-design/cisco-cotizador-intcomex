@@ -6,6 +6,21 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.17] - 2026-12-04
+
+### Seguridad (Auditoría Integral 10 Puntos: CSRF, CORS, Cabeceras API, XSS, Rate Limit, 2FA Anti-Replay y Dependencias)
+- **Protección Anti-CSRF, CORS Estricto y Cabeceras de Seguridad HTTP en `/api/*` ([edgeCors.ts](src/utils/edgeCors.ts), `functions/api/*.ts`):**
+  - Añadido `verifyEdgeCsrfOrigin(request)` en todos los endpoints mutantes de Cloudflare Pages Functions para rechazar solicitudes `POST` con `Sec-Fetch-Site: cross-site`, `Origin` o `Referer` fuera de la lista blanca y evitar reflejar `http://localhost` cuando el host es productivo.
+  - Añadidas cabeceras de seguridad (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, `Cache-Control: no-store`) directamente en todas las respuestas Edge `/api/*` y encabezado `X-Session-Token` en `estimateAuditAdapter.ts`.
+- **XSS y Portapapeles Seguro ([exportSanitizers.ts](src/utils/exportSanitizers.ts), [emailClipboardHelper.ts](src/core/emailClipboardHelper.ts), [estimateExportHelper.ts](src/modules/estimate/estimateExportHelper.ts), [BoRequestModal.tsx](src/modules/bo/BoRequestModal.tsx), modales con carga de imágenes):**
+  - Bloqueo estricto de `data:image/svg+xml` y esquemas activos vía `sanitizeSafeImageDataUrl()` en tickets e IA multimodal; saneamiento previo al `clipboardData.setData('text/html', ...)` y atributos `srcdoc`/`formaction`; eliminación de `onclick` inline en impresión PDF; validación `sanitizeSafeMailtoUrl()` en solicitudes BO.
+- **Rate Limiting Global, Expiración de Tokens 2FA (Anti-Replay), Sin Debug en Prod y Dependencias (`functions/lib/edgeAuth.ts`, [vite.config.ts](vite.config.ts), `package.json`):**
+  - Cobertura de `checkEdgeRateLimit()` en todos los endpoints Edge (`/api/session-auth` incluyendo `firebase_token`/usuario global, `mining-audit`, `deal-reminder-cron`, `verify-turnstile`, `geo-auth`, `ai-proxy` GET, `send-2fa-otp` usuario global) y limpieza acotada de mapas en memoria.
+  - Consumo único (anti-replay) del nonce `n` en tokens 2FA `pf1` antes de su expiración de 5 min.
+  - Deshabilitados `sourcemap: false`, `debugger`/`console.debug` en builds productivos (`vite.config.ts`), eliminados mensajes internos `err?.message` en respuestas HTTP 500 Edge y removidas contraseñas demo hardcodeadas en scripts auxiliares Python (`desktop_app/main.py`, `desktop_app/gui_app.py`).
+  - Desinstaladas dependencias sin uso (`express`, `@types/express`, `dotenv`, `comlink` retenido tras verificar `emlWorker`, `autoprefixer`) y aplicadas actualizaciones no disruptivas con `npm audit fix` (0 vulnerabilidades críticas).
+- **Verificación:** Nueva suite [securityProtectionSuite.test.ts](tests/securityProtectionSuite.test.ts).
+
 ## [v2.35.16] - 2026-12-04
 
 ### Corregido (Validación Diff-Scoped en Reglas Firestore para Updates Legados y Diagnóstico de Versión)

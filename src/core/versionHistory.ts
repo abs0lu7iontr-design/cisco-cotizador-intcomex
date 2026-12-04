@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.17',
+    date: '2026-12-04',
+    commit: 'security-10-point-audit-and-hardening',
+    title: 'Auditoría Integral y Endurecimiento de Seguridad (CSRF, XSS, Rate Limit y Dependencias)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Anti-CSRF, CORS y Cabeceras API (edgeCors.ts, functions/api/*): Validación Origin/Referer/Sec-Fetch-Site en todos los endpoints POST, cabeceras nosniff/DENY/HSTS/no-store en respuestas Edge y bloqueo de CORS localhost hacia producción.',
+      'XSS, 2FA Anti-Replay, Rate Limit y Debug Off: Bloqueo de SVG data URLs, HTML clipboard sanitizado antes de copiar, uso único de proof 2FA (pf1), rate limit completo en todos los endpoints Edge, respuestas 500 genéricas, Vite sin sourcemaps/console.debug, limpieza de paquetes sin uso y npm audit fix sin vulnerabilidades críticas.'
+    ]
+  },
+  {
     version: '2.35.16',
     date: '2026-12-04',
     commit: 'fix-firestore-update-diff-validation-and-diag',
     title: 'Validación Diff-Scoped en Firestore Update y Diagnóstico AppVersion',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Reglas Firestore Diff-Scoped (firestore.rules): allow update en estimates y versiones no-v0 valida estrictamente solo las claves modificadas/agregadas (affectedKeys), evitando rechazos por campos históricos intactos en documentos antiguos.',

@@ -5,7 +5,7 @@
 // so zero paid/quota keys are ever bundled into client JavaScript.
 // ============================================================================
 
-import { buildEdgeCorsHeaders } from '../../src/utils/edgeCors';
+import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { checkEdgeRateLimit, EdgeEnv, verifyEdgeSessionToken } from '../lib/edgeAuth';
 
 type SupportedAiProvider = 'gemini' | 'openrouter' | 'groq' | 'deepseek';
@@ -60,6 +60,14 @@ export const onRequestGet: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
+    const statusRate = await checkEdgeRateLimit(`ai-proxy-status:${sessionCheck.username || 'anon'}`, 60, 300);
+    if (!statusRate.allowed) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Límite de consultas de estado IA alcanzado.' }),
+        { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
     const configuredProviders = getConfiguredEdgeProviders(env);
     return new Response(
       JSON.stringify({
@@ -69,9 +77,9 @@ export const onRequestGet: PagesFunction<EdgeEnv> = async (context) => {
       }),
       { status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
     );
-  } catch (err: any) {
+  } catch {
     return new Response(
-      JSON.stringify({ success: false, error: err?.message || 'Error consultando proveedores IA Edge.' }),
+      JSON.stringify({ success: false, error: 'Error consultando proveedores IA Edge.' }),
       { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
     );
   }
@@ -80,6 +88,13 @@ export const onRequestGet: PagesFunction<EdgeEnv> = async (context) => {
 export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
   const corsHeaders = buildEdgeCorsHeaders(context.request, 'GET, POST, OPTIONS');
   try {
+    const csrf = verifyEdgeCsrfOrigin(context.request);
+    if (!csrf.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: csrf.error || 'Solicitud rechazada (CSRF).' }),
+        { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
     const env = (context.env || {}) as EdgeEnv;
     const sessionCheck = await verifyEdgeSessionToken(context.request, env);
     if (!sessionCheck.valid) {
@@ -153,6 +168,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      if (upstream.status >= 500) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Servicio externo de IA no disponible temporalmente.' }),
+          { status: upstream.status, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+        );
+      }
       const text = await upstream.text();
       return new Response(text, {
         status: upstream.status,
@@ -174,14 +195,20 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       headers,
       body: JSON.stringify({ ...payload, model }),
     });
+    if (upstream.status >= 500) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Servicio externo de IA no disponible temporalmente.' }),
+        { status: upstream.status, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
     const text = await upstream.text();
     return new Response(text, {
       status: upstream.status,
       headers: { 'Content-Type': 'application/json', ...corsHeaders },
     });
-  } catch (err: any) {
+  } catch {
     return new Response(
-      JSON.stringify({ success: false, error: err?.message || 'Error interno en proxy IA.' }),
+      JSON.stringify({ success: false, error: 'Error interno en proxy IA.' }),
       { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
     );
   }

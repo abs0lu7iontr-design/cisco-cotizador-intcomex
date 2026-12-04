@@ -5,7 +5,7 @@
 // attempt-throttling & single-use OTP signature revocation via caches.default.
 // ============================================================================
 
-import { buildEdgeCorsHeaders } from '../../src/utils/edgeCors';
+import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import {
   checkEdgeRateLimit,
   createHmacSignature,
@@ -205,6 +205,13 @@ function buildAdminAlertHtml(
 export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
   const corsHeaders = buildEdgeCorsHeaders(context.request, 'POST, OPTIONS');
   try {
+    const csrf = verifyEdgeCsrfOrigin(context.request);
+    if (!csrf.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: csrf.error || 'Solicitud rechazada (CSRF).' }),
+        { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
     const body: any = await context.request.json().catch(() => ({}));
     const action = body?.action || 'send';
     const secretKey = await deriveScopedEdgeSecret(context.env, '2fa-otp-v1', 'ADMIN_OVERRIDE_SECRET');
@@ -379,7 +386,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
 
       const verifyRate = await checkEdgeRateLimit(`2fa-verify:${username}:${reqIp}`, MAX_OTP_ATTEMPTS, 600);
-      if (!verifyRate.allowed) {
+      const globalVerifyRate = await checkEdgeRateLimit(`2fa-verify-global:${username}`, 12, 600);
+      if (!verifyRate.allowed || !globalVerifyRate.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Demasiados intentos fallidos de verificación 2FA.' }),
           { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
@@ -546,9 +554,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       JSON.stringify({ success: false, error: 'Acción no reconocida.' }),
       { status: 400, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
     );
-  } catch (err: any) {
+  } catch {
     return new Response(
-      JSON.stringify({ success: false, error: err?.message || 'Error en validación 2FA.' }),
+      JSON.stringify({ success: false, error: 'Error interno en validación 2FA.' }),
       { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
     );
   }

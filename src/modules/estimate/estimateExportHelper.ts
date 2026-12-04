@@ -686,7 +686,7 @@ export function generateCommercialPdfHtml(options: {
     </head>
     <body>
       <div class="print-btn-bar">
-        <button class="btn-print" onclick="window.print()">🖨️ Imprimir / Guardar como PDF</button>
+        <button class="btn-print" type="button">🖨️ Imprimir / Guardar como PDF</button>
       </div>
 
       <!-- Header -->
@@ -786,6 +786,12 @@ export function generateCommercialPdfHtml(options: {
  * Abre el diálogo de impresión / guardado como PDF en una ventana emergente o iframe.
  */
 export function triggerPrintCommercialPdf(htmlContent: string): void {
+  const bindPrintButton = (targetWin: Window | null | undefined) => {
+    const btn = targetWin?.document?.querySelector('.btn-print');
+    if (btn) {
+      btn.addEventListener('click', () => targetWin?.print());
+    }
+  };
   const printWindow = window.open('', '_blank', 'width=900,height=800');
   if (!printWindow) {
     // Si los popups están bloqueados, usar iframe invisible
@@ -803,6 +809,7 @@ export function triggerPrintCommercialPdf(htmlContent: string): void {
       doc.open();
       doc.write(htmlContent);
       doc.close();
+      bindPrintButton(iframe.contentWindow);
       setTimeout(() => {
         iframe.contentWindow?.focus();
         iframe.contentWindow?.print();
@@ -815,6 +822,7 @@ export function triggerPrintCommercialPdf(htmlContent: string): void {
   printWindow.document.open();
   printWindow.document.write(htmlContent);
   printWindow.document.close();
+  bindPrintButton(printWindow);
   printWindow.focus();
   setTimeout(() => {
     printWindow.print();

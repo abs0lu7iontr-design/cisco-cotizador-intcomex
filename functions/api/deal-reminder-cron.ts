@@ -5,8 +5,8 @@
 // restricción de dominio destinatario y escape HTML obligatorio.
 // ============================================================================
 
-import { buildEdgeCorsHeaders } from '../../src/utils/edgeCors';
-import { EdgeEnv, escapeHtml, timingSafeEqualStr, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
+import { checkEdgeRateLimit, EdgeEnv, escapeHtml, timingSafeEqualStr, verifyEdgeSessionToken } from '../lib/edgeAuth';
 
 function isAllowedReminderRecipient(email: string, env: EdgeEnv): boolean {
   const clean = email.trim().toLowerCase();
@@ -168,11 +168,28 @@ async function sendEmail(
 export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
   const corsHeaders = buildEdgeCorsHeaders(context.request, 'POST, OPTIONS');
   try {
+    const csrf = verifyEdgeCsrfOrigin(context.request);
+    if (!csrf.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: csrf.error || 'Solicitud rechazada (CSRF).' }),
+        { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
     const authorized = await isAuthorizedCronOrSession(context.request, context.env, context.request.method === 'POST');
     if (!authorized) {
       return new Response(
         JSON.stringify({ success: false, error: 'Autorización requerida para despachar recordatorios.' }),
         { status: 401, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
+    const reqIp = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
+    const rl = await checkEdgeRateLimit(`deal-reminder:${reqIp}`, 15, 300);
+    if (!rl.allowed) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Límite de envíos de recordatorios alcanzado. Intenta más tarde.' }),
+        { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
       );
     }
 
@@ -239,11 +256,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }),
       { status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
     );
-  } catch (err: any) {
+  } catch {
     return new Response(
       JSON.stringify({
         success: false,
-        error: err?.message || 'Error procesando recordatorio.',
+        error: 'Error interno procesando recordatorio.',
       }),
       { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
     );

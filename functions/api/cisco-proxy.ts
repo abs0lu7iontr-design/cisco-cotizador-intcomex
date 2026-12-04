@@ -5,7 +5,7 @@
 // restringe métodos HTTP y mantiene el token de servidor aislado del navegador.
 // ============================================================================
 
-import { buildEdgeCorsHeaders } from '../../src/utils/edgeCors';
+import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { checkEdgeRateLimit, EdgeEnv, sha256Hex, verifyEdgeSessionToken } from '../lib/edgeAuth';
 
 const DEFAULT_AUTH_URL = 'https://id.cisco.com/oauth2/default/v1/token';
@@ -127,6 +127,13 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
   const start = Date.now();
   const corsHeaders = buildEdgeCorsHeaders(context.request, 'POST, OPTIONS');
   try {
+    const csrf = verifyEdgeCsrfOrigin(context.request);
+    if (!csrf.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: csrf.error || 'Solicitud rechazada (CSRF).' }),
+        { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
     const env = (context.env || {}) as EdgeEnv;
 
     // Verificación obligatoria de sesión autenticada en servidor Edge
@@ -377,11 +384,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         headers: { 'Content-Type': 'application/json', ...corsHeaders },
       }
     );
-  } catch (err: any) {
+  } catch {
     return new Response(
       JSON.stringify({
         success: false,
-        error: err?.message || 'Error interno en proxy Cisco M2M.',
+        error: 'Error interno en proxy Cisco M2M.',
       }),
       {
         status: 500,

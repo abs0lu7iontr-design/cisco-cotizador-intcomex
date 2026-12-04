@@ -6,7 +6,7 @@
 // credenciales corporativas suministradas en sesión autenticada.
 // ============================================================================
 
-import { buildEdgeCorsHeaders } from '../../src/utils/edgeCors';
+import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { checkEdgeRateLimit, EdgeEnv, sha256Hex, verifyEdgeSessionToken } from '../lib/edgeAuth';
 
 const FEDEX_BASE_URLS = {
@@ -257,6 +257,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
   };
 
   try {
+    const csrf = verifyEdgeCsrfOrigin(request);
+    if (!csrf.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: csrf.error || 'Solicitud rechazada (CSRF).' }),
+        { status: 403, headers: jsonHeaders }
+      );
+    }
+
     const session = await verifyEdgeSessionToken(request, env);
     if (!session.valid) {
       return new Response(
@@ -412,11 +420,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }),
       { status: 200, headers: jsonHeaders }
     );
-  } catch (err: any) {
+  } catch {
     return new Response(
       JSON.stringify({
         success: false,
-        error: err?.message || 'Error interno en proxy FedEx Edge.',
+        error: 'Error interno en proxy FedEx Edge.',
       }),
       { status: 500, headers: jsonHeaders }
     );

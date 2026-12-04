@@ -4,6 +4,7 @@
 // ============================================================================
 
 import React, { useState, useEffect } from 'react';
+import { sanitizeSafeImageDataUrl } from '../../utils/exportSanitizers';
 import {
   X,
   Clock,
@@ -369,11 +370,14 @@ export function TicketDetailModal({
                     {ticket.attachments.map((att, i) => (
                       <div
                         key={i}
-                        onClick={() => setActiveImageZoom(att.dataUrl)}
+                        onClick={() => {
+                          const safeZoomUrl = sanitizeSafeImageDataUrl(att.dataUrl);
+                          if (safeZoomUrl) setActiveImageZoom(safeZoomUrl);
+                        }}
                         className="group relative rounded-xl border border-slate-800 bg-slate-900 overflow-hidden cursor-pointer hover:border-indigo-500/50 transition-all"
                       >
                         <img
-                          src={att.dataUrl}
+                          src={sanitizeSafeImageDataUrl(att.dataUrl)}
                           alt={att.name}
                           className="w-full h-24 object-cover group-hover:scale-105 transition-transform"
                         />
@@ -770,7 +774,7 @@ export function TicketDetailModal({
           className="fixed inset-0 z-60 bg-black/95 flex items-center justify-center p-4 cursor-zoom-out animate-fade-in"
         >
           <img
-            src={activeImageZoom}
+            src={sanitizeSafeImageDataUrl(activeImageZoom)}
             alt="Zoom evidencia"
             className="max-w-[95vw] max-h-[95vh] object-contain rounded-2xl shadow-2xl"
           />

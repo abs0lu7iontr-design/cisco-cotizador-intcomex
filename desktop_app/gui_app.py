@@ -74,7 +74,7 @@ class GravityDesktopGUI:
 
         ttk.Label(
             login_frame,
-            text="Usuarios pre-configurados: mskill (Admin), madasme, rcuevas, jvalancia\nContraseña inicial: Intcomex2026!",
+            text="Usuarios configurados en base de datos RBAC local.",
             font=("Segoe UI", 8, "italic"),
             foreground="#64748b",
             justify="center"

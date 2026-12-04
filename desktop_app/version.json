@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.16",
-  "git_commit": "26e7066",
+  "version": "2.35.17",
+  "git_commit": "f45db88",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-04T03:37:12.766Z",
-  "release_notes": "fix(v2.35.15): allow legacy Timestamp and numeric ID types in Firestore estimates rules and add rSchema probe",
+  "build_timestamp": "2026-12-04T04:14:46.469Z",
+  "release_notes": "fix(v2.35.16): validate only affectedKeys in Firestore update rules for legacy estimates and add appVersion diagnostic",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "d2e048d3b9336b2b08e5575953f3f7ceb6c097edafba0b3a595ac4d7ed0a2a98"
+  "desktop_bundle_sha256": "dcf5e5925e6461e63666181e7c846eff68eac47c822672d2e0e54aa0353cd7aa"
 }

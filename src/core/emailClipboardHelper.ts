@@ -60,25 +60,26 @@ export async function copyHtmlAndTextToClipboard(
     let listener: ((e: ClipboardEvent) => void) | null = null;
     let tempContainer: HTMLDivElement | null = null;
     try {
+      const { sanitizeRichClipboardHtml } = await import('../utils/exportSanitizers');
+      const sanitizedHtml = sanitizeRichClipboardHtml(htmlContent);
       let intercepted = false;
       listener = (e: ClipboardEvent) => {
         if (e.clipboardData) {
           e.preventDefault();
-          e.clipboardData.setData('text/html', htmlContent);
+          e.clipboardData.setData('text/html', sanitizedHtml);
           e.clipboardData.setData('text/plain', plainText);
           intercepted = true;
         }
       };
 
       if (document.body) {
-        const { sanitizeRichClipboardHtml } = await import('../utils/exportSanitizers');
         tempContainer = document.createElement('div');
         tempContainer.contentEditable = 'true';
         tempContainer.style.position = 'fixed';
         tempContainer.style.left = '-9999px';
         tempContainer.style.top = '0';
         tempContainer.style.opacity = '0';
-        tempContainer.innerHTML = sanitizeRichClipboardHtml(htmlContent);
+        tempContainer.innerHTML = sanitizedHtml;
         document.body.appendChild(tempContainer);
 
         const selection = window.getSelection();

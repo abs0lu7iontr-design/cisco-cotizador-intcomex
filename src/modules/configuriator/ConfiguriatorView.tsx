@@ -13,7 +13,7 @@
 // ============================================================================
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { sanitizeSafeHttpUrl } from '../../utils/exportSanitizers';
+import { sanitizeSafeHttpUrl, sanitizeSafeImageDataUrl } from '../../utils/exportSanitizers';
 import {
   Bot,
   Sparkles,
@@ -355,12 +355,16 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
         if (!file) continue;
         const reader = new FileReader();
         reader.onload = () => {
-          const dataUrl = String(reader.result || '');
-          const base64 = dataUrl.split(',')[1] || '';
+          const safeUrl = sanitizeSafeImageDataUrl(String(reader.result || ''));
+          if (!safeUrl) {
+            setErrorMsg('Formato de imagen no soportado. Usa PNG, JPG, WEBP o GIF.');
+            return;
+          }
+          const base64 = safeUrl.split(',')[1] || '';
           setPastedImage({
             base64,
             mimeType: file.type || 'image/png',
-            previewUrl: dataUrl,
+            previewUrl: safeUrl,
           });
           setErrorMsg(null);
         };
@@ -377,12 +381,16 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     if (!file.type.startsWith('image/')) return;
     const reader = new FileReader();
     reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      const base64 = dataUrl.split(',')[1] || '';
+      const safeUrl = sanitizeSafeImageDataUrl(String(reader.result || ''));
+      if (!safeUrl) {
+        setErrorMsg('Formato de imagen no soportado. Usa PNG, JPG, WEBP o GIF.');
+        return;
+      }
+      const base64 = safeUrl.split(',')[1] || '';
       setPastedImage({
         base64,
         mimeType: file.type || 'image/png',
-        previewUrl: dataUrl,
+        previewUrl: safeUrl,
       });
       setErrorMsg(null);
     };
@@ -1627,7 +1635,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center space-x-3 overflow-hidden">
                   <img
-                    src={pastedImage.previewUrl}
+                    src={sanitizeSafeImageDataUrl(pastedImage.previewUrl)}
                     alt="Captura pegada"
                     className="w-16 h-16 object-cover rounded-lg border border-indigo-500/40 shrink-0"
                   />

@@ -9,6 +9,11 @@ const STATIC_ALLOWED_HOSTS = new Set<string>([
   '127.0.0.1',
 ]);
 
+function isLocalHostname(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return h === 'localhost' || h === '127.0.0.1';
+}
+
 export function isAllowedEdgeOrigin(origin: string | null | undefined): boolean {
   if (!origin) return false;
   try {
@@ -19,7 +24,7 @@ export function isAllowedEdgeOrigin(origin: string | null | undefined): boolean 
     const host = parsed.hostname.toLowerCase();
     if (STATIC_ALLOWED_HOSTS.has(host)) {
       // Require HTTPS for production domain
-      return host === 'localhost' || host === '127.0.0.1' || parsed.protocol === 'https:';
+      return isLocalHostname(host) || parsed.protocol === 'https:';
     }
     // Allow official preview branches (*.cisco-automated.pages.dev) over HTTPS
     if (parsed.protocol === 'https:' && host.endsWith('.cisco-automated.pages.dev')) {
@@ -29,6 +34,54 @@ export function isAllowedEdgeOrigin(origin: string | null | undefined): boolean 
   } catch {
     return false;
   }
+}
+
+function isOriginAllowedForRequest(origin: string | null | undefined, request?: Request | null): boolean {
+  if (!origin || !isAllowedEdgeOrigin(origin)) return false;
+  try {
+    const parsedOrigin = new URL(origin);
+    if (!isLocalHostname(parsedOrigin.hostname)) return true;
+    if (!request?.url) return true;
+    const reqHost = new URL(request.url).hostname;
+    // Allow http://localhost origins only when the API host itself is local dev
+    return isLocalHostname(reqHost);
+  } catch {
+    return false;
+  }
+}
+
+export function verifyEdgeCsrfOrigin(request: Request): { ok: boolean; error?: string } {
+  const method = (request.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return { ok: true };
+  }
+
+  const secFetchSite = (request.headers.get('Sec-Fetch-Site') || '').trim().toLowerCase();
+  if (secFetchSite === 'cross-site') {
+    return { ok: false, error: 'Solicitud cross-site rechazada por política anti-CSRF.' };
+  }
+
+  const origin = request.headers.get('Origin');
+  if (origin) {
+    if (origin === 'null' || !isOriginAllowedForRequest(origin, request)) {
+      return { ok: false, error: 'Origen HTTP no autorizado (CSRF).' };
+    }
+    return { ok: true };
+  }
+
+  const referer = request.headers.get('Referer');
+  if (referer) {
+    try {
+      const refOrigin = new URL(referer).origin;
+      if (!isOriginAllowedForRequest(refOrigin, request)) {
+        return { ok: false, error: 'Referer HTTP no autorizado (CSRF).' };
+      }
+    } catch {
+      return { ok: false, error: 'Referer malformado (CSRF).' };
+    }
+  }
+
+  return { ok: true };
 }
 
 export function buildEdgeCorsHeaders(
@@ -41,9 +94,15 @@ export function buildEdgeCorsHeaders(
     'Access-Control-Allow-Methods': methods,
     'Access-Control-Allow-Headers': allowHeaders,
     Vary: 'Origin',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+    'Cache-Control': 'no-store',
   };
 
-  if (isAllowedEdgeOrigin(origin)) {
+  if (isOriginAllowedForRequest(origin, request)) {
     baseHeaders['Access-Control-Allow-Origin'] = origin!;
     baseHeaders['Access-Control-Allow-Credentials'] = 'true';
   }

@@ -4,7 +4,7 @@
 // session token (plus an optional Firebase Custom Token when SA JSON exists).
 // ============================================================================
 
-import { buildEdgeCorsHeaders } from '../../src/utils/edgeCors';
+import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import {
   buildEdgeSessionCookie,
   checkEdgeRateLimit,
@@ -49,6 +49,23 @@ export const onRequestOptions: PagesFunction<EdgeEnv> = async (context) => {
 export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
   const corsHeaders = buildEdgeCorsHeaders(context.request, 'POST, OPTIONS');
   try {
+    const csrf = verifyEdgeCsrfOrigin(context.request);
+    if (!csrf.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: csrf.error || 'Solicitud rechazada (CSRF).' }),
+        { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
+    const ip = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
+    const ipRate = await checkEdgeRateLimit(`session-auth:ip:${ip}`, 35, 300);
+    if (!ipRate.allowed) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Demasiados intentos desde esta IP. Intenta nuevamente en unos minutos.' }),
+        { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
     const body: any = await context.request.json().catch(() => ({}));
     const action = String(body?.action || 'login').trim().toLowerCase();
 
@@ -75,6 +92,13 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
+      const mintRate = await checkEdgeRateLimit(`session-auth:fb-mint:${current.username}`, 30, 300);
+      if (!mintRate.allowed) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Límite de renovación de credenciales alcanzado.' }),
+          { status: 429, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
       const rawRole = String(current.role || 'user').trim().toLowerCase();
       const role = rawRole === 'administrador' ? 'admin' : rawRole;
       const firebaseCustomToken = await mintFirebaseCustomToken(
@@ -98,15 +122,6 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const ip = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
-    const ipRate = await checkEdgeRateLimit(`session-auth:ip:${ip}`, 25, 300);
-    if (!ipRate.allowed) {
-      return new Response(
-        JSON.stringify({ success: false, error: 'Demasiados intentos desde esta IP. Intenta nuevamente en unos minutos.' }),
-        { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
-      );
-    }
-
     const username = String(body?.username || '').trim().toLowerCase();
     const password = String(body?.password || '');
     const turnstileToken = String(body?.turnstileToken || '').trim();
@@ -120,7 +135,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     const userRate = await checkEdgeRateLimit(`session-auth:user:${username}:${ip}`, 10, 900);
-    if (!userRate.allowed) {
+    const globalUserRate = await checkEdgeRateLimit(`session-auth:global-user:${username}`, 20, 900);
+    if (!userRate.allowed || !globalUserRate.allowed) {
       return new Response(
         JSON.stringify({ success: false, error: 'Cuenta bloqueada temporalmente por múltiples intentos fallidos.' }),
         { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
@@ -285,9 +301,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         },
       }
     );
-  } catch (err: any) {
+  } catch {
     return new Response(
-      JSON.stringify({ success: false, error: err?.message || 'Error interno en autenticación Edge.' }),
+      JSON.stringify({ success: false, error: 'Error interno en autenticación Edge.' }),
       { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
     );
   }

@@ -403,6 +403,11 @@ export async function checkEdgeRateLimit(
   windowSeconds: number
 ): Promise<{ allowed: boolean; remaining: number; resetAt: number }> {
   const now = Date.now();
+  if (rateLimitMemory.size > 2000) {
+    for (const [k, v] of rateLimitMemory.entries()) {
+      if (now >= v.resetAt) rateLimitMemory.delete(k);
+    }
+  }
   const cacheKey = `https://edge-ratelimit.internal/${await sha256Hex(bucket)}`;
   const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
 
@@ -448,15 +453,21 @@ export async function checkEdgeRateLimit(
 }
 
 export async function revokeEdgeSessionJti(jti: string, expSeconds: number): Promise<void> {
-  if (!jti || !/^[0-9a-f]{8,64}$/i.test(jti)) return;
-  const nowSec = Math.floor(Date.now() / 1000);
+  if (!jti || !/^[0-9a-zA-Z:._-]{8,128}$/.test(jti)) return;
+  const nowMs = Date.now();
+  if (revokedJtiMemory.size > 2000) {
+    for (const [k, expAt] of revokedJtiMemory.entries()) {
+      if (nowMs >= expAt) revokedJtiMemory.delete(k);
+    }
+  }
+  const nowSec = Math.floor(nowMs / 1000);
   const ttl = Math.max(60, expSeconds - nowSec);
   revokedJtiMemory.set(jti, Date.now() + ttl * 1000);
   const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
   if (cacheStorage) {
     try {
       await cacheStorage.put(
-        `https://edge-revoked-jti.internal/${jti}`,
+        `https://edge-revoked-jti.internal/${encodeURIComponent(jti)}`,
         new Response(JSON.stringify({ revoked: true }), {
           headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttl}` },
         })
@@ -472,7 +483,7 @@ export async function isEdgeSessionRevoked(jti?: string): Promise<boolean> {
   const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
   if (cacheStorage) {
     try {
-      const res = await cacheStorage.match(`https://edge-revoked-jti.internal/${jti}`);
+      const res = await cacheStorage.match(`https://edge-revoked-jti.internal/${encodeURIComponent(jti)}`);
       if (res) return true;
     } catch {}
   }
@@ -655,11 +666,20 @@ export async function verifyTwoFactorProofToken(
     const parsed = JSON.parse(fromBase64Url(encoded));
     const expectedIpHash = (await sha256Hex(ip || '0.0.0.0')).slice(0, 16);
     const nowSec = Math.floor(Date.now() / 1000);
-    return (
+    const isMatch =
       parsed?.u === username.trim().toLowerCase() &&
       parsed?.iph === expectedIpHash &&
-      Number(parsed?.exp) > nowSec
-    );
+      Number(parsed?.exp) > nowSec;
+    if (!isMatch) return false;
+
+    const nonce = String(parsed?.n || '').trim();
+    if (!nonce) return false;
+    const consumeKey = `pf1:${nonce}:${parsed.u}`;
+    if (await isEdgeSessionRevoked(consumeKey)) {
+      return false;
+    }
+    await revokeEdgeSessionJti(consumeKey, Number(parsed.exp));
+    return true;
   } catch {
     return false;
   }

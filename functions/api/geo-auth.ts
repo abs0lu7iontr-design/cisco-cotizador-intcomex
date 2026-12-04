@@ -3,7 +3,8 @@
 // Edge Geolocation Detection for Adaptive Risk-Based 2FA
 // ============================================================================
 
-import { buildEdgeCorsHeaders } from '../../src/utils/edgeCors';
+import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
+import { checkEdgeRateLimit } from '../lib/edgeAuth';
 
 export const onRequestOptions: PagesFunction = async (context) => {
   return new Response(null, {
@@ -32,6 +33,23 @@ function isLocalHostname(request: Request): boolean {
 async function handleGeoDetection(context: EventContext<any, any, any>): Promise<Response> {
   const corsHeaders = buildEdgeCorsHeaders(context.request, 'GET, POST, OPTIONS');
   try {
+    const csrf = verifyEdgeCsrfOrigin(context.request);
+    if (!csrf.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: csrf.error || 'Solicitud rechazada (CSRF).' }),
+        { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
+    const reqIp = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
+    const rl = await checkEdgeRateLimit(`geo-auth:${reqIp}`, 60, 300);
+    if (!rl.allowed) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Límite de consultas geográficas alcanzado.' }),
+        { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
     const cf = (context.request as any).cf || {};
     const hasCfCountry = Boolean(cf && cf.country && String(cf.country).trim().length > 0);
     const localDev = !hasCfCountry && isLocalHostname(context.request);

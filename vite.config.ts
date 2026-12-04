@@ -13,8 +13,9 @@ export function resolveBuildTargetConfig(env: Record<string, string | undefined>
   };
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
   const { isPortableSingleFile } = resolveBuildTargetConfig(process.env);
+  const isProdBuild = mode === 'production';
 
   const plugins: PluginOption[] = [react(), tailwindcss()];
 
@@ -27,12 +28,19 @@ export default defineConfig(() => {
   return {
     base: './',
     plugins,
+    esbuild: isProdBuild
+      ? {
+          drop: ['debugger'],
+          pure: ['console.debug'],
+        }
+      : undefined,
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
     },
     build: {
+      sourcemap: false,
       emptyOutDir: true,
       modulePreload: {
         resolveDependencies: (_filename: string, deps: string[]) =>

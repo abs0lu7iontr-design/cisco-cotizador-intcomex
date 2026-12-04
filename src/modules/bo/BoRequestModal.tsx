@@ -3,7 +3,7 @@
 // ============================================================================
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { sanitizeCsvCell } from '../../utils/exportSanitizers';
+import { sanitizeCsvCell, sanitizeSafeMailtoUrl } from '../../utils/exportSanitizers';
 import {
   BoLineItem,
   partitionBoLinesByCost,
@@ -642,7 +642,12 @@ export const BoRequestModal: React.FC<Props> = ({
       // Fallback a enlace mailto en navegador
       const subject = encodeURIComponent(rawSubject);
       const body = encodeURIComponent(rawBody);
-      window.location.href = `mailto:${recipientEmail}?cc=${ccEmail}&subject=${subject}&body=${body}`;
+      const safeMailto = sanitizeSafeMailtoUrl(
+        `mailto:${encodeURIComponent(recipientEmail.trim())}?cc=${encodeURIComponent(ccEmail.trim())}&subject=${subject}&body=${body}`
+      );
+      if (safeMailto !== '#') {
+        window.location.href = safeMailto;
+      }
     }
 
     setImportNotice({

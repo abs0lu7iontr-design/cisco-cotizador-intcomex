@@ -2,7 +2,8 @@
 // CLOUDFLARE PAGES FUNCTIONS - SERVERLESS TURNSTILE SITEVERIFY ENDPOINT
 // ============================================================================
 
-import { buildEdgeCorsHeaders } from '../../src/utils/edgeCors';
+import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
+import { checkEdgeRateLimit } from '../lib/edgeAuth';
 
 interface Env {
   TURNSTILE_SECRET_KEY?: string;
@@ -18,10 +19,26 @@ export const onRequestOptions: PagesFunction<Env> = async (context) => {
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   const corsHeaders = buildEdgeCorsHeaders(context.request, 'POST, OPTIONS');
   try {
+    const csrf = verifyEdgeCsrfOrigin(context.request);
+    if (!csrf.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: csrf.error || 'Solicitud rechazada (CSRF).' }),
+        { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
+    const ip = context.request.headers.get('CF-Connecting-IP') || '';
+    const rl = await checkEdgeRateLimit(`turnstile:${ip || 'unknown'}`, 30, 300);
+    if (!rl.allowed) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Límite de verificaciones Turnstile alcanzado. Espera unos minutos.' }),
+        { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
     const body: any = await context.request.json();
     const rawToken = body?.token || body?.response || '';
     const token = String(rawToken).trim().replace(/^["']|["']$/g, '').trim();
-    const ip = context.request.headers.get('CF-Connecting-IP') || '';
 
     if (!token) {
       return new Response(

@@ -20,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { UserSession } from '../../core/types';
+import { sanitizeSafeImageDataUrl } from '../../utils/exportSanitizers';
 import {
   FeedbackType,
   TicketPriority,
@@ -189,14 +190,14 @@ export function CreateTicketModal({
           if (blob) {
             const reader = new FileReader();
             reader.onload = (event) => {
-              const dataUrl = event.target?.result as string;
-              if (dataUrl) {
+              const safeUrl = sanitizeSafeImageDataUrl(event.target?.result as string);
+              if (safeUrl) {
                 const sizeKb = Math.round(blob.size / 1024);
                 setAttachments((prev) => [
                   ...prev,
                   {
                     name: `screenshot-${Date.now().toString().slice(-4)}.png`,
-                    dataUrl,
+                    dataUrl: safeUrl,
                     sizeKb,
                   },
                 ]);
@@ -223,13 +224,13 @@ export function CreateTicketModal({
       if (!file.type.startsWith('image/')) continue;
       const reader = new FileReader();
       reader.onload = (event) => {
-        const dataUrl = event.target?.result as string;
-        if (dataUrl) {
+        const safeUrl = sanitizeSafeImageDataUrl(event.target?.result as string);
+        if (safeUrl) {
           setAttachments((prev) => [
             ...prev,
             {
               name: file.name,
-              dataUrl,
+              dataUrl: safeUrl,
               sizeKb: Math.round(file.size / 1024),
             },
           ]);
@@ -479,7 +480,7 @@ export function CreateTicketModal({
                     className="relative group rounded-2xl border border-slate-800 bg-slate-950 p-2 overflow-hidden flex flex-col"
                   >
                     <img
-                      src={att.dataUrl}
+                      src={sanitizeSafeImageDataUrl(att.dataUrl)}
                       alt={att.name}
                       className="w-full h-20 object-cover rounded-xl mb-1.5"
                     />
