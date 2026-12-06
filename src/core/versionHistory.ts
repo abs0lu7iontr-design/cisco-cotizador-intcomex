@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.35.20',
+    date: '2026-12-06',
+    commit: 'fix-preventa-ia-pool-persistence-and-save-modal',
+    title: 'Preventa IA: Fix Guardado de API Key Gemini en Pool y Persistencia tras Recarga',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Guardado Real y Sin Borrado en Arranque (aiProviderManager.ts): Evita que loadAiSettings() sobrescriba IndexedDB/SQLite con keys:[] al iniciar sesión, quita el bloqueo al prefijo Google AQ.Ab8RN6Igw18tSbQ y sincroniza scoped/global + evento en vivo entre módulos.',
+      'Feedback Inmediato en Modal IA (ApiManagementModal.tsx, ConfiguriatorView.tsx): Muestra confirmación o aviso inline dentro del mismo modal al pulsar "Guardar en el Pool" y sincroniza automáticamente con Configuración.'
+    ]
+  },
+  {
     version: '2.35.19',
     date: '2026-12-04',
     commit: 'fix-preventa-ia-google-api-key-pool-and-vertex-routing',
     title: 'Preventa IA: Guardado Persistente de Claves Google y Conexión Vertex/Gemini',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Pool de API Keys Persistente (aiProviderManager.ts): Corrige la purga falsa de claves Google nuevas AQ.Ab8RN6..., guarda el pool también en IndexedDB (además de sessionStorage y Desktop DPAPI) y auto-guarda al pulsar Listo.',

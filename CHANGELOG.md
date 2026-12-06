@@ -6,6 +6,17 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.35.20] - 2026-12-06
+
+### Corregido (Preventa IA: Fix Definitivo de Guardado en el Pool de API Keys Gemini y Persistencia tras Recarga)
+- **Fix de Eliminación Silenciosa al Guardar y Arranque Sin Sobrescritura ([aiProviderManager.ts](src/modules/configuriator/aiProviderManager.ts)):**
+  - Corregido `loadAiSettings()` para que, cuando `sessionStorage` está vacía al abrir o recargar el navegador, no ejecute `saveAiSettings({ keys: [] })` sobre IndexedDB/SQLite antes de que `syncAiSettingsFromDesktopBridge()` restaure las claves guardadas.
+  - Eliminado el prefijo heredado `AQ.Ab8RN6Igw18tSbQ` de `LEGACY_EXPOSED_SEED_PREFIXES` y blindado `addApiKeyToPool()` para que las claves Google (`AQ....` / `AIzaSy...`) pegadas por el usuario jamás sean descartadas silenciosamente ni duplicadas al pulsar **Guardar en el Pool**.
+  - Eliminada condición de carrera en `syncAiSettingsFromDesktopBridge()` (re-leyendo la sesión viva tras consultar IndexedDB scopeado, respaldo global y Desktop DPAPI), añadiendo flush inmediato a SQLite y evento en vivo `cisco-ai-settings-changed` entre *Preventa IA* y *Configuración*.
+- **Confirmación Visual Dentro del Modal ([ApiManagementModal.tsx](src/modules/configuriator/components/ApiManagementModal.tsx), [ConfiguriatorView.tsx](src/modules/configuriator/ConfiguriatorView.tsx), [SettingsView.tsx](src/components/SettingsView.tsx)):**
+  - Añadido banner de estado inline dentro del modal de *Pool de API Keys* al guardar o validar una clave (visible sin quedar detrás del overlay) y unificado el modelo inicial de Gemini a `gemini-2.5-flash`.
+- **Pruebas:** Añadido `Test 11` en [configuriatorNlpMinimal.test.ts](tests/configuriatorNlpMinimal.test.ts) verificando persistencia completa tras recarga simulada y guardado de claves `AQ.Ab8RN6Igw18tSbQ...` / `AIzaSy...`.
+
 ## [v2.35.19] - 2026-12-04
 
 ### Corregido (Preventa IA: Guardado Persistente de Claves Google `AQ.`/`AIzaSy` y Conexión a Gemini / Vertex Express)

@@ -182,6 +182,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
   const [newKeyLabel, setNewKeyLabel] = useState<string>('');
   const [newKeyValue, setNewKeyValue] = useState<string>('');
   const [newKeyModel, setNewKeyModel] = useState<string>(PROVIDER_META.gemini.defaultModel);
+  const [apiModalFeedback, setApiModalFeedback] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
   const [edgeAiStatus, setEdgeAiStatus] = useState<EdgeAiStatusResponse>({
     checked: false,
     configuredProviders: [],
@@ -247,7 +248,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     }
   };
 
-  // Sincronizar configuración de IA con el puente Desktop (.exe) al montar
+  // Sincronizar configuración de IA con el puente Desktop/IndexedDB al montar y ante cambios globales
   useEffect(() => {
     let isMounted = true;
     syncAiSettingsFromDesktopBridge().then((synced) => {
@@ -255,8 +256,16 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
         setAiSettings(synced);
       }
     });
+    const onSettingsChanged = (evt: Event) => {
+      const detail = (evt as CustomEvent<AiConfigSettings>)?.detail;
+      if (isMounted) {
+        setAiSettings(detail && Array.isArray(detail.keys) ? detail : loadAiSettings());
+      }
+    };
+    window.addEventListener('cisco-ai-settings-changed', onSettingsChanged);
     return () => {
       isMounted = false;
+      window.removeEventListener('cisco-ai-settings-changed', onSettingsChanged);
     };
   }, []);
 
@@ -1038,7 +1047,9 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
   const handleAddKey = () => {
     const cleanVal = newKeyValue.trim();
     if (!cleanVal) {
-      triggerActionToast('⚠️ Ingresa una API Key válida antes de guardar en el Pool.');
+      const warnMsg = 'Ingresa una API Key válida antes de guardar en el Pool.';
+      setApiModalFeedback({ type: 'warning', text: warnMsg });
+      triggerActionToast(`⚠️ ${warnMsg}`);
       return;
     }
     const updated = addApiKeyToPool({
@@ -1051,13 +1062,16 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     setNewKeyValue('');
     setNewKeyLabel('');
     setErrorMsg(null);
-    triggerActionToast(`✅ API Key de ${newProvider.toUpperCase()} guardada en el Pool (${updated.keys.length} registradas).`);
+    const okMsg = `API Key de ${newProvider.toUpperCase()} guardada en el Pool (${updated.keys.length} registradas).`;
+    setApiModalFeedback({ type: 'success', text: okMsg });
+    triggerActionToast(`✅ ${okMsg}`);
   };
 
   const handleCloseApiModal = () => {
     if (newKeyValue.trim()) {
       handleAddKey();
     }
+    setApiModalFeedback(null);
     setIsApiModalOpen(false);
   };
 
@@ -3321,6 +3335,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
         onAddKey={handleAddKey}
         onToggleKey={handleToggleKey}
         onDeleteKey={handleDeleteKey}
+        feedback={apiModalFeedback}
       />
 
       {/* Modal de Estado y Pruebas de las 7 APIs Oficiales de Cisco */}

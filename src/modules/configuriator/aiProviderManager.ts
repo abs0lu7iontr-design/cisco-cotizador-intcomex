@@ -6,6 +6,7 @@
 // ============================================================================
 
 import { idbGet, idbSet, STORES } from '../../core/storage/indexedDbStorage';
+import { flushSqlitePersist } from '../../core/storage/sqliteStorageEngine';
 import { getActiveProjectScopeKey } from '../cloud/firebaseConfig';
 
 export type AiProviderId = 'gemini' | 'openrouter' | 'groq' | 'deepseek' | 'local_deterministic';
@@ -35,9 +36,8 @@ const LEGACY_GEMINI_KEY = 'cisco_gemini_api_key';
 
 export const EDGE_AI_SENTINEL = '__EDGE_MANAGED__';
 
-// Prefijos largos específicos de semillas históricas filtradas (sin bloquear claves AQ.Ab8RN6... nuevas del usuario)
+// Prefijos largos específicos de semillas de prueba/legacy obsoletas (no bloquean claves Google AQ. o AIzaSy del usuario)
 const LEGACY_EXPOSED_SEED_PREFIXES = [
-  'AQ.Ab8RN6Igw18tSbQ',
   'AQ.Ab8RN6TestLegacySeed',
   'sk-or-v1-b20c3b7e916d',
   'sk-or-v1-f946b521696ae58a',
@@ -229,8 +229,13 @@ export function loadAiSettings(): AiConfigSettings {
   } catch (err) {
     console.warn('[AiProviderManager] Error leyendo configuración IA:', err);
   }
+  // No sobrescribir IndexedDB/SQLite/Desktop con keys:[] cuando solo sessionStorage está vacía (ej. tras recarga)
   const initial = getDefaultAiSettings();
-  saveAiSettings(initial);
+  try {
+    if (sessionStore && !sessionStore.getItem(AI_CONFIG_STORAGE_KEY)) {
+      sessionStore.setItem(AI_CONFIG_STORAGE_KEY, JSON.stringify(initial));
+    }
+  } catch {}
   return initial;
 }
 
@@ -240,9 +245,15 @@ export function saveAiSettings(settings: AiConfigSettings): void {
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.setItem(AI_CONFIG_STORAGE_KEY, raw);
     }
-    // Persistir también en IndexedDB escopeado (sobrevive recargas y actualizaciones sin texto plano en localStorage)
+    // Persistir también en IndexedDB/SQLite (scope actual + respaldo global del perfil) para sobrevivir recargas y cambios de scope
     if (typeof indexedDB !== 'undefined') {
-      idbSet(STORES.KEYVAL, getScopedAiIdbKey(), settings).catch(() => {});
+      const writes: Promise<any>[] = [
+        idbSet(STORES.KEYVAL, getScopedAiIdbKey(), settings).catch(() => {}),
+        idbSet(STORES.KEYVAL, AI_CONFIG_STORAGE_KEY, settings).catch(() => {}),
+      ];
+      Promise.all(writes)
+        .then(() => flushSqlitePersist().catch(() => {}))
+        .catch(() => {});
     }
     // Limpiar claves BYOK heredadas de localStorage para no dejar API keys persistentes en claro
     if (typeof localStorage !== 'undefined') {
@@ -255,33 +266,45 @@ export function saveAiSettings(settings: AiConfigSettings): void {
     if (pyApi && typeof pyApi.save_ai_config === 'function') {
       Promise.resolve(pyApi.save_ai_config(raw)).catch(() => {});
     }
+
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('cisco-ai-settings-changed', { detail: settings }));
+    }
   } catch (err) {
     console.warn('[AiProviderManager] Error guardando configuración IA:', err);
   }
 }
 
+function mergeKeyLists(target: ApiKeyEntry[], incoming: ApiKeyEntry[]): boolean {
+  let addedOrUpdated = false;
+  for (const candidate of incoming) {
+    const clean = candidate?.apiKey?.trim();
+    if (!clean || isLegacyExposedSeed(clean)) continue;
+    const alreadyExists = target.some(
+      (k) => k.apiKey.trim() === clean && k.provider === candidate.provider
+    );
+    if (!alreadyExists) {
+      target.push({ ...candidate, apiKey: clean });
+      addedOrUpdated = true;
+    }
+  }
+  return addedOrUpdated;
+}
+
 export async function syncAiSettingsFromDesktopBridge(): Promise<AiConfigSettings> {
-  const local = loadAiSettings();
-  let mergedKeys = [...local.keys];
-  let mergedBase: AiConfigSettings = { ...local };
-  let foundPersistentSource = false;
+  const persistedConfigs: AiConfigSettings[] = [];
 
   try {
     if (typeof indexedDB !== 'undefined') {
-      const idbCfg = await idbGet<AiConfigSettings>(STORES.KEYVAL, getScopedAiIdbKey()).catch(() => null);
-      if (idbCfg && Array.isArray(idbCfg.keys)) {
-        for (const idbKey of idbCfg.keys) {
-          if (
-            idbKey?.apiKey &&
-            !mergedKeys.some(
-              (k) => k.apiKey.trim() === idbKey.apiKey.trim() && k.provider === idbKey.provider
-            )
-          ) {
-            mergedKeys.push(idbKey);
-          }
-        }
-        mergedBase = { ...mergedBase, ...idbCfg };
-        foundPersistentSource = true;
+      const [scopedCfg, globalCfg] = await Promise.all([
+        idbGet<AiConfigSettings>(STORES.KEYVAL, getScopedAiIdbKey()).catch(() => null),
+        idbGet<AiConfigSettings>(STORES.KEYVAL, AI_CONFIG_STORAGE_KEY).catch(() => null),
+      ]);
+      if (scopedCfg && Array.isArray(scopedCfg.keys)) {
+        persistedConfigs.push(scopedCfg);
+      }
+      if (globalCfg && Array.isArray(globalCfg.keys)) {
+        persistedConfigs.push(globalCfg);
       }
     }
   } catch (_) {}
@@ -291,21 +314,32 @@ export async function syncAiSettingsFromDesktopBridge(): Promise<AiConfigSetting
     if (pyApi && typeof pyApi.get_ai_config === 'function') {
       const res = await pyApi.get_ai_config();
       if (res && res.success && res.config && Array.isArray(res.config.keys)) {
-        for (const diskKey of res.config.keys as ApiKeyEntry[]) {
-          if (
-            diskKey.apiKey &&
-            !mergedKeys.some((k) => k.apiKey.trim() === diskKey.apiKey.trim() && k.provider === diskKey.provider)
-          ) {
-            mergedKeys.push(diskKey);
-          }
-        }
-        mergedBase = { ...mergedBase, ...res.config };
-        foundPersistentSource = true;
+        persistedConfigs.push(res.config as AiConfigSettings);
       }
     }
   } catch (_) {}
 
-  if (foundPersistentSource) {
+  // Re-leer la sesión actual DESPUÉS de las promesas async para no pisar claves añadidas mientras cargaba
+  const liveLocal = loadAiSettings();
+  const mergedKeys: ApiKeyEntry[] = [...liveLocal.keys];
+  let mergedBase: AiConfigSettings = { ...liveLocal };
+  let addedFromPersistent = false;
+
+  for (const cfg of persistedConfigs) {
+    const changed = mergeKeyLists(mergedKeys, cfg.keys || []);
+    if (changed) addedFromPersistent = true;
+    mergedBase = {
+      ...mergedBase,
+      useCiscoOfficialGrounding:
+        liveLocal.keys.length > 0
+          ? liveLocal.useCiscoOfficialGrounding
+          : (cfg.useCiscoOfficialGrounding ?? mergedBase.useCiscoOfficialGrounding),
+      autoFallbackToLocal:
+        cfg.autoFallbackToLocal ?? mergedBase.autoFallbackToLocal,
+    };
+  }
+
+  if (addedFromPersistent) {
     const merged = sanitizeAndMigrateSettings({
       ...mergedBase,
       keys: mergedKeys,
@@ -313,7 +347,7 @@ export async function syncAiSettingsFromDesktopBridge(): Promise<AiConfigSetting
     saveAiSettings(merged);
     return merged;
   }
-  return local;
+  return liveLocal;
 }
 
 export function markApiKeyStatus(
@@ -345,25 +379,52 @@ export function addApiKeyToPool(entry: {
   apiKey: string;
   model?: string;
 }): AiConfigSettings {
-  const current = loadAiSettings();
+  const current = sanitizeAndMigrateSettings(loadAiSettings());
   const cleanKey = entry.apiKey.trim();
   if (!cleanKey) return current;
 
   const meta = PROVIDER_META[entry.provider];
-  const newEntry: ApiKeyEntry = {
-    id: `key-${entry.provider}-${Date.now()}`,
-    provider: entry.provider,
-    label: entry.label?.trim() || `${meta.name.split(' ')[0]} Key #${current.keys.length + 1}`,
-    apiKey: cleanKey,
-    model: entry.model || meta.defaultModel,
-    enabled: true,
-    lastStatus: 'untested',
-  };
+  const existingIdx = current.keys.findIndex(
+    (k) => k.provider === entry.provider && k.apiKey.trim() === cleanKey
+  );
 
-  const nextSettings = sanitizeAndMigrateSettings({
-    ...current,
-    keys: [...current.keys, newEntry],
+  let nextKeys: ApiKeyEntry[];
+  if (existingIdx >= 0) {
+    nextKeys = current.keys.map((k, idx) =>
+      idx === existingIdx
+        ? {
+            ...k,
+            label: entry.label?.trim() || k.label,
+            model: entry.model || k.model || meta.defaultModel,
+            enabled: true,
+            lastStatus: 'untested',
+            lastError: undefined,
+          }
+        : k
+    );
+  } else {
+    const newEntry: ApiKeyEntry = {
+      id: `key-${entry.provider}-${Date.now()}`,
+      provider: entry.provider,
+      label: entry.label?.trim() || `${meta.name.split(' ')[0]} Key #${current.keys.length + 1}`,
+      apiKey: cleanKey,
+      model: entry.model || meta.defaultModel,
+      enabled: true,
+      lastStatus: 'untested',
+    };
+    nextKeys = [...current.keys, newEntry];
+  }
+
+  nextKeys.sort((a, b) => {
+    if (a.provider === 'gemini' && b.provider !== 'gemini') return -1;
+    if (a.provider !== 'gemini' && b.provider === 'gemini') return 1;
+    return 0;
   });
+
+  const nextSettings: AiConfigSettings = {
+    ...current,
+    keys: nextKeys,
+  };
   saveAiSettings(nextSettings);
   return nextSettings;
 }

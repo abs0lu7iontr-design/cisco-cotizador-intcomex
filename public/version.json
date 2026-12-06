@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.35.19",
-  "git_commit": "785d0ad",
+  "version": "2.35.20",
+  "git_commit": "7a7880b",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-04T05:04:48.677Z",
-  "release_notes": "fix(v2.35.18): prevent duplicated legal notice and shifted address/phone rows on re-imported Estimate headers",
+  "build_timestamp": "2026-12-06T15:31:02.818Z",
+  "release_notes": "fix(v2.35.19): allow user AQ Google API keys in Pool, persist BYOK in IndexedDB, route Vertex AI Express endpoint and auto-save modal",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "6851710a5e435ad4f567f6ed6d70bfa8ed72309b63d8eb1518267f56bcf7af23"
+  "desktop_bundle_sha256": "2d3f0bc113a257f58fa4c9a8d6478bcc5d9d809107441aa942ff0404d82b5bb1"
 }

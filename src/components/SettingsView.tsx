@@ -98,7 +98,7 @@ export function SettingsView({
   const [aiProvider, setAiProvider] = useState<Exclude<AiProviderId, 'local_deterministic'>>('gemini');
   const [aiKeyLabel, setAiKeyLabel] = useState('');
   const [aiKeyValue, setAiKeyValue] = useState('');
-  const [aiKeyModel, setAiKeyModel] = useState('gemini-3.5-flash');
+  const [aiKeyModel, setAiKeyModel] = useState(PROVIDER_META.gemini.defaultModel);
   const [aiSavedMsg, setAiSavedMsg] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<DesktopUpdateResult | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState<boolean>(false);
@@ -207,10 +207,24 @@ export function SettingsView({
   };
 
   useEffect(() => {
-    syncAiSettingsFromDesktopBridge().then((synced) => setAiSettings(synced));
+    let active = true;
+    syncAiSettingsFromDesktopBridge().then((synced) => {
+      if (active) setAiSettings(synced);
+    });
+    const onSettingsChanged = (evt: Event) => {
+      const detail = (evt as CustomEvent<AiConfigSettings>)?.detail;
+      if (active) {
+        setAiSettings(detail && Array.isArray(detail.keys) ? detail : loadAiSettings());
+      }
+    };
+    window.addEventListener('cisco-ai-settings-changed', onSettingsChanged);
     checkDesktopUpdate().then((res) => {
       if (res) setUpdateInfo(res);
     }).catch(() => {});
+    return () => {
+      active = false;
+      window.removeEventListener('cisco-ai-settings-changed', onSettingsChanged);
+    };
   }, []);
 
   const handleAddAiKey = () => {

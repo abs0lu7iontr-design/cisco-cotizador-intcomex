@@ -3,7 +3,7 @@
 // ============================================================================
 
 import React from 'react';
-import { KeyRound, X, Globe, Trash2 } from 'lucide-react';
+import { KeyRound, X, Globe, Trash2, Check, AlertTriangle } from 'lucide-react';
 import {
   AiConfigSettings,
   AiProviderId,
@@ -26,6 +26,7 @@ export interface ApiManagementModalProps {
   onAddKey: () => void;
   onToggleKey: (keyId: string) => void;
   onDeleteKey: (keyId: string) => void;
+  feedback?: { type: 'success' | 'warning'; text: string } | null;
 }
 
 export const ApiManagementModal: React.FC<ApiManagementModalProps> = ({
@@ -44,6 +45,7 @@ export const ApiManagementModal: React.FC<ApiManagementModalProps> = ({
   onAddKey,
   onToggleKey,
   onDeleteKey,
+  feedback,
 }) => {
   if (!isOpen) return null;
 
@@ -172,6 +174,23 @@ export const ApiManagementModal: React.FC<ApiManagementModalProps> = ({
               Guardar en el Pool
             </button>
           </div>
+
+          {feedback && (
+            <div
+              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2 border ${
+                feedback.type === 'success'
+                  ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-200'
+                  : 'bg-amber-950/80 border-amber-500/40 text-amber-200'
+              }`}
+            >
+              {feedback.type === 'success' ? (
+                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              )}
+              <span>{feedback.text}</span>
+            </div>
+          )}
         </div>
 
         {/* Lista de API Keys Configuradas */}

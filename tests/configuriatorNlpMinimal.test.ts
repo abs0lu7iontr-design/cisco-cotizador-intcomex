@@ -39,6 +39,7 @@ import {
   addApiKeyToPool,
   buildGeminiGenerateContentUrl,
   loadAiSettings,
+  syncAiSettingsFromDesktopBridge,
 } from '../src/modules/configuriator/aiProviderManager';
 import { resolveChassisRule } from '../src/modules/configuriator/catalogRules';
 
@@ -296,6 +297,39 @@ async function runConfiguriatorNlpMinimalTests() {
     `Error: Clave AIzaSy debe enrutarse a Google AI Studio (generativelanguage.googleapis.com): ${studioUrl}`
   );
   console.log('✅ Test 10: Guardado de claves Google AQ./AIzaSy y enrutamiento Vertex Express vs AI Studio verificados.');
+
+  // --------------------------------------------------------------------------
+  // Test 11: Recarga completa de navegador no borra claves en IndexedDB/SQLite antes de syncAiSettingsFromDesktopBridge
+  // --------------------------------------------------------------------------
+  addApiKeyToPool({
+    provider: 'gemini',
+    label: 'Cuenta Google Principal',
+    apiKey: 'AQ.Ab8RN6Igw18tSbQUserRealKeyExample1234',
+    model: 'gemini-2.5-flash',
+  });
+  const savedAfterAdd = loadAiSettings();
+  assert.ok(
+    savedAfterAdd.keys.some((k) => k.apiKey === 'AQ.Ab8RN6Igw18tSbQUserRealKeyExample1234'),
+    'Error: La clave Google del usuario debe permanecer en el Pool al hacer Guardar'
+  );
+
+  // Simular nueva pestaña / recarga (sessionStorage limpia) pero IndexedDB fallback con respaldo persistido
+  const persistedSnapshot = JSON.stringify(savedAfterAdd);
+  mockStorageBackend.set('idb_fallback_keyval_cisco_configuriator_ai_settings_v2', persistedSnapshot);
+  sessionMockStore.clear();
+  (globalThis as any).indexedDB = {};
+
+  // loadAiSettings() al inicio de sesión NO debe sobrescribir el respaldo persistido con keys:[]
+  const initialOnReload = loadAiSettings();
+  assert.strictEqual(initialOnReload.keys.length, 0, 'Sin sessionStorage debe iniciar vacío en RAM');
+
+  const restoredAfterSync = await syncAiSettingsFromDesktopBridge();
+  assert.ok(
+    restoredAfterSync.keys.some((k) => k.apiKey === 'AQ.Ab8RN6Igw18tSbQUserRealKeyExample1234'),
+    'Error: syncAiSettingsFromDesktopBridge debe restaurar la clave Google tras recarga sin haber sido borrada por loadAiSettings()'
+  );
+  delete (globalThis as any).indexedDB;
+  console.log('✅ Test 11: Persistencia tras recarga y no-destrucción en loadAiSettings() verificadas.');
 
   console.log('\n🎉 ¡TODAS LAS PRUEBAS DE NLP DEDUCTIVO Y ENSAMBLADO MADRE-HIJO PASARON EXITOSAMENTE!');
 }
