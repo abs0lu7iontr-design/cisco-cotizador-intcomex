@@ -44,6 +44,28 @@ export type { EstimateExportGroupingOptions };
 const CISCO_ESTIMATE_LEGAL_NOTICE =
   'Price Estimate for planning and information purposes only and is not a binding offer from Cisco.';
 
+async function loadEstimateWorkbook(buffer: ArrayBuffer, fileName: string): Promise<ExcelJS.Workbook> {
+  const workbook = new ExcelJS.Workbook();
+  const bytes = new Uint8Array(buffer);
+  const isOpenXml = bytes[0] === 0x50 && bytes[1] === 0x4b;
+  let source = buffer;
+  if (!isOpenXml && /\.xls$/i.test(fileName)) {
+    const { read, write } = await import('xlsx');
+    const legacy = read(bytes, {
+      type: 'array',
+      cellFormula: true,
+      cellNF: true,
+      cellStyles: true,
+    });
+    source = write(legacy, { bookType: 'xlsx', type: 'array', cellStyles: true });
+  }
+  const loadPayload = typeof Buffer !== 'undefined' && !(source instanceof Buffer)
+    ? Buffer.from(source)
+    : source;
+  await workbook.xlsx.load(loadPayload as Parameters<typeof workbook.xlsx.load>[0]);
+  return workbook;
+}
+
 const isLegalDisclaimerText = (val: string): boolean =>
   /price estimate for planning and information purposes only|not a binding offer from cisco/i.test(val);
 
@@ -642,11 +664,7 @@ export async function parseEstimateWorkbook(
     );
   }
 
-  const workbook = new ExcelJS.Workbook();
-  const loadPayload = typeof Buffer !== 'undefined' && !(bufferCopy instanceof Buffer)
-    ? Buffer.from(bufferCopy as ArrayBuffer)
-    : bufferCopy;
-  await workbook.xlsx.load(loadPayload as any);
+  const workbook = await loadEstimateWorkbook(bufferCopy, fileName);
 
   let isPreviouslyProcessed = false;
   let priorMargin = 5.0;
@@ -2065,11 +2083,7 @@ export async function generateOptimizedWorkbook(
   precomputedResult?: ProcessedEstimateResult,
   exportOptions?: EstimateExportGroupingOptions
 ): Promise<{ result: ProcessedEstimateResult; modifiedBuffer: ArrayBuffer }> {
-  const workbook = new ExcelJS.Workbook();
-  const loadPayload = typeof Buffer !== 'undefined' && !(arrayBuffer instanceof Buffer)
-    ? Buffer.from(arrayBuffer as ArrayBuffer)
-    : arrayBuffer;
-  await workbook.xlsx.load(loadPayload as any);
+  const workbook = await loadEstimateWorkbook(arrayBuffer, fileName);
 
   const worksheet = workbook.worksheets[0];
   if (!worksheet) {

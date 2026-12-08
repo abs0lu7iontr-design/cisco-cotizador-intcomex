@@ -86,6 +86,47 @@ export function getIndexedDb(): Promise<IDBDatabase | null> {
   return dbPromise;
 }
 
+/** Writes a backup directly to IndexedDB and waits for the transaction to commit. */
+export async function commitIndexedDbBackup<T>(
+  key: string,
+  update: (previous: T | undefined) => T,
+): Promise<boolean> {
+  const db = await getIndexedDb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const transaction = db.transaction(STORES.KEYVAL, 'readwrite');
+      transaction.oncomplete = () => resolve(true);
+      transaction.onabort = () => resolve(false);
+      const store = transaction.objectStore(STORES.KEYVAL);
+      const previous = store.get(key);
+      previous.onsuccess = () => {
+        try {
+          store.put(update(previous.result as T | undefined), key);
+        } catch {
+          transaction.abort();
+        }
+      };
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+export async function readIndexedDbBackup<T>(key: string): Promise<T | null> {
+  const db = await getIndexedDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const request = db.transaction(STORES.KEYVAL, 'readonly').objectStore(STORES.KEYVAL).get(key);
+      request.onsuccess = () => resolve((request.result as T | undefined) ?? null);
+      request.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 /**
  * Guarda un valor en el store especificado.
  * Tier 1: SQLite Relacional WASM + OPFS en disco.

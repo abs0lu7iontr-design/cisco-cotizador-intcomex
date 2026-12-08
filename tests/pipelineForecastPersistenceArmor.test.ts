@@ -5,6 +5,7 @@
 // ============================================================================
 
 import assert from 'node:assert/strict';
+import { closeCollectionsDb } from '../src/modules/storage/indexedDbCollectionStore';
 import { PIPELINE_INITIAL_SEEDS } from '../src/modules/pipeline/pipelineSeeds';
 import { INITIAL_FORECAST_SEEDS } from '../src/modules/forecast/forecastSeeds';
 import {
@@ -108,7 +109,7 @@ async function runTests() {
   console.log('🏆 Todas las pruebas de persistencia de Pipeline & Forecast pasaron exitosamente.\n');
 }
 
-runTests().catch((err) => {
+runTests().finally(closeCollectionsDb).catch((err) => {
   console.error('❌ Error en pruebas:', err);
   process.exit(1);
 });

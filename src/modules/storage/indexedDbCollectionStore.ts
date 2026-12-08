@@ -214,6 +214,8 @@ export function openCollectionsDb(): Promise<IDBDatabase> {
 }
 
 export async function closeCollectionsDb(): Promise<void> {
+  broadcastChannelInstance?.close();
+  broadcastChannelInstance = null;
   if (!sharedDbPromise) return;
   try {
     const db = await sharedDbPromise;

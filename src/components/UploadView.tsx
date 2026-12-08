@@ -2,7 +2,7 @@
 // CISCO AUTOMATED v2.1 - UPLOAD & STORAGE VIEW
 // ============================================================================
 
-import React, { useState, useRef } from 'react';
+import React, { lazy, Suspense, useState, useRef } from 'react';
 import {
   UploadCloud,
   CheckCircle2,
@@ -16,7 +16,11 @@ import {
 } from 'lucide-react';
 import { openDesktopFileDialog, isDesktopApp } from '../core/desktopBridge';
 import { useUiExperience } from '../core/themeEngine';
-import { CiscoCloudEstimateImportModal } from '../modules/ciscoApi';
+const CiscoCloudEstimateImportModal = lazy(() =>
+  import('../modules/ciscoApi/CiscoCloudEstimateImportModal').then((module) => ({
+    default: module.CiscoCloudEstimateImportModal,
+  }))
+);
 
 interface UploadViewProps {
   onProcessFile: (buffer: ArrayBuffer, fileName: string) => void;
@@ -25,7 +29,7 @@ interface UploadViewProps {
 export function UploadView({ onProcessFile }: UploadViewProps) {
   const { isAesthetic } = useUiExperience();
   const [isProcessing, setIsProcessing] = useState(false);
-  const [isCiscoApiModalOpen, setIsCiscoApiModalOpen] = useState(false);
+  const [isCiscoApiModalOpen, setIsCiscoApiModalOpen] = useState<boolean | null>(null);
   const [validationResult, setValidationResult] = useState<{
     success: boolean;
     partner?: string;
@@ -213,7 +217,7 @@ export function UploadView({ onProcessFile }: UploadViewProps) {
         </div>
 
         <h3 className="text-lg font-bold text-white mb-1">
-          {isProcessing ? 'Procesando archivo...' : 'Seleccionar Archivo Estimate (.xlsx)'}
+          {isProcessing ? 'Procesando archivo...' : 'Seleccionar Archivo Estimate (.xlsx o .xls)'}
         </h3>
         <p className="text-xs text-slate-400 max-w-md mx-auto mb-4">
           Haz clic para abrir el diálogo nativo o arrastra tu cotización de Cisco CCW aquí.
@@ -302,10 +306,14 @@ export function UploadView({ onProcessFile }: UploadViewProps) {
         </div>
       )}
       {/* Cisco Cloud Estimate API Import Modal */}
-      <CiscoCloudEstimateImportModal
-        isOpen={isCiscoApiModalOpen}
-        onClose={() => setIsCiscoApiModalOpen(false)}
-      />
+      {isCiscoApiModalOpen !== null && (
+        <Suspense fallback={<p role="status">Cargando importación desde Cisco Cloud…</p>}>
+          <CiscoCloudEstimateImportModal
+            isOpen={isCiscoApiModalOpen}
+            onClose={() => setIsCiscoApiModalOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -34,7 +34,6 @@ import {
 import { getSqliteMetrics } from '../../core/storage/sqliteStorageEngine';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { getPerformanceSnapshot, PerformanceSnapshot } from '../../core/telemetry/performanceTelemetry';
-import { getMasterCatalogStatus, warmMasterCatalogCache, MasterCatalogMetrics } from '../../core/cache/masterCatalogCache';
 
 const SESSION_START_TIME = Date.now();
 
@@ -697,7 +696,9 @@ export async function runAllHealthChecks(): Promise<SystemHealthReport> {
     checkFirestoreHealth(),
     checkCloudflareCdnHealth(),
     checkStorageHealth(),
-    warmMasterCatalogCache(),
+    import('../../core/cache/masterCatalogCache').then(({ warmMasterCatalogCache }) =>
+      warmMasterCatalogCache()
+    ),
   ]);
 
   const ratesData = checkExchangeRatesHealth();

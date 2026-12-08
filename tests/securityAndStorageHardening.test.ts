@@ -24,6 +24,7 @@ if (typeof globalThis.localStorage === 'undefined') {
 import { buildEdgeCorsHeaders, isAllowedEdgeOrigin } from '../src/utils/edgeCors';
 import { verifyTurnstileToken } from '../src/modules/security/turnstileService';
 import { optimizeAndMigrateLocalStorage } from '../src/core/storage/modernStorageEngine';
+import { readIndexedDbBackup } from '../src/core/storage/indexedDbStorage';
 import {
   persistPartnersToStorage,
   hydratePartnersFromIndexedDb,
@@ -120,7 +121,7 @@ async function runHardeningTests() {
   );
   console.log('  ✅ Persistencia >20 KB de Partners e inclusión en Backup Maestro verificadas.');
 
-  // 4. modernStorageEngine compacta cisco_cloud_estimates_cache_v2 (>40 KB) antes que purga genérica >30 KB
+  // 4. La compactación conserva 10 cabeceras y depende del commit del historial completo.
   localStorage.clear();
   const estCache = Array.from({ length: 25 }, (_, i) => ({
     id: `est_${i}`,
@@ -141,13 +142,66 @@ async function runHardeningTests() {
   assert.ok(estStr.length > 40_000, 'Cache de estimates de prueba debe superar 40 KB');
   localStorage.setItem('cisco_cloud_estimates_cache_v2', estStr);
 
+  const backups = new Map<string, unknown>();
+  let rejectBackup = true;
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      localStorage,
+      indexedDB: {
+        open() {
+          const request = {
+            result: {
+              transaction() {
+                const transaction = {
+                  oncomplete: () => {},
+                  onabort: () => {},
+                  abort() { this.onabort(); },
+                  objectStore() {
+                    return {
+                      get(key: string) {
+                        const read = { result: backups.get(key), onsuccess: () => {} };
+                        queueMicrotask(() => read.onsuccess());
+                        return read;
+                      },
+                      put(value: unknown, key: string) {
+                        queueMicrotask(() => {
+                          if (rejectBackup) return transaction.abort();
+                          backups.set(key, structuredClone(value));
+                          transaction.oncomplete();
+                        });
+                      },
+                    };
+                  },
+                };
+                return transaction;
+              },
+            },
+            onsuccess: () => {},
+          };
+          queueMicrotask(() => request.onsuccess());
+          return request;
+        },
+      },
+    },
+  });
+  await optimizeAndMigrateLocalStorage();
+  assert.strictEqual(localStorage.getItem('cisco_cloud_estimates_cache_v2'), estStr);
+  assert.strictEqual(await readIndexedDbBackup('cisco_estimates_full_history_backup'), null);
+
+  rejectBackup = false;
   const optResult = await optimizeAndMigrateLocalStorage();
   const afterTrimRaw = localStorage.getItem('cisco_cloud_estimates_cache_v2');
-  assert.ok(afterTrimRaw !== null, 'La caché compactada de las últimas 15 cabeceras debe permanecer accesible');
+  assert.ok(afterTrimRaw !== null, 'Las 10 cabeceras compactadas deben permanecer accesibles');
   const afterTrim = JSON.parse(afterTrimRaw!);
-  assert.strictEqual(afterTrim.length, 15, 'Debe compactarse exactamente a 15 cabeceras');
+  assert.strictEqual(afterTrim.length, 10, 'Debe compactarse exactamente a 10 cabeceras');
+  assert.deepStrictEqual(await readIndexedDbBackup('cisco_estimates_full_history_backup'), estCache);
+  const more = Array.from({ length: 11 }, (_, i) => ({ ...estCache[0], id: `new_${i}` }));
+  localStorage.setItem('cisco_cloud_estimates_cache_v2', JSON.stringify([...afterTrim, ...more]));
+  await optimizeAndMigrateLocalStorage();
+  assert.deepStrictEqual(await readIndexedDbBackup('cisco_estimates_full_history_backup'), [...estCache, ...more]);
   assert.ok(
-    optResult.clearedKeys.some((k) => k.includes('compactado a 15 registros')),
+    optResult.clearedKeys.some((k) => k.includes('compactado a 10 registros')),
     'El branch de compactación de estimates debe ser alcanzable'
   );
   console.log('  ✅ Compactación de caché de estimates y orden de migración verificados.');

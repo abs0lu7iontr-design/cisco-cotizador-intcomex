@@ -9,6 +9,8 @@ import { normalizeIsoTimestamp, compareDatesUnknownLast } from '../utils/dateUti
 import { formatShortUserFirstName } from '../utils/userNameUtils';
 import {
   getActiveProjectScopeKey,
+  getScopedStorageKey,
+  isDefaultFirebaseProject,
   readProjectScopedStorage,
   writeProjectScopedStorage,
   removeProjectScopedStorage,
@@ -18,7 +20,8 @@ import {
   putCollectionRecordsBatch,
   hydrateAndMigrateCollection,
 } from '../modules/storage/indexedDbCollectionStore';
-import { idbGet, STORES } from '../core/storage/indexedDbStorage';
+import { idbGet, readIndexedDbBackup, STORES } from '../core/storage/indexedDbStorage';
+import { ESTIMATES_HISTORY_BACKUP_KEY } from '../core/storage/modernStorageEngine';
 
 // ----------------------------------------------------------------------------
 // Redundant Multi-Tier Storage Keys ("Blindaje de Persistencia Local")
@@ -440,10 +443,14 @@ export async function hydrateEstimatesMirrorFromIdb(projectId?: string): Promise
 
   const task = (async () => {
     try {
-      const legacyBackup = await idbGet<CloudEstimateRecord[]>(
-        STORES.KEYVAL,
-        'cisco_estimates_full_history_backup'
-      ).catch(() => null);
+      const scopedBackup = await readIndexedDbBackup<CloudEstimateRecord[]>(
+        getScopedStorageKey(ESTIMATES_HISTORY_BACKUP_KEY, scopeKey, true)
+      );
+      const defaultBackup = isDefaultFirebaseProject(scopeKey)
+        ? await readIndexedDbBackup<CloudEstimateRecord[]>(ESTIMATES_HISTORY_BACKUP_KEY)
+          ?? await idbGet<CloudEstimateRecord[]>(STORES.KEYVAL, ESTIMATES_HISTORY_BACKUP_KEY).catch(() => null)
+        : null;
+      const backup = [...(defaultBackup ?? []), ...(scopedBackup ?? [])];
 
       const res = await hydrateAndMigrateCollection<CloudEstimateRecord>(
         'estimates',
@@ -458,12 +465,26 @@ export async function hydrateEstimatesMirrorFromIdb(projectId?: string): Promise
       );
 
       if (
-        Array.isArray(legacyBackup) &&
-        legacyBackup.length > res.records.length &&
+        backup.length > 0 &&
         scopeKey === getActiveProjectScopeKey()
       ) {
         const deletedIds = getDeletedEstimateIds(scopeKey);
-        const entries = legacyBackup
+        const latest = new Map(res.records.map((record) => [String(record.id || record.estimateId), record]));
+        const recovered = new Map<string, CloudEstimateRecord>();
+        for (const record of backup) {
+          const id = String(record.id || record.estimateId || '').trim();
+          const current = latest.get(id);
+          const sameVersion = current && (
+            current.activeVersionTag === record.activeVersionTag &&
+            current.activeVersion === record.activeVersion &&
+            current.updatedAt === record.updatedAt &&
+            current.itemsCount === record.items?.length
+          );
+          if (id && (!current || (sameVersion && !current.items?.length))) {
+            recovered.set(id, current ? { ...record, ...current, items: record.items } : record);
+          }
+        }
+        const entries = [...recovered.values()]
           .filter((r) => {
             const id = String(r?.id || '').trim();
             const eid = String(r?.estimateId || '').trim();

@@ -2,6 +2,7 @@
 // TEST: Parser Jerárquico Multi-Bloque & Motor de Precios Dinámico
 // ============================================================================
 
+import assert from 'node:assert/strict';
 import { parseEstimateWithHierarchy } from '../src/modules/estimate/estimateHierarchyParser';
 import { calculateEstimateSalesPricing } from '../src/modules/estimate/pricingEngine';
 
@@ -46,36 +47,36 @@ function runTests() {
   const line1_1 = parsed.find(l => l.lineNumber === '1.1')!;
   const line1_2 = parsed.find(l => l.lineNumber === '1.2')!;
 
-  console.assert(line1_0.detectedDurationMonths === 36, `Error: 1.0 duración esperada 36, obtuve ${line1_0.detectedDurationMonths}`);
-  console.assert(line1_1.isPeriodicSubscription === true, 'Error: 1.1 debería ser isPeriodicSubscription === true');
-  console.assert(line1_1.detectedDurationMonths === 36, `Error: 1.1 duración esperada 36, obtuve ${line1_1.detectedDurationMonths}`);
-  console.assert(line1_1.realUnitCost === 360, `Error: 1.1 realUnitCost esperado 360, obtuve ${line1_1.realUnitCost}`);
+  assert.ok(line1_0.detectedDurationMonths === 36, `Error: 1.0 duración esperada 36, obtuve ${line1_0.detectedDurationMonths}`);
+  assert.ok(line1_1.isPeriodicSubscription === true, 'Error: 1.1 debería ser isPeriodicSubscription === true');
+  assert.ok(line1_1.detectedDurationMonths === 36, `Error: 1.1 duración esperada 36, obtuve ${line1_1.detectedDurationMonths}`);
+  assert.ok(line1_1.realUnitCost === 360, `Error: 1.1 realUnitCost esperado 360, obtuve ${line1_1.realUnitCost}`);
   
   // Validación Sublínea $0.00 hereda plazo sin NaN
-  console.assert(!isNaN(line1_2.realUnitCost), 'Error: 1.2 realUnitCost generó NaN!');
-  console.assert(line1_2.realUnitCost === 0, `Error: 1.2 realUnitCost esperado 0, obtuve ${line1_2.realUnitCost}`);
-  console.assert(line1_2.detectedDurationMonths === 36, `Error: 1.2 heredó vigencia incorrecta: ${line1_2.detectedDurationMonths}`);
-  console.assert(line1_2.isPeriodicSubscription === true, 'Error: 1.2 debería marcar isPeriodicSubscription === true');
+  assert.ok(!isNaN(line1_2.realUnitCost), 'Error: 1.2 realUnitCost generó NaN!');
+  assert.ok(line1_2.realUnitCost === 0, `Error: 1.2 realUnitCost esperado 0, obtuve ${line1_2.realUnitCost}`);
+  assert.ok(line1_2.detectedDurationMonths === 36, `Error: 1.2 heredó vigencia incorrecta: ${line1_2.detectedDurationMonths}`);
+  assert.ok(line1_2.isPeriodicSubscription === true, 'Error: 1.2 debería marcar isPeriodicSubscription === true');
 
   // Validaciones Grupo 2 (Hardware)
   const line2_0 = parsed.find(l => l.lineNumber === '2.0')!;
-  console.assert(line2_0.isPeriodicSubscription === false, 'Error: 2.0 (Hardware) no debe ser suscripción periódica');
-  console.assert(line2_0.realUnitCost === 1000, `Error: 2.0 realUnitCost esperado 1000, obtuve ${line2_0.realUnitCost}`);
-  console.assert(line2_0.detectedDurationMonths === 1, `Error: 2.0 duración esperada 1, obtuve ${line2_0.detectedDurationMonths}`);
+  assert.ok(line2_0.isPeriodicSubscription === false, 'Error: 2.0 (Hardware) no debe ser suscripción periódica');
+  assert.ok(line2_0.realUnitCost === 1000, `Error: 2.0 realUnitCost esperado 1000, obtuve ${line2_0.realUnitCost}`);
+  assert.ok(line2_0.detectedDurationMonths === 1, `Error: 2.0 duración esperada 1, obtuve ${line2_0.detectedDurationMonths}`);
 
   // Validaciones Grupo 3 (Licencia DNA empaquetada ratio = 1)
   const line3_0 = parsed.find(l => l.lineNumber === '3.0')!;
-  console.assert(line3_0.isPeriodicSubscription === false, 'Error: 3.0 (DNA) no debe marcarse como periódica mensual');
-  console.assert(line3_0.realUnitCost === 300, `Error: 3.0 no debe multiplicarse, esperado 300, obtuve ${line3_0.realUnitCost}`);
+  assert.ok(line3_0.isPeriodicSubscription === false, 'Error: 3.0 (DNA) no debe marcarse como periódica mensual');
+  assert.ok(line3_0.realUnitCost === 300, `Error: 3.0 no debe multiplicarse, esperado 300, obtuve ${line3_0.realUnitCost}`);
 
   // Validaciones Grupo 4 (12 Meses Independiente)
   const line4_1 = parsed.find(l => l.lineNumber === '4.1')!;
   const line4_2 = parsed.find(l => l.lineNumber === '4.2')!;
-  console.assert(line4_1.isPeriodicSubscription === true, 'Error: 4.1 debe ser periódica');
-  console.assert(line4_1.detectedDurationMonths === 12, `Error: 4.1 duración esperada 12, obtuve ${line4_1.detectedDurationMonths}`);
-  console.assert(line4_1.realUnitCost === 180, `Error: 4.1 realUnitCost esperado 180, obtuve ${line4_1.realUnitCost}`);
-  console.assert(line4_2.detectedDurationMonths === 12, `Error: 4.2 sublínea $0 debe heredar 12 meses, obtuve ${line4_2.detectedDurationMonths}`);
-  console.assert(line4_2.realUnitCost === 0, 'Error: 4.2 realUnitCost debe ser 0');
+  assert.ok(line4_1.isPeriodicSubscription === true, 'Error: 4.1 debe ser periódica');
+  assert.ok(line4_1.detectedDurationMonths === 12, `Error: 4.1 duración esperada 12, obtuve ${line4_1.detectedDurationMonths}`);
+  assert.ok(line4_1.realUnitCost === 180, `Error: 4.1 realUnitCost esperado 180, obtuve ${line4_1.realUnitCost}`);
+  assert.ok(line4_2.detectedDurationMonths === 12, `Error: 4.2 sublínea $0 debe heredar 12 meses, obtuve ${line4_2.detectedDurationMonths}`);
+  assert.ok(line4_2.realUnitCost === 0, 'Error: 4.2 realUnitCost debe ser 0');
 
   console.log('✅ Todas las aserciones del Parser Jerárquico pasaron exitosamente.');
 
@@ -92,20 +93,20 @@ function runTests() {
   // Verificación Hardware: Landed = 1000 * 1.07 = 1070; PV = 1070 / (1 - 0.05) = 1126.315...
   const expectedHwLanded = 1000 * 1.07;
   const expectedHwSale = expectedHwLanded / 0.95;
-  console.assert(Math.abs(pricedHw.unitSalePrice - expectedHwSale) < 0.01, `Error en PV Hardware: ${pricedHw.unitSalePrice} vs ${expectedHwSale}`);
+  assert.ok(Math.abs(pricedHw.unitSalePrice - expectedHwSale) < 0.01, `Error en PV Hardware: ${pricedHw.unitSalePrice} vs ${expectedHwSale}`);
 
   // Verificación Suscripción 36 Meses: Sin internación -> Landed = 360; PV = 360 / 0.95 = 378.947...
   const expectedSub36Sale = 360 / 0.95;
-  console.assert(Math.abs(pricedSub36.unitSalePrice - expectedSub36Sale) < 0.01, `Error en PV Sub 36: ${pricedSub36.unitSalePrice} vs ${expectedSub36Sale}`);
+  assert.ok(Math.abs(pricedSub36.unitSalePrice - expectedSub36Sale) < 0.01, `Error en PV Sub 36: ${pricedSub36.unitSalePrice} vs ${expectedSub36Sale}`);
 
   // Verificación Suscripción 12 Meses: Sin internación -> Landed = 180; PV = 180 / 0.95 = 189.473...
   const expectedSub12Sale = 180 / 0.95;
-  console.assert(Math.abs(pricedSub12.unitSalePrice - expectedSub12Sale) < 0.01, `Error en PV Sub 12: ${pricedSub12.unitSalePrice} vs ${expectedSub12Sale}`);
+  assert.ok(Math.abs(pricedSub12.unitSalePrice - expectedSub12Sale) < 0.01, `Error en PV Sub 12: ${pricedSub12.unitSalePrice} vs ${expectedSub12Sale}`);
 
   // Verificación Sublínea $0.00: Costo 0 -> PV = 0, Margen = 0 (Sin NaN)
-  console.assert(pricedZero.unitSalePrice === 0, `Error en Sublínea $0 PV: ${pricedZero.unitSalePrice}`);
-  console.assert(pricedZero.marginAmountTotal === 0, `Error en Sublínea $0 Margen: ${pricedZero.marginAmountTotal}`);
-  console.assert(!isNaN(pricedZero.unitSalePrice) && !isNaN(pricedZero.marginAmountTotal), 'Error: Sublínea $0 generó NaN!');
+  assert.ok(pricedZero.unitSalePrice === 0, `Error en Sublínea $0 PV: ${pricedZero.unitSalePrice}`);
+  assert.ok(pricedZero.marginAmountTotal === 0, `Error en Sublínea $0 Margen: ${pricedZero.marginAmountTotal}`);
+  assert.ok(!isNaN(pricedZero.unitSalePrice) && !isNaN(pricedZero.marginAmountTotal), 'Error: Sublínea $0 generó NaN!');
 
   console.log('✅ Todas las aserciones del Motor de Precios Dinámico pasaron exitosamente.');
 
@@ -119,11 +120,11 @@ function runTests() {
     sandia: item.isPeriodicSubscription
   }));
 
-  console.assert(huerto.length === parsed.length, 'Error en longitud de huerto');
+  assert.ok(huerto.length === parsed.length, 'Error en longitud de huerto');
   const h1_1 = huerto.find(h => h.line === '1.1')!;
   const h4_1 = huerto.find(h => h.line === '4.1')!;
-  console.assert(h1_1.mango === 36 && h1_1.sandia === true, 'Error en huerto 1.1');
-  console.assert(h4_1.mango === 12 && h4_1.sandia === true, 'Error en huerto 4.1');
+  assert.ok(h1_1.mango === 36 && h1_1.sandia === true, 'Error en huerto 1.1');
+  assert.ok(h4_1.mango === 12 && h4_1.sandia === true, 'Error en huerto 4.1');
   console.log('✅ Estructura huerto de sys_metadata validada exitosamente.');
 
   // CCW may export the first major line as numeric 1 (displayed in Excel as 1.0)
@@ -134,9 +135,9 @@ function runTests() {
     ['1.0.1', 'CON-SNT-C920024P', '-', 'SmartNet 8x5xNBD', 36, 'N/A', 1501.5, '', 7, 879.73, 41.41, 6158.11],
   ];
   const parsedBanner = parseEstimateWithHierarchy(bannerRows);
-  console.assert(parsedBanner.length === 2, `Error: se esperaban 2 líneas tras el banner; obtuve ${parsedBanner.length}`);
-  console.assert(parsedBanner[0]?.lineNumber === '1.0', `Error: línea principal normalizada incorrectamente: ${parsedBanner[0]?.lineNumber}`);
-  console.assert(parsedBanner[1]?.lineNumber === '1.0.1', 'Error: se perdió la sublínea después del banner');
+  assert.ok(parsedBanner.length === 2, `Error: se esperaban 2 líneas tras el banner; obtuve ${parsedBanner.length}`);
+  assert.ok(parsedBanner[0]?.lineNumber === '1.0', `Error: línea principal normalizada incorrectamente: ${parsedBanner[0]?.lineNumber}`);
+  assert.ok(parsedBanner[1]?.lineNumber === '1.0.1', 'Error: se perdió la sublínea después del banner');
   console.log('\n🎉 ¡TODAS LAS PRUEBAS COMPLETADAS CON ÉXITO AL 100%!');
 }
 

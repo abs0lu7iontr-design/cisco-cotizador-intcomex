@@ -20,6 +20,7 @@ import {
   getActiveProjectScopeKey,
 } from '../src/modules/cloud/firebaseConfig';
 import {
+  closeCollectionsDb,
   putCollectionRecordsBatch,
   queryCollectionRecordsPaginated,
   clearCollectionMemoryState,
@@ -203,7 +204,7 @@ async function runTests() {
   console.log('\n🏆 ¡TODAS LAS PRUEBAS DE ESCALABILIDAD Y AISLAMIENTO PASARON AL 100%!');
 }
 
-runTests().catch((err) => {
+runTests().finally(closeCollectionsDb).catch((err) => {
   console.error('\n❌ ERROR EN PRUEBAS DE ESCALABILIDAD:', err);
   process.exit(1);
 });

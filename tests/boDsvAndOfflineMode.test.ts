@@ -4,6 +4,7 @@
 // ============================================================================
 
 import assert from 'node:assert/strict';
+import { closeCollectionsDb } from '../src/modules/storage/indexedDbCollectionStore';
 
 // Polyfill in-memory localStorage for Node.js execution before importing storage modules
 if (typeof globalThis.localStorage === 'undefined') {
@@ -412,7 +413,7 @@ async function runSuite() {
   console.log('🎉 TODAS LAS PRUEBAS QA DE v2.11 FINALIZARON EXITOSAMENTE.');
 }
 
-runSuite().catch((err) => {
+runSuite().finally(closeCollectionsDb).catch((err) => {
   console.error('❌ Error en suite QA v2.11:', err);
   process.exit(1);
 });

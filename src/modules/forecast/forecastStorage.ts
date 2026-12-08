@@ -23,7 +23,6 @@ import {
 } from '../cloud/firebaseConfig';
 import { sanitizeForFirestore, withTimeout } from '../cloud/firestoreService';
 import { ForecastRecord } from './forecastTypes';
-import { INITIAL_FORECAST_SEEDS } from './forecastSeeds';
 import { idbGet, idbSet, idbDelete, STORES } from '../../core/storage/indexedDbStorage';
 import {
   hydrateAndMigrateCollection,
@@ -435,11 +434,14 @@ export async function getForecastRecords(forceRefresh = false): Promise<Forecast
   // BLINDAJE ABSOLUTO:
   // Si no hay records y los tombstones no cubren todas las semillas (o son 0),
   // NUNCA DEJAR LA VISTA EN 0. Auto-hidratar inmediatamente con los 158 registros oficiales Intcomex.
-  if (records.length === 0 && stones.size < INITIAL_FORECAST_SEEDS.length) {
-    console.info('[ForecastStorage] Auto-hidratando forecast con catálogo maestro oficial de 158 registros.');
-    records = INITIAL_FORECAST_SEEDS.filter((r) => !stones.has(r.id));
-    await persistDurableRecords(records, projectScope);
-    writeProjectScopedStorage(LOCAL_FORECAST_SEEDED_KEY, 'true', projectScope);
+  if (records.length === 0) {
+    const { INITIAL_FORECAST_SEEDS } = await import('./forecastSeeds');
+    if (stones.size < INITIAL_FORECAST_SEEDS.length) {
+      console.info('[ForecastStorage] Auto-hidratando forecast con catálogo maestro oficial de 158 registros.');
+      records = INITIAL_FORECAST_SEEDS.filter((r) => !stones.has(r.id));
+      await persistDurableRecords(records, projectScope);
+      writeProjectScopedStorage(LOCAL_FORECAST_SEEDED_KEY, 'true', projectScope);
+    }
   }
 
   inMemoryForecastCache = records;
@@ -578,6 +580,7 @@ export async function resetForecastToSeeds(): Promise<ForecastRecord[]> {
   writeProjectScopedStorage(LOCAL_FORECAST_TOMBSTONES_KEY, '[]', projectScope);
   writeProjectScopedStorage(LOCAL_FORECAST_SEEDED_KEY, 'true', projectScope);
 
+  const { INITIAL_FORECAST_SEEDS } = await import('./forecastSeeds');
   const fresh = [...INITIAL_FORECAST_SEEDS];
   await persistDurableRecords(fresh, projectScope);
   isHydrated = true;

@@ -1,0 +1,12 @@
+{
+  "params": { "internacionPct": 7, "arancelPct": 6, "margenPct": 5 },
+  "rates": { "currency": "USD" },
+  "estimateId": "QA20261208001",
+  "dealId": "92000001",
+  "sku": "C9200L-24P-4G-E",
+  "qty": 2,
+  "list": 1000,
+  "net": 500,
+  "expectedUnit": 563.16,
+  "expectedTotal": 1126.32
+}

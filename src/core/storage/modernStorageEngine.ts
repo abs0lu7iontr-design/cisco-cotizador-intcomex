@@ -4,7 +4,12 @@
 // Soporte masivo de almacenamiento tanto en Modo Online como Offline
 // ============================================================================
 
-import { getIndexedDb, STORES, idbSet, idbGet, idbDelete } from './indexedDbStorage';
+import { commitIndexedDbBackup, getIndexedDb, STORES, idbSet, idbGet, idbDelete } from './indexedDbStorage';
+import type { CloudEstimateRecord } from '../../modules/cloud/types';
+
+const ESTIMATES_CACHE_KEY = 'cisco_cloud_estimates_cache_v2';
+const ESTIMATES_CACHE_HEADER_LIMIT = 10;
+export const ESTIMATES_HISTORY_BACKUP_KEY = 'cisco_estimates_full_history_backup';
 
 export interface ModernStorageQuota {
   isSupported: boolean;
@@ -238,19 +243,37 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
         key.startsWith('idb_fallback_');
 
       // Primero evaluar compactación específica del caché de cabeceras de estimates
-      if (key.includes('cisco_cloud_estimates_cache_v2') && raw.length > 20_000) {
+      if (key === ESTIMATES_CACHE_KEY || key.startsWith(`${ESTIMATES_CACHE_KEY}__proj_`)) {
+        if (raw.length <= 20_000) continue;
         try {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 10) {
-            const backedUp = await idbSet(STORES.KEYVAL, 'cisco_estimates_full_history_backup', parsed);
-            if (backedUp) {
-              const trimmed = parsed.slice(0, 10).map((r: any) => ({
+          const parsed: CloudEstimateRecord[] = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > ESTIMATES_CACHE_HEADER_LIMIT) {
+            const backupKey = ESTIMATES_HISTORY_BACKUP_KEY + key.slice(ESTIMATES_CACHE_KEY.length);
+            const legacy = await idbGet<CloudEstimateRecord[]>(STORES.KEYVAL, backupKey).catch(() => null);
+            const backedUp = await commitIndexedDbBackup<CloudEstimateRecord[]>(backupKey, (previous) => {
+              const priorRecords = Array.isArray(previous) ? previous : Array.isArray(legacy) ? legacy : [];
+              const entries = new Map(
+                priorRecords.map((record) => [record.id || record.estimateId, record])
+              );
+              for (const record of parsed) {
+                const id = record.id || record.estimateId;
+                if (!id) throw new Error('Cotización sin identificador para respaldar.');
+                const prior = entries.get(id);
+                if (record.items?.length || !prior?.items?.length) entries.set(id, record);
+              }
+              return [...entries.values()];
+            });
+            if (backedUp && localStorage.getItem(key) === raw) {
+              const trimmed = parsed.slice(0, ESTIMATES_CACHE_HEADER_LIMIT).map((r) => ({
                 id: r.id,
                 estimateId: r.estimateId,
                 dealId: r.dealId,
                 partnerName: r.partnerName,
                 clientFinalName: r.clientFinalName,
                 createdAt: r.createdAt,
+                updatedAt: r.updatedAt,
+                activeVersion: r.activeVersion,
+                activeVersionTag: r.activeVersionTag,
                 creator: r.creator,
                 financialSummary: r.financialSummary,
                 headerInfo: r.headerInfo,
@@ -261,7 +284,7 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
               freedBytes += Math.max(0, (raw.length - trimmedStr.length) * 2);
               localStorage.setItem(key, trimmedStr);
               migratedKeys++;
-              clearedKeys.push(`${key} (compactado a 10 registros)`);
+              clearedKeys.push(`${key} (compactado a ${ESTIMATES_CACHE_HEADER_LIMIT} registros)`);
             }
           }
         } catch (_) {}
