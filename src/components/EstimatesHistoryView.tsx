@@ -28,6 +28,7 @@ import {
   publishLocalEstimateToCloud,
 } from '../modules/cloud';
 import { useCiscoAutomatedStore } from '../core/store';
+import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
 import { savePipelineDeal } from '../modules/pipeline/pipelineStorage';
 import { PipelineDealRecord, MESES_ANO } from '../modules/pipeline/pipelineTypes';
 import { formatShortUserFirstName } from '../utils/userNameUtils';
@@ -268,6 +269,16 @@ export function EstimatesHistoryView() {
 
     // Fetch versions from subcollection on demand with cancellation guard
     let isCancelled = false;
+    if (!hasCompleteEstimateDetail(selectedEstimateDetail)) {
+      const ticket = versionControllerRef.current.beginRequest(estimateKey, initialTag);
+      setIsLoadingVersionDetail(true);
+      void loadEstimateVersionDetail(estimateKey, initialTag).then((res) => {
+        if (isCancelled || !versionControllerRef.current.isCurrentRequest(ticket)) return;
+        if (res.success && res.data) setActiveVersionDetail(res.data);
+        else showToast(res.error ?? 'No se pudo recuperar el detalle completo de la versión.', 'error');
+        setIsLoadingVersionDetail(false);
+      });
+    }
     getEstimateVersions(estimateKey).then((res) => {
       if (!isCancelled && res.success && res.data && res.data.length > 0) {
         setEstimateVersions(res.data);
@@ -286,6 +297,7 @@ export function EstimatesHistoryView() {
     const ticket = versionControllerRef.current.beginRequest(estimateKey, tag);
 
     setSelectedVersionTag(tag);
+    setActiveVersionDetail(null);
     setIsLoadingVersionDetail(true);
 
     try {
@@ -2623,14 +2635,6 @@ export function EstimatesHistoryView() {
                   return (
                     <button
                       onClick={() => {
-                        const isViewingV0 =
-                          selectedVersionTag === 'v0' || selectedVersionTag === 'v0_RAW';
-                        const baseV0Amt = Number(
-                          selectedEstimateDetail.baselineV0Amount ??
-                            selectedEstimateDetail.financialSummary?.totalNetCisco ??
-                            0
-                        );
-
                         if (activeVersionDetail) {
                           const customRecord: CloudEstimateRecord = {
                             ...selectedEstimateDetail,
@@ -2661,40 +2665,18 @@ export function EstimatesHistoryView() {
                               } as any,
                             },
                             items: activeVersionDetail.items,
+                            itemsCount: activeVersionDetail.itemsCount,
                             customOverrideMap: activeVersionDetail.customOverrideMap,
                             fastTrackPromoMap: activeVersionDetail.fastTrackPromoMap,
                           };
                           handleLoadEstimate(customRecord);
-                        } else if (isViewingV0) {
-                          const v0Record: CloudEstimateRecord = {
-                            ...selectedEstimateDetail,
-                            activeVersion: 0,
-                            activeVersionTag: 'v0_RAW',
-                            currentAmount: baseV0Amt,
-                            baselineV0Amount: baseV0Amt,
-                            financialSummary: {
-                              totalNetCisco: baseV0Amt,
-                              totalCotizadoIntcomex: baseV0Amt,
-                              gananciaIntcomexUsd: 0,
-                              margenPct: 0,
-                              currency: 'USD',
-                              params: {
-                                ...selectedEstimateDetail.financialSummary?.params,
-                                margenPct: 0,
-                                internacionPct: 0,
-                                arancelPct: 0,
-                              } as any,
-                            },
-                            items: (selectedEstimateDetail.items || []).map((it) => ({
-                              ...it,
-                              costoInternacion: 0,
-                              costoArancel: 0,
-                              costoTotalUnitario: it.originalNetCiscoUnit || it.netCiscoUnit,
-                              precioVentaUnitario: it.originalNetCiscoUnit || it.netCiscoUnit,
-                              precioVentaExtendido: (it.originalNetCiscoUnit || it.netCiscoUnit) * (it.qty || 1),
-                            })),
-                          };
-                          handleLoadEstimate(v0Record);
+                        } else if (selectedVersionTag &&
+                          (selectedVersionTag === 'v0' ? 'v0_RAW' : selectedVersionTag) !== (
+                          selectedEstimateDetail.activeVersionTag ?? (selectedEstimateDetail.activeVersion === 0
+                            ? 'v0_RAW' : `v${selectedEstimateDetail.activeVersion ?? 1}`)
+                        )) {
+                          showToast('Selecciona una versión con su detalle completo antes de cargarla.', 'error');
+                          return;
                         } else {
                           handleLoadEstimate(selectedEstimateDetail);
                         }

@@ -146,6 +146,8 @@ export interface CloudEstimateRecord {
   syncedToCloud?: boolean;
   syncStatus?: 'SYNCED' | 'PENDING_SYNC' | 'UNCERTAIN_COMMIT' | 'LOCAL_ONLY';
   lastOperationId?: string;
+  detailManifest?: import('./estimateDetailBlocks').EstimateDetailManifest;
+  cloudBaseRevision?: { operationId: string | null; version: number | null };
   v0Status?: 'PRESENT_IMMUTABLE' | 'UNAVAILABLE_ORIGINAL' | 'READ_ERROR_DEFERRED';
   lifecycleState?: 'ACTIVE' | 'ARCHIVED' | 'PENDING_DELETE';
   archivedAt?: string;

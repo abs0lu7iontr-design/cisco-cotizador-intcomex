@@ -32,6 +32,7 @@ import {
   saveEstimateToCloud,
   saveOriginalV0Estimate,
   getEstimateVersionInfo,
+  loadEstimateVersionDetail,
   SharedSkuOverrideRecord,
   getSharedSkuRules,
   publishSharedSkuRules,
@@ -39,6 +40,7 @@ import {
   resolveActiveParams,
   extractPartnerFromFilenameOrHeader,
 } from '../modules/cloud';
+import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
 import {
   executeSafeMiningAudit,
   AuditReport,
@@ -1012,9 +1014,22 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     [processedResult, setRowRule]
   );
 
-  const loadCloudEstimateIntoStore = useCallback(async (record: CloudEstimateRecord) => {
+  const loadCloudEstimateIntoStore = useCallback(async (source: CloudEstimateRecord) => {
     try {
       setIsProcessing(true);
+      let record = source;
+      if (!hasCompleteEstimateDetail(source)) {
+        const tag = source.activeVersionTag ?? (source.activeVersion === 0 ? 'v0_RAW' : `v${source.activeVersion ?? 1}`);
+        const loaded = await loadEstimateVersionDetail(source.id || source.estimateId, tag);
+        if (!loaded.success || !loaded.data) throw new Error(loaded.error ?? 'No se recuperó el detalle completo.');
+        record = {
+          ...source,
+          items: loaded.data.items,
+          itemsCount: loaded.data.itemsCount,
+          customOverrideMap: loaded.data.customOverrideMap ?? {},
+          fastTrackPromoMap: loaded.data.fastTrackPromoMap ?? {},
+        };
+      }
       rawV0SnapshotRef.current = null;
       setRawWorkbookBuffer(null);
       setDetectedAudit(null);

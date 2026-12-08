@@ -20,6 +20,7 @@ import {
   orderBy,
   limit,
   startAfter,
+  type Firestore,
 } from 'firebase/firestore';
 import {
   getFirestoreInstance,
@@ -72,6 +73,10 @@ import {
   putCollectionRecordsBatch,
 } from '../storage/indexedDbCollectionStore';
 import { SEED_DSV_RECORDS } from '../dsv/dsvSeeds';
+import { hasCompleteEstimateDetail, requiresEstimateBlocks } from './estimateDetailBlocks';
+import {
+  deleteMutableEstimateBlocks, estimateRevision, readFirestoreEstimateBlocks, writeFirestoreEstimateBlocks,
+} from './firestoreEstimateBlocks';
 
 const ESTIMATES_COLLECTION = 'estimates';
 const DSV_COLLECTION = 'dsv_records';
@@ -704,10 +709,12 @@ export async function checkV0ExistenceState(
     projectId?: string;
     verifyRemoteIfLocal?: boolean;
     expectedUsername?: string;
+    firestore?: Firestore;
   }
 ): Promise<{
   status: 'EXISTS' | 'CONFIRMED_ABSENT' | 'READ_ERROR';
   existingV0?: EstimateVersionDetail;
+  remoteConfirmed?: boolean;
   error?: string;
 }> {
   if (!options?.driver) {
@@ -718,20 +725,17 @@ export async function checkV0ExistenceState(
   if (options?.driver?.checkV0Doc) {
     const remoteRes = await options.driver.checkV0Doc(docId);
     if (remoteRes.status === 'EXISTS') {
-      return { status: 'EXISTS', existingV0: remoteRes.data || localV0 || undefined };
+      return { status: 'EXISTS', existingV0: remoteRes.data || localV0 || undefined, remoteConfirmed: true };
     }
     if (remoteRes.status === 'READ_ERROR') {
       return localV0
         ? { status: 'EXISTS', existingV0: localV0 }
         : { status: 'READ_ERROR', error: remoteRes.error || 'Error leyendo v0_RAW remoto' };
     }
-    if (localV0) {
-      return { status: 'EXISTS', existingV0: localV0 };
-    }
     return { status: 'CONFIRMED_ABSENT' };
   }
 
-  const { db, isReady } = getFirestoreInstance();
+  const { db, isReady } = options?.firestore ? { db: options.firestore, isReady: true } : getFirestoreInstance();
   if (localV0 && (!options?.verifyRemoteIfLocal || !isReady || !db || isAppOffline())) {
     return { status: 'EXISTS', existingV0: localV0 };
   }
@@ -741,7 +745,7 @@ export async function checkV0ExistenceState(
   }
 
   try {
-    if (!isAppOffline()) {
+    if (!options?.firestore && !isAppOffline()) {
       await ensureFirebaseAuthSession(
         options?.expectedUsername ? { expectedUsername: options.expectedUsername } : undefined
       ).catch(() => false);
@@ -756,9 +760,14 @@ export async function checkV0ExistenceState(
     ]);
 
     if (canonicalResult.status === 'fulfilled' && canonicalResult.value.exists()) {
-      const d = canonicalResult.value.data() as EstimateVersionDetail;
+      const data = canonicalResult.value.data();
+      const d = {
+        ...data,
+        ...(data.detailManifest ? await readFirestoreEstimateBlocks(canonicalRef.parent.parent!, CANONICAL_V0_TAG, data.detailManifest) : {}),
+      } as EstimateVersionDetail;
       return {
         status: 'EXISTS',
+        remoteConfirmed: true,
         existingV0: { ...d, id: CANONICAL_V0_TAG, versionTag: CANONICAL_V0_TAG },
       };
     }
@@ -767,6 +776,7 @@ export async function checkV0ExistenceState(
       const d = legacyResult.value.data() as EstimateVersionDetail;
       return {
         status: 'EXISTS',
+        remoteConfirmed: true,
         existingV0: { ...d, id: CANONICAL_V0_TAG, versionTag: CANONICAL_V0_TAG },
       };
     }
@@ -875,15 +885,12 @@ export function sanitizeEstimateRootPayloadForFirestore(raw: Record<string, any>
   if ('versionsCount' in root && root.versionsCount !== null) root.versionsCount = clampRuleNonNegNumber(root.versionsCount, 0);
   if ('baselineV0Amount' in root && root.baselineV0Amount !== null) root.baselineV0Amount = clampRuleAnyNumber(root.baselineV0Amount, 0);
   if ('currentAmount' in root && root.currentAmount !== null) root.currentAmount = clampRuleAnyNumber(root.currentAmount, 0);
-  if (Array.isArray(root.items) && root.items.length > 2500) root.items = root.items.slice(0, 2500);
   if (Array.isArray(root.allowedUsers) && root.allowedUsers.length > 500) root.allowedUsers = root.allowedUsers.slice(0, 500);
   if (Array.isArray(root.accessRequests) && root.accessRequests.length > 500) root.accessRequests = root.accessRequests.slice(0, 500);
   if (Array.isArray(root.versionsSummary) && root.versionsSummary.length > 500) root.versionsSummary = root.versionsSummary.slice(-500);
   if (root.creator && typeof root.creator === 'object') root.creator = clampRuleMap(root.creator, 25);
   if (root.financialSummary && typeof root.financialSummary === 'object') root.financialSummary = clampRuleMap(root.financialSummary, 40);
   if (root.headerInfo && typeof root.headerInfo === 'object') root.headerInfo = clampRuleMap(root.headerInfo, 60);
-  if (root.customOverrideMap && typeof root.customOverrideMap === 'object') root.customOverrideMap = clampRuleMap(root.customOverrideMap, 2500);
-  if (root.fastTrackPromoMap && typeof root.fastTrackPromoMap === 'object') root.fastTrackPromoMap = clampRuleMap(root.fastTrackPromoMap, 2500);
   return root;
 }
 
@@ -910,9 +917,6 @@ export function sanitizeEstimateVersionPayloadForFirestore(raw: Record<string, a
     }
   }
   if ('itemsCount' in ver && ver.itemsCount !== null) ver.itemsCount = clampRuleNonNegNumber(ver.itemsCount, 0);
-  if (Array.isArray(ver.items) && ver.items.length > 2500) ver.items = ver.items.slice(0, 2500);
-  if (ver.customOverrideMap && typeof ver.customOverrideMap === 'object') ver.customOverrideMap = clampRuleMap(ver.customOverrideMap, 2500);
-  if (ver.fastTrackPromoMap && typeof ver.fastTrackPromoMap === 'object') ver.fastTrackPromoMap = clampRuleMap(ver.fastTrackPromoMap, 2500);
   if (ver.headerInfo && typeof ver.headerInfo === 'object') ver.headerInfo = clampRuleMap(ver.headerInfo, 60);
   return ver;
 }
@@ -1045,6 +1049,8 @@ export async function saveEstimateToCloud(
     storageScope?: 'cloud' | 'local_only';
     autoIncrementIfExisting?: boolean;
     isBackgroundAutoSave?: boolean;
+    expectedCloudRevision?: CloudEstimateRecord['cloudBaseRevision'];
+    firestore?: Firestore;
     note?: string;
     rawV0Snapshot?: {
       items: CloudEstimateRecord['items'];
@@ -1130,23 +1136,26 @@ export async function saveEstimateToCloud(
   }
 
   const rawTag =
-    record.activeVersionTag || (versionNumber === 0 ? CANONICAL_V0_TAG : `v${versionNumber}`);
+    (record.activeVersion === versionNumber ? record.activeVersionTag : undefined) ||
+    (versionNumber === 0 ? CANONICAL_V0_TAG : `v${versionNumber}`);
   const versionTag =
     rawTag === LEGACY_V0_TAG || versionNumber === 0 ? CANONICAL_V0_TAG : rawTag;
 
-  const operationId =
-    options?.operationId || `${docId}::${versionTag}::${normalizedCreatedAt.slice(0, 19)}`;
+  const operationId = options?.operationId ?? crypto.randomUUID();
+  const expectedCloudRevision = options?.expectedCloudRevision ?? record.cloudBaseRevision ??
+    existingLocal?.cloudBaseRevision ?? (existingLocal?.syncedToCloud ? estimateRevision(existingLocal) : undefined);
 
   // Ensure Firebase Auth is hydrated before reading or writing Firestore when online
-  if (!options?.driver && !isAppOffline()) {
+  if (!options?.driver && !options?.firestore && !isAppOffline()) {
     await ensureFirebaseAuthSession().catch(() => false);
   }
 
   // Check v0 state (Item 2: distinguish EXISTS, CONFIRMED_ABSENT, READ_ERROR)
   const v0Check = await checkV0ExistenceState(docId, {
     driver: options?.driver,
+    firestore: options?.firestore,
     projectId: capturedCtx.projectId,
-    verifyRemoteIfLocal: Boolean(!options?.driver && (!existingLocal || !existingLocal.syncedToCloud)),
+    verifyRemoteIfLocal: !options?.driver && !isLocalOnly && !isAppOffline(),
   });
 
   // If caller explicitly asked to save v0_RAW (`versionNumber === 0`):
@@ -1162,7 +1171,7 @@ export async function saveEstimateToCloud(
         id: docId,
         versionTag: CANONICAL_V0_TAG,
         operationId,
-        syncStatus: 'SYNCED',
+        syncStatus: v0Check.remoteConfirmed ? 'SYNCED' : isLocalOnly ? 'LOCAL_ONLY' : 'PENDING_SYNC',
         v0Status: 'PRESENT_IMMUTABLE',
         skippedImmutableV0: true,
       };
@@ -1226,7 +1235,7 @@ export async function saveEstimateToCloud(
     internacionPct:
       versionNumber === 0 ? 0 : record.financialSummary?.params?.internacionPct,
     arancelPct: versionNumber === 0 ? 0 : record.financialSummary?.params?.arancelPct,
-    itemsCount: record.itemsCount || (record.items || []).length,
+    itemsCount: record.itemsCount ?? (record.items || []).length,
     createdAt: versionNumber === 0 ? normalizedCreatedAt : nowIso,
     creatorUsername: record.creator?.username || 'anonymous',
     creatorFullName: record.creator?.fullName || '',
@@ -1394,6 +1403,7 @@ export async function saveEstimateToCloud(
     syncedToCloud: !isLocalOnly && false,
     syncStatus: isLocalOnly ? 'LOCAL_ONLY' : 'PENDING_SYNC',
     lastOperationId: operationId,
+    cloudBaseRevision: expectedCloudRevision,
     v0Status,
     lifecycleState: record.lifecycleState || existingLocal?.lifecycleState || 'ACTIVE',
   };
@@ -1463,6 +1473,10 @@ export async function saveEstimateToCloud(
   let activeCloudProjectId = capturedCtx.projectId || '';
 
   try {
+    if (!hasCompleteEstimateDetail(versionDetailObject) ||
+      (v0PayloadForBatch && !hasCompleteEstimateDetail(v0PayloadForBatch))) {
+      throw new Error('El detalle local está incompleto. Recupera la versión original antes de subirla.');
+    }
     // Prepare sanitized atomic payloads for root document and version subcollection document(s)
     const { id: _omitId, ...rootPayloadRaw } = {
       ...pendingLocalRecord,
@@ -1474,6 +1488,8 @@ export async function saveEstimateToCloud(
     const sanitizedV0BatchPayload = v0PayloadForBatch
       ? sanitizeEstimateVersionPayloadForFirestore(v0PayloadForBatch)
       : null;
+    const oversized = [sanitizedRootPayload, sanitizedVersionPayload, sanitizedV0BatchPayload]
+      .some((payload) => payload && requiresEstimateBlocks(payload));
     diagRootPayload = sanitizedRootPayload;
     diagVersionPayload = sanitizedVersionPayload;
 
@@ -1559,6 +1575,7 @@ export async function saveEstimateToCloud(
     }
 
     if (options?.driver) {
+      if (oversized) throw new Error('El adaptador no admite cotizaciones por bloques. El detalle se conserva en este PC.');
       if (!existingLocal && options.driver.readRootDoc) {
         try {
           const remoteSnap = await options.driver.readRootDoc(docId);
@@ -1577,16 +1594,20 @@ export async function saveEstimateToCloud(
         operationId,
       });
     } else {
-      const { db, isReady, error, projectId } = getFirestoreInstance();
+      const { db, isReady, error, projectId } = options?.firestore
+        ? { db: options.firestore, isReady: true, error: '', projectId: options.firestore.app.options.projectId }
+        : getFirestoreInstance();
       if (projectId) activeCloudProjectId = projectId;
       if (isManualOrNetworkOffline) {
         if (!isFlushingOfflineQueueNow() && !options?.isBackgroundAutoSave) {
           await enqueueOfflineAction(
             'save_estimate',
             {
-              record,
+              record: { ...record, activeVersion: versionNumber, activeVersionTag: versionTag },
               options: {
                 operationId,
+                expectedCloudRevision,
+                autoIncrementIfExisting: false,
                 rawV0Snapshot: options?.rawV0Snapshot,
               },
             },
@@ -1625,16 +1646,37 @@ export async function saveEstimateToCloud(
       const docRef = doc(db, ESTIMATES_COLLECTION, docId);
 
       await trackCloudUpload(async () => {
-        // If not in local cache, check remote doc briefly to preserve remote governance / accessRequests / allowedUsers
-        if (!existingLocal) {
-          try {
-            const existingSnap = await withTimeout(getDoc(docRef), 4500);
-            if (existingSnap.exists()) {
-              mergeRemoteGovernanceMetadata(existingSnap.data() as Partial<CloudEstimateRecord>);
-            }
-          } catch (_) {}
+        const remote = await withTimeout(getDoc(docRef), 5000);
+        const remoteData = remote.data();
+        if (remoteData) mergeRemoteGovernanceMetadata(remoteData);
+        const useBlocks = oversized || Boolean(record.detailManifest || remoteData?.detailManifest || remoteData?.detailStaging);
+        if (useBlocks) {
+          if (!remoteData?.detailManifest && !remoteData?.detailStaging &&
+            (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_ESTIMATE_BLOCKS_WRITE !== 'true') {
+            throw new Error('Esta configuración todavía no admite cotizaciones grandes en la nube. Se conserva el detalle en este PC.');
+          }
+          if (!expectedCloudRevision && remote.exists() && !remoteData?.detailStaging &&
+            remoteData?.lastOperationId !== operationId) {
+            throw new Error('Actualiza el historial antes de editar esta cotización desde otro cliente.');
+          }
+          await withTimeout(writeFirestoreEstimateBlocks({
+            root: docRef,
+            rootData: sanitizedRootPayload,
+            version: { tag: versionTag, metadata: sanitizedVersionPayload, detail: {
+              items: sanitizedVersionPayload.items ?? [],
+              customOverrideMap: sanitizedVersionPayload.customOverrideMap,
+              fastTrackPromoMap: sanitizedVersionPayload.fastTrackPromoMap,
+            } },
+            original: sanitizedV0BatchPayload ? { metadata: sanitizedV0BatchPayload, detail: {
+              items: sanitizedV0BatchPayload.items ?? [],
+              customOverrideMap: sanitizedV0BatchPayload.customOverrideMap,
+              fastTrackPromoMap: sanitizedV0BatchPayload.fastTrackPromoMap,
+            } } : undefined,
+            operationId,
+            expected: expectedCloudRevision ?? estimateRevision(),
+          }), 90_000);
+          return;
         }
-
         const commitOnce = async (includeV0: boolean) => {
           const batch = writeBatch(db);
           const versionDocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', versionTag);
@@ -1908,6 +1950,7 @@ export async function saveEstimateToCloud(
         syncedToCloud: true,
         syncStatus: 'SYNCED',
         lastOperationId: operationId,
+        cloudBaseRevision: estimateRevision(pendingLocalRecord),
         v0Status,
       };
       const latestLocal = getLocalEstimatesCache().filter(
@@ -2058,9 +2101,11 @@ export async function saveEstimateToCloud(
       await enqueueOfflineAction(
         'save_estimate',
         {
-          record,
+          record: { ...record, activeVersion: versionNumber, activeVersionTag: versionTag },
           options: {
             operationId,
+            expectedCloudRevision,
+            autoIncrementIfExisting: false,
             rawV0Snapshot: options?.rawV0Snapshot,
           },
         },
@@ -2310,7 +2355,8 @@ export async function getEstimateVersions(
  */
 export async function loadEstimateVersionDetail(
   docIdOrEstimateId: string,
-  versionId: string
+  versionId: string,
+  firestore?: Firestore
 ): Promise<{ success: boolean; data?: EstimateVersionDetail; error?: string }> {
   const docId = docIdOrEstimateId.startsWith('est_')
     ? docIdOrEstimateId
@@ -2318,15 +2364,23 @@ export async function loadEstimateVersionDetail(
 
   const isV0Query = versionId === CANONICAL_V0_TAG || versionId === LEGACY_V0_TAG;
   const candidateIds = isV0Query ? [CANONICAL_V0_TAG, LEGACY_V0_TAG] : [versionId];
+  let remoteFailure: string | undefined;
 
   try {
-    const { db, isReady } = getFirestoreInstance();
+    const { db, isReady } = firestore ? { db: firestore, isReady: true } : getFirestoreInstance();
     if (isReady && db) {
       for (const candidateId of candidateIds) {
         const vRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', candidateId);
         const snap = await withTimeout(getDoc(vRef), 5000);
         if (snap.exists()) {
           const d = snap.data();
+          const payload = d.detailManifest
+            ? await withTimeout(readFirestoreEstimateBlocks(vRef.parent.parent!, candidateId, d.detailManifest), 20_000)
+            : { items: d.items || [], customOverrideMap: d.customOverrideMap || {}, fastTrackPromoMap: d.fastTrackPromoMap || {} };
+          if (!hasCompleteEstimateDetail({ items: payload.items, itemsCount: d.itemsCount })) {
+            remoteFailure = 'El detalle histórico en la nube está incompleto.';
+            break;
+          }
           const vNum =
             d.versionNumber ??
             (candidateId === LEGACY_V0_TAG || candidateId === CANONICAL_V0_TAG
@@ -2345,9 +2399,7 @@ export async function loadEstimateVersionDetail(
             internacionPct: d.internacionPct,
             arancelPct: d.arancelPct,
             itemsCount: Number(d.itemsCount) || (d.items || []).length || 0,
-            items: d.items || [],
-            customOverrideMap: d.customOverrideMap || {},
-            fastTrackPromoMap: d.fastTrackPromoMap || {},
+            ...payload,
             headerInfo: d.headerInfo,
             createdAt: normalizeIsoTimestamp(d.createdAt),
             creatorUsername: d.creatorUsername,
@@ -2364,10 +2416,15 @@ export async function loadEstimateVersionDetail(
       }
     }
 
+  } catch (err: any) {
+    remoteFailure = err?.message || 'Error cargando detalle de versión';
+  }
+
+  try {
     // Fallback 1: check local versions vault (supports offline v0_RAW and v1..vN hydrated from SQLite/IDB)
     await hydrateEstimateVersionsVaultFromIdb().catch(() => null);
     const vaultVersion = getLocalEstimateVersionDetail(docId, versionId);
-    if (vaultVersion) {
+    if (vaultVersion && hasCompleteEstimateDetail(vaultVersion)) {
       return {
         success: true,
         data: vaultVersion,
@@ -2381,7 +2438,7 @@ export async function loadEstimateVersionDetail(
       const existingTag =
         existing.activeVersionTag ||
         (existing.activeVersion === 0 ? CANONICAL_V0_TAG : `v${existing.activeVersion ?? 1}`);
-      if (!isV0Query || existing.activeVersion === 0 || existingTag === CANONICAL_V0_TAG) {
+      if (candidateIds.includes(existingTag) && hasCompleteEstimateDetail(existing)) {
         return {
           success: true,
           data: {
@@ -2408,11 +2465,11 @@ export async function loadEstimateVersionDetail(
       }
       return {
         success: false,
-        error: 'El BOM original (v0_RAW) no está disponible para esta cotización.',
+        error: remoteFailure ?? 'El detalle completo de esta versión no está disponible en este PC.',
       };
     }
 
-    return { success: false, error: 'Versión no encontrada' };
+    return { success: false, error: remoteFailure ?? 'Versión no encontrada' };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error cargando detalle de versión' };
   }
@@ -2772,6 +2829,7 @@ export async function getCloudEstimates(
 
         snapshot.forEach((docSnap) => {
           const data = docSnap.data() as Omit<CloudEstimateRecord, 'id'>;
+          if ((data as { detailStaging?: boolean }).detailStaging) return;
           const normalizedCreatedAt = normalizeIsoTimestamp(data.createdAt);
           const normalizedUpdatedAt = normalizeIsoTimestamp(
             data.updatedAt || data.createdAt
@@ -2813,6 +2871,7 @@ export async function getCloudEstimates(
             allowedUsers: Array.from(new Set(Array.isArray(data.allowedUsers) ? data.allowedUsers : [])),
             accessRequests: deduplicateAccessRequests(data.accessRequests),
             syncedToCloud: true,
+            cloudBaseRevision: estimateRevision(data),
           });
         });
 
@@ -2829,6 +2888,7 @@ export async function getCloudEstimates(
         if (!docSnap || seenIds.has(docSnap.id)) return;
         seenIds.add(docSnap.id);
         const data = docSnap.data() as Omit<CloudEstimateRecord, 'id'>;
+        if ((data as { detailStaging?: boolean }).detailStaging) return;
         const normalizedCreatedAt = normalizeIsoTimestamp(data.createdAt);
         const normalizedUpdatedAt = normalizeIsoTimestamp(
           data.updatedAt || data.createdAt
@@ -2869,6 +2929,7 @@ export async function getCloudEstimates(
           allowedUsers: Array.from(new Set(Array.isArray(data.allowedUsers) ? data.allowedUsers : [])),
           accessRequests: deduplicateAccessRequests(data.accessRequests),
           syncedToCloud: true,
+          cloudBaseRevision: estimateRevision(data),
         });
       };
 
@@ -3670,13 +3731,15 @@ export async function deleteCloudEstimate(
 
           // Enumerate remote subcollection versions so no orphan version docs remain
           const remoteVerIds = new Set<string>(knownVersionIdsSet);
-          try {
-            const verColRef = collection(db, ESTIMATES_COLLECTION, tDocId, 'versions');
-            const verSnap = await withTimeout(getDocs(verColRef), 4000);
-            verSnap.forEach((vDoc) => remoteVerIds.add(vDoc.id));
-          } catch (_) {
-            // Even if getDocs fails, we still batch-delete all known version tags
+          const rootRef = doc(db, ESTIMATES_COLLECTION, tDocId);
+          const header = await withTimeout(getDoc(rootRef), 4000);
+          if (!header.exists()) continue;
+          if (header.data().detailManifest || header.data().detailStaging) {
+            await withTimeout(updateDoc(rootRef, { lifecycleState: 'PENDING_DELETE' }), 4000);
           }
+          const verColRef = collection(rootRef, 'versions');
+          const verSnap = await withTimeout(getDocs(verColRef), 4000);
+          verSnap.forEach((vDoc) => remoteVerIds.add(vDoc.id));
 
           const allVerIds = Array.from(remoteVerIds);
           const hasImmutableV0 =
@@ -3693,18 +3756,15 @@ export async function deleteCloudEstimate(
             for (const vId of slice) {
               batch.delete(doc(db, ESTIMATES_COLLECTION, tDocId, 'versions', vId));
             }
-            if (!hasImmutableV0 && i + batchSize >= mutableVerIds.length) {
-              batch.delete(doc(db, ESTIMATES_COLLECTION, tDocId));
-            }
             await withTimeout(batch.commit(), 5000);
           }
+          await withTimeout(deleteMutableEstimateBlocks(doc(db, ESTIMATES_COLLECTION, tDocId)), 20_000);
 
-          if (mutableVerIds.length === 0) {
-            if (!hasImmutableV0) {
-              await withTimeout(deleteDoc(doc(db, ESTIMATES_COLLECTION, tDocId)), 4000);
-            } else {
-              await archiveCloudEstimate(tDocId, estimateId, 'hard_delete_protected_v0');
-            }
+          if (!hasImmutableV0) {
+            await withTimeout(deleteDoc(doc(db, ESTIMATES_COLLECTION, tDocId)), 4000);
+          } else {
+            const archived = await archiveCloudEstimate(tDocId, estimateId, 'hard_delete_protected_v0');
+            if (!archived.success) throw new Error(archived.error ?? 'No se pudo archivar la cotización.');
           }
           deletedVersionsCount += mutableVerIds.length;
         }

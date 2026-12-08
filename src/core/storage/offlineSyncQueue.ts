@@ -285,7 +285,7 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean;
         ...(item.payload?._forceOverwrite ? { autoIncrementIfExisting: false } : {}),
       };
       const res = await saveEstimateToCloud(cleanRecord, resolvedOptions);
-      if (!res.success || res.syncStatus === 'PENDING_SYNC' || res.syncStatus === 'UNCERTAIN_COMMIT') {
+      if (!res.success || res.syncStatus !== 'SYNCED') {
         return { ok: false, error: res.error || 'Firestore aún no disponible para Estimate' };
       }
       return { ok: true };

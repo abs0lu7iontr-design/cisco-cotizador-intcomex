@@ -350,7 +350,8 @@ service cloud.firestore {
         'isRestricted', 'isLocalOnly', 'storageScope', 'privacyLevel', 'allowedUsers',
         'accessRequests', 'syncedToCloud', 'syncStatus', 'lastOperationId', 'v0Status',
         'lifecycleState', 'archivedAt', 'archivedBy', 'activeVersion', 'activeVersionTag',
-        'baselineV0Amount', 'currentAmount', 'versionsCount', 'versionsSummary'
+        'baselineV0Amount', 'currentAmount', 'versionsCount', 'versionsSummary',
+        'detailManifest', 'detailStaging'
       ];
     }
 
@@ -448,7 +449,8 @@ service cloud.firestore {
         'id', 'estimateId', 'versionNumber', 'versionTag', 'type', 'totalAmount',
         'netCiscoTotal', 'marginPct', 'internacionPct', 'arancelPct', 'itemsCount',
         'createdAt', 'creatorUsername', 'creatorFullName', 'originalFileName', 'note',
-        'items', 'customOverrideMap', 'fastTrackPromoMap', 'headerInfo'
+        'items', 'customOverrideMap', 'fastTrackPromoMap', 'headerInfo', 'detailManifest', 'detailOperationId',
+        'detailHistorical'
       ];
     }
 
@@ -954,6 +956,39 @@ service cloud.firestore {
     // ------------------------------------------------------------------------
     // 1. COLECCIÓN ESTIMATES (Cotizaciones CCW)
     // ------------------------------------------------------------------------
+    function validDetailManifest(data) {
+      let m = data.detailManifest;
+      return m is map && m.keys().hasOnly(['format', 'generation', 'checksum', 'blocks', 'lines']) &&
+        m.format == 1 && m.generation is string && m.generation.matches('[a-f0-9]{64}') &&
+        m.checksum is string && m.checksum.matches('[a-f0-9]{64}') &&
+        m.blocks is int && m.blocks >= 1 && m.blocks <= 160 && m.lines is int && m.lines >= 0 &&
+        data.itemsCount == m.lines && data.items == [] && data.customOverrideMap == {} &&
+        data.fastTrackPromoMap == {};
+    }
+
+    function createsEstimateRoot(data) {
+      return !('detailManifest' in data) &&
+        (!('detailStaging' in data) || (data.detailStaging == true && data.lastOperationId is string &&
+          !('activeVersionTag' in data) && !('items' in data)));
+    }
+
+    function updatesEstimateRoot(estimateId, data, previous) {
+      let changed = data.diff(previous).affectedKeys();
+      let previousStaging = 'detailStaging' in previous && previous.detailStaging == true;
+      let protectedFields = ['detailManifest', 'detailStaging', 'lastOperationId', 'activeVersionTag',
+        'activeVersion', 'itemsCount', 'items', 'customOverrideMap', 'fastTrackPromoMap',
+        'financialSummary', 'headerInfo', 'baselineV0Amount', 'currentAmount', 'versionsCount', 'versionsSummary'];
+      return (
+        !changed.hasAny(['detailManifest', 'detailStaging']) &&
+        (!('detailManifest' in previous) && !previousStaging || !changed.hasAny(protectedFields))
+      ) || (
+        changed.hasAny(['detailManifest']) &&
+        data.detailStaging == false && validDetailManifest(data) &&
+        getAfter(/databases/$(database)/documents/estimates/$(estimateId)/versions/$(data.activeVersionTag)).data.detailManifest == data.detailManifest &&
+        getAfter(/databases/$(database)/documents/estimates/$(estimateId)/versions/$(data.activeVersionTag)).data.detailOperationId == data.lastOperationId
+      );
+    }
+
     match /estimates/{estimateId} {
       allow read: if isAuthenticated() && (
         resource == null ||
@@ -963,10 +998,11 @@ service cloud.firestore {
         isNotViewer() &&
         (isAdmin() || isDocOwner(request.resource.data)) &&
         hasOnlyAllowedFields(allowedEstimateFields()) &&
-        isValidEstimate(request.resource.data);
+        createsEstimateRoot(request.resource.data) && isValidEstimate(request.resource.data);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
         affectedKeysOnlyAllowed(allowedEstimateFields()) &&
+        updatesEstimateRoot(estimateId, request.resource.data, resource.data) &&
         isValidEstimateUpdate(
           request.resource.data,
           request.resource.data.diff(resource.data).affectedKeys()
@@ -997,6 +1033,21 @@ service cloud.firestore {
           hasOnlyAllowedFields(allowedEstimateVersionFields()) &&
           isValidEstimateVersion(request.resource.data) &&
           (
+            ('detailManifest' in request.resource.data && validDetailManifest(request.resource.data) &&
+              request.resource.data.detailOperationId is string && (
+                (request.resource.data.detailHistorical == false &&
+                  getAfter(/databases/$(database)/documents/estimates/$(estimateId)).data.lastOperationId == request.resource.data.detailOperationId) ||
+                (request.resource.data.detailHistorical == true && exists(/databases/$(database)/documents/estimates/$(estimateId)) &&
+                  'detailManifest' in get(/databases/$(database)/documents/estimates/$(estimateId)).data &&
+                  (isAdmin() || isDocOwner(get(/databases/$(database)/documents/estimates/$(estimateId)).data)))
+              ))
+            ||
+            (!('detailManifest' in request.resource.data) && !('detailOperationId' in request.resource.data) &&
+              !('detailManifest' in getAfter(/databases/$(database)/documents/estimates/$(estimateId)).data) &&
+              (!('detailStaging' in getAfter(/databases/$(database)/documents/estimates/$(estimateId)).data) ||
+                getAfter(/databases/$(database)/documents/estimates/$(estimateId)).data.detailStaging == false))
+          ) &&
+          (
             (isAdmin() && existsAfter(/databases/$(database)/documents/estimates/$(estimateId))) ||
             (
               existsAfter(/databases/$(database)/documents/estimates/$(estimateId)) &&
@@ -1016,6 +1067,9 @@ service cloud.firestore {
           isNotViewer() &&
           versionId != 'v0_RAW' &&
           versionId != 'v0' &&
+          !('detailManifest' in resource.data) &&
+          !('detailManifest' in request.resource.data) &&
+          !('detailOperationId' in request.resource.data) &&
           affectedKeysOnlyAllowed(allowedEstimateVersionFields()) &&
           isValidEstimateVersionUpdate(
             request.resource.data,
@@ -1042,6 +1096,30 @@ service cloud.firestore {
           (isAdmin() ||
             (exists(/databases/$(database)/documents/estimates/$(estimateId)) &&
               isDocOwner(get(/databases/$(database)/documents/estimates/$(estimateId)).data)));
+      }
+
+      match /detail_blocks/{blockId} {
+        function estimateRoot() {
+          return get(/databases/$(database)/documents/estimates/$(estimateId)).data;
+        }
+        function originalTag(tag) { return tag == 'v0_RAW' || tag == 'v0'; }
+
+        allow read: if isAuthenticated() && canReadEstimate(estimateRoot());
+        allow create: if isAuthenticated() && isNotViewer() &&
+          request.resource.data.keys().hasOnly(['versionTag', 'generation', 'index', 'payload']) &&
+          request.resource.data.versionTag is string && request.resource.data.versionTag.matches('v[0-9]+(_RAW)?') &&
+          request.resource.data.generation is string && request.resource.data.generation.matches('[a-f0-9]{64}') &&
+          request.resource.data.index is int && request.resource.data.index >= 0 && request.resource.data.index < 160 &&
+          blockId.matches(request.resource.data.generation + '_[0-9]{1,3}') &&
+          request.resource.data.payload is bytes && request.resource.data.payload.size() <= 614400 &&
+          ((originalTag(request.resource.data.versionTag) && (isAdmin() || isDocOwner(estimateRoot()))) ||
+            (!originalTag(request.resource.data.versionTag) && canCollaborateOnEstimate(estimateRoot())));
+        allow delete: if isAuthenticated() && isNotViewer() &&
+          !exists(/databases/$(database)/documents/estimates/$(estimateId)/versions/$(resource.data.versionTag)) &&
+          (!originalTag(resource.data.versionTag) ||
+            (!exists(/databases/$(database)/documents/estimates/$(estimateId)/versions/v0_RAW) &&
+              !exists(/databases/$(database)/documents/estimates/$(estimateId)/versions/v0))) &&
+          (isAdmin() || isDocOwner(estimateRoot()));
       }
 
       // Subcolección: access_requests (Solicitudes de permiso sin exponer update en el doc padre)

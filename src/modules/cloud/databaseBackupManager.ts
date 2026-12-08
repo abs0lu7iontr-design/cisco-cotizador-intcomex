@@ -5,7 +5,7 @@
 // verificable por colección (restoredLocally, synced, pending, failed) y reintentos
 // ============================================================================
 
-import { getEstimatesMirrorSnapshot, saveEstimatesMirrorSnapshot } from '../../hooks/useEstimatesMirror';
+import { getEstimatesMirrorSnapshot, hydrateEstimatesMirrorFromIdb, saveEstimatesMirrorSnapshot } from '../../hooks/useEstimatesMirror';
 import {
   saveLocalSharedSkuCache,
   saveCloudUser,
@@ -14,7 +14,15 @@ import {
   getLocalDsvCache,
   hydrateDsvCacheFromIndexedDb,
   sanitizeForFirestore,
+  sanitizeEstimateVersionPayloadForFirestore,
+  loadEstimateVersionDetail,
+  getLocalEstimateVersionsVault,
+  hydrateEstimateVersionsVaultFromIdb,
+  putLocalEstimateVersionDetail,
+  saveEstimateToCloud,
 } from './firestoreService';
+import { hasCompleteEstimateDetail } from './estimateDetailBlocks';
+import type { CloudEstimateRecord, EstimateVersionDetail } from './types';
 import { getLocalBoTrackingCache, saveLocalBoTrackingCache, saveBoTracking } from '../bo/boTrackingService';
 import { getLocalDealRemindersCache, saveLocalDealRemindersCache, saveDealReminder } from '../bo/dealReminderService';
 import { getLocalProfilesCache, saveLocalProfilesCache, saveParamProfile } from './partnerParamsService';
@@ -27,7 +35,8 @@ import {
   hydratePartnersFromIndexedDb,
 } from '../../hooks/usePartnerDatabase';
 import { getFirestoreInstance } from './firebaseConfig';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, getDocFromServer, setDoc } from 'firebase/firestore';
+import { estimateRevision, writeFirestoreEstimateBlocks } from './firestoreEstimateBlocks';
 import { downloadBlobSafe } from '../../utils/downloadHelper';
 import { APP_VERSION } from '../../core/appVersion';
 import { idbSet, idbGet, STORES } from '../../core/storage/indexedDbStorage';
@@ -83,6 +92,7 @@ export interface CiscoDatabaseMasterBackup {
   };
   data: {
     estimates?: any[];
+    estimateVersions?: Array<{ docId: string; detail: EstimateVersionDetail }>;
     boOrders?: any[];
     dealReminders?: any[];
     dsvRecords?: any[];
@@ -274,9 +284,46 @@ const defaultFirestoreSyncAdapter: CloudSyncCollectionAdapter = {
     try {
       switch (collectionName) {
         case 'estimates': {
-          const docRef = doc(db, 'estimates', itemKey);
-          await setDoc(docRef, sanitizeForFirestore(payload as Record<string, any>), { merge: true });
-          return { status: 'synced' };
+          const record = payload as CloudEstimateRecord;
+          if (!hasCompleteEstimateDetail(record)) return { status: 'failed', error: 'El respaldo no contiene el detalle completo.' };
+          const original = getLocalEstimateVersionsVault()[record.id || itemKey]?.v0_RAW;
+          const existing = await getDocFromServer(doc(db, 'estimates', itemKey));
+          if (existing.exists() && existing.data().lastOperationId !== record.lastOperationId) {
+            return { status: 'failed', error: 'Existe una revisión distinta en Firestore. Se conservó la copia restaurada localmente.' };
+          }
+          const saved = await saveEstimateToCloud(record, {
+            autoIncrementIfExisting: false,
+            operationId: record.lastOperationId,
+            expectedCloudRevision: estimateRevision(existing.data()),
+            rawV0Snapshot: original && hasCompleteEstimateDetail(original)
+              ? { items: original.items, totalNetCisco: original.netCiscoTotal, createdAt: original.createdAt }
+              : undefined,
+          });
+          if (saved.success && saved.syncStatus === 'SYNCED' && saved.id) {
+            const root = doc(db, 'estimates', saved.id);
+            const rootSnapshot = await getDocFromServer(root);
+            const cloud = rootSnapshot.data();
+            if (cloud?.detailManifest) {
+              const historical = getLocalEstimateVersionsVault()[record.id || itemKey] ?? {};
+              for (const [tag, detail] of Object.entries(historical)) {
+                if (tag === cloud.activeVersionTag || !hasCompleteEstimateDetail(detail)) continue;
+                if (tag === 'v0' && (await getDocFromServer(doc(root, 'versions', 'v0_RAW'))).exists()) continue;
+                const canonicalTag = tag === 'v0' ? 'v0_RAW' : tag;
+                if ((await getDocFromServer(doc(root, 'versions', canonicalTag))).exists()) continue;
+                const clean = sanitizeForFirestore({ ...detail, versionTag: canonicalTag });
+                await writeFirestoreEstimateBlocks({
+                  root, rootData: cloud, version: {
+                    tag: canonicalTag, metadata: sanitizeEstimateVersionPayloadForFirestore(clean), detail: clean,
+                  },
+                  operationId: `restore:${saved.operationId}:${canonicalTag}`,
+                  expected: estimateRevision(cloud), publish: false,
+                });
+              }
+            }
+          }
+          return saved.success && saved.syncStatus === 'SYNCED'
+            ? { status: 'synced' }
+            : { status: saved.syncStatus === 'PENDING_SYNC' || saved.syncStatus === 'UNCERTAIN_COMMIT' ? 'pending' : 'failed', error: saved.error };
         }
         case 'boOrders': {
           await saveBoTracking(payload as any);
@@ -395,6 +442,8 @@ export async function exportAllDatabasesSnapshotAsync(user: string = 'mskill'): 
     hydrateDsvCacheFromIndexedDb().catch(() => []),
     hydratePartnersFromIndexedDb().catch(() => []),
     idbGet<any[]>(STORES.KEYVAL, 'cisco_shared_sku_rules_cache_v2').catch(() => null),
+    hydrateEstimatesMirrorFromIdb(),
+    hydrateEstimateVersionsVaultFromIdb(),
   ]);
 
   if (Array.isArray(idbSharedSku) && idbSharedSku.length > 0) {
@@ -402,6 +451,33 @@ export async function exportAllDatabasesSnapshotAsync(user: string = 'mskill'): 
   }
 
   const baseSnapshot = exportAllDatabasesSnapshot(user);
+  const versionsVault = getLocalEstimateVersionsVault();
+  const estimates: CloudEstimateRecord[] = [];
+  const estimateVersions: NonNullable<CiscoDatabaseMasterBackup['data']['estimateVersions']> = [];
+  for (const record of (baseSnapshot.data.estimates ?? []) as CloudEstimateRecord[]) {
+    const docId = record.id || record.estimateId;
+    const activeTag = record.activeVersionTag ?? (record.activeVersion === 0 ? 'v0_RAW' : `v${record.activeVersion ?? 1}`);
+    const versions = new Map(Object.entries(versionsVault[docId] ?? {}));
+    if (record.detailManifest) {
+      const tags = new Set([activeTag, ...(record.versionsSummary ?? []).map((summary) => summary.versionTag)]);
+      for (const tag of tags) {
+        if (versions.has(tag) && hasCompleteEstimateDetail(versions.get(tag)!)) continue;
+        const loaded = await loadEstimateVersionDetail(docId, tag);
+        if (!loaded.success || !loaded.data) {
+          throw new Error(`Respaldo incompleto de ${docId}, versión ${tag}: ${loaded.error ?? 'sin detalle'}`);
+        }
+        versions.set(tag, loaded.data);
+      }
+    }
+    const detail = versions.get(activeTag);
+    estimates.push(!hasCompleteEstimateDetail(record) && detail ? {
+      ...record, items: detail.items, itemsCount: detail.items.length,
+      customOverrideMap: detail.customOverrideMap ?? {}, fastTrackPromoMap: detail.fastTrackPromoMap ?? {},
+    } : record);
+    for (const version of versions.values()) {
+      if (hasCompleteEstimateDetail(version)) estimateVersions.push({ docId, detail: version });
+    }
+  }
   const dsvRecords =
     baseSnapshot.data.dsvRecords && baseSnapshot.data.dsvRecords.length > 0
       ? baseSnapshot.data.dsvRecords
@@ -427,6 +503,8 @@ export async function exportAllDatabasesSnapshotAsync(user: string = 'mskill'): 
     },
     data: {
       ...baseSnapshot.data,
+      estimates,
+      estimateVersions,
       dsvRecords,
       partnersXcl,
       sharedSkuRules,
@@ -652,6 +730,13 @@ export async function restoreAllDatabasesFromSnapshot(
   }
 
   // 1. Restaurar Estimates
+  if (Array.isArray(backup.data.estimateVersions)) {
+    for (const entry of backup.data.estimateVersions) {
+      if (entry?.docId && entry.detail?.versionTag && hasCompleteEstimateDetail(entry.detail)) {
+        putLocalEstimateVersionDetail(entry.docId, entry.detail.versionTag, entry.detail, { immutableIfV0: true });
+      }
+    }
+  }
   if (Array.isArray(backup.data.estimates)) {
     const current = isReplace ? [] : getEstimatesMirrorSnapshot();
     const map = new Map<string, any>();
