@@ -6,11 +6,19 @@
 // ============================================================================
 
 import type { Database } from 'sql.js';
+let sqliteModule: Promise<{ Database: new (bytes?: Uint8Array) => Database }> | undefined;
 
 async function loadSqlJs() {
   // @ts-ignore - sql-wasm-inline.js incluye el binario WASM embebido y se difiere para aligerar el chunk inicial web
   const mod = await import('sql.js/dist/sql-wasm-inline.js');
   return (mod.default ?? mod) as () => Promise<any>;
+}
+
+function getSqliteModule() {
+  return sqliteModule ??= loadSqlJs().then((initialize) => initialize()).catch((error) => {
+    sqliteModule = undefined;
+    throw error;
+  });
 }
 
 export const SQLITE_DB_FILENAME = 'cisco_automated.sqlite';
@@ -43,8 +51,6 @@ export interface SqliteMetrics {
 let dbInstance: Database | null = null;
 let dbInitPromise: Promise<Database | null> | null = null;
 let isOpfsActive = false;
-let pendingSaveTimeout: any = null;
-let hasPendingSqliteWrite = false;
 let lastKnownBytes = 0;
 let snapshotRedundancySkipped = false;
 let lastPersistWarning: string | null = null;
@@ -103,8 +109,13 @@ async function writeOpfsBinary(bytes: Uint8Array): Promise<boolean> {
       const fileHandle = await root.getFileHandle(SQLITE_DB_FILENAME, { create: true });
       // @ts-ignore
       const writable = await fileHandle.createWritable();
-      await writable.write(bytes);
-      await writable.close();
+      try {
+        await writable.write(bytes);
+        await writable.close();
+      } catch (error) {
+        await writable.abort().catch(() => {});
+        throw error;
+      }
       isOpfsActive = true;
       return true;
     } catch (err) {
@@ -146,22 +157,23 @@ async function readSnapshotFallback(): Promise<Uint8Array | null> {
   const db = await openFallbackIdb();
   if (!db) return null;
   return new Promise((resolve) => {
+    const finish = (value: Uint8Array | null) => { db.close(); resolve(value); };
     try {
       const tx = db.transaction(FALLBACK_IDB_STORE, 'readonly');
       const store = tx.objectStore(FALLBACK_IDB_STORE);
       const req = store.get(FALLBACK_IDB_KEY);
       req.onsuccess = () => {
         if (req.result instanceof Uint8Array) {
-          resolve(req.result);
+          finish(req.result);
         } else if (req.result instanceof ArrayBuffer) {
-          resolve(new Uint8Array(req.result));
+          finish(new Uint8Array(req.result));
         } else {
-          resolve(null);
+          finish(null);
         }
       };
-      req.onerror = () => resolve(null);
+      req.onerror = () => finish(null);
     } catch {
-      resolve(null);
+      finish(null);
     }
   });
 }
@@ -173,10 +185,11 @@ async function writeSnapshotFallback(bytes: Uint8Array): Promise<boolean> {
     try {
       const tx = db.transaction(FALLBACK_IDB_STORE, 'readwrite');
       const store = tx.objectStore(FALLBACK_IDB_STORE);
-      const req = store.put(bytes, FALLBACK_IDB_KEY);
-      req.onsuccess = () => resolve(true);
-      req.onerror = () => resolve(false);
+      store.put(bytes, FALLBACK_IDB_KEY);
+      tx.oncomplete = () => { db.close(); resolve(true); };
+      tx.onabort = () => { db.close(); resolve(false); };
     } catch {
+      db.close();
       resolve(false);
     }
   });
@@ -189,10 +202,11 @@ async function deleteSnapshotFallback(): Promise<void> {
     try {
       const tx = db.transaction(FALLBACK_IDB_STORE, 'readwrite');
       const store = tx.objectStore(FALLBACK_IDB_STORE);
-      const req = store.delete(FALLBACK_IDB_KEY);
-      req.onsuccess = () => resolve();
-      req.onerror = () => resolve();
+      store.delete(FALLBACK_IDB_KEY);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); resolve(); };
     } catch {
+      db.close();
       resolve();
     }
   });
@@ -204,6 +218,12 @@ async function deleteSnapshotFallback(): Promise<void> {
 
 function ensureSqliteSchemas(db: Database): void {
   db.run(`
+    CREATE TABLE IF NOT EXISTS cisco_storage_revision (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      revision INTEGER NOT NULL
+    );
+    INSERT OR IGNORE INTO cisco_storage_revision (id, revision) VALUES (1, 0);
+
     CREATE TABLE IF NOT EXISTS cisco_kv_store (
       store_name TEXT NOT NULL,
       key TEXT NOT NULL,
@@ -286,15 +306,13 @@ export async function getSqliteDb(): Promise<Database | null> {
 
   dbInitPromise = (async () => {
     try {
-      const initSqlJs = await loadSqlJs();
-      const SQL = await initSqlJs();
+      const SQL = await getSqliteModule();
 
       // 1. Intentar cargar binario previo desde OPFS
       const opfsBytes = await readOpfsBinary();
 
       // 2. Abrir DB desde OPFS o recuperar desde snapshot secundario IndexedDB si falta o está corrupto
       let db: Database | null = null;
-      let restoredFromCorruptFallback = false;
 
       if (opfsBytes && opfsBytes.length > 0) {
         try {
@@ -309,14 +327,12 @@ export async function getSqliteDb(): Promise<Database | null> {
         if (fallbackBytes && fallbackBytes.length > 0) {
           try {
             db = new SQL.Database(fallbackBytes);
-            restoredFromCorruptFallback = Boolean(opfsBytes && opfsBytes.length > 0);
           } catch (e) {
             console.warn('[SQLite] Snapshot IndexedDB también ilegible, inicializando base limpia:', e);
           }
         }
       }
 
-      const isFreshDatabase = !db;
       const initializedDb = db ?? new SQL.Database();
 
       ensureSqliteSchemas(initializedDb);
@@ -325,13 +341,6 @@ export async function getSqliteDb(): Promise<Database | null> {
       // Calcular tamaño actual
       const initialBytes = initializedDb.export();
       lastKnownBytes = initialBytes.length;
-
-      // Reparar OPFS si fue recuperado desde fallback, o persistir si es una base nueva
-      if (restoredFromCorruptFallback) {
-        await writeOpfsBinary(initialBytes);
-      } else if (isFreshDatabase && (!opfsBytes || opfsBytes.length === 0)) {
-        await persistSqliteToDisk();
-      }
 
       return dbInstance;
     } catch (err) {
@@ -345,60 +354,35 @@ export async function getSqliteDb(): Promise<Database | null> {
   return dbInitPromise;
 }
 
-/**
- * Programa un guardado automático no-bloqueante a disco en OPFS / snapshot
- * con debounce adaptativo según el tamaño para evitar re-exportaciones continuas en DBs grandes.
- */
-export function scheduleSqlitePersist(): void {
-  hasPendingSqliteWrite = true;
-  if (pendingSaveTimeout) {
-    clearTimeout(pendingSaveTimeout);
-  }
-  const mb = Math.floor(lastKnownBytes / (1024 * 1024));
-  const debounceMs = mb > 10 ? Math.min(2500, 300 + mb * 25) : 300;
-  pendingSaveTimeout = setTimeout(() => {
-    pendingSaveTimeout = null;
-    persistSqliteToDisk().catch(() => {});
-  }, debounceMs);
-}
-
-/**
- * Fuerza la escritura inmediata de cambios SQLite pendientes a OPFS / respaldo.
- */
+/** Espera a que terminen las operaciones locales ya enviadas. */
 export async function flushSqlitePersist(): Promise<boolean> {
-  if (!dbInstance) return false;
-  if (pendingSaveTimeout) {
-    clearTimeout(pendingSaveTimeout);
-    pendingSaveTimeout = null;
-  }
-  if (!hasPendingSqliteWrite) return true;
-  return persistSqliteToDisk();
+  await localOperations;
+  return !!dbInstance && lastWriteConfirmed;
 }
 
 /**
  * Persiste la base de datos SQLite en disco físico (OPFS) evitando duplicar binarios pesados
  * (> 32 MB) dentro de IndexedDB cuando OPFS ya confirmó la escritura.
  */
-export async function persistSqliteToDisk(): Promise<boolean> {
-  if (!dbInstance) return false;
+async function persistSqliteToDisk(database: Database, requireOpfs: boolean): Promise<boolean> {
   try {
-    hasPendingSqliteWrite = false;
-    const bytes = dbInstance.export();
-    lastKnownBytes = bytes.length;
-    lastPersistWarning =
-      bytes.length > SQLITE_WASM_RECOMMENDED_MAX_BYTES
-        ? `Base SQLite WASM (${formatSqliteBytes(bytes.length)}) supera umbral recomendado en RAM; datos críticos permanecen seguros por registro en IndexedDB.`
-        : null;
-
+    const bytes = database.export();
     const opfsDone = await writeOpfsBinary(bytes);
+    if (!opfsDone && requireOpfs) return false;
+    let fallbackDone = false;
     if (opfsDone && bytes.length > SQLITE_FALLBACK_SNAPSHOT_MAX_BYTES) {
       snapshotRedundancySkipped = true;
       await deleteSnapshotFallback().catch(() => {});
     } else {
       snapshotRedundancySkipped = false;
-      await writeSnapshotFallback(bytes);
+      fallbackDone = await writeSnapshotFallback(bytes);
     }
-    return opfsDone;
+    if (!opfsDone && !fallbackDone) return false;
+    lastKnownBytes = bytes.length;
+    lastPersistWarning = bytes.length > SQLITE_WASM_RECOMMENDED_MAX_BYTES
+      ? `Base SQLite WASM (${formatSqliteBytes(bytes.length)}) supera el umbral recomendado en RAM.`
+      : null;
+    return true;
   } catch (err: any) {
     lastPersistWarning = err?.message || 'Error exportando snapshot SQLite WASM';
     console.warn('[SQLite] Error persistiendo SQLite a disco:', err);
@@ -406,18 +390,151 @@ export async function persistSqliteToDisk(): Promise<boolean> {
   }
 }
 
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  const handleFlushLifecycle = () => {
-    if (hasPendingSqliteWrite) {
-      flushSqlitePersist().catch(() => {});
+// Holding this lock across read, mutation and confirmed write prevents stale snapshots
+// from overwriting other tabs. Local sequencing also covers callers in the same tab.
+let localOperations: Promise<unknown> = Promise.resolve();
+let lastWriteConfirmed = true;
+const observedKeys = new Map<string, string | null>();
+const entityKey = (store: string, key: string) => JSON.stringify([store, key]);
+
+export class SqliteWriteConflict extends Error {
+  constructor() {
+    super('El registro SQLite cambió en otra pestaña. Vuelve a cargarlo antes de editar.');
+    this.name = 'SqliteWriteConflict';
+  }
+}
+
+export class SqlitePersistenceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SqlitePersistenceError';
+  }
+}
+
+const browserHasPersistence = () => (typeof document !== 'undefined' && typeof document.createElement === 'function') ||
+  (typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory);
+const sqliteLocks = () => typeof navigator !== 'undefined' ? navigator.locks : undefined;
+
+async function readLatestSqlite(): Promise<{ database: Database; fromOpfs: boolean }> {
+  const SQL = await getSqliteModule();
+  const opfs = await readOpfsBinary();
+  const fallback = await readSnapshotFallback();
+  if (!opfs && isOpfsActive) {
+    throw new SqlitePersistenceError('La base principal de SQLite está temporalmente inaccesible.');
+  }
+  let latest: Database | null = null;
+  let highestRevision = -1;
+  let fromOpfs = false;
+  for (const [bytes, physical] of [[opfs, true], [fallback, false]] as const) {
+    if (!bytes) continue;
+    let candidate: Database | undefined;
+    try {
+      candidate = new SQL.Database(bytes) as Database;
+      ensureSqliteSchemas(candidate);
+      const version = Number(candidate.exec('SELECT revision FROM cisco_storage_revision')[0]?.values[0]?.[0] ?? 0);
+      if (version <= highestRevision) {
+        candidate.close();
+        continue;
+      }
+      latest?.close();
+      latest = candidate;
+      highestRevision = version;
+      fromOpfs = physical;
+    } catch (error) {
+      candidate?.close();
+      console.warn('[SQLite] Snapshot ilegible:', error);
     }
-  };
-  window.addEventListener('pagehide', handleFlushLifecycle);
-  window.addEventListener('beforeunload', handleFlushLifecycle);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      handleFlushLifecycle();
+  }
+  if (!latest && (opfs || fallback)) throw new SqlitePersistenceError('Los snapshots SQLite existentes son ilegibles.');
+  const database = latest ?? new SQL.Database() as Database;
+  if (!latest) ensureSqliteSchemas(database);
+  return { database, fromOpfs };
+}
+
+function setActiveDatabase(database: Database): void {
+  if (dbInstance && dbInstance !== database) dbInstance.close();
+  dbInstance = database;
+}
+
+function withSqliteLock<T>(mode: 'shared' | 'exclusive', work: () => Promise<T>): Promise<T> {
+  const locks = sqliteLocks();
+  const result = localOperations.then(() =>
+    locks ? locks.request(`cisco-sqlite:${SQLITE_DB_FILENAME}`, { mode }, work) : work()
+  );
+  localOperations = result.catch(() => {});
+  return result;
+}
+
+function entityValue(database: Database, store: string, key: string): string | null {
+  const statement = database.prepare('SELECT value_json FROM cisco_kv_store WHERE store_name = ? AND key = ?');
+  try {
+    statement.bind([store, key]);
+    return statement.step() ? String(statement.get()[0]) : null;
+  } finally {
+    statement.free();
+  }
+}
+
+async function mutateSqlite(
+  mutation: (database: Database) => Database | void,
+  entity?: { store: string; key: string },
+): Promise<void> {
+  const persistent = browserHasPersistence();
+  const locks = sqliteLocks();
+  if (persistent && !locks) {
+    lastWriteConfirmed = false;
+    lastPersistWarning = 'No se confirmó la escritura SQLite. Este entorno no puede coordinar pestañas.';
+    if (await readOpfsBinary() || await readSnapshotFallback() || isOpfsActive) {
+      throw new SqlitePersistenceError(lastPersistWarning);
     }
+    throw new Error(lastPersistWarning);
+  }
+  const identity = entity && entityKey(entity.store, entity.key);
+  await withSqliteLock('exclusive', async () => {
+    lastWriteConfirmed = false;
+    if (!persistent) {
+      const database = await getSqliteDb();
+      if (!database) throw new Error('SQLite no está disponible.');
+      const replacement = mutation(database);
+      if (replacement) setActiveDatabase(replacement);
+      lastKnownBytes = dbInstance?.export().length ?? 0;
+      lastWriteConfirmed = true;
+      return;
+    }
+    const { database, fromOpfs } = await readLatestSqlite();
+    let target = database;
+    try {
+      const revision = Number(database.exec('SELECT revision FROM cisco_storage_revision')[0].values[0][0]);
+      if (entity && identity && observedKeys.has(identity) &&
+        observedKeys.get(identity) !== entityValue(database, entity.store, entity.key)) {
+        throw new SqliteWriteConflict();
+      }
+      const replacement = mutation(database);
+      if (replacement) target = replacement;
+      target.run('UPDATE cisco_storage_revision SET revision = ? WHERE id = 1', [revision + 1]);
+      if (!await persistSqliteToDisk(target, fromOpfs || isOpfsActive)) {
+        lastPersistWarning = 'No se confirmó la escritura SQLite. Vuelve a intentar cuando el almacenamiento esté disponible.';
+        if (revision > 0 || fromOpfs) throw new SqlitePersistenceError(lastPersistWarning);
+        throw new Error(lastPersistWarning);
+      }
+      if (entity && identity) observedKeys.set(identity, entityValue(target, entity.store, entity.key));
+      setActiveDatabase(target);
+      lastWriteConfirmed = true;
+    } finally {
+      if (database !== dbInstance) database.close();
+      if (target !== database && target !== dbInstance) target.close();
+    }
+  });
+}
+
+async function readSqlite<T>(query: (database: Database) => T): Promise<T | undefined> {
+  return withSqliteLock('shared', async () => {
+    if (sqliteLocks() && browserHasPersistence()) {
+      const { database } = await readLatestSqlite();
+      setActiveDatabase(database);
+    }
+    const database = await getSqliteDb();
+    return database ? query(database) : undefined;
   });
 }
 
@@ -429,59 +546,57 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
  * Guarda o actualiza un valor serializado en la tabla `cisco_kv_store` de SQLite.
  */
 export async function sqliteSet<T>(storeName: string, key: string, value: T): Promise<boolean> {
-  const db = await getSqliteDb();
-  if (!db) return false;
-
   try {
-    const jsonStr = JSON.stringify(value);
-    const now = new Date().toISOString();
+    await mutateSqlite((db) => {
+      const jsonStr = JSON.stringify(value);
+      const now = new Date().toISOString();
 
-    db.run(
-      `INSERT OR REPLACE INTO cisco_kv_store (store_name, key, value_json, updated_at) VALUES (?, ?, ?, ?)`,
-      [storeName, key, jsonStr, now]
-    );
-
-    // Si es una entidad especializada, reflejar en su tabla relacional para consultas de alto rendimiento
-    if (storeName === 'estimates' && typeof value === 'object' && value !== null) {
-      const r = value as any;
       db.run(
-        `INSERT OR REPLACE INTO cisco_estimates (id, estimate_id, deal_id, partner_name, client_final_name, total_net_usd, is_private, sync_status, version_num, creator, data_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          key,
-          r.estimateId || r.id || key,
-          r.dealId || null,
-          r.partnerName || null,
-          r.clientFinalName || null,
-          Number(r.financialSummary?.totalNet) || 0,
-          r.isPrivate ? 1 : 0,
-          r.syncStatus || 'SYNCED',
-          Number(r.versionNum) || 1,
-          r.creator || null,
-          jsonStr,
-          r.createdAt || now,
-          now,
-        ]
+        `INSERT OR REPLACE INTO cisco_kv_store (store_name, key, value_json, updated_at) VALUES (?, ?, ?, ?)`,
+        [storeName, key, jsonStr, now]
       );
-    } else if (storeName === 'offline_queue' && typeof value === 'object' && value !== null) {
-      const q = value as any;
-      db.run(
-        `INSERT OR REPLACE INTO cisco_offline_queue (id, action_type, entity_key, payload_json, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [
-          key,
-          q.action || q.actionType || 'unknown',
-          q.entityKey || null,
-          jsonStr,
-          q.status || (Number(q.retryCount) >= 5 ? 'FAILED' : 'PENDING'),
-          typeof q.createdAt === 'number' ? new Date(q.createdAt).toISOString() : q.createdAt || now,
-        ]
-      );
-    }
 
-    scheduleSqlitePersist();
+      // Si es una entidad especializada, reflejar en su tabla relacional para consultas de alto rendimiento
+      if (storeName === 'estimates' && typeof value === 'object' && value !== null) {
+        const r = value as any;
+        db.run(
+          `INSERT OR REPLACE INTO cisco_estimates (id, estimate_id, deal_id, partner_name, client_final_name, total_net_usd, is_private, sync_status, version_num, creator, data_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            key,
+            r.estimateId || r.id || key,
+            r.dealId || null,
+            r.partnerName || null,
+            r.clientFinalName || null,
+            Number(r.financialSummary?.totalNet) || 0,
+            r.isPrivate ? 1 : 0,
+            r.syncStatus || 'SYNCED',
+            Number(r.versionNum) || 1,
+            typeof r.creator === 'string' ? r.creator : r.creator?.username || null,
+            jsonStr,
+            r.createdAt || now,
+            now,
+          ]
+        );
+      } else if (storeName === 'offline_queue' && typeof value === 'object' && value !== null) {
+        const q = value as any;
+        db.run(
+          `INSERT OR REPLACE INTO cisco_offline_queue (id, action_type, entity_key, payload_json, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            key,
+            q.action || q.actionType || 'unknown',
+            q.entityKey || null,
+            jsonStr,
+            q.status || (Number(q.retryCount) >= 5 ? 'FAILED' : 'PENDING'),
+            typeof q.createdAt === 'number' ? new Date(q.createdAt).toISOString() : q.createdAt || now,
+          ]
+        );
+      }
+    }, { store: storeName, key });
     return true;
   } catch (err) {
+    if (err instanceof SqliteWriteConflict || err instanceof SqlitePersistenceError) throw err;
     console.warn(`[SQLite] Error en sqliteSet(${storeName}, ${key}):`, err);
     return false;
   }
@@ -491,24 +606,12 @@ export async function sqliteSet<T>(storeName: string, key: string, value: T): Pr
  * Recupera un valor desde la tabla `cisco_kv_store` de SQLite.
  */
 export async function sqliteGet<T>(storeName: string, key: string): Promise<T | null> {
-  const db = await getSqliteDb();
-  if (!db) return null;
-
   try {
-    const stmt = db.prepare(
-      `SELECT value_json FROM cisco_kv_store WHERE store_name = ? AND key = ? LIMIT 1`
-    );
-    stmt.bind([storeName, key]);
-
-    if (stmt.step()) {
-      const row = stmt.getAsObject();
-      stmt.free();
-      if (row.value_json) {
-        return JSON.parse(row.value_json as string) as T;
-      }
-    }
-    stmt.free();
-    return null;
+    return await readSqlite((db) => {
+      const value = entityValue(db, storeName, key);
+      observedKeys.set(entityKey(storeName, key), value);
+      return value === null ? null : JSON.parse(value) as T;
+    }) ?? null;
   } catch (err) {
     console.warn(`[SQLite] Error en sqliteGet(${storeName}, ${key}):`, err);
     return null;
@@ -519,19 +622,18 @@ export async function sqliteGet<T>(storeName: string, key: string): Promise<T | 
  * Elimina una clave de la tabla `cisco_kv_store` de SQLite.
  */
 export async function sqliteDelete(storeName: string, key: string): Promise<boolean> {
-  const db = await getSqliteDb();
-  if (!db) return false;
-
   try {
-    db.run(`DELETE FROM cisco_kv_store WHERE store_name = ? AND key = ?`, [storeName, key]);
-    if (storeName === 'estimates') {
-      db.run(`DELETE FROM cisco_estimates WHERE id = ?`, [key]);
-    } else if (storeName === 'offline_queue') {
-      db.run(`DELETE FROM cisco_offline_queue WHERE id = ?`, [key]);
-    }
-    scheduleSqlitePersist();
+    await mutateSqlite((db) => {
+      db.run(`DELETE FROM cisco_kv_store WHERE store_name = ? AND key = ?`, [storeName, key]);
+      if (storeName === 'estimates') {
+        db.run(`DELETE FROM cisco_estimates WHERE id = ?`, [key]);
+      } else if (storeName === 'offline_queue') {
+        db.run(`DELETE FROM cisco_offline_queue WHERE id = ?`, [key]);
+      }
+    }, { store: storeName, key });
     return true;
   } catch (err) {
+    if (err instanceof SqliteWriteConflict || err instanceof SqlitePersistenceError) throw err;
     console.warn(`[SQLite] Error en sqliteDelete(${storeName}, ${key}):`, err);
     return false;
   }
@@ -541,24 +643,27 @@ export async function sqliteDelete(storeName: string, key: string): Promise<bool
  * Obtiene todos los registros de un store en SQLite.
  */
 export async function sqliteGetAll<T>(storeName: string): Promise<T[]> {
-  const db = await getSqliteDb();
-  if (!db) return [];
-
-  const results: T[] = [];
   try {
-    const stmt = db.prepare(`SELECT value_json FROM cisco_kv_store WHERE store_name = ?`);
-    stmt.bind([storeName]);
-
-    while (stmt.step()) {
-      const row = stmt.getAsObject();
-      if (row.value_json) {
-        try {
-          results.push(JSON.parse(row.value_json as string));
-        } catch {}
+    return await readSqlite((db) => {
+      const results: T[] = [];
+      const stmt = db.prepare(`SELECT key, value_json FROM cisco_kv_store WHERE store_name = ?`);
+      for (const key of observedKeys.keys()) {
+        if (key.startsWith(`[${JSON.stringify(storeName)},`)) observedKeys.delete(key);
       }
-    }
-    stmt.free();
-    return results;
+      stmt.bind([storeName]);
+
+      while (stmt.step()) {
+        const row = stmt.getAsObject();
+        if (row.value_json) {
+          try {
+            results.push(JSON.parse(row.value_json as string));
+            observedKeys.set(entityKey(storeName, String(row.key)), String(row.value_json));
+          } catch {}
+        }
+      }
+      stmt.free();
+      return results;
+    }) ?? [];
   } catch (err) {
     console.warn(`[SQLite] Error en sqliteGetAll(${storeName}):`, err);
     return [];
@@ -569,19 +674,18 @@ export async function sqliteGetAll<T>(storeName: string): Promise<T[]> {
  * Limpia todos los registros de un store específico en SQLite.
  */
 export async function sqliteClear(storeName: string): Promise<boolean> {
-  const db = await getSqliteDb();
-  if (!db) return false;
-
   try {
-    db.run(`DELETE FROM cisco_kv_store WHERE store_name = ?`, [storeName]);
-    if (storeName === 'estimates') {
-      db.run(`DELETE FROM cisco_estimates`);
-    } else if (storeName === 'offline_queue') {
-      db.run(`DELETE FROM cisco_offline_queue`);
-    }
-    scheduleSqlitePersist();
+    await mutateSqlite((db) => {
+      db.run(`DELETE FROM cisco_kv_store WHERE store_name = ?`, [storeName]);
+      if (storeName === 'estimates') {
+        db.run(`DELETE FROM cisco_estimates`);
+      } else if (storeName === 'offline_queue') {
+        db.run(`DELETE FROM cisco_offline_queue`);
+      }
+    });
     return true;
   } catch (err) {
+    if (err instanceof SqlitePersistenceError) throw err;
     console.warn(`[SQLite] Error en sqliteClear(${storeName}):`, err);
     return false;
   }
@@ -591,11 +695,8 @@ export async function sqliteClear(storeName: string): Promise<boolean> {
  * Ejecuta una sentencia SQL arbitraria en la base de datos.
  */
 export async function sqliteRun(sql: string, params: any[] = []): Promise<boolean> {
-  const db = await getSqliteDb();
-  if (!db) return false;
   try {
-    db.run(sql, params);
-    scheduleSqlitePersist();
+    await mutateSqlite((db) => { db.run(sql, params); });
     return true;
   } catch (err) {
     console.warn(`[SQLite] Error ejecutando SQL "${sql}":`, err);
@@ -607,17 +708,17 @@ export async function sqliteRun(sql: string, params: any[] = []): Promise<boolea
  * Ejecuta una consulta SQL SELECT arbitraria y devuelve filas tipadas como objetos.
  */
 export async function sqliteQuery<T = any>(sql: string, params: any[] = []): Promise<T[]> {
-  const db = await getSqliteDb();
-  if (!db) return [];
   const rows: T[] = [];
   try {
-    const stmt = db.prepare(sql);
-    stmt.bind(params);
-    while (stmt.step()) {
-      rows.push(stmt.getAsObject() as unknown as T);
-    }
-    stmt.free();
-    return rows;
+    return await readSqlite((db) => {
+      const stmt = db.prepare(sql);
+      stmt.bind(params);
+      while (stmt.step()) {
+        rows.push(stmt.getAsObject() as unknown as T);
+      }
+      stmt.free();
+      return rows;
+    }) ?? [];
   } catch (err) {
     console.warn(`[SQLite] Error en consulta SQL "${sql}":`, err);
     return [];
@@ -628,12 +729,9 @@ export async function sqliteQuery<T = any>(sql: string, params: any[] = []): Pro
  * Ejecuta VACUUM en SQLite para compactar, desfragmentar y optimizar el tamaño en disco.
  */
 export async function sqliteVacuum(): Promise<{ success: boolean; freedBytes: number }> {
-  const db = await getSqliteDb();
-  if (!db) return { success: false, freedBytes: 0 };
   try {
     const beforeBytes = lastKnownBytes;
-    db.run('VACUUM;');
-    await persistSqliteToDisk();
+    await mutateSqlite((db) => { db.run('VACUUM;'); });
     const afterBytes = lastKnownBytes;
     const freed = Math.max(0, beforeBytes - afterBytes);
     return { success: true, freedBytes: freed };
@@ -655,11 +753,9 @@ export function exportSqliteBinary(): Uint8Array | null {
  * Genera la descarga en el navegador del archivo binario .sqlite de la base de datos local.
  */
 export async function downloadSqliteDatabase(): Promise<boolean> {
-  const db = await getSqliteDb();
-  if (!db) return false;
-
   try {
-    const bytes = db.export();
+    const bytes = await readSqlite((db) => db.export());
+    if (!bytes) return false;
     const blob = new Blob([bytes], { type: 'application/x-sqlite3' });
     const now = new Date();
     const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
@@ -688,20 +784,20 @@ export async function downloadSqliteDatabase(): Promise<boolean> {
  */
 export async function importSqliteDatabase(bytes: Uint8Array): Promise<boolean> {
   try {
-    const initSqlJs = await loadSqlJs();
-    const SQL = await initSqlJs();
-    const newDb = new SQL.Database(bytes);
-    ensureSqliteSchemas(newDb);
-
-    if (dbInstance) {
+    const SQL = await getSqliteModule();
+    await mutateSqlite(() => {
+      const replacement = new SQL.Database(bytes) as Database;
       try {
-        dbInstance.close();
-      } catch {}
-    }
-
-    dbInstance = newDb;
-    lastKnownBytes = bytes.length;
-    await persistSqliteToDisk();
+        if (replacement.exec('PRAGMA quick_check')[0]?.values[0]?.[0] !== 'ok') {
+          throw new Error('La base seleccionada no pasó la comprobación de integridad.');
+        }
+        ensureSqliteSchemas(replacement);
+        return replacement;
+      } catch (error) {
+        replacement.close();
+        throw error;
+      }
+    });
     return true;
   } catch (err) {
     console.warn('[SQLite] Error importando archivo SQLite:', err);

@@ -11,6 +11,8 @@ import {
   sqliteGetAll,
   sqliteClear,
   getSqliteDb,
+  SqliteWriteConflict,
+  SqlitePersistenceError,
 } from './sqliteStorageEngine';
 
 const DB_NAME = 'CiscoAutomatedDB';
@@ -142,6 +144,7 @@ export async function idbSet<T>(storeName: StoreName, key: string, value: T): Pr
       return true;
     }
   } catch (err) {
+    if (err instanceof SqliteWriteConflict || err instanceof SqlitePersistenceError) throw err;
     console.warn(`[StorageAdapter] Fallback desde SQLite en set(${storeName}, ${key}):`, err);
   }
 
@@ -243,7 +246,9 @@ export async function idbGet<T>(storeName: StoreName, key: string): Promise<T | 
 export async function idbDelete(storeName: StoreName, key: string): Promise<boolean> {
   try {
     await sqliteDelete(storeName, key);
-  } catch {}
+  } catch (error) {
+    if (error instanceof SqliteWriteConflict || error instanceof SqlitePersistenceError) throw error;
+  }
 
   const db = await getIndexedDb();
   if (db) {
@@ -319,7 +324,9 @@ export async function idbGetAll<T>(storeName: StoreName): Promise<T[]> {
 export async function idbClear(storeName: StoreName): Promise<boolean> {
   try {
     await sqliteClear(storeName);
-  } catch {}
+  } catch (error) {
+    if (error instanceof SqlitePersistenceError) throw error;
+  }
 
   const db = await getIndexedDb();
   if (db) {
