@@ -6,6 +6,23 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.36.0] - 2026-12-09
+
+### Añadido y Corregido (Plan Integral de Remediación Fases 1–5: QA Fiable, Persistencia Firestore/SQLite sin Pérdida, Estabilidad UI, Unificación Financiera Opción A y Release Medido)
+- **Fase 1 · QA Fiable, Soporte Dual Excel y Bundle Web (`scripts/run-tests.mjs`, `src/core/excelEngine.ts`, `src/core/storage/modernStorageEngine.ts`):**
+  - Nuevo ejecutor automático `scripts/run-tests.mjs` que descubre todas las suites `tests/**/*.test.ts`, verifica códigos de salida y timeouts, y garantiza cierre limpio de canales (`closeCollectionsDb()`).
+  - Unificación de compactación de caché local y reducción del chunk principal `index-*.js` bajo el umbral de 950 KiB (`~763 KiB`) preservando íntegramente el soporte dual `.xlsx` y `.xls` (BIFF8 y XML).
+- **Fase 2A · Cotizaciones Completas en Firestore por Bloques (`src/modules/cloud/estimateDetailBlocks.ts`, `src/modules/cloud/firestoreEstimateBlocks.ts`, `firestore.rules`):**
+  - Empaquetado determinista en bloques `detail_blocks` (margen seguro bajo 1 MiB con manifiesto `detailManifest` SHA-256) para cotizaciones grandes (>2.500 líneas o alta densidad de bytes), idempotencia por `lastOperationId`, control de concurrencia optimista, reglas aditivas con inmutabilidad de bloques `v0_RAW` y retrocompatibilidad completa con versiones en línea y backups.
+- **Fase 2B · Escritura Serializada Multi-Pestaña en SQLite (`src/core/storage/sqliteStorageEngine.ts`):**
+  - Coordinación de escritor único entre pestañas evitando pérdida silenciosa por sobrescritura concurrente del binario OPFS/IndexedDB, deduplicación de operaciones y detección de conflictos.
+- **Fase 3 · Estabilidad UI, Accesibilidad y Feedback de Guardado (`src/components/mobile/MobileMenuDrawer.tsx`, `src/modules/security/TwoFactorModal.tsx`, `src/components/PercentageInput.tsx`, `src/modules/cloud/estimateSaveFeedback.ts`, `src/modules/forecast/ForecastView.tsx`):**
+  - Corregido hook condicional en menú móvil (`useOfflineMode`), limpieza de temporizadores y estado puro bajo React Strict Mode (`LoginScreen`, `ThemeContext`, `store.tsx`), revocación de URLs temporales en Forecast CSV, entrada decimal controlada en porcentajes y distinción explícita entre confirmación Cloud, copia local y sincronización pendiente.
+- **Fase 4 · Unificación Financiera Opción A e Inmutabilidad Histórica (`src/core/calculations.ts`, `src/modules/configuriator/pricePreventaBom.ts`, `src/core/excelEngine.ts`, `tests/financialOptionA.test.ts`):**
+  - Fuente única de cálculo con redondeo comercial Half-Up (`USD` 2 dec., `CLP` 0 dec., `UF` 4 dec.) aplicado al precio unitario antes de multiplicar por cantidad, rechazo explícito de márgenes `>= 100%` en motor y UI (`0%–99%` válido), paridad exacta Preventa vs Cotizador (`USD 17,00` en caso de control), preservación intacta de versiones históricas (`v0_RAW` / `preserveSavedPrices`), detección binaria BIFF8 `.xls` y filtrado de subtotales/cabeceras intermedias al re-importar archivos agrupados (`groupByLine`).
+- **Fase 5 · Rendimiento Medido, Cursor Determinista y Compatibilidad (`src/modules/cloud/firestoreService.ts`, `tests/phase5PerformanceAndCompat.test.ts`):**
+  - Desempate determinista independiente de locale (`__name__ DESC`) en paginación por cursor para timestamps `createdAt` idénticos, benchmark dual `.xlsx`/`.xls` sobre BOM de 200 líneas, ensayo de retrocompatibilidad/reversión y preservación de configuración dinámica Supabase en Desktop.
+
 ## [v2.35.20] - 2026-12-06
 
 ### Corregido (Preventa IA: Fix Definitivo de Guardado en el Pool de API Keys Gemini y Persistencia tras Recarga)

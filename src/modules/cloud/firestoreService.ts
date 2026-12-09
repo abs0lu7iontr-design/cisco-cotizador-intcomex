@@ -2601,7 +2601,10 @@ export function compareEstimateRecordsDeterministic(
   if (cmpDate !== 0) return cmpDate;
   const idA = String(a.id || a.estimateId || '');
   const idB = String(b.id || b.estimateId || '');
-  return idB.localeCompare(idA);
+  // Locale-independent UTF-16 code-point tie-breaker matching Firestore `__name__ DESC`
+  if (idB > idA) return 1;
+  if (idB < idA) return -1;
+  return 0;
 }
 
 /**

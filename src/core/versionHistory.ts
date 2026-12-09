@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.36.0',
+    date: '2026-12-09',
+    commit: 'release-v2.36.0-phases-1-to-5-audit-remediation',
+    title: 'Remediación Integral Fases 1–5: Firestore en Bloques, SQLite Multi-Pestaña, Estabilidad UI y Política Financiera Opción A',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Persistencia sin Pérdida (Fases 2A/2B): Almacenamiento por bloques SHA-256 en Firestore para BOMs masivos con reglas aditivas e inmutabilidad v0_RAW, y serialización durable de escrituras SQLite entre pestañas.',
+      'Política Financiera Opción A e Inmutabilidad (Fase 4): Unificación de Preventa IA sobre el motor central Half-Up (USD 2 / CLP 0 / UF 4 dec.), bloqueo estricto de margen >= 100%, preservación de precios históricos al abrir/exportar v0_RAW y paridad dual .xlsx/.xls.',
+      'Estabilidad UI, Accesibilidad y Rendimiento Medido (Fases 1, 3 y 5): Fix de hook en menú móvil, edición segura de porcentajes, feedback claro de guardado Cloud/PC, paginación determinista con fechas empatadas y bundle web principal optimizado (< 950 KiB).'
+    ]
+  },
+  {
     version: '2.35.20',
     date: '2026-12-06',
     commit: 'fix-preventa-ia-pool-persistence-and-save-modal',
     title: 'Preventa IA: Fix Guardado de API Key Gemini en Pool y Persistencia tras Recarga',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Guardado Real y Sin Borrado en Arranque (aiProviderManager.ts): Evita que loadAiSettings() sobrescriba IndexedDB/SQLite con keys:[] al iniciar sesión, quita el bloqueo al prefijo Google AQ.Ab8RN6Igw18tSbQ y sincroniza scoped/global + evento en vivo entre módulos.',
