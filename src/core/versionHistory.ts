@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.36.1',
+    date: '2026-12-09',
+    commit: 'fix-cloud-upload-info-row-items-count',
+    title: 'Fix Subida a la Nube en Estimates con Filas Informativas de Suscripción (isInfoRow)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Subida Cloud sin Falso Error de Detalle Incompleto (estimateDetailBlocks.ts, firestoreService.ts): Corrige la validación de integridad cuando una cotización CCW incluye filas informativas de plazo/suscripción (Initial Term 36m), donde itemsCount cuenta productos e items conserva todas las filas.',
+      'Resiliencia en Versiones v2–vN (firestoreService.ts, useEstimatesMirror.ts): Evita que una caché v0_RAW local sin detalle bloquee la subida de nuevas versiones y alinea la recuperación local del espejo.'
+    ]
+  },
+  {
     version: '2.36.0',
     date: '2026-12-09',
     commit: 'release-v2.36.0-phases-1-to-5-audit-remediation',
     title: 'Remediación Integral Fases 1–5: Firestore en Bloques, SQLite Multi-Pestaña, Estabilidad UI y Política Financiera Opción A',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Persistencia sin Pérdida (Fases 2A/2B): Almacenamiento por bloques SHA-256 en Firestore para BOMs masivos con reglas aditivas e inmutabilidad v0_RAW, y serialización durable de escrituras SQLite entre pestañas.',

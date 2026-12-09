@@ -22,6 +22,7 @@ import {
 } from '../modules/storage/indexedDbCollectionStore';
 import { idbGet, readIndexedDbBackup, STORES } from '../core/storage/indexedDbStorage';
 import { ESTIMATES_HISTORY_BACKUP_KEY } from '../core/storage/modernStorageEngine';
+import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
 
 // ----------------------------------------------------------------------------
 // Redundant Multi-Tier Storage Keys ("Blindaje de Persistencia Local")
@@ -478,7 +479,7 @@ export async function hydrateEstimatesMirrorFromIdb(projectId?: string): Promise
             current.activeVersionTag === record.activeVersionTag &&
             current.activeVersion === record.activeVersion &&
             current.updatedAt === record.updatedAt &&
-            current.itemsCount === record.items?.length
+            hasCompleteEstimateDetail({ items: record.items, itemsCount: current.itemsCount })
           );
           if (id && (!current || (sameVersion && !current.items?.length))) {
             recovered.set(id, current ? { ...record, ...current, items: record.items } : record);

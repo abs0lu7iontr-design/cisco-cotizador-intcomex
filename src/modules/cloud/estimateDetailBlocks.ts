@@ -41,7 +41,18 @@ export function requiresEstimateBlocks(payload: Record<string, unknown>): boolea
 }
 
 export function hasCompleteEstimateDetail(payload: { items?: unknown[]; itemsCount?: number }): boolean {
-  return Array.isArray(payload.items) && (payload.itemsCount == null || payload.itemsCount === payload.items.length);
+  if (!Array.isArray(payload.items)) return false;
+  if (payload.itemsCount == null) return true;
+  if (payload.itemsCount === payload.items.length) return true;
+  // Cotizaciones con filas informativas (`isInfoRow: true`, ej. "Initial Term: 36 Months"):
+  // `itemsCount` cuenta líneas de producto mientras `items` conserva el detalle completo (producto + informativas).
+  if (payload.items.length > payload.itemsCount) {
+    const nonInfoCount = payload.items.filter(
+      (item) => !(item && typeof item === 'object' && (item as { isInfoRow?: boolean }).isInfoRow)
+    ).length;
+    if (nonInfoCount === payload.itemsCount) return true;
+  }
+  return false;
 }
 
 export async function packEstimateDetail(

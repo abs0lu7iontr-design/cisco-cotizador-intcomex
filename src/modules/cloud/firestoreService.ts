@@ -1294,6 +1294,7 @@ export async function saveEstimateToCloud(
       if (
         localV0Fallback &&
         Array.isArray(localV0Fallback.items) &&
+        hasCompleteEstimateDetail(localV0Fallback) &&
         isAuthenticRawV0Payload(
           {
             ...record,

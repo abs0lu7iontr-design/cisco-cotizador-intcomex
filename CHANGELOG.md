@@ -6,6 +6,14 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.36.1] - 2026-12-09
+
+### Corregido (Subida a la Nube en Estimates de Suscripción con Filas Informativas `isInfoRow`)
+- **Validación de Detalle Completo con Filas Informativas ([estimateDetailBlocks.ts](src/modules/cloud/estimateDetailBlocks.ts), [firestoreService.ts](src/modules/cloud/firestoreService.ts), [useEstimatesMirror.ts](src/hooks/useEstimatesMirror.ts)):**
+  - Corregido `hasCompleteEstimateDetail()` para reconocer que en cotizaciones CCW con filas informativas (`isInfoRow: true`, por ejemplo *"Initial Term: 36.00 Months | Billing Model: Prepaid"*), `itemsCount` registra las líneas de producto mientras `items` conserva el detalle completo (producto + filas informativas). Esto eliminaba el falso error *"El detalle local está incompleto. Recupera la versión original antes de subirla."* al descargar y subir a Firestore cotizaciones de suscripción (`36m`, Meraki, DNA).
+  - Blindado `localV0Fallback` en `saveEstimateToCloud()` para no adjuntar un `v0_RAW` local incompleto que bloquee la subida de versiones `v2..vN`, manteniendo la detección estricta de truncamientos reales o cachés vacías.
+- **Pruebas:** Añadidos casos de regresión para filas informativas y truncamiento real en [estimateDetailBlocks.test.ts](tests/estimateDetailBlocks.test.ts).
+
 ## [v2.36.0] - 2026-12-09
 
 ### Añadido y Corregido (Plan Integral de Remediación Fases 1–5: QA Fiable, Persistencia Firestore/SQLite sin Pérdida, Estabilidad UI, Unificación Financiera Opción A y Release Medido)

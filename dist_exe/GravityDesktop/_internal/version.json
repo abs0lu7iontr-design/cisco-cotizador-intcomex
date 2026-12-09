@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.36.0",
-  "git_commit": "071c427",
+  "version": "2.36.1",
+  "git_commit": "723717f",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-09T04:13:06.971Z",
-  "release_notes": "feat: unify Option A financial calculation and historical immutability in phase 4",
+  "build_timestamp": "2026-12-09T10:47:39.203Z",
+  "release_notes": "chore(v2.36.0): complete phase 5 measured performance, compatibility, Firebase rules and Cloudflare release",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "bf6cfe9f6c341d02a726425cdd1a2024ae14288b471756f23f9b6c13b7cf56a9"
+  "desktop_bundle_sha256": "6ac1db7d5605283b0d2a5cdf371ac6ed3ac5b84a208a3df34283183a2ce6887a"
 }
