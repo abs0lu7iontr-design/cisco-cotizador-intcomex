@@ -14,6 +14,10 @@ import {
 } from './types';
 import {
   calculateLineItemCosts,
+  assertCommercialMargin,
+  isValidCommercialMargin,
+  roundQuoteAmount,
+  convertQuoteLineTotal,
   calculateMerakiLicenseCosts,
   extractInitialTermMonths,
   isInformationalRow,
@@ -47,9 +51,15 @@ const CISCO_ESTIMATE_LEGAL_NOTICE =
 async function loadEstimateWorkbook(buffer: ArrayBuffer, fileName: string): Promise<ExcelJS.Workbook> {
   const workbook = new ExcelJS.Workbook();
   const bytes = new Uint8Array(buffer);
-  const isOpenXml = bytes[0] === 0x50 && bytes[1] === 0x4b;
+  const isOpenXml = bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+  const isLegacyBiff8 =
+    bytes.length >= 4 &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0;
   let source = buffer;
-  if (!isOpenXml && /\.xls$/i.test(fileName)) {
+  if (!isOpenXml && (/\.xls$/i.test(fileName) || isLegacyBiff8)) {
     const { read, write } = await import('xlsx');
     const legacy = read(bytes, {
       type: 'array',
@@ -775,6 +785,20 @@ export async function parseEstimateWorkbook(
 
   // 2. Detect Columns
   const colMap = detectColumnMapping(worksheet, headerRowIndex);
+  const preserveSavedPrices = isPreviouslyProcessed && !options?.forceParams &&
+    colMap.colList < 0 && colMap.colNet > 0 && colMap.colExt > 0;
+  if (!preserveSavedPrices) assertCommercialMargin(activeCalculationParams.margenPct);
+  const savedLinePrices = new Map<number, { unit: number; extended: number }>();
+  let savedTotal: number | undefined;
+  if (preserveSavedPrices) {
+    for (let r = headerRowIndex + 1; r <= worksheet.rowCount; r++) {
+      if (/^price total\s*:?$/i.test(getDistinctColumnString(worksheet, r, colMap.colPart))) {
+        const cell = worksheet.getCell(r, colMap.colExt);
+        const value = cell.result ?? cell.value;
+        if (typeof value === 'number' && Number.isFinite(value)) savedTotal = value;
+      }
+    }
+  }
 
   // 3. Extract Metadata from Top Rows (Strictly above headerRowIndex so 7-col CALC/RECALC files
   // with headerRowIndex=13 never read table headers/prices from Row 13/14 as Estimate ID or Deal ID)
@@ -1025,8 +1049,20 @@ export async function parseEstimateWorkbook(
 
     // Check stop conditions (footer rows / disclaimer notes) ONLY after the last numbered product row
     const isPastLastProductRow = lastProductRowIndex === -1 || r > lastProductRowIndex;
-    if (isPastLastProductRow && isFooterOrNoteRow(lineNumStr, partNumStr, rawDescStr)) {
+    const isSummaryOrNote = isFooterOrNoteRow(lineNumStr, partNumStr, rawDescStr);
+    if (isPastLastProductRow && isSummaryOrNote) {
       break;
+    }
+
+    // Mid-table group subtotals ("Subtotal Línea 1.0:") or repeated group headers ("Line Number" / "Part Number")
+    if (!isPastLastProductRow && isSummaryOrNote) {
+      continue;
+    }
+    if (
+      /^(line(\s*(number|#))?|l[ií]nea)$/i.test(lineNumStr.trim()) &&
+      /^(part\s*number|sku)$/i.test(partNumStr.trim())
+    ) {
+      continue;
     }
 
     // Skip empty separator rows without content
@@ -1037,6 +1073,7 @@ export async function parseEstimateWorkbook(
     let unitListPrice = getDistinctColumnNumeric(worksheet, r, colMap.colList);
     let rawNetCiscoUnit = getDistinctColumnNumeric(worksheet, r, colMap.colNet);
     const rawExtCost = getDistinctColumnNumeric(worksheet, r, colMap.colExt);
+    if (preserveSavedPrices) savedLinePrices.set(r, { unit: rawNetCiscoUnit, extended: rawExtCost });
 
     // Skip CCW equipment description / group header / comment rows (e.g., Row 19 or mid-table group banners without values)
     if (
@@ -1201,7 +1238,7 @@ export async function parseEstimateWorkbook(
         healedPera = roundFinancial(healedPera / snap.mango);
       }
 
-      netCiscoUnit = healedPera;        // Costo base original
+      netCiscoUnit = hasPromo ? promoNetPrices![r] : healedPera;
       unitListPrice = snap.manzana;    // List price original
       discPct = snap.cereza;           // Descuento original
       rawNetCiscoUnit = healedPera;
@@ -1275,12 +1312,15 @@ export async function parseEstimateWorkbook(
       ...activeCalculationParams,
       internacionPct: effectiveInternacionPct,
       arancelPct: effectiveArancelPct,
-      margenPct: effectiveMargenPct,
+      margenPct: preserveSavedPrices && !isValidCommercialMargin(effectiveMargenPct) ? 0 : effectiveMargenPct,
     };
+    assertCommercialMargin(lineEffectiveParams.margenPct);
+    const savedSnapshot = shadowSnapshot[lineNumStr];
+    const savedRule = normalizeOverrideRule(savedSnapshot?.rule);
+    const rowOverride = overrides?.[r] ?? (sku ? (overrides as any)?.[sku] : undefined) ?? savedRule;
 
     // Caso Sub-líneas a costo $0.00 (cables incluidos CAB-*, fuentes PWR-*, sub-licencias de fábrica o contenedores .0 a costo 0)
     if (rawNetCiscoUnit === 0 && rawExtCost === 0) {
-      const rowOverride = overrides ? (overrides[r] ?? (sku ? (overrides as any)[sku] : undefined)) : undefined;
       const normRule = normalizeOverrideRule(rowOverride);
       const defaultIsIntangible = checkIsIntangible(sku, description);
       const defaultLlevaArancel = checkLlevaArancel(sku, description, effectiveLineNumber);
@@ -1395,7 +1435,6 @@ export async function parseEstimateWorkbook(
           }
         }
 
-        const rowOverride = overrides ? (overrides[r] ?? (sku ? (overrides as any)[sku] : undefined)) : undefined;
         // Multiplicación secuencial estricta de Precio Mensual * Meses * Qty
         merakiResult = calculateMerakiLicenseCosts(unitListPrice, discPct, qty, months, lineEffectiveParams, rowOverride);
         isMerakiHandled = true;
@@ -1451,7 +1490,6 @@ export async function parseEstimateWorkbook(
         : (rawNetCiscoUnit > 0 ? rawNetCiscoUnit : (unitListPrice > 0 ? unitListPrice * (1 - (standardDiscount / 100)) : 0));
       originalProductTotal += baseNetCost * qty;
 
-      const rowOverride = overrides ? (overrides[r] ?? (sku ? (overrides as any)[sku] : undefined)) : undefined;
       const calculated = calculateLineItemCosts(
         netCiscoUnit,
         qty,
@@ -1499,7 +1537,28 @@ export async function parseEstimateWorkbook(
     }
   }
 
-  const roundedProductTotal = Math.round(calculatedProductTotal * 100) / 100;
+  if (preserveSavedPrices) {
+    calculatedProductTotal = 0;
+    for (const item of items) {
+      if (item.isInfoRow) continue;
+      const saved = savedLinePrices.get(item.rowIdx);
+      if (!saved) continue;
+      const snapshot = shadowSnapshot[item.lineNumber];
+      item.precioVentaUnitario = saved.unit;
+      item.precioVentaExtendido = saved.extended;
+      if (snapshot) {
+        item.costoInternacion = snapshot.internacion ?? item.costoInternacion;
+        item.costoArancel = snapshot.arancel ?? item.costoArancel;
+        item.costoTotalUnitario = snapshot.costo ?? item.costoTotalUnitario;
+        item.isFastTrackPromo = snapshot.promocion === true;
+        item.originalNetCiscoUnit = snapshot.netoOriginal;
+        item.fastTrackDiscountPct = snapshot.descuentoPromocion;
+        item.fastTrackSavings = snapshot.ahorro;
+      }
+      calculatedProductTotal += saved.extended;
+    }
+  }
+  const roundedProductTotal = savedTotal ?? roundQuoteAmount(calculatedProductTotal);
   const roundedOriginalTotal = Math.round(originalProductTotal * 100) / 100;
 
   // Unified rounding policy: total must strictly match the sum of rounded line items (precioVentaExtendido)
@@ -1555,6 +1614,7 @@ export async function parseEstimateWorkbook(
     headerRowIndex,
     workbookBuffer: arrayBuffer,
     isPreviouslyProcessed,
+    preserveSavedPrices,
     priorParameters: isPreviouslyProcessed
       ? {
           margin: priorMargin,
@@ -1592,7 +1652,8 @@ function renderEstimateTableAndFooters(
   items: EstimateLineItem[],
   calculatedProductTotal: number,
   exportOptions?: EstimateExportGroupingOptions,
-  startHeaderRow: number = 13
+  startHeaderRow: number = 13,
+  preserveSavedPrices = false
 ): { totalRowIndex: number; finalTotal: number } {
   // 1. Filtrar ítems si se seleccionó una Línea Madre específica (incluyendo sus filas info asociadas)
   let activeItems = items;
@@ -1657,7 +1718,11 @@ function renderEstimateTableAndFooters(
     row.getCell(4).value = String(item.transformedLeadTime || '').trim();
     row.getCell(5).value = typeof item.qty === 'number' && !isNaN(item.qty) ? item.qty : 1;
     row.getCell(6).value = Number(item.precioVentaUnitario) || 0;
-    row.getCell(7).value = Number(item.precioVentaExtendido) || 0;
+    const extendedPrice = Number(item.precioVentaExtendido) || 0;
+    row.getCell(7).value = preserveSavedPrices ? extendedPrice : {
+      formula: `ROUND(F${r}*E${r},2)`,
+      result: extendedPrice,
+    };
 
     const descStr = String(row.getCell(3).value || '');
     const lines = Math.max(1, Math.ceil(descStr.length / 36));
@@ -1916,8 +1981,13 @@ function renderEstimateTableAndFooters(
         cell.alignment = { vertical: 'middle', horizontal: 'left' };
       }
     } else if (c === 7) {
-      const finalVal = Math.round(calculatedGrandTotal * 100) / 100;
-      if (exportOptions?.groupByLine && subtotalCells.length > 0) {
+      const fullHistoricalExport = preserveSavedPrices &&
+        (!exportOptions?.selectedLine || exportOptions.selectedLine === 'ALL');
+      const finalVal = fullHistoricalExport ? calculatedProductTotal : roundQuoteAmount(calculatedGrandTotal);
+      if (fullHistoricalExport) {
+        cell.value = finalVal;
+        calculatedGrandTotal = finalVal;
+      } else if (exportOptions?.groupByLine && subtotalCells.length > 0) {
         cell.value = {
           formula: `SUM(${subtotalCells.join(',')})`,
           result: finalVal,
@@ -1973,9 +2043,12 @@ function renderEstimateTableAndFooters(
     worksheet.mergeCells(`A${clpRowIndex}:D${clpRowIndex}`);
 
     safeUnmerge(worksheet, `E${clpRowIndex}:G${clpRowIndex}`);
-    const clpTotalVal = Math.round(calculatedGrandTotal * clpRate);
+    const clpTotalVal = preserveSavedPrices ? roundQuoteAmount(calculatedGrandTotal * clpRate, 'CLP') :
+      activeItems.reduce((total, item) => total + (item.isInfoRow ? 0 :
+        convertQuoteLineTotal(item, 'CLP', { USD: 1, CLP: clpRate, UF: 0 })), 0);
     worksheet.getCell(`E${clpRowIndex}`).value = {
-      formula: `TEXT(G${totalRowIndex}*${clpRate}, "$#,##0") & " CLP (T/C: $" & ${clpRate} & " CLP/USD)"`,
+      formula: `TEXT(${preserveSavedPrices ? `ROUND(G${totalRowIndex}*${clpRate},0)` :
+        `SUMPRODUCT(ROUND(IFERROR(F${startHeaderRow + 1}:F${totalRowIndex - 1}*${clpRate},0),0),IFERROR(E${startHeaderRow + 1}:E${totalRowIndex - 1}*1,0))`}, "$#,##0") & " CLP (T/C: $" & ${clpRate} & " CLP/USD)"`,
       result: `$${clpTotalVal.toLocaleString('es-CL')} CLP (T/C: $${clpRate} CLP/USD)`,
     };
     worksheet.getCell(`E${clpRowIndex}`).font = {
@@ -2068,6 +2141,72 @@ function renderEstimateTableAndFooters(
     totalRowIndex,
     finalTotal: Math.round(calculatedGrandTotal * 100) / 100,
   };
+}
+
+async function writeQuoteSnapshot(
+  workbook: ExcelJS.Workbook,
+  items: EstimateLineItem[],
+  params: QuoteParameters,
+  overrides?: Record<number, OverrideRuleType>
+): Promise<void> {
+  let metaSheet = workbook.getWorksheet('sys_metadata');
+  if (!metaSheet) {
+    metaSheet = workbook.addWorksheet('sys_metadata', { state: 'veryHidden' });
+  } else {
+    metaSheet.state = 'veryHidden';
+  }
+
+  const shadowLedger = items.map((item) => ({
+    line: item.lineNumber,
+    rule: overrides?.[item.rowIdx] ?? item.appliedRule ??
+      (item.isIntangible ? 'intangible' : item.llevaArancel ? 'arancel' : 'equipo'),
+    internacion: item.costoInternacion,
+    arancel: item.costoArancel,
+    costo: item.costoTotalUnitario,
+    promocion: item.isFastTrackPromo || undefined,
+    netoOriginal: item.originalNetCiscoUnit,
+    descuentoPromocion: item.fastTrackDiscountPct,
+    ahorro: item.fastTrackSavings,
+    manzana: item.unitListPrice ?? 0,
+    cereza: item.isFastTrackPromo
+      ? (item.fastTrackDiscountPct ?? item.discPct ?? 0)
+      : ((item.unitNetPriceCcw ?? 0) > 0 && (item.unitListPrice ?? 0) > 0
+          ? ((1 - ((item.unitNetPriceCcw ?? 0) / item.unitListPrice)) * 100)
+          : (item.discPct ?? 0)),
+    pera: item.isPeriodicSubscription
+      ? (item.isFastTrackPromo
+          ? (item.months && item.months > 1
+              ? roundFinancial((item.netCiscoUnit ?? 0) / item.months)
+              : (item.netCiscoUnit ?? 0))
+          : (item.unitNetPriceCcw ??
+              (item.months && item.months > 1
+                ? roundFinancial((item.netCiscoUnit ?? 0) / item.months)
+                : (item.netCiscoUnit ?? 0))))
+      : (item.isFastTrackPromo
+          ? (item.netCiscoUnit ?? item.realUnitCost ?? 0)
+          : (item.realUnitCost ?? item.originalUnitCost ?? item.originalNetCiscoUnit ?? item.netCiscoUnit ?? 0)),
+    mango: item.detectedDurationMonths ?? item.months ?? (parseInt(item.serviceDurationMonths, 10) || 1),
+    sandia: Boolean(item.isPeriodicSubscription),
+    limon: item.originalLeadTimeDays !== undefined && item.originalLeadTimeDays !== '' ? item.originalLeadTimeDays : 0,
+    nuez: item.transformedLeadTime || '',
+  }));
+
+  const payload = {
+    platano: params.targetMargin ?? params.margenPct,
+    uva: params.internacionPct ?? 7.0,
+    naranja: params.arancelPct ?? 6.0,
+    kiwi: new Date().toISOString(),
+    huerto: shadowLedger,
+    token: 'cisco-ca-v2',
+    pctUnit: 'percent',
+    modo: params.parameterMode ?? 'standard',
+    lineasCustom: params.lineCustomParams ?? {},
+  };
+
+  const jsonString = JSON.stringify(payload);
+  const encodedPayload = encodeBase64Utf8(jsonString);
+  metaSheet.getCell('A1').value = encodedPayload;
+  await metaSheet.protect('cisco-vault-hash-key', {});
 }
 
 /**
@@ -2341,60 +2480,11 @@ export async function generateOptimizedWorkbook(
     items,
     calculatedProductTotal,
     exportOptions,
-    EXPORT_HEADER_ROW
+    EXPORT_HEADER_ROW,
+    parsedResult.preserveSavedPrices
   );
 
-  // Inyección de Snapshot espejo en hoja ultra-oculta (sys_metadata)
-  let metaSheet = workbook.getWorksheet('sys_metadata');
-  if (!metaSheet) {
-    metaSheet = workbook.addWorksheet('sys_metadata', { state: 'veryHidden' });
-  } else {
-    metaSheet.state = 'veryHidden';
-  }
-
-  const shadowLedger = items.map((item) => ({
-    line: item.lineNumber,
-    manzana: item.unitListPrice ?? 0,
-    cereza: item.isFastTrackPromo
-      ? (item.fastTrackDiscountPct ?? item.discPct ?? 0)
-      : ((item.unitNetPriceCcw ?? 0) > 0 && (item.unitListPrice ?? 0) > 0
-          ? ((1 - ((item.unitNetPriceCcw ?? 0) / item.unitListPrice)) * 100)
-          : (item.discPct ?? 0)),
-    pera: item.isPeriodicSubscription
-      ? (item.isFastTrackPromo
-          ? (item.months && item.months > 1
-              ? roundFinancial((item.netCiscoUnit ?? 0) / item.months)
-              : (item.netCiscoUnit ?? 0))
-          : (item.unitNetPriceCcw ??
-              (item.months && item.months > 1
-                ? roundFinancial((item.netCiscoUnit ?? 0) / item.months)
-                : (item.netCiscoUnit ?? 0))))
-      : (item.isFastTrackPromo
-          ? (item.netCiscoUnit ?? item.realUnitCost ?? 0)
-          : (item.realUnitCost ?? item.originalUnitCost ?? item.originalNetCiscoUnit ?? item.netCiscoUnit ?? 0)),
-    mango: item.detectedDurationMonths ?? item.months ?? (parseInt(item.serviceDurationMonths, 10) || 1),
-    sandia: Boolean(item.isPeriodicSubscription),
-    limon: item.originalLeadTimeDays !== undefined && item.originalLeadTimeDays !== '' ? item.originalLeadTimeDays : 0,
-    nuez: item.transformedLeadTime || '',
-  }));
-
-  const payload = {
-    platano: params.targetMargin ?? params.margenPct,
-    uva: params.internacionPct ?? 7.0,
-    naranja: params.arancelPct ?? 6.0,
-    kiwi: new Date().toISOString(),
-    huerto: shadowLedger,
-    token: 'cisco-ca-v2',
-    pctUnit: 'percent',
-    modo: params.parameterMode ?? 'standard',
-    lineasCustom: params.lineCustomParams ?? {},
-  };
-
-  const jsonString = JSON.stringify(payload);
-  const encodedPayload = encodeBase64Utf8(jsonString);
-
-  metaSheet.getCell('A1').value = encodedPayload;
-  await metaSheet.protect('cisco-vault-hash-key', {});
+  await writeQuoteSnapshot(workbook, items, params, overrides);
 
   sanitizeWorkbookForExport(workbook);
 
@@ -2820,58 +2910,10 @@ export async function synthesizeOfficialEstimateWorkbook(
     items,
     calculatedProductTotal,
     exportOptions,
-    EXPORT_HEADER_ROW
+    EXPORT_HEADER_ROW,
+    result.preserveSavedPrices
   );
-  // 8. Inyección de Snapshot espejo en hoja ultra-oculta (sys_metadata)
-  let metaSheet = workbook.getWorksheet('sys_metadata');
-  if (!metaSheet) {
-    metaSheet = workbook.addWorksheet('sys_metadata', { state: 'veryHidden' });
-  } else {
-    metaSheet.state = 'veryHidden';
-  }
-
-  const shadowLedger = items.map((item) => ({
-    line: item.lineNumber,
-    manzana: item.unitListPrice ?? 0,
-    cereza: item.isFastTrackPromo
-      ? (item.fastTrackDiscountPct ?? item.discPct ?? 0)
-      : ((item.unitNetPriceCcw ?? 0) > 0 && (item.unitListPrice ?? 0) > 0
-          ? ((1 - ((item.unitNetPriceCcw ?? 0) / item.unitListPrice)) * 100)
-          : (item.discPct ?? 0)),
-    pera: item.isPeriodicSubscription
-      ? (item.isFastTrackPromo
-          ? (item.months && item.months > 1
-              ? roundFinancial((item.netCiscoUnit ?? 0) / item.months)
-              : (item.netCiscoUnit ?? 0))
-          : (item.unitNetPriceCcw ??
-              (item.months && item.months > 1
-                ? roundFinancial((item.netCiscoUnit ?? 0) / item.months)
-                : (item.netCiscoUnit ?? 0))))
-      : (item.isFastTrackPromo
-          ? (item.netCiscoUnit ?? item.realUnitCost ?? 0)
-          : (item.realUnitCost ?? item.originalUnitCost ?? item.originalNetCiscoUnit ?? item.netCiscoUnit ?? 0)),
-    mango: item.detectedDurationMonths ?? item.months ?? (parseInt(item.serviceDurationMonths, 10) || 1),
-    sandia: Boolean(item.isPeriodicSubscription),
-    limon: item.originalLeadTimeDays !== undefined && item.originalLeadTimeDays !== '' ? item.originalLeadTimeDays : 0,
-    nuez: item.transformedLeadTime || '',
-  }));
-
-  const payload = {
-    platano: params.targetMargin ?? params.margenPct,
-    uva: params.internacionPct ?? 7.0,
-    naranja: params.arancelPct ?? 6.0,
-    kiwi: new Date().toISOString(),
-    huerto: shadowLedger,
-    token: 'cisco-ca-v2',
-    pctUnit: 'percent',
-    modo: params.parameterMode ?? 'standard',
-    lineasCustom: params.lineCustomParams ?? {},
-  };
-
-  const jsonString = JSON.stringify(payload);
-  const encodedPayload = encodeBase64Utf8(jsonString);
-  metaSheet.getCell('A1').value = encodedPayload;
-  await metaSheet.protect('cisco-vault-hash-key', {});
+  await writeQuoteSnapshot(workbook, items, params, overrides);
 
   sanitizeWorkbookForExport(workbook);
 

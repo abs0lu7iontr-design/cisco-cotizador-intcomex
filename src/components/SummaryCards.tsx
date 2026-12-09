@@ -8,6 +8,7 @@ import {
   CurrencyCode,
   CurrencyConversionRates,
   convertUsdToCurrency,
+  convertQuoteTotal,
   formatCurrencyAmount,
   roundFinancial,
 } from '../core/calculations';
@@ -185,6 +186,8 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
   };
 
   const totalDelta = data.calculatedProductTotal - data.originalProductTotal;
+  const formattedSaleTotal = currency === 'USD' ? formatCurrency(data.calculatedProductTotal) :
+    formatCurrencyAmount(convertQuoteTotal(data, currency, rates), currency);
   const totalCostSum = data.items.reduce(
     (acc, item) => acc + (item.isInfoRow ? 0 : item.costoTotalUnitario * item.qty),
     0
@@ -377,7 +380,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
               </div>
               <div>
                 <span className="text-lg sm:text-xl xl:text-2xl font-black font-mono text-emerald-400 tracking-tight truncate block">
-                  {formatCurrency(data.calculatedProductTotal)}
+                  {formattedSaleTotal}
                 </span>
               </div>
               <p className="text-[10px] text-slate-400">
@@ -429,7 +432,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
           </div>
           <div>
             <span className="text-lg sm:text-xl xl:text-2xl font-black font-mono text-emerald-400 tracking-tight truncate block">
-              {formatCurrency(data.calculatedProductTotal)}
+              {formattedSaleTotal}
             </span>
           </div>
           <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-indigo-500/20">

@@ -6,6 +6,7 @@ import {
   CurrencyCode,
   CurrencyConversionRates,
   convertUsdToCurrency,
+  convertQuoteLineTotal,
   formatCurrencyAmount,
 } from '../core/calculations';
 import {
@@ -901,7 +902,8 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                         }`}
                         title={item.isCustomParamApplied ? `Margen de bloque: ${item.effectiveMargenPct}%` : undefined}
                       >
-                        {formatCurrency(item.precioVentaExtendido)}
+                        {currency === 'USD' ? formatCurrency(item.precioVentaExtendido) :
+                          formatCurrencyAmount(convertQuoteLineTotal(item, currency, rates, data.preserveSavedPrices), currency)}
                       </td>
                       <td className={`${cellPaddingClass} text-center`}>
                         <button

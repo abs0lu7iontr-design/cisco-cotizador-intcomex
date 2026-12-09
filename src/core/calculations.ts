@@ -33,6 +33,31 @@ export function roundFinancial(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+export const MAX_COMMERCIAL_MARGIN_PCT = 99;
+
+export function isValidCommercialMargin(percent: number): boolean {
+  return Number.isFinite(percent) && percent >= 0 && percent <= MAX_COMMERCIAL_MARGIN_PCT;
+}
+
+export function assertCommercialMargin(percent: number): void {
+  if (!isValidCommercialMargin(percent)) {
+    throw new RangeError(`Margen comercial inválido (${percent}%): se admite de 0% a 99%.`);
+  }
+}
+
+const quoteCurrencyPrecision = { USD: 2, CLP: 0, UF: 4 } as const;
+
+export function roundQuoteAmount(amount: number, currency: CurrencyCode = 'USD'): number {
+  const factor = 10 ** quoteCurrencyPrecision[currency];
+  const scaled = Math.abs(amount) * factor;
+  if (!Number.isFinite(scaled) || scaled >= Number.MAX_SAFE_INTEGER) return amount;
+  const integer = Math.floor(scaled);
+  // Allow binary arithmetic to land one representable step below a decimal tie.
+  const tolerance = 2 ** (Math.floor(Math.log2(scaled)) - 52);
+  const rounded = scaled - integer >= 0.5 - Math.min(tolerance, 0.125) ? integer + 1 : integer;
+  return (amount < 0 && rounded !== 0 ? -rounded : rounded) / factor;
+}
+
 /**
  * Utilidad de parseo numérico puro para formatos numéricos europeos, latinos y US.
  * Soporta:
@@ -437,20 +462,16 @@ export function calculateLineItemCosts(
   const arancelRate = llevaArancel ? params.arancelPct / 100 : 0.0;
   const marginRate = params.margenPct / 100;
 
-  if (marginRate >= 1 || marginRate < 0 || Number.isNaN(marginRate)) {
-    throw new RangeError(
-      `Margen comercial inválido (${params.margenPct}%): debe estar en el rango [0%, 100%). Un margen de 100% genera división por cero.`
-    );
-  }
+  assertCommercialMargin(params.margenPct);
 
-  const costoInternacion = roundFinancial(netCiscoUnit * internacionRate);
-  const costoArancel = roundFinancial(netCiscoUnit * arancelRate);
-  const costoTotalUnitario = roundFinancial(netCiscoUnit + costoInternacion + costoArancel);
+  const costoInternacion = roundQuoteAmount(netCiscoUnit * internacionRate);
+  const costoArancel = roundQuoteAmount(netCiscoUnit * arancelRate);
+  const costoTotalUnitario = roundQuoteAmount(netCiscoUnit + costoInternacion + costoArancel);
 
   // Standard Commercial Margin on Sales Price: PV = Costo / (1 - Margen)
   const rawUnitPrice = costoTotalUnitario / (1 - marginRate);
-  const roundedUnitPrice = roundFinancial(rawUnitPrice);
-  const roundedExtPrice = roundFinancial(roundedUnitPrice * qty);
+  const roundedUnitPrice = roundQuoteAmount(rawUnitPrice);
+  const roundedExtPrice = roundQuoteAmount(roundedUnitPrice * qty);
 
   return {
     isIntangible,
@@ -525,7 +546,7 @@ export function calculateMerakiLicenseCosts(
   const costoNetoMensual = unitListPrice * (1 - discPct / 100);
 
   // Costo Total Unitario Base (Net Cisco Unit Total for Contract)
-  const netCiscoUnitTotal = roundFinancial(costoNetoMensual * safeMonths);
+  const netCiscoUnitTotal = roundQuoteAmount(costoNetoMensual * safeMonths);
 
   // Aplicación estricta de regla manual (3-state override)
   const normOverride = normalizeOverrideRule(override);
@@ -537,12 +558,12 @@ export function calculateMerakiLicenseCosts(
   if (normOverride === 'equipo') {
     isIntangible = false;
     llevaArancel = false;
-    costoInternacion = roundFinancial(netCiscoUnitTotal * (params.internacionPct / 100));
+    costoInternacion = roundQuoteAmount(netCiscoUnitTotal * (params.internacionPct / 100));
   } else if (normOverride === 'arancel') {
     isIntangible = false;
     llevaArancel = true;
-    costoInternacion = roundFinancial(netCiscoUnitTotal * (params.internacionPct / 100));
-    costoArancel = roundFinancial(netCiscoUnitTotal * (params.arancelPct / 100));
+    costoInternacion = roundQuoteAmount(netCiscoUnitTotal * (params.internacionPct / 100));
+    costoArancel = roundQuoteAmount(netCiscoUnitTotal * (params.arancelPct / 100));
   } else {
     // Defecto: Intangible puro (0% Internación, 0% Arancel)
     isIntangible = true;
@@ -551,19 +572,15 @@ export function calculateMerakiLicenseCosts(
     costoArancel = 0;
   }
 
-  const costoTotalUnitario = roundFinancial(netCiscoUnitTotal + costoInternacion + costoArancel);
+  const costoTotalUnitario = roundQuoteAmount(netCiscoUnitTotal + costoInternacion + costoArancel);
 
   // b) Precio Venta Total y Mensual (Margen Comercial: PV = Costo / (1 - Margen))
   const marginRate = params.margenPct / 100;
-  if (marginRate >= 1 || marginRate < 0 || Number.isNaN(marginRate)) {
-    throw new RangeError(
-      `Margen comercial inválido (${params.margenPct}%): debe estar en el rango [0%, 100%). Un margen de 100% genera división por cero.`
-    );
-  }
+  assertCommercialMargin(params.margenPct);
   const rawPrecioVentaUnitario = costoTotalUnitario / (1 - marginRate);
-  const precioVentaUnitario = roundFinancial(rawPrecioVentaUnitario);
-  const precioVentaExtendido = roundFinancial(precioVentaUnitario * safeQty);
-  const precioVentaMensual = roundFinancial(precioVentaUnitario / safeMonths);
+  const precioVentaUnitario = roundQuoteAmount(rawPrecioVentaUnitario);
+  const precioVentaExtendido = roundQuoteAmount(precioVentaUnitario * safeQty);
+  const precioVentaMensual = roundQuoteAmount(precioVentaUnitario / safeMonths);
 
   return {
     isIntangible,
@@ -647,8 +664,7 @@ export function solveGoalSeekParameters(
   currentParams: QuoteParameters = { internacionPct: 7.0, arancelPct: 6.0, margenPct: 5.0 },
   overrides?: Record<number, OverrideRuleType>
 ): GoalSeekResult {
-  const targetMargin = currentParams.margenPct / 100;
-  if (targetMargin >= 0.99) {
+  if (!isValidCommercialMargin(currentParams.margenPct)) {
     return { success: false, error: 'Margen inalcanzable. El límite máximo permitido es 99%.' };
   }
 
@@ -936,6 +952,7 @@ export function recalculateEstimateResult(
   overrides?: Record<number, OverrideRuleType>,
   promoPrices?: Record<number, number>
 ): ProcessedEstimateResult {
+  assertCommercialMargin(params.margenPct);
   let originalProductTotal = 0;
   let calculatedProductTotal = 0;
 
@@ -996,6 +1013,7 @@ export function recalculateEstimateResult(
     const effectiveMargenPct = lineCustom?.margenPct !== undefined
       ? lineCustom.margenPct
       : params.margenPct;
+    assertCommercialMargin(effectiveMargenPct);
 
     const effectiveParams: QuoteParameters = {
       ...params,
@@ -1163,6 +1181,7 @@ export function recalculateEstimateResult(
 
   return {
     ...currentResult,
+    preserveSavedPrices: false,
     fileName: newFileName,
     items: newItems,
     originalProductTotal: roundedOriginalTotal,
@@ -1200,18 +1219,42 @@ export function convertUsdToCurrency(
   rates: CurrencyConversionRates = DEFAULT_CURRENCY_RATES
 ): number {
   if (!amountUsd || isNaN(amountUsd)) return 0;
-  if (currency === 'USD') return roundFinancial(amountUsd);
+  if (currency === 'USD') return roundQuoteAmount(amountUsd, currency);
   if (currency === 'CLP') {
     const clpRate = rates.CLP || DEFAULT_CURRENCY_RATES.CLP;
-    return Math.round(amountUsd * clpRate);
+    return roundQuoteAmount(amountUsd * clpRate, currency);
   }
   if (currency === 'UF') {
     const clpRate = rates.CLP || DEFAULT_CURRENCY_RATES.CLP;
     const ufRate = rates.UF || DEFAULT_CURRENCY_RATES.UF;
     const totalClp = amountUsd * clpRate;
-    return roundFinancial(totalClp / ufRate);
+    return roundQuoteAmount(totalClp / ufRate, currency);
   }
-  return roundFinancial(amountUsd);
+  return roundQuoteAmount(amountUsd);
+}
+
+export function convertQuoteLineTotal(
+  item: Pick<ProcessedEstimateResult['items'][number], 'precioVentaUnitario' | 'precioVentaExtendido' | 'qty'>,
+  currency: CurrencyCode,
+  rates: CurrencyConversionRates,
+  preserveSavedPrices = false
+): number {
+  if (currency === 'USD' || preserveSavedPrices) {
+    return convertUsdToCurrency(item.precioVentaExtendido, currency, rates);
+  }
+  return roundQuoteAmount(convertUsdToCurrency(item.precioVentaUnitario, currency, rates) * item.qty, currency);
+}
+
+export function convertQuoteTotal(
+  data: Pick<ProcessedEstimateResult, 'items' | 'calculatedProductTotal' | 'preserveSavedPrices'>,
+  currency: CurrencyCode,
+  rates: CurrencyConversionRates,
+): number {
+  if (currency === 'USD' || data.preserveSavedPrices) {
+    return convertUsdToCurrency(data.calculatedProductTotal, currency, rates);
+  }
+  return roundQuoteAmount(data.items.reduce((total, item) =>
+    total + (item.isInfoRow ? 0 : convertQuoteLineTotal(item, currency, rates)), 0), currency);
 }
 
 /**
@@ -1222,7 +1265,7 @@ export function formatCurrencyAmount(
   currency: CurrencyCode
 ): string {
   if (amount === undefined || amount === null || isNaN(amount)) {
-    return currency === 'UF' ? '0.00 UF' : '$0';
+    return currency === 'UF' ? '0,0000 UF' : '$0';
   }
   if (currency === 'USD') {
     return `$${amount.toLocaleString('es-CL', {
@@ -1235,8 +1278,8 @@ export function formatCurrencyAmount(
   }
   if (currency === 'UF') {
     return `${amount.toLocaleString('es-CL', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+      minimumFractionDigits: quoteCurrencyPrecision.UF,
+      maximumFractionDigits: quoteCurrencyPrecision.UF,
     })} UF`;
   }
   return String(amount);

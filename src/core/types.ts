@@ -115,6 +115,7 @@ export interface ProcessedEstimateResult {
   workbookBuffer?: ArrayBuffer;
   detectedAudit?: DetectedAuditInfo | null;
   isPreviouslyProcessed?: boolean;
+  preserveSavedPrices?: boolean;
   versionTag?: string;
   financialSummary?: any;
   priorParameters?: {

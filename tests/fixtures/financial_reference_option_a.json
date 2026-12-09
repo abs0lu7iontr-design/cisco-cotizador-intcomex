@@ -1,0 +1,158 @@
+{
+  "policy": {
+    "version": "option_a_half_up",
+    "roundingMode": "HALF_UP",
+    "roundingPoint": "UNIT_SALE_PRICE_BEFORE_EXTENDED",
+    "currencyPrecision": { "USD": 2, "CLP": 0, "UF": 4 },
+    "maxAllowedMarginPct": 99.0,
+    "rejectMarginPctGte": 100.0,
+    "preserveHistoricalVersions": true,
+    "supportedExcelFormats": [".xlsx", ".xls"],
+    "fixedRatesForTest": {
+      "usdToClpBase": 950,
+      "commercialSpreadClp": 10,
+      "usdToClpEffective": 960,
+      "ufToClp": 38000
+    }
+  },
+  "cases": [
+    {
+      "id": "FIN-01-CONTROL-HALF-UP",
+      "description": "Caso de control del informe: paridad exacta Preventa vs Cotizador en medio centavo",
+      "sku": "C9300-24T",
+      "category": "HARDWARE",
+      "qty": 100,
+      "listPriceUsd": 0.15,
+      "discountPct": 0,
+      "netUnitUsd": 0.15,
+      "internacionPct": 10,
+      "arancelPct": 0,
+      "marginPct": 0,
+      "expected": {
+        "internacionUnitUsd": 0.02,
+        "costUnitUsd": 0.17,
+        "saleUnitUsd": 0.17,
+        "extendedUsd": 17.00,
+        "preventaMatchesCotizador": true
+      }
+    },
+    {
+      "id": "FIN-02-HW-STANDARD-MARGIN-5",
+      "description": "Hardware estándar con descuento explícito 50%, internación 7% y margen 5% (Half-Up en 1126.3157...)",
+      "sku": "C9200L-24P-4G-E",
+      "category": "HARDWARE",
+      "qty": 10,
+      "listPriceUsd": 2000.00,
+      "discountPct": 50,
+      "netUnitUsd": 1000.00,
+      "internacionPct": 7,
+      "arancelPct": 0,
+      "marginPct": 5,
+      "expected": {
+        "internacionUnitUsd": 70.00,
+        "costUnitUsd": 1070.00,
+        "saleUnitUsd": 1126.32,
+        "extendedUsd": 11263.20,
+        "saleUnitClpAt960": 1081267
+      }
+    },
+    {
+      "id": "FIN-03-INTANGIBLE-CON-SERVICE",
+      "description": "Servicio CON- / SmartNet intangible sin internación ni arancel (Half-Up en 157.8947...)",
+      "sku": "CON-SNT-C9200L24",
+      "category": "INTANGIBLE",
+      "qty": 10,
+      "listPriceUsd": 300.00,
+      "discountPct": 50,
+      "netUnitUsd": 150.00,
+      "internacionPct": 0,
+      "arancelPct": 0,
+      "marginPct": 5,
+      "expected": {
+        "internacionUnitUsd": 0.00,
+        "arancelUnitUsd": 0.00,
+        "costUnitUsd": 150.00,
+        "saleUnitUsd": 157.89,
+        "extendedUsd": 1578.90
+      }
+    },
+    {
+      "id": "FIN-04-HW-ARANCEL-MANUAL-6-GOALSEEK",
+      "description": "Línea madre N.0 con arancel 6.0% blindado (Meraki MV*) y validación Goal Seek",
+      "sku": "MV22X-HW",
+      "category": "HARDWARE_ARANCEL",
+      "qty": 5,
+      "netUnitUsd": 1000.00,
+      "internacionPct": 7,
+      "arancelPct": 6,
+      "marginPct": 5,
+      "assertions": [
+        "Conservar base exacta de cálculo de arancel de src/core/calculations.ts sin alterarla",
+        "Goal Seek hacia precio objetivo no modifica el arancel 6.0%",
+        "Goal Seek respeta el piso de costo unitario"
+      ]
+    },
+    {
+      "id": "FIN-05-MARGIN-BOUNDARIES",
+      "description": "Límites de margen: 0% y 99% válidos; 100% rechazado en Preventa y Cotizador",
+      "sku": "C9300-24T",
+      "qty": 1,
+      "netUnitUsd": 100.00,
+      "internacionPct": 0,
+      "arancelPct": 0,
+      "subcases": [
+        { "marginPct": 0, "expectedSaleUnitUsd": 100.00, "shouldThrowOrReject": false },
+        { "marginPct": 99, "expectedSaleUnitUsd": 10000.00, "shouldThrowOrReject": false },
+        { "marginPct": 100, "shouldThrowOrReject": true, "forbidFallbackToCost": true }
+      ]
+    },
+    {
+      "id": "FIN-06-DUPLICATE-SKU-FASTTRACK-HIERARCHY",
+      "description": "SKUs repetidos con override distinto, promoción Fast Track y jerarquía padre/hijo",
+      "lines": [
+        { "lineId": "1.0", "sku": "C9300-24T", "qty": 2, "overrideMarginPct": 8, "fastTrack": false },
+        { "lineId": "1.1", "sku": "C9300-DNA-E-24-3Y", "qty": 2, "parentLineId": "1.0", "category": "INTANGIBLE" },
+        { "lineId": "2.0", "sku": "C9300-24T", "qty": 4, "overrideMarginPct": 5, "fastTrack": true }
+      ],
+      "assertions": [
+        "Conservar identidad de línea independiente aunque el SKU se repita",
+        "Exportación Excel mantiene orden, fórmulas ROUND, valores y soporte .xlsx/.xls"
+      ]
+    },
+    {
+      "id": "FIN-07-DSV-48-COLS",
+      "description": "Matriz DSV oficial: 48 columnas, J/K anualizados, filtro LIST_PRICE > 0",
+      "matrix": {
+        "discountsPct": [0, 0.5, 1.0],
+        "termsMonths": [18, 30],
+        "includeUserResolvedDiscrepancy": true,
+        "expectedColumnCount": 48,
+        "excludeZeroListPrice": true
+      }
+    },
+    {
+      "id": "FIN-08-CCWR-MONTHLY-VS-PREPAID",
+      "description": "Motor CCW-R: mensual vs prepago, plazo/fecha informada y ajuste manual",
+      "subcases": [
+        { "billingModel": "MONTHLY", "termMonths": 36, "manualOverride": false },
+        { "billingModel": "PREPAID", "termMonths": 36, "manualOverride": true }
+      ]
+    },
+    {
+      "id": "FIN-09-HISTORY-IMMUTABILITY",
+      "description": "Inmutabilidad histórica: abrir/exportar v0_RAW o backup previo conserva importes originales",
+      "assertions": [
+        "Abrir v0_RAW con cálculo histórico (USD 16.00) muestra y exporta USD 16.00 sin recalcular",
+        "Recálculo manual solicitado por el usuario crea nueva versión distinguible con USD 17.00 sin mutar v0_RAW"
+      ]
+    },
+    {
+      "id": "FIN-10-EXCEL-DUAL-FORMAT-PARITY",
+      "description": "Paridad de importación/procesamiento entre archivos .xlsx y .xls",
+      "assertions": [
+        "Importar el mismo BOM desde .xlsx y desde .xls produce idénticas líneas, cantidades, precios y clasificación",
+        "Líneas personalizadas, agrupaciones, bodega (E1/ED) y Lead Time Miami (175 días) se preservan al exportar"
+      ]
+    }
+  ]
+}

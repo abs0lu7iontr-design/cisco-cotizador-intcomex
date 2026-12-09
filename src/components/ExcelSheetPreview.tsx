@@ -9,6 +9,8 @@ import {
   CurrencyCode,
   CurrencyConversionRates,
   convertUsdToCurrency,
+  convertQuoteLineTotal,
+  convertQuoteTotal,
   formatCurrencyAmount,
 } from '../core/calculations';
 import {
@@ -62,7 +64,7 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
 }) => {
   const [showRecalculated, setShowRecalculated] = useState<boolean>(true);
   const { isClientMode } = useCiscoAutomatedStore();
-  const effectiveShowRecalculated = isClientMode ? true : showRecalculated;
+  const effectiveShowRecalculated = Boolean(data.preserveSavedPrices || isClientMode || showRecalculated);
   const { showToast } = useToast();
   const [currency, setCurrency] = useState<CurrencyCode>(() => getSavedFrontendCurrency());
   const [rates, setRates] = useState<CurrencyConversionRates>(() =>
@@ -282,7 +284,7 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
         </div>
 
         {/* Toggle Mode Button */}
-        {!isClientMode ? (
+        {data.preserveSavedPrices ? <span className="text-xs text-slate-300">Importes guardados</span> : !isClientMode ? (
           <div className="flex items-center space-x-2 bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs">
             <button
               onClick={() => setShowRecalculated(true)}
@@ -450,7 +452,9 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
                       {formatCurrency(unitPrice)}
                     </td>
                     <td className="p-3.5 text-right font-mono font-bold text-emerald-400 bg-emerald-950/10">
-                      {formatCurrency(extPrice)}
+                      {currency !== 'USD' && effectiveShowRecalculated
+                        ? formatCurrencyAmount(convertQuoteLineTotal(item, currency, rates, data.preserveSavedPrices), currency)
+                        : formatCurrency(extPrice)}
                     </td>
                   </tr>
                 );
@@ -459,12 +463,12 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
             <tfoot>
               <tr className="bg-slate-950 font-bold border-t-2 border-slate-800 text-sm">
                 <td colSpan={5} className="p-4 text-right text-slate-400 uppercase text-xs tracking-wider">
-                  Price Total (USD):
+                  Price Total ({currency}):
                 </td>
                 <td colSpan={2} className="p-4 text-right font-mono text-emerald-400 text-lg font-black">
-                  {formatCurrency(
-                    effectiveShowRecalculated ? data.calculatedProductTotal : data.originalProductTotal
-                  )}
+                  {currency !== 'USD' && effectiveShowRecalculated
+                    ? formatCurrencyAmount(convertQuoteTotal(data, currency, rates), currency)
+                    : formatCurrency(effectiveShowRecalculated ? data.calculatedProductTotal : data.originalProductTotal)}
                 </td>
               </tr>
             </tfoot>

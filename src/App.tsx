@@ -247,6 +247,7 @@ function AuthenticatedApp() {
     loadPriorAuditMargins,
     dismissDetectedAuditModal,
     restoreOriginalUneditedEstimate,
+    recalculateSavedEstimate,
     miningAuditData,
     isMiningAuditModalOpen,
     setIsMiningAuditModalOpen,
@@ -570,6 +571,10 @@ function AuthenticatedApp() {
 
   const handleSaveCloud = () => {
     if (!processedResult) return;
+    if (processedResult.preserveSavedPrices) {
+      showCloudToast('Usa «Crear recálculo nuevo» para guardar cambios en otra versión.', 'error');
+      return;
+    }
     setIsSaveModalOpen(true);
   };
 
@@ -1512,10 +1517,20 @@ function AuthenticatedApp() {
                     onOpenMiningAudit={() => setIsMiningAuditModalOpen(true)}
                   />
 
+                  {processedResult.preserveSavedPrices && !isClientMode && (
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900 p-3 text-sm text-slate-200">
+                      <span>Versión guardada. Puedes exportar sus importes originales.</span>
+                      <button type="button" onClick={recalculateSavedEstimate}
+                        className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white">
+                        Crear recálculo nuevo
+                      </button>
+                    </div>
+                  )}
+
                   {/* Main Grid: Parameters Sidebar + Quoter Views */}
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                     {/* Collapsible Parameter Sidebar - Hidden strictly when in Client Presentation Mode */}
-                    {isParamSidebarOpen && !isClientMode && (
+                    {isParamSidebarOpen && !isClientMode && !processedResult.preserveSavedPrices && (
                       <div className="lg:col-span-3">
                         <ParameterSidebar
                           params={params}
@@ -1532,7 +1547,7 @@ function AuthenticatedApp() {
                     )}
 
                     {/* Quoter Content Tabs (Expands to 12 cols when parameter sidebar is closed or in client mode) */}
-                    <div className={(isParamSidebarOpen && !isClientMode) ? 'lg:col-span-9' : 'lg:col-span-12'}>
+                    <div className={(isParamSidebarOpen && !isClientMode && !processedResult.preserveSavedPrices) ? 'lg:col-span-9' : 'lg:col-span-12'}>
                       {/* Fast Track Opportunity Alert Banner */}
                       {pendingFastTrackAudit?.hasOpportunity && !isClientMode && (
                         <div className="mb-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3 text-xs animate-fade-in">
@@ -1640,8 +1655,8 @@ function AuthenticatedApp() {
                           <ExcelSheetPreview
                             data={processedResult}
                             params={params}
-                            onSetRowRule={setRowRule}
-                            onToggleRowRule={cycleRowRule}
+                            onSetRowRule={processedResult.preserveSavedPrices ? undefined : setRowRule}
+                            onToggleRowRule={processedResult.preserveSavedPrices ? undefined : cycleRowRule}
                           />
                         </ErrorBoundary>
                       )}

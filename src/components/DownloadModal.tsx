@@ -232,7 +232,7 @@ export function DownloadModal({
       setIsSaving(false);
       setShowDetails(false);
       setShowPreview(false);
-      setHistorySaveMode('cloud_public');
+      setHistorySaveMode(processedResult?.preserveSavedPrices ? 'none' : 'cloud_public');
       setCloudSaveNote(null);
       setCloudSyncStatus('idle');
       setLastExportedFile('');
@@ -245,7 +245,7 @@ export function DownloadModal({
       setModelName(initialModel);
       setFilename(computeCorporateFilename(initialPartner, initialClient, initialModel, params));
     }
-  }, [isOpen, defaultPartner, defaultClient, defaultModel, params, processedResult?.items]);
+  }, [isOpen, defaultPartner, defaultClient, defaultModel, params, processedResult?.items, processedResult?.preserveSavedPrices]);
 
   const handlePartnerChange = (val: string) => {
     setPartnerName(val);
@@ -336,7 +336,7 @@ export function DownloadModal({
   // Synchronous-feel Persistence right after download (awaited before completing modal action)
   const persistToCloudAfterDownload = async (cleanFile: string) => {
     setLastExportedFile(cleanFile);
-    if (historySaveMode === 'none') {
+    if (processedResult?.preserveSavedPrices || historySaveMode === 'none') {
       setCloudSyncStatus('idle');
       setCloudSaveNote('🚫 Archivo descargado sin guardar en historial (modo privado).');
       return;
@@ -368,7 +368,7 @@ export function DownloadModal({
       });
       setCloudSyncStatus(feedback.kind);
       setCloudSaveNote(feedback.message);
-      onCloudSyncNotify?.(feedback.message, status === 'synced' ? 'success' : 'error');
+      onCloudSyncNotify?.(feedback.message, feedback.kind === 'synced' || feedback.kind === 'local' ? 'success' : 'error');
     } catch (e: any) {
       console.warn('Auto cloud save warning:', e);
       const errText = `Archivo Excel exportado. No se pudo confirmar el guardado en el historial (${e?.message || 'revisa el estado de la sincronización'}).`;
@@ -886,13 +886,13 @@ export function DownloadModal({
                     Descarga Web Directa + Respaldo Cloud
                   </span>
                   <div className="font-mono text-[10px] text-slate-300 break-all leading-tight">
-                    El archivo <strong className="text-amber-300">{getCleanFilename()}</strong> se descargará en <strong className="text-emerald-400">Descargas</strong> y se respaldará en el <strong className="text-cyan-400">Historial Cloud</strong>.
+                    El archivo <strong className="text-amber-300">{getCleanFilename()}</strong> se descargará en <strong className="text-emerald-400">Descargas</strong>.
                   </div>
                 </div>
               )}
 
               {/* Cloud / Local Visibility & Privacy Controls */}
-              <div className="p-3 bg-slate-950/90 border border-slate-800 rounded-xl space-y-2.5">
+              {!processedResult?.preserveSavedPrices && <div className="p-3 bg-slate-950/90 border border-slate-800 rounded-xl space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
                     <Shield className="w-3.5 h-3.5 text-cyan-400" />
@@ -964,7 +964,7 @@ export function DownloadModal({
                   {historySaveMode === 'none' &&
                     '🚫 Se descarga el archivo Excel sin guardar copias ni historial en el sistema.'}
                 </p>
-              </div>
+              </div>}
 
               {/* Collapsible Details Form */}
               <button

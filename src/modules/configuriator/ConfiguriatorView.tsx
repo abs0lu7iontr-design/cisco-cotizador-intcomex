@@ -97,8 +97,8 @@ import {
 } from '../ciscoApi';
 import { useCiscoAutomatedStore } from '../../core/store';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
-import { checkIsIntangible, checkLlevaArancel, formatLeadTime } from '../../core/calculations';
-import { CloudEstimateRecord } from '../cloud';
+import { roundQuoteAmount } from '../../core/calculations';
+import { pricePreventaBom } from './pricePreventaBom';
 import { saveDesktopExcelFile, isDesktopApp } from '../../core/desktopBridge';
 import {
   PoeBudgetCard,
@@ -120,7 +120,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
   onToggleNavSidebar,
   onCollapseNavSidebar,
 }) => {
-  const { loadCloudEstimateIntoStore, params: quoterParams, currentUser } = useCiscoAutomatedStore();
+  const { loadDirectEstimateIntoStore, params: quoterParams, currentUser } = useCiscoAutomatedStore();
 
   // Control de visibilidad del panel de Solicitud en Lenguaje Natural (Barra 1)
   const [isPromptPanelOpen, setIsPromptPanelOpen] = useState<boolean>(true);
@@ -908,139 +908,37 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
   };
 
   // Enviar el BOM ensamblado (con sus Valores GPL y Descuentos) directamente al Cotizador Intcomex principal
-  const handleSendBomToIntcomexQuoter = async () => {
+  const handleSendBomToIntcomexQuoter = () => {
     if (!extractionResult || assembledRows.length === 0) return;
-    const effectiveGlobalDisc = isPureGplMode
-      ? 0
-      : typeof globalDiscountPct === 'number'
-        ? globalDiscountPct
-        : 38;
-
-    const internacionRate = (quoterParams?.internacionPct ?? 7.0) / 100;
-    const arancelRate = (quoterParams?.arancelPct ?? 6.0) / 100;
-    const marginRate = (quoterParams?.margenPct ?? 5.0) / 100;
-
-    let parentCounter = 0;
-    let childCounter = 0;
-
-    const quoterItems = assembledRows.map((row, idx) => {
-      if (row.isParent) {
-        parentCounter += 1;
-        childCounter = 0;
-      } else {
-        childCounter += 1;
-      }
-      const lineNumber = row.isParent
-        ? `${parentCounter}.0`
-        : `${parentCounter}.0.${childCounter}`;
-
-      const pNum = (row.partNumber || '').toUpperCase();
-      const rowDesc = row.notes || row.partNumber || '';
-      const isIntangible =
-        Boolean(row.durationMonths) || checkIsIntangible(pNum, rowDesc);
-      const llevaArancel = isIntangible
-        ? false
-        : checkLlevaArancel(pNum, rowDesc, lineNumber);
-
-      const unitListGpl = row.estimatedUnitListUsd || 0;
-      const rowDiscPct = isPureGplMode
-        ? 0
-        : typeof row.clientDiscountPct === 'number' && row.clientDiscountPct > 0
-          ? row.clientDiscountPct
-          : row.isParent && row.fastTrackInfo
-            ? row.fastTrackInfo.distributorDiscount || effectiveGlobalDisc
-            : pNum.startsWith('CON-')
-              ? Math.min(effectiveGlobalDisc, 22.65)
-              : effectiveGlobalDisc;
-
-      const netCiscoUnit = Number((unitListGpl * (1 - rowDiscPct / 100)).toFixed(2));
-      const costoInternacion = isIntangible ? 0 : Number((netCiscoUnit * internacionRate).toFixed(2));
-      const costoArancel = llevaArancel ? Number((netCiscoUnit * arancelRate).toFixed(2)) : 0;
-      const costoTotalUnitario = Number(
-        (netCiscoUnit + costoInternacion + costoArancel).toFixed(2)
+    try {
+      const items = pricePreventaBom(
+        assembledRows, quoterParams, typeof globalDiscountPct === 'number' ? globalDiscountPct : 38, isPureGplMode
       );
-      const precioVentaUnitario =
-        marginRate < 1
-          ? Number((costoTotalUnitario / (1 - marginRate)).toFixed(2))
-          : costoTotalUnitario;
-      const qty = row.quantity > 0 ? row.quantity : 1;
-      const precioVentaExtendido = Number((precioVentaUnitario * qty).toFixed(2));
-
-      return {
-        rowIdx: idx + 19,
-        lineNumber,
-        partNumber: row.partNumber,
-        description: row.notes || row.partNumber,
-        qty,
-        unitListPrice: unitListGpl,
-        netCiscoUnit,
-        discPct: rowDiscPct,
-        isIntangible,
-        llevaArancel,
-        costoInternacion,
-        costoArancel,
-        costoTotalUnitario,
-        precioVentaUnitario,
-        precioVentaExtendido,
-        originalLeadTimeDays: isIntangible ? 0 : 21,
-        transformedLeadTime: isIntangible ? 'Entrega Digital (ED)' : formatLeadTime(21),
-        isFastTrackPromo: Boolean(row.fastTrackInfo),
-      };
-    });
-
-    const totalListPrice = quoterItems.reduce((acc, i) => acc + i.unitListPrice * i.qty, 0);
-    const totalNetCisco = quoterItems.reduce((acc, i) => acc + i.netCiscoUnit * i.qty, 0);
-    const totalInternacion = quoterItems.reduce((acc, i) => acc + i.costoInternacion * i.qty, 0);
-    const totalArancel = quoterItems.reduce((acc, i) => acc + i.costoArancel * i.qty, 0);
-    const totalCostoIntcomex = quoterItems.reduce(
-      (acc, i) => acc + i.costoTotalUnitario * i.qty,
-      0
-    );
-    const totalCotizadoIntcomex = quoterItems.reduce((acc, i) => acc + i.precioVentaExtendido, 0);
-    const totalMargenUsd = totalCotizadoIntcomex - totalCostoIntcomex;
-
-    const cleanClient = (clientName || extractionResult.clientName || 'Cliente').trim();
-    const estimateId = `CFG-${Date.now().toString().slice(-6)}`;
-    const record: CloudEstimateRecord = {
-      dealId: `BOM-${cleanClient.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'CCW'}`,
-      estimateId,
-      partnerName: 'Preventa IA Pre-Costeo GPL',
-      clientFinalName: cleanClient,
-      originalFileName: `Preventa_IA_${cleanClient.replace(/\s+/g, '_')}_GPL.xlsx`,
-      createdAt: new Date().toISOString(),
-      creator: {
-        username: currentUser?.username || 'preventa',
-        fullName: formatShortUserFirstName(currentUser?.full_name || 'Mauricio'),
-        email: currentUser?.email || '',
-        role: currentUser?.role || 'admin',
-      },
-      financialSummary: {
-        totalNetCisco,
-        totalCotizadoIntcomex,
-        gananciaIntcomexUsd: totalMargenUsd,
-        margenPct:
-          totalCotizadoIntcomex > 0 ? (totalMargenUsd / totalCotizadoIntcomex) * 100 : 5,
-        currency: 'USD',
-        params: quoterParams || { internacionPct: 7, arancelPct: 6, margenPct: 5 },
-      },
-      headerInfo: {
-        customerName: 'Preventa IA Pre-Costeo GPL',
-        companyName: cleanClient,
-        address: '',
-        city: 'Santiago',
-        country: 'Chile',
-        phone: '',
-        estimateId,
-        dealId: 'PRE-COSTEO-GPL',
-        priceList: 'Global Price List (GPL US$)',
-        date: new Date().toISOString().slice(0, 10),
-      },
-      itemsCount: quoterItems.length,
-      items: quoterItems,
-      customOverrideMap: {},
-    };
-
-    await loadCloudEstimateIntoStore(record);
+      const cleanClient = (clientName || extractionResult.clientName || 'Cliente').trim();
+      const estimateId = `CFG-${Date.now().toString().slice(-6)}`;
+      const calculatedProductTotal = roundQuoteAmount(items.reduce((sum, item) => sum + item.precioVentaExtendido, 0));
+      loadDirectEstimateIntoStore({
+        fileName: `Preventa_IA_${cleanClient.replace(/\s+/g, '_')}_GPL.xlsx`,
+        headerInfo: {
+          companyName: 'Preventa IA Pre-Costeo GPL',
+          customerName: cleanClient,
+          address: '', city: 'Santiago', country: 'Chile', phone: '',
+          estimateId,
+          dealId: `BOM-${cleanClient.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'CCW'}`,
+          priceList: 'Global Price List (GPL US$)',
+          date: new Date().toISOString().slice(0, 10),
+        },
+        items,
+        originalProductTotal: roundQuoteAmount(items.reduce((sum, item) => sum + item.netCiscoUnit * item.qty, 0)),
+        calculatedProductTotal,
+        finalTotalPrice: calculatedProductTotal,
+        serviceTotal: 0,
+        subscriptionTotal: 0,
+        headerRowIndex: 18,
+      });
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'No se pudo calcular el BOM.');
+    }
   };
 
   // Gestión del Pool de API Keys

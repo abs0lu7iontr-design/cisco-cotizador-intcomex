@@ -40,6 +40,7 @@ import {
   isPureLicensingQuote,
   getMotherLineKey,
   isMainLineItem,
+  isValidCommercialMargin,
 } from '../core/calculations';
 import {
   saveParamProfile,
@@ -104,6 +105,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   const [goalMode, setGoalMode] = useState<'discount_amount' | 'target_price'>('discount_amount');
   const [targetInput, setTargetInput] = useState<string>('');
   const [appliedFeedback, setAppliedFeedback] = useState<string | null>(null);
+  const [marginError, setMarginError] = useState(false);
 
   // Accordion expanded state for custom line blocks
   const [expandedBlocks, setExpandedBlocks] = useState<Record<string, boolean>>({});
@@ -199,6 +201,10 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
     value: number
   ) => {
     if (!notifyChange) return;
+    if (field === 'margenPct') {
+      setMarginError(!isValidCommercialMargin(value));
+      if (!isValidCommercialMargin(value)) return;
+    }
     const maxVal = field === 'margenPct' ? 99 : 100;
     const cleanVal = Math.max(0, Math.min(maxVal, isNaN(value) ? 0 : value));
 
@@ -303,6 +309,10 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
 
   const handleInputChange = (field: keyof QuoteParameters, val: number) => {
     if (notifyChange) {
+      if (field === 'margenPct') {
+        setMarginError(!isValidCommercialMargin(val));
+        if (!isValidCommercialMargin(val)) return;
+      }
       const maxAllowed = field === 'margenPct' ? 99 : 100;
       notifyChange({
         ...params,
@@ -312,6 +322,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   };
 
   const handleReset = () => {
+    setMarginError(false);
     setTargetInput('');
     setAppliedFeedback(null);
     if (onResetDefaults) {
@@ -379,6 +390,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
 
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-xl space-y-5 text-slate-200">
+      {marginError && <p role="alert" className="text-xs text-rose-300">Ingresa un margen entre 0% y 99%.</p>}
       {/* Header */}
       <div className="flex items-center justify-between border-b border-slate-800 pb-3">
         <div className="flex items-center space-x-2">

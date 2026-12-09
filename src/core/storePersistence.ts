@@ -388,10 +388,10 @@ export function reconstructProcessedResultFromCloudRecord(record: CloudEstimateR
   }));
 
   const totalNetCisco =
-    record.financialSummary?.totalNetCisco ||
+    record.financialSummary?.totalNetCisco ??
     reconstructedItems.reduce((sum, i) => sum + i.netCiscoUnit * i.qty, 0);
   const totalVenta =
-    record.financialSummary?.totalCotizadoIntcomex ||
+    record.financialSummary?.totalCotizadoIntcomex ?? record.currentAmount ??
     reconstructedItems.reduce((sum, i) => sum + i.precioVentaExtendido, 0);
 
   const fileName = record.originalFileName || `${record.estimateId}_${record.dealId}.xlsx`;
@@ -416,6 +416,7 @@ export function reconstructProcessedResultFromCloudRecord(record: CloudEstimateR
     subscriptionTotal: 0,
     finalTotalPrice: totalVenta,
     headerRowIndex: 18,
+    preserveSavedPrices: true,
   };
 
   const activeVersion = record.activeVersion ?? 1;

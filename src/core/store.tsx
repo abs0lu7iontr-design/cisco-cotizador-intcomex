@@ -203,6 +203,7 @@ export interface CiscoAutomatedState {
   loadPriorAuditMargins: () => Promise<void>;
   dismissDetectedAuditModal: () => void;
   restoreOriginalUneditedEstimate: () => Promise<void>;
+  recalculateSavedEstimate: () => void;
 
   // Custom Line Parameters Mode & Operations
   parameterMode: PricingParameterMode;
@@ -393,6 +394,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   const [rawWorkbookBuffer, setRawWorkbookBuffer] = useState<ArrayBuffer | null>(null);
   const [currentFileName, setCurrentFileName] = useState<string>('');
   const [processedResult, setProcessedResult] = useState<ProcessedEstimateResult | null>(null);
+  const recalculatedFromVersionRef = useRef<number | null>(null);
   const [customOverrideMap, setCustomOverrideMap] = useState<Record<number, OverrideRuleType>>({});
   const [skuOverridesMap, setSkuOverridesMap] = useState<Record<string, OverrideRuleType>>(() =>
     readLocalSkuOverrides()
@@ -584,7 +586,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
   // Recalcular en memoria al cambiar parámetros, overrides o promociones Fast Track
   useEffect(() => {
-    if (isLoadingBufferRef.current) return;
+    if (isLoadingBufferRef.current || processedResult?.preserveSavedPrices) return;
     if (processedResult && processedResult.items && processedResult.items.length > 0) {
       setProcessedResult((prev) => {
         if (!prev) return prev;
@@ -603,6 +605,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   const processFileBuffer = useCallback(
     async (buffer: ArrayBuffer, fileName: string) => {
       isLoadingBufferRef.current = true;
+      recalculatedFromVersionRef.current = null;
       setIsProcessing(true);
       setErrorMessage(null);
 
@@ -661,7 +664,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         let baseV0Cost = rawResult?.originalProductTotal || 0;
 
         if (rawEstId && rawEstId.toUpperCase() !== 'NA' && rawEstId.toUpperCase() !== 'ESTIMATE') {
-          const rawV0Payload = rawResult
+          const rawV0Payload = rawResult && !rawResult.preserveSavedPrices
             ? buildRawV0EstimatePayload(
                 rawResult,
                 rawEstId,
@@ -756,7 +759,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
             (activeInitialParams.parameterMode === 'custom_lines' &&
               Object.keys(activeInitialParams.lineCustomParams || {}).length > 0));
 
-        if (Object.keys(matchedOverrides).length > 0 || hasCustomParams) {
+        if (!rawResult.preserveSavedPrices && (Object.keys(matchedOverrides).length > 0 || hasCustomParams)) {
           await recompute(
             safeBuffer.slice(0),
             effectiveLoadedParams,
@@ -841,7 +844,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           setMiningFastTrackWarningData(null);
           setIsMiningFastTrackWarningModalOpen(false);
 
-          const auditRes = await auditEstimateWithFastTrack(rawResult.items);
+          const auditRes = rawResult.preserveSavedPrices ? null : await auditEstimateWithFastTrack(rawResult.items);
           if (auditRes && auditRes.hasOpportunity) {
             setPendingFastTrackAudit(auditRes);
             setIsFastTrackOpportunityModalOpen(true);
@@ -880,7 +883,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       setSkuOverridesMap(updatedSkuMap);
       setPendingSkuAuthOverridesState([]);
 
-      if (processedResult && rawWorkbookBuffer && currentFileName) {
+      if (processedResult && !processedResult.preserveSavedPrices && rawWorkbookBuffer && currentFileName) {
         const updatedCustomMap: Record<number, OverrideRuleType> = {
           ...customOverrideMap,
           ...matchItemsWithSkuOverrides(processedResult.items, updatedSkuMap),
@@ -938,6 +941,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
   const setRowRule = useCallback(
     async (rowIdx: number, rule: OverrideRuleType, sku?: string) => {
+      if (processedResult?.preserveSavedPrices) return;
       const normRule = normalizeOverrideRule(rule);
       const targetItem = processedResult?.items.find((i) => i.rowIdx === rowIdx);
       const itemSku = sku || targetItem?.partNumber;
@@ -1026,12 +1030,21 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         if (!loaded.success || !loaded.data) throw new Error(loaded.error ?? 'No se recuperó el detalle completo.');
         record = {
           ...source,
+          currentAmount: loaded.data.totalAmount,
+          financialSummary: {
+            ...source.financialSummary,
+            totalNetCisco: loaded.data.netCiscoTotal,
+            totalCotizadoIntcomex: loaded.data.totalAmount,
+          },
           items: loaded.data.items,
           itemsCount: loaded.data.itemsCount,
           customOverrideMap: loaded.data.customOverrideMap ?? {},
           fastTrackPromoMap: loaded.data.fastTrackPromoMap ?? {},
         };
       }
+      recalculatedFromVersionRef.current = null;
+      computeSeqRef.current++;
+      pendingRecomputeRef.current = null;
       rawV0SnapshotRef.current = null;
       setRawWorkbookBuffer(null);
       setDetectedAudit(null);
@@ -1129,6 +1142,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   }, []);
 
   const loadDirectEstimateIntoStore = useCallback((estimate: ProcessedEstimateResult) => {
+    recalculatedFromVersionRef.current = null;
+    computeSeqRef.current++;
+    pendingRecomputeRef.current = null;
     rawV0SnapshotRef.current = null;
     setRawWorkbookBuffer(null);
     setCustomOverrideMap({});
@@ -1159,6 +1175,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     async (options?: SaveEstimateCloudOptions) => {
       if (!processedResult) {
         return { success: false, error: 'No hay ninguna cotización activa para guardar.' };
+      }
+      if (processedResult.preserveSavedPrices) {
+        return { success: false, error: 'La versión guardada se puede exportar. Para guardar cambios, primero crea un recálculo nuevo.' };
       }
 
       // netCiscoUnit y costoTotalUnitario en EstimateLineItem YA contemplan la duración contractual (safeMonths);
@@ -1199,10 +1218,16 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         options?.privacyLevel === 'local_only'
       );
 
-      const resolvedVersionNum =
-        options?.versionNumber !== undefined ? options.versionNumber : undefined;
+      const recalculatedFromVersion = recalculatedFromVersionRef.current;
+      let resolvedVersionNum = options?.versionNumber;
+      if (recalculatedFromVersion !== null) {
+        const versionInfo = await getEstimateVersionInfo(
+          processedResult.headerInfo.estimateId, processedResult.headerInfo.dealId, resolvedFileName
+        );
+        resolvedVersionNum = Math.max(recalculatedFromVersion + 1, estimateVersionNumber, versionInfo.nextVersionNumber);
+      }
       const resolvedVersionTag =
-        options?.versionTag ||
+        (recalculatedFromVersion === null ? options?.versionTag : undefined) ||
         (resolvedVersionNum !== undefined
           ? resolvedVersionNum === 0
             ? 'v0_RAW'
@@ -1316,7 +1341,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       const res = await saveEstimateToCloud(cloudPayload, {
         isLocalOnly,
         storageScope: isLocalOnly ? 'local_only' : 'cloud',
-        autoIncrementIfExisting: options?.autoIncrementIfExisting,
+        autoIncrementIfExisting: recalculatedFromVersion === null ? options?.autoIncrementIfExisting : true,
+        preservePreviousVersions: recalculatedFromVersion !== null,
         note: options?.note,
         rawV0Snapshot: matchingRawV0,
       });
@@ -1345,8 +1371,29 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     ]
   );
 
+  const recalculateSavedEstimate = useCallback(() => {
+    if (!processedResult?.preserveSavedPrices) return;
+    try {
+      const next = recalculateEstimateResult(processedResult, params, customOverrideMap, fastTrackPromoMap);
+      const nextVersion = estimateVersionNumber + 1;
+      recalculatedFromVersionRef.current = estimateVersionNumber;
+      setProcessedResult(next);
+      setEstimateVersionNumber(nextVersion);
+      setEstimateVersionTag(`v${nextVersion}`);
+      setIsRecalculated(true);
+      setIsDetectedAuditModalOpen(false);
+      setErrorMessage(null);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'No se pudo recalcular la versión.');
+    }
+  }, [processedResult, params, customOverrideMap, fastTrackPromoMap, estimateVersionNumber]);
+
   const loadPriorAuditMargins = useCallback(async () => {
     if (!detectedAudit) return;
+    if (processedResult?.preserveSavedPrices) {
+      setIsDetectedAuditModalOpen(false);
+      return;
+    }
     const normalizePct = (val: number) => Math.round(val * 100) / 100;
     const priorInt = normalizePct(detectedAudit.previousInternacionPct);
     const priorMarg = normalizePct(detectedAudit.previousMarginPct);
@@ -1370,13 +1417,17 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     if (rawWorkbookBuffer) {
       await recompute(rawWorkbookBuffer, newParams, currentFileName, customOverrideMap, fastTrackPromoMap);
     }
-  }, [detectedAudit, params, rawWorkbookBuffer, currentFileName, customOverrideMap, fastTrackPromoMap, recompute]);
+  }, [detectedAudit, processedResult, params, rawWorkbookBuffer, currentFileName, customOverrideMap, fastTrackPromoMap, recompute]);
 
   const dismissDetectedAuditModal = useCallback(() => {
     setIsDetectedAuditModalOpen(false);
   }, []);
 
   const restoreOriginalUneditedEstimate = useCallback(async () => {
+    if (processedResult?.preserveSavedPrices) {
+      setIsDetectedAuditModalOpen(false);
+      return;
+    }
     const cleanParams: QuoteParameters = {
       ...DEFAULT_PARAMS,
       parameterMode: "standard",
@@ -1390,7 +1441,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     if (rawWorkbookBuffer) {
       await recompute(rawWorkbookBuffer, cleanParams, currentFileName, {}, fastTrackPromoMap);
     }
-  }, [rawWorkbookBuffer, currentFileName, fastTrackPromoMap, recompute]);
+  }, [processedResult, rawWorkbookBuffer, currentFileName, fastTrackPromoMap, recompute]);
 
   const setParameterMode = useCallback((mode: PricingParameterMode) => {
     setParams((prev) => ({
@@ -1443,6 +1494,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   }, []);
 
   const clearEstimate = useCallback(() => {
+    recalculatedFromVersionRef.current = null;
     computeSeqRef.current += 1;
     pendingRecomputeRef.current = null;
     isLoadingBufferRef.current = false;
@@ -1528,6 +1580,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       loadPriorAuditMargins,
       dismissDetectedAuditModal,
       restoreOriginalUneditedEstimate,
+      recalculateSavedEstimate,
       parameterMode: params.parameterMode || "standard",
       setParameterMode,
       lineCustomParams: params.lineCustomParams || {},
@@ -1602,6 +1655,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       detectedAudit,
       isDetectedAuditModalOpen,
       loadPriorAuditMargins,
+      recalculateSavedEstimate,
       dismissDetectedAuditModal,
       miningAuditData,
       setMiningAuditData,

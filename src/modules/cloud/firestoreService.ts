@@ -13,6 +13,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  runTransaction,
   deleteDoc,
   writeBatch,
   query,
@@ -1048,6 +1049,7 @@ export async function saveEstimateToCloud(
     isLocalOnly?: boolean;
     storageScope?: 'cloud' | 'local_only';
     autoIncrementIfExisting?: boolean;
+    preservePreviousVersions?: boolean;
     isBackgroundAutoSave?: boolean;
     expectedCloudRevision?: CloudEstimateRecord['cloudBaseRevision'];
     firestore?: Firestore;
@@ -1135,6 +1137,9 @@ export async function saveEstimateToCloud(
     versionNumber = 1;
   }
 
+  if (options?.preservePreviousVersions && !options.operationId) {
+    while (getLocalEstimateVersionDetail(docId, `v${versionNumber}`, capturedCtx.projectId)) versionNumber++;
+  }
   const rawTag =
     (record.activeVersion === versionNumber ? record.activeVersionTag : undefined) ||
     (versionNumber === 0 ? CANONICAL_V0_TAG : `v${versionNumber}`);
@@ -1607,6 +1612,7 @@ export async function saveEstimateToCloud(
               options: {
                 operationId,
                 expectedCloudRevision,
+                preservePreviousVersions: options?.preservePreviousVersions,
                 autoIncrementIfExisting: false,
                 rawV0Snapshot: options?.rawV0Snapshot,
               },
@@ -1678,8 +1684,23 @@ export async function saveEstimateToCloud(
           return;
         }
         const commitOnce = async (includeV0: boolean) => {
-          const batch = writeBatch(db);
           const versionDocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', versionTag);
+          if (options?.preservePreviousVersions) {
+            await withTimeout(runTransaction(db, async (transaction) => {
+              const [currentRoot, currentVersion] = await Promise.all([
+                transaction.get(docRef), transaction.get(versionDocRef),
+              ]);
+              const rootData = currentRoot.data();
+              if (rootData?.lastOperationId === operationId && currentVersion.exists()) return;
+              if (currentVersion.exists() || Number(rootData?.activeVersion ?? 0) >= versionNumber) {
+                throw new Error('La versión ya existe. Vuelve a abrir el historial antes de guardar el recálculo.');
+              }
+              transaction.set(docRef, sanitizedRootPayload, { merge: true });
+              transaction.set(versionDocRef, sanitizedVersionPayload);
+            }), 12000);
+            return;
+          }
+          const batch = writeBatch(db);
 
           batch.set(docRef, sanitizedRootPayload, { merge: true });
           batch.set(versionDocRef, sanitizedVersionPayload, { merge: true });
@@ -1885,6 +1906,7 @@ export async function saveEstimateToCloud(
         try {
           await commitOnce(Boolean(sanitizedV0BatchPayload));
         } catch (firstErr: any) {
+          if (options?.preservePreviousVersions) throw firstErr;
           const firstMsg = formatFirestoreErrorText(firstErr);
           if (!isAppOffline() && isRetryableAuthOrCloudError(firstMsg)) {
             await new Promise((r) => setTimeout(r, 350));
@@ -2105,6 +2127,7 @@ export async function saveEstimateToCloud(
           options: {
             operationId,
             expectedCloudRevision,
+            preservePreviousVersions: options?.preservePreviousVersions,
             autoIncrementIfExisting: false,
             rawV0Snapshot: options?.rawV0Snapshot,
           },

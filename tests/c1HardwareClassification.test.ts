@@ -531,7 +531,7 @@ const mockSnap970 = {
 const rates970 = snapshotToConversionRates(mockSnap970);
 assert.strictEqual(rates970.CLP, 970, 'El tipo de cambio para conversión a CLP debe ser exactamente el Dólar Actual (970)');
 assert.strictEqual(convertUsdToCurrency(100, 'CLP', rates970), 97000, '100 USD a TC limpio 970 debe ser $97.000 CLP');
-assert.strictEqual(convertUsdToCurrency(100, 'UF', rates970), 2.42, '100 USD ($97.000 CLP) con UF $40.000 redondeado a 2 decimales debe ser 2.42 UF');
+assert.strictEqual(convertUsdToCurrency(100, 'UF', rates970), 2.425, '100 USD ($97.000 CLP) con UF $40.000 bajo Política Opción A (4 decimales UF) debe ser 2.425 UF');
 console.log('✅ Conversión Front-End USD -> CLP (Dólar Actual BCCh limpio sin +10 CLP) y UF verificada.');
 
 // ----------------------------------------------------------------------------
