@@ -1,3 +1,4 @@
+import { PercentageInput } from './PercentageInput';
 // ============================================================================
 // CISCO AUTOMATED v2.3 - PARAMETER SIDEBAR (WITH HIERARCHICAL CUSTOM LINE PARAMS & GOAL SEEK)
 // ============================================================================
@@ -465,6 +466,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
               <div className="flex items-center space-x-2">
                 <input
                   type="range"
+                  aria-label="Ajustar costo de internación"
                   min="0"
                   max="25"
                   step="0.1"
@@ -472,13 +474,10 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
                   onChange={(e) => handleInputChange('internacionPct', parseFloat(e.target.value))}
                   className="w-full accent-indigo-500 cursor-pointer"
                 />
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
+                <PercentageInput
+                  label="Costo de internación"
                   value={params.internacionPct}
-                  onChange={(e) => handleInputChange('internacionPct', parseFloat(e.target.value))}
+                  onCommit={(value) => handleInputChange('internacionPct', value)}
                   className="w-14 bg-slate-950 border border-slate-800 rounded-xl p-1.5 text-center font-mono text-xs text-white"
                 />
               </div>
@@ -510,6 +509,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
               <div className="flex items-center space-x-2">
                 <input
                   type="range"
+                  aria-label="Ajustar arancel aduanero"
                   min="0"
                   max="25"
                   step="0.5"
@@ -517,13 +517,10 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
                   onChange={(e) => handleInputChange('arancelPct', parseFloat(e.target.value))}
                   className="w-full accent-purple-500 cursor-pointer"
                 />
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.5"
+                <PercentageInput
+                  label="Arancel aduanero"
                   value={params.arancelPct}
-                  onChange={(e) => handleInputChange('arancelPct', parseFloat(e.target.value))}
+                  onCommit={(value) => handleInputChange('arancelPct', value)}
                   className="w-14 bg-slate-950 border border-slate-800 rounded-xl p-1.5 text-center font-mono text-xs text-white"
                 />
               </div>
@@ -543,6 +540,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
               <div className="flex items-center space-x-2">
                 <input
                   type="range"
+                  aria-label="Ajustar margen de ganancia"
                   min="0"
                   max="30"
                   step="0.1"
@@ -550,13 +548,10 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
                   onChange={(e) => handleInputChange('margenPct', parseFloat(e.target.value))}
                   className="w-full accent-emerald-500 cursor-pointer"
                 />
-                <input
-                  type="number"
-                  min="0"
-                  max="99"
-                  step="0.1"
+                <PercentageInput
+                  label="Margen de ganancia"
                   value={params.margenPct}
-                  onChange={(e) => handleInputChange('margenPct', parseFloat(e.target.value))}
+                  onCommit={(value) => handleInputChange('margenPct', value)}
                   className="w-14 bg-slate-950 border border-slate-800 rounded-xl p-1.5 text-center font-mono text-xs text-white"
                 />
               </div>
@@ -988,19 +983,10 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
                               }
                               className="w-full accent-indigo-500 cursor-pointer"
                             />
-                            <input
-                              type="number"
-                              min="0"
-                              max="100"
-                              step="0.1"
+                            <PercentageInput
+                              label={"Costo de internación de la línea " + motherKey}
                               value={effectiveInt}
-                              onChange={(e) =>
-                                handleLineCustomParamChange(
-                                  motherKey,
-                                  'internacionPct',
-                                  parseFloat(e.target.value)
-                                )
-                              }
+                              onCommit={(value) => handleLineCustomParamChange(motherKey, 'internacionPct', value)}
                               className="w-13 bg-slate-900 border border-slate-700 rounded-lg p-1 text-center font-mono text-[11px] text-white"
                             />
                           </div>
@@ -1030,19 +1016,10 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
                               }
                               className="w-full accent-purple-500 cursor-pointer"
                             />
-                            <input
-                              type="number"
-                              min="0"
-                              max="100"
-                              step="0.5"
+                            <PercentageInput
+                              label={"Arancel aduanero de la línea " + motherKey}
                               value={effectiveAr}
-                              onChange={(e) =>
-                                handleLineCustomParamChange(
-                                  motherKey,
-                                  'arancelPct',
-                                  parseFloat(e.target.value)
-                                )
-                              }
+                              onCommit={(value) => handleLineCustomParamChange(motherKey, 'arancelPct', value)}
                               className="w-13 bg-slate-900 border border-slate-700 rounded-lg p-1 text-center font-mono text-[11px] text-white"
                             />
                           </div>
@@ -1072,19 +1049,10 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
                               }
                               className="w-full accent-emerald-500 cursor-pointer"
                             />
-                            <input
-                              type="number"
-                              min="0"
-                              max="99"
-                              step="0.1"
+                            <PercentageInput
+                              label={"Margen de ganancia de la línea " + motherKey}
                               value={effectiveMg}
-                              onChange={(e) =>
-                                handleLineCustomParamChange(
-                                  motherKey,
-                                  'margenPct',
-                                  parseFloat(e.target.value)
-                                )
-                              }
+                              onCommit={(value) => handleLineCustomParamChange(motherKey, 'margenPct', value)}
                               className="w-13 bg-slate-900 border border-slate-700 rounded-lg p-1 text-center font-mono text-[11px] text-white"
                             />
                           </div>

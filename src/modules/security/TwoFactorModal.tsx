@@ -77,13 +77,6 @@ export function TwoFactorModal({
     }
   }, [initialOtpSession]);
 
-  // Focus input on mount
-  useEffect(() => {
-    if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 200);
-    }
-  }, [isOpen]);
-
   // Countdown timer for 10-min OTP
   useEffect(() => {
     if (!isOpen || remainingSeconds <= 0) return;
@@ -235,14 +228,14 @@ export function TwoFactorModal({
 
         {/* Info or Error Alert */}
         {errorMsg && (
-          <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-xl text-rose-300 text-xs flex items-center gap-2 animate-shake">
+          <div role="alert" className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-xl text-rose-300 text-xs flex items-center gap-2 animate-shake">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {infoMsg && (
-          <div className="p-3 bg-emerald-950/60 border border-emerald-800/80 rounded-xl text-emerald-300 text-xs flex items-center gap-2">
+          <div role="status" className="p-3 bg-emerald-950/60 border border-emerald-800/80 rounded-xl text-emerald-300 text-xs flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 shrink-0" />
             <span>{infoMsg}</span>
           </div>
@@ -265,6 +258,8 @@ export function TwoFactorModal({
             <div className="relative">
               <input
                 ref={inputRef}
+                aria-label="Código de verificación"
+                aria-invalid={Boolean(errorMsg)}
                 type="text"
                 maxLength={8}
                 value={code}
@@ -350,6 +345,7 @@ export function TwoFactorModal({
                     <input
                       type="text"
                       placeholder="CÓDIGO-ADMIN"
+                      aria-label="Código de administrador"
                       value={adminOverrideCode}
                       onChange={(e) => setAdminOverrideCode(e.target.value.toUpperCase())}
                       className="flex-1 h-9 bg-slate-900 border border-slate-700 rounded-lg px-2.5 text-xs font-mono text-white placeholder-slate-600 focus:border-indigo-500"

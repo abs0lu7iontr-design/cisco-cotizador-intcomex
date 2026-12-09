@@ -25,6 +25,29 @@ function isLocalOrDesktopRuntime(): boolean {
   return host === 'localhost' || host === '127.0.0.1' || window.location?.protocol === 'file:';
 }
 
+interface OtpResponse {
+  success?: boolean;
+  message?: string;
+  error?: string;
+  otpSignature?: string;
+  expiresAt?: number;
+  nonce?: string;
+  isOverride?: boolean;
+  twoFactorProof?: string;
+  code?: string;
+  dayStamp?: string;
+  target?: string;
+}
+
+async function readOtpResponse(response: Response): Promise<OtpResponse> {
+  const payload: unknown = await response.json().catch(() => null);
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) return payload as OtpResponse;
+  return {
+    success: false,
+    error: response.ok ? 'El servicio de verificación devolvió una respuesta inválida.' : `Servicio de verificación no disponible (HTTP ${response.status}).`,
+  };
+}
+
 /**
  * Detects the client connection origin via Cloudflare Pages Edge (/api/geo-auth).
  * Fails closed (`requires2FA: true`) on non-local HTTPS web origins if geo-auth errors/times out.
@@ -88,11 +111,11 @@ export async function sendTwoFactorOtp(
       }),
     });
 
-    const data: any = await res.json();
-    if (res.ok && data.success) {
+    const data = await readOtpResponse(res);
+    if (res.ok && data.success === true && typeof data.otpSignature === 'string' && typeof data.expiresAt === 'number') {
       return {
         success: true,
-        message: data.message,
+        message: data.message || 'Código de verificación enviado.',
         otpSession: {
           otpSignature: data.otpSignature,
           expiresAt: data.expiresAt,
@@ -137,8 +160,8 @@ export async function verifyTwoFactorOtp(
       }),
     });
 
-    const data: any = await res.json();
-    if (res.ok && data.success) {
+    const data = await readOtpResponse(res);
+    if (res.ok && data.success === true) {
       return {
         success: true,
         message: data.message,
@@ -182,11 +205,11 @@ export async function requestAdminUnlock(
         ...(twoFactorChallenge ? { twoFactorChallenge } : {}),
       }),
     });
-    const data: any = await res.json();
-    return {
-      success: res.ok && data.success,
-      message: data.message || 'Se ha notificado al Administrador Principal.',
-    };
+    const data = await readOtpResponse(res);
+    if (res.ok && data.success === true) {
+      return { success: true, message: data.message || 'Se ha notificado al Administrador Principal.' };
+    }
+    return { success: false, message: data.error || data.message || 'No se pudo contactar al Administrador.' };
   } catch (err: any) {
     return {
       success: false,
@@ -213,8 +236,8 @@ export async function getAdminOverrideCode(
         ...(adminCredentials?.adminPassword ? { adminPassword: adminCredentials.adminPassword } : {}),
       }),
     });
-    const data: any = await res.json();
-    if (res.ok && data.success) {
+    const data = await readOtpResponse(res);
+    if (res.ok && data.success === true) {
       return {
         success: true,
         code: data.code,

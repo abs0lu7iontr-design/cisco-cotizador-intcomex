@@ -14,25 +14,27 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setThemeState] = useState<AppTheme>(() => {
-    return (localStorage.getItem('cisco_app_theme') as AppTheme) || 'cyber';
+  const [theme, setTheme] = useState<AppTheme>(() => {
+    try {
+      return localStorage.getItem('cisco_app_theme') === 'enterprise' ? 'enterprise' : 'cyber';
+    } catch {
+      return 'cyber';
+    }
   });
 
-  const setTheme = (newTheme: AppTheme) => {
-    setThemeState(newTheme);
-    localStorage.setItem('cisco_app_theme', newTheme);
-  };
-
   const toggleTheme = () => {
-    setThemeState((prev) => {
-      const next = prev === 'cyber' ? 'enterprise' : 'cyber';
-      localStorage.setItem('cisco_app_theme', next);
-      return next;
-    });
+    setTheme((prev) => prev === 'cyber' ? 'enterprise' : 'cyber');
   };
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    try {
+      if (localStorage.getItem('cisco_app_theme') !== theme) {
+        localStorage.setItem('cisco_app_theme', theme);
+      }
+    } catch {
+      // The selected theme still applies for this session.
+    }
   }, [theme]);
 
   return (

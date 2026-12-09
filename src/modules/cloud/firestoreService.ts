@@ -3174,7 +3174,7 @@ export async function queryCloudEstimatesPaginated(
 export async function publishLocalEstimateToCloud(
   docId: string,
   options?: { isRestricted?: boolean; note?: string }
-): Promise<{ success: boolean; versionTag?: string; error?: string }> {
+): ReturnType<typeof saveEstimateToCloud> {
   const localList = getLocalEstimatesCache();
   const target = localList.find((x) => x.id === docId);
   if (!target) {
@@ -3193,16 +3193,11 @@ export async function publishLocalEstimateToCloud(
     isRestricted,
   };
 
-  const res = await saveEstimateToCloud(updatedPayload, {
+  return saveEstimateToCloud(updatedPayload, {
     autoIncrementIfExisting: false,
     note: options?.note || 'Publicado desde almacenamiento local del PC a la nube',
   });
 
-  return {
-    success: res.success,
-    versionTag: res.versionTag,
-    error: res.error,
-  };
 }
 
 /**

@@ -293,6 +293,40 @@ Devuelve ESTRICTAMENTE un JSON válido con esta estructura exacta (sin bloques m
 }
 `;
 
+export function validateAiBomResult(value: unknown): ExtractedRequirementResult {
+  const result = Array.isArray(value) ? { clientName: 'Cliente', items: value } : value;
+  if (!result || typeof result !== 'object' || !('items' in result) || !Array.isArray(result.items)) {
+    throw new Error('La respuesta de IA no incluye una lista válida de líneas.');
+  }
+  const positiveNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0;
+  for (const item of result.items) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('La IA devolvió una línea vacía o inválida.');
+    for (const field of ['rawMentionedSku', 'suggestedActiveSku', 'notes']) {
+      if (item[field] != null && typeof item[field] !== 'string') {
+        throw new Error('La IA devolvió una referencia de producto inválida.');
+      }
+    }
+    if ((item.quantity != null && (!positiveNumber(item.quantity) || !Number.isInteger(item.quantity))) ||
+      (item.termYears != null && !positiveNumber(item.termYears))) {
+      throw new Error('La IA devolvió una cantidad o plazo inválidos.');
+    }
+    for (const field of ['unitListPriceUsd', 'unitNetPriceUsd']) {
+      const amount = item[field];
+      if (amount != null && (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0)) {
+        throw new Error('La IA devolvió un precio USD inválido.');
+      }
+    }
+    if (item.aiSubItems != null && (!Array.isArray(item.aiSubItems) || item.aiSubItems.some((sub) =>
+      !sub || typeof sub.partNumber !== 'string' || !sub.partNumber.trim() ||
+      (sub.qtyMultiplier != null && !positiveNumber(sub.qtyMultiplier)) ||
+      (sub.durationMonths != null && !positiveNumber(sub.durationMonths))
+    ))) {
+      throw new Error('La IA devolvió un subcomponente con SKU, cantidad o plazo inválidos.');
+    }
+  }
+  return result as ExtractedRequirementResult;
+}
+
 function parseSafeJsonFromText(rawText: string): ExtractedRequirementResult {
   const trimmed = (rawText || '').trim();
   const withoutFences = trimmed
@@ -300,20 +334,19 @@ function parseSafeJsonFromText(rawText: string): ExtractedRequirementResult {
     .replace(/\s*```$/i, '')
     .trim();
 
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(withoutFences);
-    if (Array.isArray(parsed)) {
-      return { clientName: 'Cliente', items: parsed };
-    }
-    return parsed as ExtractedRequirementResult;
+    parsed = JSON.parse(withoutFences);
   } catch {
     const firstBrace = withoutFences.indexOf('{');
     const lastBrace = withoutFences.lastIndexOf('}');
     if (firstBrace !== -1 && lastBrace > firstBrace) {
-      return JSON.parse(withoutFences.slice(firstBrace, lastBrace + 1)) as ExtractedRequirementResult;
+      parsed = JSON.parse(withoutFences.slice(firstBrace, lastBrace + 1));
+    } else {
+      throw new Error('La respuesta del modelo no contenía un JSON estructurado válido.');
     }
-    throw new Error('La respuesta del modelo no contenía un JSON estructurado válido.');
   }
+  return validateAiBomResult(parsed);
 }
 
 /**

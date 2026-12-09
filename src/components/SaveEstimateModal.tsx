@@ -17,6 +17,8 @@ import {
 import { useCiscoAutomatedStore } from '../core/store';
 import { getLocalEstimatesCache } from '../modules/cloud/firestoreService';
 import { useOfflineMode } from '../core/storage/offlineModeManager';
+import { useAccessibleModal } from '../utils/useAccessibleModal';
+import { estimateSaveFeedback } from '../modules/cloud/estimateSaveFeedback';
 
 interface SaveEstimateModalProps {
   isOpen: boolean;
@@ -54,6 +56,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
   const [versionNote, setVersionNote] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { dialogProps, titleId } = useAccessibleModal({ isOpen: isOpen && Boolean(processedResult), onClose });
 
   const estimateId = processedResult?.headerInfo?.estimateId || 'NA';
   const dealId = processedResult?.headerInfo?.dealId || 'NA';
@@ -118,23 +121,14 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
         autoIncrementIfExisting: true,
       });
 
-      if (res.success) {
-        const targetVersion = res.versionTag || `v${detectedNextVersion}`;
-        const isQueuedOffline =
-          res.syncStatus === 'PENDING_SYNC' || res.syncStatus === 'UNCERTAIN_COMMIT';
-        const msg = isLocalOnly
-          ? `💻 Cotización guardada de forma privada solo en este PC (${targetVersion}).`
-          : isQueuedOffline
-          ? res.error ||
-            `💾 Cotización guardada localmente (${targetVersion}) y encolada en "pendientes" para sincronizar al volver Online.`
-          : isRestricted
-          ? `🔒 Cotización guardada en la Nube (${targetVersion}) con datos sensibles restringidos.`
-          : `☁️ Cotización compartida en la Nube (${targetVersion}) para todo el equipo.`;
-
-        onSuccess?.(msg);
+      const feedback = estimateSaveFeedback(res, {
+        version: `v${detectedNextVersion}`, restricted: isRestricted, privateLocal: isLocalOnly,
+      });
+      if (res.success && feedback.kind !== 'error') {
+        onSuccess?.(feedback.message);
         onClose();
       } else {
-        setErrorMessage(res.error || 'Error al guardar la cotización en la Nube');
+        setErrorMessage(feedback.message);
       }
     } catch (err: any) {
       setErrorMessage(err?.message || 'Error inesperado al procesar guardado');
@@ -145,7 +139,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div {...dialogProps} className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
           <div className="flex items-center space-x-3">
@@ -153,7 +147,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
               <Shield className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-black text-white flex items-center gap-2">
+              <h3 id={titleId} className="text-base font-black text-white flex items-center gap-2">
                 <span>Guardar Cotización & Privacidad</span>
                 <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-slate-800 text-cyan-300 border border-slate-700">
                   {estimateId !== 'NA' ? `ID: ${estimateId}` : 'Sin ID CCW'}
@@ -165,6 +159,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
             </div>
           </div>
           <button
+            aria-label="Cerrar guardado de cotización"
             onClick={onClose}
             className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
           >
@@ -402,7 +397,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
           {errorMessage && (
             <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-rose-200 text-xs flex items-center space-x-2">
               <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-              <span>{errorMessage}</span>
+              <span role="alert">{errorMessage}</span>
             </div>
           )}
         </div>

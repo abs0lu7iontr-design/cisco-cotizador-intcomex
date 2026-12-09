@@ -331,16 +331,18 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     }
   });
 
-  const setIsClientMode = useCallback((valOrUpdater: React.SetStateAction<boolean>) => {
-    setIsClientModeState((prev) => {
-      const next = typeof valOrUpdater === 'function' ? valOrUpdater(prev) : valOrUpdater;
-      try {
-        saveLocalPlatformConfig({ isClientMode: next });
-        localStorage.setItem('cisco_client_presentation_mode', String(next));
-      } catch {}
-      return next;
-    });
-  }, []);
+  const setIsClientMode = setIsClientModeState;
+
+  useEffect(() => {
+    try {
+      if (getLocalPlatformConfig().isClientMode !== isClientMode) {
+        saveLocalPlatformConfig({ isClientMode });
+      }
+      if (localStorage.getItem('cisco_client_presentation_mode') !== String(isClientMode)) {
+        localStorage.setItem('cisco_client_presentation_mode', String(isClientMode));
+      }
+    } catch {}
+  }, [isClientMode]);
 
   const toggleClientMode = useCallback(() => {
     setIsClientMode((prev) => !prev);
@@ -353,7 +355,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
   // 2. Dominio de Parámetros Comerciales (Regla obligatoria base Intcomex: 7% Int / 6% Ar / 5% Mg;
   // nunca se sobreescriben por mover sliders en una cotización temporal)
-  const [params, setParamsState] = useState<QuoteParameters>(() => {
+  const [params, setParamsState] = useState<QuoteParameters>(() => ({ ...DEFAULT_PARAMS, lineCustomParams: {} }));
+  useEffect(() => {
     try {
       const cfg = getLocalPlatformConfig();
       if (
@@ -374,8 +377,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         });
       }
     } catch {}
-    return { ...DEFAULT_PARAMS, lineCustomParams: {} };
-  });
+  }, []);
 
   const setParams = useCallback(
     (newParams: QuoteParameters | ((prev: QuoteParameters) => QuoteParameters)) => {
@@ -588,8 +590,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         if (!prev) return prev;
         try {
           return recalculateEstimateResult(prev, params, customOverrideMap, fastTrackPromoMap);
-        } catch (err) {
-          console.warn('[Store] Error recalculando cotización en memoria:', err);
+        } catch {
+          // Conserva la última cotización válida si el recálculo falla.
           return prev;
         }
       });

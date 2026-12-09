@@ -5,6 +5,7 @@
 // ============================================================================
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { downloadContentSafe } from '../../utils/downloadHelper';
 import {
   TrendingUp,
   Plus,
@@ -346,14 +347,12 @@ export function ForecastView() {
   // Export to CSV matching 36 columns
   const handleExportCsv = () => {
     const csv = exportForecastToCsv(filteredRecords);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `Forecast_Comercial_Cisco_Intcomex_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const download = downloadContentSafe(
+      csv,
+      `Forecast_Comercial_Cisco_Intcomex_${new Date().toISOString().slice(0, 10)}.csv`,
+      'text/csv;charset=utf-8;'
+    );
+    if (!download.success) setCrossSyncStatus(`No se pudo descargar el CSV: ${download.error}`);
   };
 
   // Google Sheet or CSV import
@@ -503,7 +502,8 @@ export function ForecastView() {
             {/* Export CSV */}
             <button
               onClick={handleExportCsv}
-              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-2 transition-all shadow-sm"
+              disabled={isLoading}
+              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-2 transition-colors shadow-sm disabled:cursor-wait disabled:opacity-60"
               title="Exportar las 36 columnas a Excel/CSV"
             >
               <Download className="w-4 h-4 text-slate-300" />

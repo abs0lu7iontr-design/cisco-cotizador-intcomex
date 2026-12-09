@@ -167,7 +167,6 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const [remainingLockSeconds, setRemainingLockSeconds] = useState(0);
   const [failedCount, setFailedCount] = useState(0);
 
-  const lockTimerRef = useRef<number | null>(null);
 
   // Adaptive 2FA & Geolocation State
   const [geoInfo, setGeoInfo] = useState<GeoLocationInfo | null>(null);
@@ -267,27 +266,21 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
   // Interval timer for live countdown
   useEffect(() => {
-    if (isLocked && remainingLockSeconds > 0) {
-      lockTimerRef.current = window.setInterval(() => {
-        setRemainingLockSeconds((prev) => {
-          if (prev <= 1) {
-            setIsLocked(false);
-            const state = loadSecurityState();
-            saveSecurityState({ ...state, failedAttempts: 0, lockedUntil: 0 });
-            setFailedCount(0);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    } else {
-      if (lockTimerRef.current) clearInterval(lockTimerRef.current);
-    }
-
-    return () => {
-      if (lockTimerRef.current) clearInterval(lockTimerRef.current);
+    if (!isLocked) return;
+    const tick = () => {
+      const state = loadSecurityState();
+      const remaining = Math.max(0, Math.ceil((state.lockedUntil - Date.now()) / 1000));
+      setRemainingLockSeconds(remaining);
+      if (remaining === 0) {
+        if (state.lockedUntil > 0) saveSecurityState({ ...state, failedAttempts: 0, lockedUntil: 0 });
+        setIsLocked(false);
+        setFailedCount(0);
+      }
     };
-  }, [isLocked, remainingLockSeconds]);
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [isLocked]);
 
   const handleTwoFactorVerified = async (twoFactorProof?: string) => {
     setShowTwoFactorModal(false);

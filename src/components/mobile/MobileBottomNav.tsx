@@ -143,6 +143,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           <button
             type="button"
             onClick={() => setMenuVisible(true)}
+            aria-haspopup="dialog"
+            aria-expanded={menuVisible}
             className={`flex flex-col items-center justify-center h-full relative transition-all cursor-pointer select-none ${
               menuVisible ? 'text-indigo-400 font-bold' : 'text-slate-400 hover:text-slate-200'
             }`}

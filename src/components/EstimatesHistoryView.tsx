@@ -29,6 +29,7 @@ import {
 } from '../modules/cloud';
 import { useCiscoAutomatedStore } from '../core/store';
 import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
+import { estimateSaveFeedback } from '../modules/cloud/estimateSaveFeedback';
 import { savePipelineDeal } from '../modules/pipeline/pipelineStorage';
 import { PipelineDealRecord, MESES_ANO } from '../modules/pipeline/pipelineTypes';
 import { formatShortUserFirstName } from '../utils/userNameUtils';
@@ -800,14 +801,12 @@ export function EstimatesHistoryView() {
       const res = await publishLocalEstimateToCloud(est.id, {
         isRestricted: false,
       });
-      if (res.success) {
-        showToast(
-          `☁️ Cotización ${est.estimateId || est.id} publicada exitosamente en la nube.`,
-          'success'
-        );
+      const feedback = estimateSaveFeedback(res, { version: est.activeVersionTag ?? `v${est.activeVersion ?? 1}` });
+      if (feedback.kind === 'synced') {
+        showToast(feedback.message, 'success');
         await fetchAllHistory(false);
       } else {
-        showToast(res.error || 'Error publicando a la nube', 'error');
+        showToast(feedback.message, 'error');
       }
     } catch (err: any) {
       showToast(err?.message || 'Error inesperado al publicar', 'error');

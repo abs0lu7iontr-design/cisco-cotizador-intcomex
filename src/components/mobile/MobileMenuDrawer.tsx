@@ -29,6 +29,7 @@ import { NavViewId } from '../../core/store';
 import { UserSession } from '../../core/types';
 import { getFormattedAppVersion } from '../../core/appVersion';
 import { useOfflineMode } from '../../core/storage/offlineModeManager';
+import { useAccessibleModal } from '../../utils/useAccessibleModal';
 import type { SystemHealthAlertSummary } from '../../modules/health/healthService';
 
 interface MobileMenuDrawerProps {
@@ -64,6 +65,8 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
   onOpenSharedSku,
   onOpenFastTrack,
 }) => {
+  const { isOffline } = useOfflineMode();
+  const { dialogProps, titleId } = useAccessibleModal({ isOpen, onClose });
   if (!isOpen) return null;
 
   const handleNav = (view: NavViewId) => {
@@ -71,7 +74,6 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
     onClose();
   };
 
-  const { isOffline } = useOfflineMode();
   const isAdmin = currentUser.role === 'admin';
 
   return (
@@ -83,7 +85,8 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
       />
 
       {/* Slide-Up Drawer */}
-      <div className="relative z-10 bg-slate-900 border-t border-slate-800 rounded-t-3xl max-h-[85vh] flex flex-col overflow-hidden shadow-2xl animate-in slide-in-from-bottom duration-200">
+      <div {...dialogProps} className="relative z-10 bg-slate-900 border-t border-slate-800 rounded-t-3xl max-h-[85vh] flex flex-col overflow-hidden shadow-2xl animate-in slide-in-from-bottom duration-200">
+        <h2 id={titleId} className="sr-only">Menú de navegación</h2>
         {/* Drawer Handle & Header */}
         <div className="p-4 border-b border-slate-800/80 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -96,7 +99,7 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
                 <span className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider bg-indigo-950 text-indigo-300 border border-indigo-700/40">
                   {currentUser.role}
                 </span>
-                {isOffline ? (
+                <span role="status" className="contents">{isOffline ? (
                   <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-500/40">
                     <WifiOff className="w-2.5 h-2.5" />
                     <span>OFFLINE</span>
@@ -106,7 +109,7 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
                     <Wifi className="w-2.5 h-2.5" />
                     <span>ONLINE</span>
                   </span>
-                )}
+                )}</span>
               </div>
               <div className="flex items-center gap-2 mt-0.5">
                 <span className="text-[10px] text-slate-400 font-mono">
@@ -123,6 +126,8 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
           </div>
 
           <button
+            type="button"
+            aria-label="Cerrar menú"
             onClick={onClose}
             className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
           >

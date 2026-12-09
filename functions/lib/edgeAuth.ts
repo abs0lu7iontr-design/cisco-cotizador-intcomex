@@ -362,11 +362,11 @@ export async function upgradeFirestoreUserLoginMetadata(
   username: string,
   upgradedPbkdf2Hash?: string,
   serviceAccountJson?: string
-): Promise<void> {
+): Promise<'saved' | 'skipped' | 'failed'> {
   const adminToken = await getFirebaseAdminAccessToken(serviceAccountJson);
-  if (!adminToken) return;
+  if (!adminToken) return 'skipped';
   const cleanUser = username.trim().toLowerCase();
-  if (!cleanUser || !/^[a-z0-9._-]{1,64}$/.test(cleanUser)) return;
+  if (!cleanUser || !/^[a-z0-9._-]{1,64}$/.test(cleanUser)) return 'skipped';
 
   const updateMasks = ['updateMask.fieldPaths=last_login'];
   const fields: Record<string, { stringValue: string }> = {
@@ -381,14 +381,24 @@ export async function upgradeFirestoreUserLoginMetadata(
     projectId
   )}/databases/(default)/documents/users/${encodeURIComponent(cleanUser)}?${updateMasks.join('&')}`;
 
-  await fetch(url, {
-    method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${adminToken}`,
-    },
-    body: JSON.stringify({ fields }),
-  }).catch(() => {});
+  try {
+    const response = await fetch(url, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ fields }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.ok) return 'saved';
+    console.warn('[Session metadata] Firestore rechazó la actualización', { status: response.status });
+  } catch (error) {
+    console.warn('[Session metadata] Error de conexión al actualizar Firestore', {
+      type: error instanceof Error ? error.name : 'UnknownError',
+    });
+  }
+  return 'failed';
 }
 
 function generateRandomHex(bytesLen = 8): string {

@@ -41,6 +41,7 @@ import { QuoteParameters, OverrideRuleType, EstimateHeaderInfo } from '../core/t
 import { getMotherLineKey } from '../core/calculations';
 import { generateQuotationFileName, resolveEffectiveQuoteRates } from '../core/exportUtils';
 import { useCiscoAutomatedStore } from '../core/store';
+import { estimateSaveFeedback } from '../modules/cloud/estimateSaveFeedback';
 import {
   isDesktopApp,
   saveDesktopExcelFile,
@@ -172,7 +173,7 @@ export function DownloadModal({
   >('cloud_public');
   const [cloudSaveNote, setCloudSaveNote] = useState<string | null>(null);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<
-    'idle' | 'syncing' | 'synced' | 'queued' | 'error'
+    'idle' | 'syncing' | 'synced' | 'local' | 'queued' | 'error'
   >('idle');
   const [lastExportedFile, setLastExportedFile] = useState<string>('');
   const [emailNotice, setEmailNotice] = useState<string | null>(null);
@@ -362,36 +363,15 @@ export function DownloadModal({
         privacyLevel: isLocalOnly ? 'local_only' : isRestricted ? 'restricted' : 'public',
         autoIncrementIfExisting: true,
       });
-      if (cloudRes.success) {
-        const vBadge = cloudRes.versionTag || `v${estimateVersionNumber}`;
-        const isQueuedOffline =
-          cloudRes.syncStatus === 'PENDING_SYNC' || cloudRes.syncStatus === 'UNCERTAIN_COMMIT';
-        if (isQueuedOffline) {
-          const msg = `💾 Respaldo encolado en "pendientes" (${vBadge}) para subir automáticamente cuando esté Online.`;
-          setCloudSyncStatus('queued');
-          setCloudSaveNote(msg);
-          onCloudSyncNotify?.(msg, 'error');
-        } else {
-          const msg = isLocalOnly
-            ? `💻 Guardado privado solo en este PC (${vBadge}).`
-            : isRestricted
-            ? `🔒 Guardado en Historial Cloud (${vBadge}) con acceso restringido.`
-            : `☁️ Guardado automáticamente en Historial Cloud (${vBadge} - visible para el equipo).`;
-          setCloudSyncStatus('synced');
-          setCloudSaveNote(msg);
-          onCloudSyncNotify?.(msg, 'success');
-        }
-      } else {
-        const errText = cloudRes.error
-          ? `⚠️ Guardado en este PC, pero NO subió a la Nube: ${cloudRes.error}`
-          : '⚠️ Guardado localmente; pendiente de sincronizar con la nube.';
-        setCloudSyncStatus('error');
-        setCloudSaveNote(errText);
-        onCloudSyncNotify?.(errText, 'error');
-      }
+      const feedback = estimateSaveFeedback(cloudRes, {
+        version: `v${estimateVersionNumber}`, restricted: isRestricted, privateLocal: isLocalOnly,
+      });
+      setCloudSyncStatus(feedback.kind);
+      setCloudSaveNote(feedback.message);
+      onCloudSyncNotify?.(feedback.message, status === 'synced' ? 'success' : 'error');
     } catch (e: any) {
       console.warn('Auto cloud save warning:', e);
-      const errText = `⚠️ Error sincronizando con la Nube (${e?.message || 'revisar pendientes'}). Respaldo local conservado.`;
+      const errText = `Archivo Excel exportado. No se pudo confirmar el guardado en el historial (${e?.message || 'revisa el estado de la sincronización'}).`;
       setCloudSyncStatus('error');
       setCloudSaveNote(errText);
       onCloudSyncNotify?.(errText, 'error');
@@ -651,7 +631,7 @@ export function DownloadModal({
                     : cloudSyncStatus === 'error'
                     ? 'Archivo Descargado (Error al subir a la Nube)'
                     : cloudSyncStatus === 'queued'
-                    ? 'Archivo Descargado (Encolado en Pendientes)'
+                    ? 'Archivo descargado · Sincronización sin confirmar'
                     : historySaveMode === 'local_only' || historySaveMode === 'none'
                     ? '¡Archivo Exportado!'
                     : '¡Archivo Exportado y Sincronizado!'}
@@ -671,7 +651,7 @@ export function DownloadModal({
                   }`}
                 >
                   <Cloud className={`w-3.5 h-3.5 shrink-0 ${cloudSyncStatus === 'syncing' ? 'animate-pulse' : ''}`} />
-                  <span>{cloudSaveNote}</span>
+                  <span role={cloudSyncStatus === 'error' ? 'alert' : 'status'}>{cloudSaveNote}</span>
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-2 pt-1">

@@ -273,7 +273,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         upgradedHash,
         context.env.FIREBASE_SERVICE_ACCOUNT_JSON
       );
-    })();
+    })().catch((error) => {
+      console.warn('[Session metadata] No se pudo preparar la actualización', {
+        type: error instanceof Error ? error.name : 'UnknownError',
+      });
+    });
     if (typeof context.waitUntil === 'function') {
       context.waitUntil(metadataTask);
     }
