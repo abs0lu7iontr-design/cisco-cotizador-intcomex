@@ -6,6 +6,12 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.36.2] - 2026-12-09
+
+### Corregido (Parámetros CCW: Flechas Stepper ±0.1% en Inputs de Porcentaje)
+- **Controles de Ajuste Fino en Porcentajes ([PercentageInput.tsx](src/components/PercentageInput.tsx), [ParameterSidebar.tsx](src/components/ParameterSidebar.tsx)):**
+  - Restauradas las flechas ▲ / ▼ dentro de cada campo numérico de **Parámetros CCW** (Internación, Arancel y Margen, tanto en modo *Estándar CCW* como *Por Línea*) junto con soporte de teclado `ArrowUp` / `ArrowDown` en incrementos exactos de `0.1%` (ej. `3.0% -> 3.1% -> 3.2% -> 3.3%`), conservando la edición decimal segura sin ceros involuntarios, cancelación con `Escape` y el límite máximo de `99%` en Margen.
+
 ## [v2.36.1] - 2026-12-09
 
 ### Corregido (Subida a la Nube en Estimates de Suscripción con Filas Informativas `isInfoRow`)

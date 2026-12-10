@@ -15,11 +15,22 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.36.2',
+    date: '2026-12-09',
+    commit: 'fix-percentage-input-stepper-arrows',
+    title: 'Parámetros CCW: Restauradas Flechas ▲/▼ de Ajuste Fino ±0.1%',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Flechas Stepper ±0.1% (PercentageInput.tsx, ParameterSidebar.tsx): Restaurados los botones ▲/▼ y teclas ArrowUp/ArrowDown en Internación, Arancel y Margen (Estándar CCW y Por Línea) para ajustar en pasos exactos de 0.1% sin perder la edición decimal segura.'
+    ]
+  },
+  {
     version: '2.36.1',
     date: '2026-12-09',
     commit: 'fix-cloud-upload-info-row-items-count',
     title: 'Fix Subida a la Nube en Estimates con Filas Informativas de Suscripción (isInfoRow)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Subida Cloud sin Falso Error de Detalle Incompleto (estimateDetailBlocks.ts, firestoreService.ts): Corrige la validación de integridad cuando una cotización CCW incluye filas informativas de plazo/suscripción (Initial Term 36m), donde itemsCount cuenta productos e items conserva todas las filas.',

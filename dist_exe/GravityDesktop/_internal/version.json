@@ -1,12 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.36.1",
-  "git_commit": "723717f",
+  "version": "2.36.2",
+  "git_commit": "bbb9be3",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-09T10:47:39.203Z",
-  "release_notes": "chore(v2.36.0): complete phase 5 measured performance, compatibility, Firebase rules and Cloudflare release",
+  "build_timestamp": "2026-12-10T01:05:41.816Z",
+  "release_notes": "fix(v2.36.1): allow subscription info rows (isInfoRow) in hasCompleteEstimateDetail cloud upload validation",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "6ac1db7d5605283b0d2a5cdf371ac6ed3ac5b84a208a3df34283183a2ce6887a"
+  "desktop_bundle_sha256": "d657753c9df63e62b958c320af617ad47516470973c648902a418e38ae029eea"
 }
