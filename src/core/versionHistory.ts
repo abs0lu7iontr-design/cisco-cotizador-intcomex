@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.37.1',
+    date: '2026-12-11',
+    commit: 'fix-preventa-ia-fasttrack-real-discounts-and-24t-matching',
+    title: 'Preventa IA: Descuentos Reales Fast Track BD, Respeto de Modelos Data (T) y Transparencia IA Cloud',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Descuentos Reales Fast Track (catalogRules.ts, ConfiguriatorView.tsx, ccwExcelGenerator.ts): Corregido bug que ignoraba los descuentos reales de tu base Fast Track (ej. 68% en C9200L-24T-4G-E) y mostraba el referencial fijo 48.5%–49.5%.',
+      'Respeto Estricto de Modelos Data-Only "T" y SKUs con Espacios (aiBomExtractor.ts): "C9200L 24T E" ahora se resuelve exactamente a C9200L-24T-4G-E (sin PoE) en lugar de recomendar 24P.',
+      'Transparencia y Resiliencia Gemini IA: Prioriza modelos GA reales (gemini-2.5-flash), reintenta automáticamente ante HTTP 400 de schema e indica claramente si respondió IA Cloud o el Motor Local Determinístico.'
+    ]
+  },
+  {
     version: '2.37.0',
     date: '2026-12-11',
     commit: 'feat-v2.37.0-modernization-12-improvements',
     title: 'Modernización Tecnológica Integral (12 Mejoras): IA PDF/Structured, Excel Worker, PDF/PPTX Nativos, ECharts BI, Passkeys, Portal Partner & MCP',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Preventa IA 2.0 (Structured Outputs + PDF RFP + Grounding Local 2026): Carga directa de RFPs PDF y BOMs Excel competidores con esquema JSON estricto y progreso en vivo.',

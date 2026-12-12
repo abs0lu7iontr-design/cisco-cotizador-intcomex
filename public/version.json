@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.37.0",
-  "git_commit": "beb43d0",
+  "version": "2.37.1",
+  "git_commit": "407f328",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-12T02:05:05.109Z",
-  "release_notes": "fix(v2.36.2): restore 0.1% up/down stepper arrows and keyboard stepping in ParameterSidebar PercentageInput",
+  "build_timestamp": "2026-12-12T02:35:41.196Z",
+  "release_notes": "feat(v2.37.0): modernización tecnológica integral (12 mejoras: IA PDF/Structured, Excel Worker, PDF/PPTX nativos, ECharts BI, Passkeys, Portal Partner, MCP, Tauri v2)",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "8e2504d965c2f74a73d90f7b869a6fc9d50f8700b800390aa453a224f44b5eac",
+  "desktop_bundle_sha256": "8e6e3c55054cb9f52a91f7bb67921df240a49143433f7350ea902421dc265c89",
   "release_channel": "develop"
 }

@@ -303,6 +303,16 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     (async () => {
       const candidateSkus = new Set<string>();
       extractionResult.items.forEach((it) => {
+        if (it.suggestedActiveSku) {
+          const cleanActive = it.suggestedActiveSku.includes(':')
+            ? it.suggestedActiveSku.split(':')[1]
+            : it.suggestedActiveSku;
+          candidateSkus.add(cleanActive.toUpperCase());
+          candidateSkus.add(it.suggestedActiveSku.toUpperCase());
+        }
+        if (it.rawMentionedSku) {
+          candidateSkus.add(it.rawMentionedSku.trim().toUpperCase());
+        }
         const baseProposals = generateHomologatedProposalsForItem({
           rawMentionedSku: it.rawMentionedSku,
           suggestedActiveSku: it.suggestedActiveSku,
@@ -327,11 +337,13 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
       const nextFtMap: Record<string, { discountPct: number; listPrice?: number }> = {};
       for (const sku of Array.from(candidateSkus)) {
         const match = await checkSkuInFastTrackDb(sku);
-        if (match) {
+        if (match && Number(match.distributorDiscount) > 0) {
           nextFtMap[sku] = {
-            discountPct: match.distributorDiscount || 48,
+            discountPct: Number(match.distributorDiscount),
             listPrice: match.listPrice && match.listPrice > 0 ? match.listPrice : undefined,
           };
+          const canonicalKey = match.partNumber.trim().toUpperCase();
+          nextFtMap[canonicalKey] = nextFtMap[sku];
         }
       }
       if (!cancelled && Object.keys(nextFtMap).length > 0) {
@@ -1860,12 +1872,33 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
                     2. Estructura Ensamblada Madre-Hijo ({totalParents} Equipos Madre &bull; {totalChildren} Sub-SKUs Hijos)
                   </span>
                 </h3>
-                {extractionResult?.providerUsed && (
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    Analizado por IA: <strong className="text-indigo-300">{extractionResult.providerUsed}</strong>
-                    {extractionResult.keyLabelUsed ? ` (${extractionResult.keyLabelUsed})` : ''}
-                  </p>
-                )}
+                {extractionResult?.providerUsed && (() => {
+                  const isLocalFallback = /determin[ií]stic|local/i.test(extractionResult.providerUsed);
+                  return (
+                    <div className="mt-1 space-y-1">
+                      <p className="text-[11px] text-slate-400 flex items-center flex-wrap gap-1.5">
+                        {isLocalFallback ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/50 text-amber-300 font-bold text-[10px]">
+                            ⚠️ SIN IA REMOTA (Motor Local Determinístico)
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 font-bold text-[10px]">
+                            🤖 IA Cloud Activa
+                          </span>
+                        )}
+                        <strong className={isLocalFallback ? 'text-amber-200' : 'text-indigo-300'}>
+                          {extractionResult.providerUsed}
+                        </strong>
+                        {extractionResult.keyLabelUsed ? ` (${extractionResult.keyLabelUsed})` : ''}
+                      </p>
+                      {isLocalFallback && extractionResult.rotatedKeysLog && extractionResult.rotatedKeysLog.length > 0 && (
+                        <div className="text-[10px] font-mono text-amber-300/90 bg-amber-950/40 border border-amber-600/30 rounded-lg px-2.5 py-1.5">
+                          {extractionResult.rotatedKeysLog[extractionResult.rotatedKeysLog.length - 1]}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {assembledRows.length > 0 && (

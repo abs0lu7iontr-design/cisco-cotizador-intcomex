@@ -501,7 +501,9 @@ export async function buildAssembledCcwRows(
         estimateReferencePriceUsd(containerChildModel ? targetSku : rule.parentSku, true);
 
       const parentUnitUsd = isVirtualContainer ? 0 : rawChassisGpl;
-      const parentUnitNet = Number((parentUnitUsd * (1 - itemDiscountPct / 100)).toFixed(2));
+      const effectiveParentDisc =
+        itemDiscountPct > 0 ? itemDiscountPct : ftMatch?.distributorDiscount || 0;
+      const parentUnitNet = Number((parentUnitUsd * (1 - effectiveParentDisc / 100)).toFixed(2));
 
       let childrenUnitGplSum = 0;
       const builtChildRows: CcwAssembledRow[] = [];
@@ -540,7 +542,7 @@ export async function buildAssembledCcwRows(
           notes: sub.description,
           estimatedUnitListUsd: childUnitUsd,
           estimatedTotalListUsd: childUnitUsd * childQty,
-          clientDiscountPct: childDiscPct,
+          clientDiscountPct: childDiscPct > 0 ? childDiscPct : undefined,
           estimatedUnitNetUsd: childUnitNet,
           estimatedTotalNetUsd: childUnitNet * childQty,
         });
@@ -580,7 +582,7 @@ export async function buildAssembledCcwRows(
         unitChassisGplUsd: rawChassisGpl,
         unitSolutionGplUsd,
         totalSolutionGplUsd,
-        clientDiscountPct: itemDiscountPct,
+        clientDiscountPct: itemDiscountPct > 0 ? itemDiscountPct : undefined,
         estimatedUnitNetUsd: parentUnitNet,
         estimatedTotalNetUsd: parentUnitNet * qty,
       });
@@ -592,7 +594,9 @@ export async function buildAssembledCcwRows(
         (item.unitListPriceUsd && item.unitListPriceUsd > 0 ? item.unitListPriceUsd : undefined) ||
         ftMatch?.listPrice ||
         estimateReferencePriceUsd(targetSku, true);
-      const parentUnitNet = Number((parentUnitUsd * (1 - itemDiscountPct / 100)).toFixed(2));
+      const effectiveParentDisc =
+        itemDiscountPct > 0 ? itemDiscountPct : ftMatch?.distributorDiscount || 0;
+      const parentUnitNet = Number((parentUnitUsd * (1 - effectiveParentDisc / 100)).toFixed(2));
 
       const fallbackSubs = resolveFallbackSubItems(
         targetSku,
@@ -633,7 +637,7 @@ export async function buildAssembledCcwRows(
           notes: sub.description,
           estimatedUnitListUsd: childUnitUsd,
           estimatedTotalListUsd: childUnitUsd * childQty,
-          clientDiscountPct: childDiscPct,
+          clientDiscountPct: childDiscPct > 0 ? childDiscPct : undefined,
           estimatedUnitNetUsd: childUnitNet,
           estimatedTotalNetUsd: childUnitNet * childQty,
         });
@@ -669,7 +673,7 @@ export async function buildAssembledCcwRows(
         unitChassisGplUsd: parentUnitUsd,
         unitSolutionGplUsd,
         totalSolutionGplUsd,
-        clientDiscountPct: itemDiscountPct,
+        clientDiscountPct: itemDiscountPct > 0 ? itemDiscountPct : undefined,
         estimatedUnitNetUsd: parentUnitNet,
         estimatedTotalNetUsd: parentUnitNet * qty,
       });

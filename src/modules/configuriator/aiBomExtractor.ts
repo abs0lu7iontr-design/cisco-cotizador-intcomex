@@ -134,6 +134,7 @@ export const GEMINI_BOM_RESPONSE_SCHEMA = {
           isCompetitorBrand: { type: 'BOOLEAN' },
           competitorBrand: { type: 'STRING' },
           competitorModel: { type: 'STRING' },
+          powerCordStandard: { type: 'STRING' },
         },
         required: ['suggestedActiveSku', 'deviceType', 'quantity'],
       },
@@ -141,6 +142,55 @@ export const GEMINI_BOM_RESPONSE_SCHEMA = {
   },
   required: ['items'],
 } as const;
+
+/**
+ * Normaliza SKUs Cisco escritos con espacios en vez de guiones (ej:
+ * "C9200L 24T E" -> "C9200L-24T-4G-E", "C9200L 24T 4X E" -> "C9200L-24T-4X-E",
+ * "C9200 24T E" -> "C9200-24T-E", "C9300L 48T 4X A" -> "C9300L-48T-4X-A",
+ * "C1300 24T 4G" -> "C1300-24T-4G") para que ni el motor determinístico ni el
+ * post-procesador trunquen el SKU ni pierdan la letra T (Data sin PoE).
+ */
+export function normalizeSpacedCiscoSkus(rawText: string): string {
+  if (!rawText) return '';
+  let out = rawText;
+
+  // Catalyst 9200L / 9300L con uplink explícito (4G/4X) y opcional E/A
+  out = out.replace(
+    /\b(C9[23]00L)[\s-]+(24|48)(T|P|FP|PF|PXG|PL)[\s-]+(4G|4X|2Y|4Y)(?:[\s-]+([EA]))?\b/gi,
+    (_m, fam, ports, poe, uplink, tier) =>
+      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-${uplink.toUpperCase()}-${(tier || 'E').toUpperCase()}`
+  );
+
+  // Catalyst 9200L sin uplink explícito (ej. "C9200L 24T E" -> "C9200L-24T-4G-E")
+  out = out.replace(
+    /\b(C9200L)[\s-]+(24|48)(T|P|FP|PL)(?:[\s-]+([EA]))?\b(?!-(?:4G|4X|2Y|4Y))/gi,
+    (_m, fam, ports, poe, tier) =>
+      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-4G-${(tier || 'E').toUpperCase()}`
+  );
+
+  // Catalyst 9300L sin uplink explícito (ej. "C9300L 24T E" -> "C9300L-24T-4X-E")
+  out = out.replace(
+    /\b(C9300L)[\s-]+(24|48)(T|P|PF)(?:[\s-]+([EA]))?\b(?!-(?:4G|4X))/gi,
+    (_m, fam, ports, poe, tier) =>
+      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-4X-${(tier || 'E').toUpperCase()}`
+  );
+
+  // Catalyst 9200 / 9300 modular (ej. "C9200 24T E" -> "C9200-24T-E", "C9300 48T A" -> "C9300-48T-A")
+  out = out.replace(
+    /\b(C9[23]00)[\s-]+(24|48)(T|P|U|UX|H)(?:[\s-]+([EA]))?\b(?!-(?:4G|4X))/gi,
+    (_m, fam, ports, poe, tier) =>
+      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-${(tier || 'E').toUpperCase()}`
+  );
+
+  // Catalyst 1200 / 1300 (ej. "C1300 24T 4G" -> "C1300-24T-4G")
+  out = out.replace(
+    /\b(C1[23]00)[\s-]+(8|16|24|48)(T|P|FP|LP)(?:[\s-]+(4G|4X|2G))?\b/gi,
+    (_m, fam, ports, poe, uplink) =>
+      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-${(uplink || '4G').toUpperCase()}`
+  );
+
+  return out;
+}
 
 /**
  * Grounding determinístico sobre catálogo local EOL 2026 y SKUs aprendidos (Zero-Hallucination RAG).
@@ -657,17 +707,11 @@ async function callGeminiProvider(
     new Set([
       preferredModel,
       'gemini-2.5-flash',
-      'gemini-flash-latest',
       'gemini-2.5-flash-lite',
+      'gemini-2.0-flash',
+      'gemini-flash-latest',
       'gemini-flash-lite-latest',
       'gemini-2.5-pro',
-      'gemini-3.6-flash',
-      'gemini-3.5-flash',
-      'gemini-3.1-flash-lite',
-      'gemini-3.5-flash-lite',
-      'gemini-3.7-flash',
-      'gemini-3.8-flash',
-      'gemini-2.0-flash',
     ].filter(Boolean))
   );
 
@@ -718,7 +762,7 @@ async function callGeminiProvider(
       const url = usingEdgeProxy
         ? '/api/ai-proxy'
         : buildGeminiGenerateContentUrl(modelName, cleanKey);
-      const geminiPayload = {
+      const buildPayload = (includeSchema: boolean) => ({
         systemInstruction: {
           parts: [{ text: SYSTEM_INSTRUCTION }],
         },
@@ -730,27 +774,36 @@ async function callGeminiProvider(
         ],
         generationConfig: {
           responseMimeType: 'application/json',
-          responseSchema: GEMINI_BOM_RESPONSE_SCHEMA,
+          ...(includeSchema ? { responseSchema: GEMINI_BOM_RESPONSE_SCHEMA } : {}),
           temperature: 0.05,
           maxOutputTokens: 8192,
         },
-      };
-      const res = await executeFetchWithAbortAndBodyTimeout(
-        url,
-        {
-          method: 'POST',
-          ...(usingEdgeProxy ? { credentials: 'same-origin' as RequestCredentials } : {}),
-          headers: {
-            'Content-Type': 'application/json',
-            ...(usingEdgeProxy ? getEdgeSessionHeaders() : {}),
+      });
+      const sendGemini = (includeSchema: boolean) => {
+        const geminiPayload = buildPayload(includeSchema);
+        return executeFetchWithAbortAndBodyTimeout(
+          url,
+          {
+            method: 'POST',
+            ...(usingEdgeProxy ? { credentials: 'same-origin' as RequestCredentials } : {}),
+            headers: {
+              'Content-Type': 'application/json',
+              ...(usingEdgeProxy ? getEdgeSessionHeaders() : {}),
+            },
+            body: JSON.stringify(
+              usingEdgeProxy ? { provider: 'gemini', model: modelName, payload: geminiPayload } : geminiPayload
+            ),
           },
-          body: JSON.stringify(
-            usingEdgeProxy ? { provider: 'gemini', model: modelName, payload: geminiPayload } : geminiPayload
-          ),
-        },
-        ctx,
-        defaultAttemptMs
-      );
+          ctx,
+          defaultAttemptMs
+        );
+      };
+
+      let res = await sendGemini(true);
+      // Si el modelo o Vertex Express rechaza `responseSchema` con 400, reintentar inmediatamente en JSON puro
+      if (!res.ok && res.status === 400) {
+        res = await sendGemini(false);
+      }
 
       if (!res.ok) {
         const errBody = res.bodyText || '';
@@ -1030,7 +1083,7 @@ export function extractWithLocalDeterministicEngine(text: string): ExtractedRequ
     };
   }
 
-  const healedText = healClientTypoString(cleanText);
+  const healedText = normalizeSpacedCiscoSkus(healClientTypoString(cleanText));
   const segments = healedText
     .split(
       /\r?\n|;|(?:\s+y\s+(?=\d+\s*(?:switch|ap|access|router|firewall|servidor|server|ucs|nexus|ie-|industrial|tel[eé]fono|phone|room|webex|licencia|c9|ws-|mr|mx|ms|isr|cbs|dp-|cp-|cs-)))/i
@@ -1130,11 +1183,14 @@ export function extractWithLocalDeterministicEngine(text: string): ExtractedRequ
       quantity = Number(qtyLeading[1]) || 1;
     }
 
-    const segHas48 = /\b48\b|48\s*(?:puertos|bocas|p\b|poe)/i.test(seg);
-    const segHas24 = /\b24\b|24\s*(?:puertos|bocas|p\b|poe)/i.test(seg);
-    const segHas8 = /\b8\b|8\s*(?:puertos|bocas|p\b|poe)/i.test(seg);
+    const segHas48 = /\b48\b|48\s*(?:puertos|bocas|p\b|t\b|fp\b|pf\b|poe)|-48[PTF]/i.test(seg);
+    const segHas24 = /\b24\b|24\s*(?:puertos|bocas|p\b|t\b|poe)|-24[PT]/i.test(seg);
+    const segHas8 = /\b8\b|8\s*(?:puertos|bocas|p\b|t\b|poe)|-8[PT]/i.test(seg);
     const contextPorts = segHas48 ? 48 : segHas24 ? 24 : segHas8 ? 8 : undefined;
-    const segIsPoe = !/\bsin\s+poe\b|\bsolo\s+datos\b|\bdatos\b/i.test(seg);
+    const segExplicitDataOnly =
+      /(?:^|[\s-])(?:8|16|24|48)T(?=$|[\s-])|\bsin\s+poe\b|\bsolo\s+datos\b|\bdata\s+only\b|\bdatos\b/i.test(seg) &&
+      !/\bpoe\b|\bpoe\+\b/i.test(seg);
+    const segIsPoe = !segExplicitDataOnly;
 
     const mentionsWebexLicense =
       /\b(?:licencia(?:s)?\s+(?:de\s+)?webex|webex\s+calling|webex\s+meetings|webex\s+flex|flex\s*3(?:\.0)?|a-flex|licenciamiento\s+webex)\b/i.test(seg) ||
@@ -1458,7 +1514,9 @@ export function extractWithLocalDeterministicEngine(text: string): ExtractedRequ
             : /\b8\s*(?:bocas|puertos|ports|p\b|t\b)/i.test(seg)
               ? 8
               : 24;
-      const explicitlyNoPoe = /\bsin\s+poe\b|\bdata\s+only\b|\bsolo\s+datos\b/i.test(seg);
+      const explicitlyNoPoe =
+        /(?:^|[\s-])(?:8|16|24|48)T(?=$|[\s-])|\bsin\s+poe\b|\bdata\s+only\b|\bsolo\s+datos\b/i.test(seg) &&
+        !/\bpoe\b|\bpoe\+\b/i.test(seg);
       const isPoe = explicitlyNoPoe ? false : true;
       const isFullPoe = /\bfull\s*poe\b|\b740w\b|\bfp\b/i.test(seg);
       const is10G = /\b10\s*g\b|\bsfp\+\b|\b4x\b|\bfibra\b/i.test(seg);
@@ -1715,8 +1773,8 @@ export function postProcessExtractedResult(
     const tierSuffix = tier === 'Advantage' ? 'A' : 'E';
     item.licenseTier = tier;
 
-    // Limpiar rawMentionedSku si el LLM incluyó texto descriptivo junto al código
-    let rawSku = (item.rawMentionedSku || '').trim().toUpperCase();
+    // Limpiar rawMentionedSku si el LLM incluyó texto descriptivo junto al código (normalizando espacios primero!)
+    let rawSku = normalizeSpacedCiscoSkus((item.rawMentionedSku || '').trim()).toUpperCase();
     if (item.deviceType !== 'license_only' && rawSku.includes(' ')) {
       const tokenMatch = rawSku.match(
         /\b(WS-C[A-Z0-9-]+|C[189]\d{3}L?-[A-Z0-9-]+|C[189]\d{3}L?|MS\d{3}-[A-Z0-9-]+|MR\d{2,3}[A-Z0-9-]*|MX\d{2,3}[A-Z0-9-]*|FPR\d{4}[A-Z0-9-]*|IE-\d{4}-[A-Z0-9-]+|UCSC-C\d{3}-[A-Z0-9-]+|N9K-C[A-Z0-9-]+)\b/i
@@ -1735,15 +1793,25 @@ export function postProcessExtractedResult(
     }
 
     // Extraer puertos y características de red desde el contexto si no vinieron explícitos en el ítem
-    const contextHas48 = /\b48\b|48\s*(?:puertos|bocas|p\b|poe)/i.test(itemContext);
-    const contextHas24 = /\b24\b|24\s*(?:puertos|bocas|p\b|poe)/i.test(itemContext);
-    const contextHas8 = /\b8\b|8\s*(?:puertos|bocas|p\b|poe)/i.test(itemContext);
+    const normalizedItemContext = normalizeSpacedCiscoSkus(itemContext);
+    const contextHas48 = /\b48\b|48\s*(?:puertos|bocas|p\b|t\b|fp\b|poe)|-48[PTF]/i.test(normalizedItemContext);
+    const contextHas24 = /\b24\b|24\s*(?:puertos|bocas|p\b|t\b|poe)|-24[PT]/i.test(normalizedItemContext);
+    const contextHas8 = /\b8\b|8\s*(?:puertos|bocas|p\b|t\b|poe)|-8[PT]/i.test(normalizedItemContext);
     const contextPorts = contextHas48 ? 48 : contextHas24 ? 24 : contextHas8 ? 8 : undefined;
     if (!item.ports && contextPorts) {
       item.ports = contextPorts;
     }
-    const contextHasPoe = /\bpoe\b|\bpoe\+\b|\bpower\s*over\s*ethernet\b/i.test(itemContext);
-    if (item.isPoe === undefined && contextHasPoe) {
+    const contextHasPoe =
+      /\bpoe\b|\bpoe\+\b|\bpower\s*over\s*ethernet\b|(?:^|[\s-])(?:8|16|24|48)(?:P|FP|PF|LP)(?=$|[\s-])/i.test(
+        normalizedItemContext
+      );
+    const contextHasDataOnly =
+      /(?:^|[\s-])(?:8|16|24|48)T(?=$|[\s-])|\bsin\s+poe\b|\bsolo\s+datos\b|\bdata\s+only\b/i.test(
+        normalizedItemContext
+      ) && !contextHasPoe;
+    if (contextHasDataOnly) {
+      item.isPoe = false;
+    } else if (item.isPoe === undefined && contextHasPoe) {
       item.isPoe = true;
     }
     const isModularContext = /\bmodular\b/i.test(itemContext) || /^c9[23]00-(?:24|48)/i.test(rawSku || item.suggestedActiveSku || '');
@@ -1847,6 +1915,12 @@ export function postProcessExtractedResult(
     if ((item.ports === 24 || contextHas24) && (suggested.includes('-48') || suggested.includes('48P') || suggested.includes('48T') || suggested.includes('48FP') || suggested.includes('48PF'))) {
       suggested = suggested.replace(/48(?:PF|FP)/g, '24P').replace(/48([PT])/g, '24$1');
       item.ports = 24;
+      item.suggestedActiveSku = suggested;
+    }
+    // Protección Data-Only (T): Si el cliente pidió modelo T / Data-only / sin PoE (ej. "C9200L 24T E"), jamás cambiar a P (PoE)
+    if (contextHasDataOnly && /(?:24|48)(?:PF|FP|P)(?=-|$)/i.test(suggested)) {
+      suggested = suggested.replace(/(24|48)(?:PF|FP|P)(?=-|$)/gi, '$1T');
+      item.isPoe = false;
       item.suggestedActiveSku = suggested;
     }
 
@@ -2158,7 +2232,7 @@ export async function extractBOMRequirementsFromInput(
       label: string;
       model: string;
     }> = [
-      { provider: 'gemini', label: 'Cloudflare Edge AI Proxy (Gemini)', model: 'gemini-3.6-flash' },
+      { provider: 'gemini', label: 'Cloudflare Edge AI Proxy (Gemini)', model: 'gemini-2.5-flash' },
       { provider: 'openrouter', label: 'Cloudflare Edge AI Proxy (OpenRouter)', model: 'openrouter/auto' },
       { provider: 'groq', label: 'Cloudflare Edge AI Proxy (Groq)', model: 'meta-llama/llama-4-scout-17b-16e-instruct' },
       { provider: 'deepseek', label: 'Cloudflare Edge AI Proxy (DeepSeek)', model: 'deepseek-chat' },

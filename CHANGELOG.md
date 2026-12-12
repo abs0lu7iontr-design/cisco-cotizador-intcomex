@@ -6,6 +6,19 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.37.1] - 2026-12-11
+
+### Corregido (Preventa IA: Descuentos Reales Fast Track BD, SKUs con Espacios `C9200L 24T E` y Transparencia IA)
+- **Descuentos Reales de Base Fast Track en Propuestas y BOM ([catalogRules.ts](src/modules/configuriator/catalogRules.ts), [ConfiguriatorView.tsx](src/modules/configuriator/ConfiguriatorView.tsx), [ccwExcelGenerator.ts](src/modules/configuriator/ccwExcelGenerator.ts)):**
+  - Corregido el desacople de tipo en `fastTrackDiscountMap` (`ConfiguriatorView` pasaba `{ discountPct, listPrice }` y `generateHomologatedProposalsForItem` evaluaba `uploadedFtDisc > 0` sobre el objeto, devolviendo `false` y cayendo siempre al referencial fijo `48.5%` / `49.5%`). Ahora aplica el **descuento real de tu base Fast Track** (ej. `68%` en `C9200L-24T-4G-E`) y su precio lista GPL real; además, los SKUs que no existan en tu BD Fast Track ya no se etiquetan falsamente como Fast Track activo.
+  - Corregido `clientDiscountPct` en `buildAssembledCcwRows()` para dejar `undefined` cuando no se indicó descuento manual en el prompt, permitiendo que `pricePreventaBom` y los KPIs apliquen el descuento real `fastTrackInfo.distributorDiscount`.
+  - Asegurada hidratación previa `ensureFastTrackHydrated()` dentro de `checkSkuInFastTrackDb()`.
+- **Respeto Estricto de Sufijo Data-Only `T` y SKUs con Espacios ([aiBomExtractor.ts](src/modules/configuriator/aiBomExtractor.ts), [catalogRules.ts](src/modules/configuriator/catalogRules.ts)):**
+  - Agregado normalizador `normalizeSpacedCiscoSkus()` (`C9200L 24T E` -> `C9200L-24T-4G-E`, `C9200L 24T 4X E` -> `C9200L-24T-4X-E`, `C9300 24T E` -> `C9300-24T-E`) y protección explícita Data-Only (`T`) tanto en el motor determinístico como en `postProcessExtractedResult` y `generateHomologatedProposalsForItem`, evitando que se recomiende `24P` (PoE+) cuando se pidió `24T` (Data).
+- **Resiliencia y Transparencia de IA Cloud vs Motor Local ([aiBomExtractor.ts](src/modules/configuriator/aiBomExtractor.ts), [ConfiguriatorView.tsx](src/modules/configuriator/ConfiguriatorView.tsx)):**
+  - Priorizados modelos GA reales de Gemini (`gemini-2.5-flash` -> `gemini-2.5-flash-lite` -> `gemini-2.0-flash`) en la cascada y proxy Edge, con reintento automático sin `responseSchema` ante HTTP 400 para evitar caídas silenciosas al motor local.
+  - Separación visual clara en el encabezado de resultados entre **🤖 IA Cloud Activa** y **⚠️ SIN IA REMOTA (Motor Local Determinístico)** mostrando el motivo exacto incluso cuando el panel de solicitud está colapsado.
+
 ## [v2.37.0] - 2026-12-11
 
 ### Añadido (Modernización Tecnológica Integral — 12 Mejoras Arquitectónicas)

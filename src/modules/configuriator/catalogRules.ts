@@ -4,7 +4,7 @@
 // (EOL vs Vigente 2026) y reglas de ensamblaje secuencial para Cisco CCW.
 // ============================================================================
 
-import { getFastTrackItem, getAllFastTrackItems } from '../fasttrack/fastTrackDb';
+import { getFastTrackItem, getAllFastTrackItems, ensureFastTrackHydrated } from '../fasttrack/fastTrackDb';
 import { FastTrackProduct } from '../fasttrack/types';
 import { findGoldenTemplate, goldenTemplateToChassisRule } from './goldenTemplates';
 import { sanitizeSafeHttpUrl } from '../../utils/exportSanitizers';
@@ -1641,9 +1641,9 @@ export function validateOfficialCiscoSku(
   const is48 = clean.includes('48') || contextHint?.ports === 48;
   const is8 = /\b8[PTX]|\b08[PTX]|-8[PTX]/i.test(clean) || contextHint?.ports === 8;
   const isFullPoe = clean.includes('FP') || clean.includes('740W') || clean.includes('1100W');
-  const isNoPoe = /-(?:24|48|8|16)T\b/i.test(clean) || contextHint?.isPoe === false;
+  const isNoPoe = /(?:^|[\s-])(?:24|48|8|16)T(?=$|[\s-])/i.test(clean) || contextHint?.isPoe === false;
   const is10G = clean.includes('4X') || clean.includes('10G') || clean.includes('Y4C') || clean.includes('8X');
-  const tierCode = (clean.endsWith('-A') || contextHint?.tier === 'Advantage') ? 'A' : 'E';
+  const tierCode = (clean.endsWith('-A') || /\sA$/.test(clean) || contextHint?.tier === 'Advantage') ? 'A' : 'E';
   const portNum = is48 ? '48' : '24';
   const poeCode = isNoPoe ? 'T' : isFullPoe && is48 ? 'FP' : 'P';
 
@@ -4035,16 +4035,19 @@ export function estimateReferencePriceUsd(partNumber: string, isParent: boolean)
  */
 export async function checkSkuInFastTrackDb(sku: string): Promise<FastTrackProduct | null> {
   if (!sku) return null;
-  const clean = sku.trim().toUpperCase();
-  const direct = await getFastTrackItem(clean);
-  if (direct) return direct;
-  if (!clean.endsWith('-E')) {
-    const withE = await getFastTrackItem(`${clean}-E`);
-    if (withE) return withE;
-  }
-  if (!clean.endsWith('-HW')) {
-    const withHw = await getFastTrackItem(`${clean}-HW`);
-    if (withHw) return withHw;
+  await ensureFastTrackHydrated().catch(() => {});
+  const rawClean = sku.trim().toUpperCase();
+  const clean = rawClean.includes(':') ? rawClean.split(':')[1] : rawClean;
+  const candidates = [
+    clean,
+    ...(clean !== rawClean ? [rawClean] : []),
+    ...(!clean.endsWith('-E') ? [`${clean}-E`] : []),
+    ...(!clean.endsWith('-A') ? [`${clean}-A`] : []),
+    ...(!clean.endsWith('-HW') ? [`${clean}-HW`] : []),
+  ];
+  for (const cand of candidates) {
+    const match = await getFastTrackItem(cand);
+    if (match) return match;
   }
   return null;
 }
@@ -4155,6 +4158,7 @@ export function computeProposalSolutionGpl(
     includeSmartNet?: boolean;
     smartNetLevel?: '8x5xNBD' | '24x7x4';
     merakiLicenseMode?: 'coterm' | 'subscription';
+    chassisListPriceOverrideUsd?: number;
   } = {}
 ): {
   unitChassisGplUsd: number;
@@ -4168,7 +4172,10 @@ export function computeProposalSolutionGpl(
   const rule = resolveChassisRule(cleanSku);
 
   const chassisLookupSku = containerChildModel || (rule ? rule.parentSku : cleanSku);
-  const unitChassisGplUsd = estimateReferencePriceUsd(chassisLookupSku, true);
+  const unitChassisGplUsd =
+    options.chassisListPriceOverrideUsd && options.chassisListPriceOverrideUsd > 0
+      ? options.chassisListPriceOverrideUsd
+      : estimateReferencePriceUsd(chassisLookupSku, true);
 
   let rawSubItems: SubItemConfig[] = [];
   if (rule) {
@@ -4313,7 +4320,10 @@ export function generateHomologatedProposalsForItem(
     smartNetLevel?: '8x5xNBD' | '24x7x4';
     powerCordStandard?: PowerCordStandard;
     merakiLicenseMode?: 'coterm' | 'subscription';
-    fastTrackDiscountMap?: Record<string, number>;
+    fastTrackDiscountMap?: Record<
+      string,
+      number | { discountPct: number; listPrice?: number; promoNetPrice?: number }
+    >;
     sortMode?: ProposalPrioritySortMode;
   },
   sortMode?: ProposalPrioritySortMode
@@ -4340,7 +4350,8 @@ export function generateHomologatedProposalsForItem(
   const is48 = params.ports === 48 || /48(?:P|FP|LP|T|X|U|Y)/i.test(combinedSku);
   const is8 = params.ports === 8 || /(?:-8|08)(?:P|FP|LP|T|X)/i.test(combinedSku);
   const isNoPoe =
-    params.isPoe === false || /-(?:24|48|8|16)T\b|MS(?:120|130|210|225)-(?:24|48|8)$/i.test(combinedSku);
+    params.isPoe === false ||
+    /(?:^|[\s-])(?:24|48|8|16)T(?=$|[\s-])|MS(?:120|130|210|225)-(?:24|48|8)$/i.test(combinedSku);
   const isFullPoe =
     params.poeBudget === 'full_poe' || /48FP|48PF|48FPD|740W/i.test(combinedSku);
   const is10G =
@@ -5332,6 +5343,23 @@ export function generateHomologatedProposalsForItem(
 
   // Construir las propuestas enriquecidas con su cálculo GPL (0% descuento) y neto estimado
   const builtProposals: HomologatedProposal[] = uniqueSeeds.map((seed, idx) => {
+    const upperSeedSku = seed.sku.toUpperCase();
+    const childSeedSku = upperSeedSku.includes(':') ? upperSeedSku.split(':')[1] : upperSeedSku;
+    const rawFtEntry =
+      params.fastTrackDiscountMap?.[upperSeedSku] ??
+      params.fastTrackDiscountMap?.[childSeedSku];
+
+    const uploadedFtDisc =
+      typeof rawFtEntry === 'number'
+        ? rawFtEntry
+        : rawFtEntry && typeof rawFtEntry === 'object'
+          ? Number(rawFtEntry.discountPct)
+          : 0;
+    const uploadedFtListPrice =
+      rawFtEntry && typeof rawFtEntry === 'object' && Number(rawFtEntry.listPrice) > 0
+        ? Number(rawFtEntry.listPrice)
+        : undefined;
+
     const gplInfo = computeProposalSolutionGpl(seed.sku, {
       quantity: qty,
       licenseTier: tier,
@@ -5342,13 +5370,8 @@ export function generateHomologatedProposalsForItem(
       includeSmartNet: params.includeSmartNet,
       smartNetLevel: params.smartNetLevel || '8x5xNBD',
       merakiLicenseMode: params.merakiLicenseMode || 'subscription',
+      chassisListPriceOverrideUsd: uploadedFtListPrice,
     });
-
-    const upperSeedSku = seed.sku.toUpperCase();
-    const childSeedSku = upperSeedSku.includes(':') ? upperSeedSku.split(':')[1] : upperSeedSku;
-    const uploadedFtDisc =
-      params.fastTrackDiscountMap?.[upperSeedSku] ??
-      params.fastTrackDiscountMap?.[childSeedSku];
 
     const discountRef =
       REFERENCE_FASTTRACK_DISCOUNTS_2026[upperSeedSku] ||
@@ -5359,18 +5382,16 @@ export function generateHomologatedProposalsForItem(
         promoLabel: '🏷️ Descuento Estándar Deal Reg CCW',
       };
 
+    const hasRealFastTrack = Number.isFinite(uploadedFtDisc) && uploadedFtDisc > 0;
     const estimatedDiscountPct = Number(
-      uploadedFtDisc && uploadedFtDisc > 0
+      hasRealFastTrack
         ? uploadedFtDisc
         : seed.customDiscountPct || discountRef.discountPct || 44.0
     );
-    const isFastTrackEligible = Boolean(
-      (uploadedFtDisc && uploadedFtDisc > 0) || discountRef.isFastTrack
-    );
-    const promoBadge =
-      uploadedFtDisc && uploadedFtDisc > 0
-        ? `⚡ Promo Fast Track Activa (${estimatedDiscountPct}% Dcto)`
-        : `${discountRef.promoLabel} (${estimatedDiscountPct}% Dcto)`;
+    const isFastTrackEligible = hasRealFastTrack;
+    const promoBadge = hasRealFastTrack
+      ? `⚡ Fast Track Real BD (${estimatedDiscountPct}% Dcto Disti)`
+      : `🏷️ Ref. Deal Reg CCW (${estimatedDiscountPct}% · Sin Fast Track en BD)`;
 
     const strategyTag =
       seed.type === 'direct_equivalent'
