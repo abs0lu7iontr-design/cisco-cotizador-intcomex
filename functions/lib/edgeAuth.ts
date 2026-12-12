@@ -25,6 +25,17 @@ export interface EdgeEnv {
   VITE_FIREBASE_PROJECT_ID?: string;
   FIREBASE_SERVICE_ACCOUNT_JSON?: string;
   ALLOWED_REMINDER_DOMAINS?: string;
+  PARTNER_QUOTE_SECRET?: string;
+  MCP_API_KEY?: string;
+  /** Optional Cloudflare native Rate Limiting binding (wrangler ratelimits) */
+  EDGE_RATE_LIMITER?: {
+    limit: (options: { key: string }) => Promise<{ success: boolean }>;
+  };
+  /** Optional Cloudflare KV Namespace for global JTI revocation & nonces */
+  EDGE_SECURITY_KV?: {
+    get: (key: string) => Promise<string | null>;
+    put: (key: string, value: string, options?: { expirationTtl?: number }) => Promise<void>;
+  };
 }
 
 export interface EdgeSessionPayload {
@@ -410,9 +421,45 @@ function generateRandomHex(bytesLen = 8): string {
 export async function checkEdgeRateLimit(
   bucket: string,
   maxRequests: number,
-  windowSeconds: number
+  windowSeconds: number,
+  env?: EdgeEnv
 ): Promise<{ allowed: boolean; remaining: number; resetAt: number }> {
   const now = Date.now();
+  // Prefer native Cloudflare Workers Rate Limiting binding when attached in production
+  if (env?.EDGE_RATE_LIMITER && typeof env.EDGE_RATE_LIMITER.limit === 'function') {
+    try {
+      const outcome = await env.EDGE_RATE_LIMITER.limit({ key: bucket });
+      return {
+        allowed: Boolean(outcome?.success),
+        remaining: outcome?.success ? Math.max(1, maxRequests - 1) : 0,
+        resetAt: now + windowSeconds * 1000,
+      };
+    } catch {
+      // Fall through to KV/Cache fallback
+    }
+  }
+
+  if (env?.EDGE_SECURITY_KV) {
+    try {
+      const kvKey = `rl:${await sha256Hex(bucket)}`;
+      const existingRaw = await env.EDGE_SECURITY_KV.get(kvKey);
+      let current = existingRaw ? (JSON.parse(existingRaw) as { count: number; resetAt: number }) : null;
+      if (!current || now >= Number(current.resetAt)) {
+        current = { count: 0, resetAt: now + windowSeconds * 1000 };
+      }
+      current.count += 1;
+      const ttl = Math.max(60, Math.ceil((current.resetAt - now) / 1000));
+      await env.EDGE_SECURITY_KV.put(kvKey, JSON.stringify(current), { expirationTtl: ttl });
+      return {
+        allowed: current.count <= maxRequests,
+        remaining: Math.max(0, maxRequests - current.count),
+        resetAt: current.resetAt,
+      };
+    } catch {
+      // Fall through to Cache API + memory
+    }
+  }
+
   if (rateLimitMemory.size > 2000) {
     for (const [k, v] of rateLimitMemory.entries()) {
       if (now >= v.resetAt) rateLimitMemory.delete(k);
@@ -462,7 +509,11 @@ export async function checkEdgeRateLimit(
   };
 }
 
-export async function revokeEdgeSessionJti(jti: string, expSeconds: number): Promise<void> {
+export async function revokeEdgeSessionJti(
+  jti: string,
+  expSeconds: number,
+  env?: EdgeEnv
+): Promise<void> {
   if (!jti || !/^[0-9a-zA-Z:._-]{8,128}$/.test(jti)) return;
   const nowMs = Date.now();
   if (revokedJtiMemory.size > 2000) {
@@ -473,6 +524,11 @@ export async function revokeEdgeSessionJti(jti: string, expSeconds: number): Pro
   const nowSec = Math.floor(nowMs / 1000);
   const ttl = Math.max(60, expSeconds - nowSec);
   revokedJtiMemory.set(jti, Date.now() + ttl * 1000);
+  if (env?.EDGE_SECURITY_KV) {
+    try {
+      await env.EDGE_SECURITY_KV.put(`revoked:${jti}`, '1', { expirationTtl: ttl });
+    } catch {}
+  }
   const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
   if (cacheStorage) {
     try {
@@ -486,10 +542,16 @@ export async function revokeEdgeSessionJti(jti: string, expSeconds: number): Pro
   }
 }
 
-export async function isEdgeSessionRevoked(jti?: string): Promise<boolean> {
+export async function isEdgeSessionRevoked(jti?: string, env?: EdgeEnv): Promise<boolean> {
   if (!jti) return false;
   const memExp = revokedJtiMemory.get(jti);
   if (memExp && Date.now() < memExp) return true;
+  if (env?.EDGE_SECURITY_KV) {
+    try {
+      const val = await env.EDGE_SECURITY_KV.get(`revoked:${jti}`);
+      if (val) return true;
+    } catch {}
+  }
   const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
   if (cacheStorage) {
     try {
@@ -685,10 +747,10 @@ export async function verifyTwoFactorProofToken(
     const nonce = String(parsed?.n || '').trim();
     if (!nonce) return false;
     const consumeKey = `pf1:${nonce}:${parsed.u}`;
-    if (await isEdgeSessionRevoked(consumeKey)) {
+    if (await isEdgeSessionRevoked(consumeKey, env)) {
       return false;
     }
-    await revokeEdgeSessionJti(consumeKey, Number(parsed.exp));
+    await revokeEdgeSessionJti(consumeKey, Number(parsed.exp), env);
     return true;
   } catch {
     return false;

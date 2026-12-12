@@ -53,7 +53,7 @@ async function mintCiscoOAuthToken(
 > {
   const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
   const cacheUrl = useCache
-    ? `https://cisco-token-cache.internal/${await sha256Hex(`${authUrl}:${clientId}`)}`
+    ? `https://cisco-token-cache.internal/${await sha256Hex(`${authUrl}:${clientId}:${clientSecret}`)}`
     : null;
 
   if (cacheStorage && cacheUrl) {

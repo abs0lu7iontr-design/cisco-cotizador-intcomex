@@ -1,7 +1,7 @@
 {
   "name": "cisco-automated",
   "private": true,
-  "version": "2.36.2",
+  "version": "2.37.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
@@ -16,7 +16,10 @@
     "clean": "node -e \"const fs=require('fs'); for(const p of ['dist','dist-pages','server.js']){ fs.rmSync(p,{recursive:true,force:true}); }\"",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
+    "lint:eslint": "eslint src functions",
     "test": "node scripts/run-tests.mjs",
+    "test:vitest": "vitest run",
+    "build:tauri": "tauri build",
     "doctor": "npx react-doctor@latest",
     "version:bump:patch": "node scripts/version_manager.js --patch",
     "version:bump:minor": "node scripts/version_manager.js --minor",
@@ -32,30 +35,40 @@
   "dependencies": {
     "@google/genai": "^2.4.0",
     "comlink": "^4.4.2",
+    "echarts": "^6.1.0",
     "exceljs": "^4.4.0",
     "firebase": "^12.18.0",
     "jszip": "^3.10.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "pdf-lib": "^1.17.1",
+    "pptxgenjs": "^4.0.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "sql.js": "^1.16.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.54.2",
+    "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "^4.1.14",
     "@types/node": "^22.14.0",
     "@types/sql.js": "^1.4.11",
     "@vitejs/plugin-react": "^5.0.4",
+    "babel-plugin-react-compiler": "^1.0.0",
     "esbuild": "^0.25.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "react-doctor": "^0.9.12",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
+    "typescript-eslint": "^8.75.0",
     "vite": "^6.2.3",
     "vite-plugin-singlefile": "^2.3.3",
+    "vitest": "^5.1.2",
     "wrangler": "^4.127.1"
   }
 }

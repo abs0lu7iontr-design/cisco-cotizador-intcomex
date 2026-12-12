@@ -1,0 +1,23 @@
+[package]
+name = "cisco-automated-desktop"
+version = "2.37.0"
+description = "Cisco Automated Intcomex - Native Tauri v2 Desktop Runtime"
+authors = ["Intcomex Chile - Cisco Automated"]
+edition = "2021"
+
+[lib]
+name = "cisco_automated_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-shell = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hex = "0.4"

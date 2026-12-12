@@ -17,7 +17,14 @@ export default defineConfig(({ mode }) => {
   const { isPortableSingleFile } = resolveBuildTargetConfig(process.env);
   const isProdBuild = mode === 'production';
 
-  const plugins: PluginOption[] = [react(), tailwindcss()];
+  const plugins: PluginOption[] = [
+    react({
+      babel: {
+        plugins: ['babel-plugin-react-compiler'],
+      },
+    }),
+    tailwindcss(),
+  ];
 
   if (isPortableSingleFile) {
     plugins.push(viteSingleFile({ removeViteModuleLoader: true }));
@@ -48,7 +55,10 @@ export default defineConfig(({ mode }) => {
             (d) =>
               !d.includes('vendor-exceljs') &&
               !d.includes('vendor-xlsx') &&
-              !d.includes('vendor-sqljs')
+              !d.includes('vendor-sqljs') &&
+              !d.includes('vendor-echarts') &&
+              !d.includes('vendor-pdf') &&
+              !d.includes('vendor-pptx')
           ),
       },
       rollupOptions: isPortableSingleFile
@@ -60,6 +70,9 @@ export default defineConfig(({ mode }) => {
                 if (id.includes('sql.js')) return 'vendor-sqljs';
                 if (id.includes('@google/genai')) return 'vendor-genai';
                 if (id.includes('zod')) return 'vendor-zod';
+                if (id.includes('echarts') || id.includes('zrender')) return 'vendor-echarts';
+                if (id.includes('pdf-lib') || id.includes('@pdf-lib')) return 'vendor-pdf';
+                if (id.includes('pptxgenjs')) return 'vendor-pptx';
                 if (id.includes('exceljs')) return 'vendor-exceljs';
                 if (id.includes('xlsx') || id.includes('jszip')) return 'vendor-xlsx';
                 if (id.includes('firebase')) return 'vendor-firebase';

@@ -97,6 +97,81 @@ export interface AiBomExtractionOptions {
   perAttemptTimeoutMs?: number;
   fetchImpl?: typeof fetch;
   disableLocalFallback?: boolean;
+  onProgress?: (status: string) => void;
+}
+
+/**
+ * Gemini Structured Outputs JSON Schema (v2.37.0)
+ * Garantiza respuestas 100% conformes sin roturas JSON al extraer BOMs complejos o RFPs PDF.
+ */
+export const GEMINI_BOM_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    clientName: { type: 'STRING' },
+    projectName: { type: 'STRING' },
+    items: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          rawMentionedSku: { type: 'STRING' },
+          suggestedActiveSku: { type: 'STRING' },
+          isEol2026: { type: 'BOOLEAN' },
+          eolReason: { type: 'STRING' },
+          deviceType: { type: 'STRING' },
+          ports: { type: 'INTEGER' },
+          isPoe: { type: 'BOOLEAN' },
+          licenseTier: { type: 'STRING' },
+          termYears: { type: 'INTEGER' },
+          quantity: { type: 'INTEGER' },
+          includeStacking: { type: 'BOOLEAN' },
+          includeRedundantPsu: { type: 'BOOLEAN' },
+          includeSmartNet: { type: 'BOOLEAN' },
+          unitListPriceUsd: { type: 'NUMBER' },
+          unitNetPriceUsd: { type: 'NUMBER' },
+          discountPct: { type: 'NUMBER' },
+          notes: { type: 'STRING' },
+          isCompetitorBrand: { type: 'BOOLEAN' },
+          competitorBrand: { type: 'STRING' },
+          competitorModel: { type: 'STRING' },
+        },
+        required: ['suggestedActiveSku', 'deviceType', 'quantity'],
+      },
+    },
+  },
+  required: ['items'],
+} as const;
+
+/**
+ * Grounding determinístico sobre catálogo local EOL 2026 y SKUs aprendidos (Zero-Hallucination RAG).
+ */
+export function buildLocalCatalogGroundingSnippet(inputText?: string): string {
+  const raw = String(inputText || '').toUpperCase();
+  if (!raw.trim()) return '';
+
+  const matchedEol: string[] = [];
+  for (const [eolSku, rule] of Object.entries(EOL_CATALOG_2026)) {
+    const baseToken = eolSku.replace(/[^A-Z0-9-]/g, '');
+    if (baseToken.length >= 5 && raw.includes(baseToken)) {
+      const replacement = (rule as any)?.replacementSku || (rule as any)?.recommendedSku || '';
+      matchedEol.push(`${eolSku} -> VIGENTE: ${replacement || 'Reemplazo Catalyst/Meraki 2026'}`);
+      if (matchedEol.length >= 12) break;
+    }
+  }
+
+  const learnedObj = getLearnedCiscoSkus() as Record<string, any>;
+  const learnedList = Array.isArray(learnedObj) ? learnedObj : Object.values(learnedObj || {});
+  const learned = learnedList
+    .filter((entry: any) => entry?.sku && raw.includes(String(entry.sku).toUpperCase()))
+    .slice(0, 8)
+    .map((entry: any) => `${entry.sku} (${entry.description || 'Validado CCW'})`);
+
+  if (matchedEol.length === 0 && learned.length === 0) return '';
+  return [
+    '\n[CONTEXTO VERIFICADO CATÁLOGO INTCOMEX/CISCO 2026 - PRIORIDAD MÁXIMA]',
+    ...(matchedEol.length ? [`Reemplazos EOL detectados:\n- ${matchedEol.join('\n- ')}`] : []),
+    ...(learned.length ? [`SKUs validados previamente:\n- ${learned.join('\n- ')}`] : []),
+  ].join('\n');
 }
 
 export class AiExtractionError extends Error {
@@ -399,6 +474,7 @@ interface ProviderRuntimeContext {
   deadlineMs: number;
   perAttemptTimeoutMs?: number;
   fetchImpl: typeof fetch;
+  onProgress?: (status: string) => void;
 }
 
 /**
@@ -559,12 +635,21 @@ export async function checkEdgeAiStatus(forceRefresh = false): Promise<EdgeAiSta
  */
 async function callGeminiProvider(
   keyEntry: ApiKeyEntry,
-  input: { text?: string; imageBase64?: string; mimeType?: string },
+  input: {
+    text?: string;
+    imageBase64?: string;
+    mimeType?: string;
+    documentBase64?: string;
+    documentMimeType?: string;
+    documentName?: string;
+  },
   _useWebGrounding: boolean,
   ctx: ProviderRuntimeContext
 ): Promise<ExtractedRequirementResult> {
   const cleanKey = keyEntry.apiKey.trim();
   const hasImage = Boolean(input.imageBase64 && input.mimeType);
+  const hasDocument = Boolean(input.documentBase64 && input.documentMimeType);
+  const groundingContext = buildLocalCatalogGroundingSnippet(input.text);
 
   const preferredModel = keyEntry.model || 'gemini-2.5-flash';
 
@@ -586,16 +671,27 @@ async function callGeminiProvider(
     ].filter(Boolean))
   );
 
-  const userPrompt = input.text?.trim()
-    ? `Analiza minuciosamente la siguiente solicitud comercial en lenguaje natural (y la imagen adjunta si existe). Aplica deducción técnica preventa Cisco 2026 ante requerimientos imprecisos o coloquiales (ej: "sw 24 poe", "para 20 usuarios", "con fibra", "catalis 9200"). Extrae todos los equipos Cisco o Meraki (Switching, Industrial IE, Servidores UCS, Nexus, Seguridad, Colaboración, Wi-Fi), reemplaza cualquier SKU en EOL por su equivalente oficial 100% vigente en CCW, aplica por defecto el cable de poder Norma Chile / Italia (CAB-IT: CAB-ACA / CAB-TA-IT / MA-PWR-CORD-IT) salvo que pidan otro, y genera su estructura completa Madre-Hijo (suggestedActiveSku + aiSubItems) en JSON explicando el razonamiento en "notes":\n\n"${input.text.trim()}"`
+  const basePrompt = input.text?.trim()
+    ? `Analiza minuciosamente la siguiente solicitud comercial en lenguaje natural (y cualquier imagen o PDF RFP adjunto). Aplica deducción técnica preventa Cisco 2026 ante requerimientos imprecisos o coloquiales (ej: "sw 24 poe", "para 20 usuarios", "con fibra", "catalis 9200"). Extrae todos los equipos Cisco o Meraki (Switching, Industrial IE, Servidores UCS, Nexus, Seguridad FPR/MX, Colaboración, Wi-Fi), reemplaza cualquier SKU en EOL por su equivalente oficial 100% vigente en CCW, aplica por defecto el cable de poder Norma Chile / Italia (CAB-IT: CAB-ACA / CAB-TA-IT / MA-PWR-CORD-IT) salvo que pidan otro, y genera su estructura completa Madre-Hijo (suggestedActiveSku + aiSubItems) en JSON explicando el razonamiento en "notes":\n\n"${input.text.trim()}"`
+    : hasDocument
+    ? `Analiza minuciosamente este documento RFP/licitación adjunto (${input.documentName || 'documento.pdf'}). Extrae cada equipo, cantidad, licenciamiento, soporte SmartNet y requerimiento de red/seguridad/datacenter para homologarlo a SKUs Cisco/Meraki 100% vigentes 2026 con cable de poder Norma Chile (CAB-IT) y estructura Madre-Hijo en JSON.`
     : `Analiza minuciosamente esta captura de pantalla / imagen. Extrae todos los equipos, SKUs o requerimientos Cisco/Meraki que aparezcan en la imagen, reemplaza cualquier SKU con EOL por su equivalente 100% vigente, aplica por defecto el cable de poder Norma Chile / Italia (CAB-IT: CAB-ACA / CAB-TA-IT) y genera su estructura completa Madre-Hijo (suggestedActiveSku + aiSubItems) en JSON.`;
+  const userPrompt = groundingContext ? `${basePrompt}\n${groundingContext}` : basePrompt;
 
   const parts: any[] = [];
-  if (input.imageBase64 && input.mimeType) {
+  if (hasImage && input.imageBase64 && input.mimeType) {
     parts.push({
       inlineData: {
         mimeType: input.mimeType,
         data: input.imageBase64,
+      },
+    });
+  }
+  if (hasDocument && input.documentBase64 && input.documentMimeType) {
+    parts.push({
+      inlineData: {
+        mimeType: input.documentMimeType,
+        data: input.documentBase64,
       },
     });
   }
@@ -617,6 +713,7 @@ async function callGeminiProvider(
     const defaultAttemptMs = modelName.includes('pro') ? 13000 : 8500;
 
     try {
+      ctx.onProgress?.(`Consultando ${modelName} con Structured Outputs + Grounding 2026...`);
       const usingEdgeProxy = cleanKey === EDGE_AI_SENTINEL;
       const url = usingEdgeProxy
         ? '/api/ai-proxy'
@@ -633,6 +730,7 @@ async function callGeminiProvider(
         ],
         generationConfig: {
           responseMimeType: 'application/json',
+          responseSchema: GEMINI_BOM_RESPONSE_SCHEMA,
           temperature: 0.05,
           maxOutputTokens: 8192,
         },
@@ -1970,7 +2068,14 @@ export function postProcessExtractedResult(
 }
 
 export async function extractBOMRequirementsFromInput(
-  input: { text?: string; imageBase64?: string; mimeType?: string },
+  input: {
+    text?: string;
+    imageBase64?: string;
+    mimeType?: string;
+    documentBase64?: string;
+    documentMimeType?: string;
+    documentName?: string;
+  },
   explicitApiKeyOrOptions?: string | AiBomExtractionOptions
 ): Promise<ExtractedRequirementResult> {
   const opts: AiBomExtractionOptions =
@@ -2006,6 +2111,7 @@ export async function extractBOMRequirementsFromInput(
     deadlineMs,
     perAttemptTimeoutMs: opts.perAttemptTimeoutMs,
     fetchImpl: safeBoundFetch,
+    onProgress: opts.onProgress,
   };
 
   if (ctx.signal?.aborted) {

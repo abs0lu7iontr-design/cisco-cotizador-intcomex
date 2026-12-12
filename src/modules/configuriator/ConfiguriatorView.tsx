@@ -205,6 +205,12 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
   const [isManualModeEnabled, setIsManualModeEnabled] = useState<boolean>(false);
   const [manualSkuInput, setManualSkuInput] = useState<string>('');
   const [manualQtyInput, setManualQtyInput] = useState<number>(1);
+  const [attachedDocument, setAttachedDocument] = useState<{
+    base64: string;
+    mimeType: string;
+    name: string;
+  } | null>(null);
+  const [aiProgressText, setAiProgressText] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -386,8 +392,62 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     }
   }, []);
 
-  const handleImageFileSelect = (file: File) => {
-    if (!file.type.startsWith('image/')) return;
+  const handleImageFileSelect = async (file: File) => {
+    const lowerName = file.name.toLowerCase();
+    // 1. PDF RFP / Licitación (nativo inlineData a Gemini 2.5/3.x)
+    if (file.type === 'application/pdf' || lowerName.endsWith('.pdf')) {
+      if (file.size > 4.5 * 1024 * 1024) {
+        setErrorMsg('El PDF supera el límite recomendado de 4.5 MB para envío directo a IA.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const resultStr = String(reader.result || '');
+        const base64 = resultStr.includes(',') ? resultStr.split(',')[1] : '';
+        if (!base64) {
+          setErrorMsg('No se pudo leer el contenido del archivo PDF.');
+          return;
+        }
+        setAttachedDocument({ base64, mimeType: 'application/pdf', name: file.name });
+        setErrorMsg(null);
+      };
+      reader.onerror = () => setErrorMsg('Error al leer el archivo PDF seleccionado.');
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    // 2. Planilla Excel/CSV de BOM competidor o licitación (parseo local lazy xlsx -> texto estructurado)
+    if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls') || lowerName.endsWith('.csv')) {
+      try {
+        const buf = await file.arrayBuffer();
+        const XLSX = await import('xlsx');
+        const wb = XLSX.read(buf, { type: 'array' });
+        const firstSheet = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json<any[]>(firstSheet, { header: 1 });
+        const extractedLines = rows
+          .filter((r) => Array.isArray(r) && r.some((c) => String(c ?? '').trim() !== ''))
+          .slice(0, 80)
+          .map((r) => r.map((c) => String(c ?? '').trim()).filter(Boolean).join(' | '))
+          .join('\n');
+        if (!extractedLines) {
+          setErrorMsg('La planilla adjunta no contiene filas legibles.');
+          return;
+        }
+        setInputText((prev) =>
+          `${prev ? `${prev.trim()}\n\n` : ''}[BOM IMPORTADO DESDE ${file.name}]\n${extractedLines}`
+        );
+        setErrorMsg(null);
+      } catch (err: any) {
+        setErrorMsg(`No se pudo leer la planilla Excel/CSV: ${err?.message || 'Error de formato'}`);
+      }
+      return;
+    }
+
+    // 3. Imagen / Captura de pantalla
+    if (!file.type.startsWith('image/')) {
+      setErrorMsg('Formato no soportado. Usa PNG/JPG, PDF RFP o Excel (.xlsx/.xls/.csv).');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const safeUrl = sanitizeSafeImageDataUrl(String(reader.result || ''));
@@ -434,6 +494,8 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     }
     setInputText('');
     setPastedImage(null);
+    setAttachedDocument(null);
+    setAiProgressText(null);
     setExtractionResult(null);
     setAssembledRows([]);
     setErrorMsg(null);
@@ -446,11 +508,11 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     }
   };
 
-  // Ejecutar extracción con IA (Lenguaje Natural + Imagen) y armado Madre-Hijo
+  // Ejecutar extracción con IA (Lenguaje Natural + Imagen + PDF RFP) y armado Madre-Hijo
   const handleGenerateConfig = async () => {
-    if (!inputText.trim() && !pastedImage) {
+    if (!inputText.trim() && !pastedImage && !attachedDocument) {
       setErrorMsg(
-        'Escribe tu solicitud en lenguaje natural o pega una captura de pantalla (Ctrl + V) para que la IA arme la configuración Madre-Hijo.'
+        'Escribe tu solicitud en lenguaje natural, adjunta un PDF RFP / Excel competidor o pega una captura (Ctrl + V).'
       );
       return;
     }
@@ -460,6 +522,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     aiAbortControllerRef.current = abortController;
 
     setIsGenerating(true);
+    setAiProgressText('Iniciando motor Preventa IA con Grounding 2026...');
     setErrorMsg(null);
 
     try {
@@ -468,9 +531,13 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
           text: inputText,
           imageBase64: pastedImage?.base64,
           mimeType: pastedImage?.mimeType,
+          documentBase64: attachedDocument?.base64,
+          documentMimeType: attachedDocument?.mimeType,
+          documentName: attachedDocument?.name,
         },
         {
           signal: abortController.signal,
+          onProgress: (status) => setAiProgressText(status),
         }
       );
 
@@ -510,6 +577,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
       if (aiAbortControllerRef.current === abortController) {
         aiAbortControllerRef.current = null;
         setIsGenerating(false);
+        setAiProgressText(null);
       }
     }
   };
@@ -1547,14 +1615,35 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/*,application/pdf,.xlsx,.xls,.csv"
               className="hidden"
               onChange={(e) => {
                 if (e.target.files && e.target.files[0]) {
-                  handleImageFileSelect(e.target.files[0]);
+                  void handleImageFileSelect(e.target.files[0]);
                 }
               }}
             />
+
+            {attachedDocument && (
+              <div className="mb-2.5 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-950/60 border border-indigo-500/40 text-xs">
+                <div className="truncate">
+                  <span className="font-bold text-indigo-200 block truncate">
+                    📄 PDF RFP Adjunto: {attachedDocument.name}
+                  </span>
+                  <span className="text-[10px] text-indigo-300/80">
+                    Envío nativo multimodal a Gemini con Structured Outputs
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAttachedDocument(null)}
+                  className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-700/40 cursor-pointer shrink-0"
+                  title="Quitar documento PDF"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {pastedImage ? (
               <div className="flex items-center justify-between gap-3">
@@ -1590,11 +1679,11 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
                 <div className="flex items-center space-x-2.5">
                   <ImageIcon className="w-4 h-4 text-indigo-400 shrink-0" />
                   <span>
-                    Pega un pantallazo con <strong className="text-indigo-300">Ctrl + V</strong> o haz clic para subir imagen
+                    Pega un pantallazo (<strong className="text-indigo-300">Ctrl + V</strong>) o adjunta <strong className="text-emerald-300">PDF RFP / Excel BOM</strong>
                   </span>
                 </div>
                 <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                  PNG / JPG
+                  PNG / PDF / XLSX
                 </span>
               </div>
             )}
@@ -1611,7 +1700,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
               {isGenerating ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Analizando con IA y Estructurando Madre-Hijo...</span>
+                  <span className="truncate">{aiProgressText || 'Analizando con IA y Estructurando Madre-Hijo...'}</span>
                 </>
               ) : (
                 <>

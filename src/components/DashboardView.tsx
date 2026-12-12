@@ -3,7 +3,7 @@
 // Instant 0ms Mirror Snapshot with Default Daily View & Dynamic Time-Window Filters
 // ============================================================================
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   CloudEstimateRecord,
   getCloudEstimates,
@@ -53,6 +53,10 @@ import {
 } from '../modules/demandIntelligence';
 import { formatPartnerName, getUniqueFormattedPartners } from '../utils/partnerDbUtils';
 import { normalizeIsoTimestamp, extractYearMonth, extractYear } from '../utils/dateUtils';
+
+const InteractiveBiCharts = lazy(() =>
+  import('./charts/InteractiveBiCharts').then((m) => ({ default: m.InteractiveBiCharts }))
+);
 
 const isValidEstimateId = (id?: string | null): boolean => {
   if (!id) return false;
@@ -1252,6 +1256,40 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
           </table>
         </div>
       </div>
+
+      {/* Interactive BI Analytics Charts (Apache ECharts - Lazy Chunk) */}
+      <Suspense
+        fallback={
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-8 text-center text-xs text-slate-400">
+            Cargando motor gráfico Apache ECharts BI...
+          </div>
+        }
+      >
+        <InteractiveBiCharts
+          estimates={filteredEstimates}
+          allEstimates={mirrorEstimates}
+          selectedPartner={selectedPartner}
+          selectedMonth={selectedMonth}
+          onSelectMonth={(ym) => {
+            setSelectedMonth(ym);
+            setPeriodFilter('month');
+          }}
+          onSelectPartner={(partner) => {
+            setSelectedPartner((prev) => (prev === partner ? 'all' : partner));
+          }}
+          onResetCrossFilters={() => setSelectedPartner('all')}
+          demandSoldUsd={
+            demandSummary
+              ? demandSummary.totalHardwareSoldUsd + demandSummary.totalLicensesSoldUsd
+              : 0
+          }
+          demandQuotedUsd={
+            demandSummary
+              ? demandSummary.totalHardwareQuotedUsd + demandSummary.totalLicensesQuotedUsd
+              : 0
+          }
+        />
+      </Suspense>
 
       {/* Filtered Estimates Table */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">

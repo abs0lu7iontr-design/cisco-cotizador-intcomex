@@ -1,0 +1,227 @@
+// ============================================================================
+// CISCO AUTOMATED v2.37.0 - READ-ONLY PARTNER QUOTE PORTAL VIEW (?quote_share=)
+// Portal comercial limpio y firmado criptográficamente para Partners.
+// CERO exposición de costos Cisco, márgenes, internación o parámetros internos.
+// ============================================================================
+
+import React, { useEffect, useState } from 'react';
+import {
+  ShieldCheck,
+  Printer,
+  CheckCircle2,
+  AlertTriangle,
+  Calendar,
+  Building2,
+  FileSpreadsheet,
+  RefreshCw,
+} from 'lucide-react';
+import { CISCO_AUTOMATED_SEAL_DATA_URI } from '../core/brandingLogos';
+import {
+  convertUsdToCurrency,
+  formatCurrencyAmount,
+  type CurrencyCode,
+} from '../core/calculations';
+import type { PartnerQuoteSharePayload } from '../../functions/api/partner-quote';
+
+interface PartnerQuotePortalViewProps {
+  token: string;
+}
+
+export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ token }) => {
+  const [quote, setQuote] = useState<PartnerQuoteSharePayload | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [currency, setCurrency] = useState<CurrencyCode>('USD');
+  const [confirmed, setConfirmed] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    fetch(`/api/partner-quote?token=${encodeURIComponent(token)}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    })
+      .then(async (res) => {
+        const data: any = await res.json().catch(() => null);
+        if (!active) return;
+        if (!res.ok || !data?.success || !data?.quote) {
+          setError(data?.error || 'No se pudo validar el enlace de cotización.');
+          return;
+        }
+        setQuote(data.quote);
+        setCurrency(data.quote.currency || 'USD');
+      })
+      .catch(() => {
+        if (active) setError('Error de red al consultar la cotización compartida.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+        <div className="text-center space-y-3">
+          <RefreshCw className="w-8 h-8 text-indigo-400 animate-spin mx-auto" />
+          <p className="text-sm font-semibold text-slate-300">Verificando firma digital de cotización...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !quote) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-slate-900 border border-rose-500/40 rounded-3xl p-6 text-center space-y-4 shadow-2xl">
+          <AlertTriangle className="w-10 h-10 text-rose-400 mx-auto" />
+          <h1 className="text-lg font-black text-white">Enlace de Cotización No Disponible</h1>
+          <p className="text-xs text-slate-300 leading-relaxed">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const rates = { USD: 1, CLP: quote.usdToClp || 950, UF: quote.ufToClp || 38500 };
+  const totalDisplay = convertUsdToCurrency(quote.totalSaleUsd, currency, rates);
+  const expiresDateStr = new Date(quote.expiresAt * 1000).toLocaleDateString('es-CL');
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-8">
+      <div className="max-w-5xl mx-auto space-y-6">
+        {/* Header */}
+        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4 shadow-2xl">
+          <div className="flex items-center space-x-4">
+            <img
+              src={CISCO_AUTOMATED_SEAL_DATA_URI}
+              alt="Intcomex Cisco"
+              className="w-12 h-12 rounded-2xl border border-slate-700 bg-slate-950 p-1 object-contain"
+            />
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-xl font-black text-white">Propuesta Comercial Cisco &bull; Intcomex Chile</h1>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700/50 inline-flex items-center gap-1">
+                  <ShieldCheck className="w-3 h-3" /> Enlace Verificado
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-1">
+                Estimate <strong className="text-slate-200 font-mono">{quote.estimateId}</strong> &bull; Deal{' '}
+                <strong className="text-slate-200 font-mono">{quote.dealId}</strong> &bull; Válido hasta{' '}
+                <strong className="text-amber-300">{expiresDateStr}</strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+              className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white"
+            >
+              <option value="USD">USD</option>
+              <option value="CLP">CLP</option>
+              <option value="UF">UF</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Imprimir / PDF</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Metadata Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+            <div className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
+              <Building2 className="w-3.5 h-3.5 text-indigo-400" /> Partner / Canal
+            </div>
+            <div className="text-sm font-black text-white mt-1">{quote.partnerName}</div>
+            <div className="text-[11px] text-slate-400 mt-0.5">Cliente Final: {quote.clientName}</div>
+          </div>
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+            <div className="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-1">
+              <Calendar className="w-3.5 h-3.5 text-amber-400" /> Emisión y Vigencia
+            </div>
+            <div className="text-sm font-black text-white mt-1">
+              {new Date(quote.issuedAt).toLocaleDateString('es-CL')}
+            </div>
+            <div className="text-[11px] text-amber-300 mt-0.5">Vence: {expiresDateStr}</div>
+          </div>
+          <div className="bg-gradient-to-br from-indigo-950/90 to-emerald-950/70 border border-emerald-500/40 rounded-2xl p-4">
+            <div className="text-[10px] font-bold uppercase text-emerald-300 flex items-center gap-1">
+              <FileSpreadsheet className="w-3.5 h-3.5" /> Total Neto ({currency})
+            </div>
+            <div className="text-2xl font-black font-mono text-white mt-1">
+              {formatCurrencyAmount(totalDisplay, currency)}
+            </div>
+            <div className="text-[11px] text-slate-300 mt-0.5">Valores netos + IVA</div>
+          </div>
+        </div>
+
+        {/* Items Table */}
+        <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] font-bold border-b border-slate-800">
+                <tr>
+                  <th className="px-4 py-3">Línea</th>
+                  <th className="px-4 py-3">Part Number</th>
+                  <th className="px-4 py-3">Descripción</th>
+                  <th className="px-4 py-3 text-center">Qty</th>
+                  <th className="px-4 py-3 text-right">Unitario ({currency})</th>
+                  <th className="px-4 py-3 text-right">Extendido ({currency})</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {quote.items.map((item, idx) => (
+                  <tr key={`${item.partNumber}-${idx}`} className="hover:bg-slate-800/30">
+                    <td className="px-4 py-2.5 font-mono text-slate-400">{item.lineNumber || idx + 1}</td>
+                    <td className="px-4 py-2.5 font-mono font-bold text-indigo-300">{item.partNumber}</td>
+                    <td className="px-4 py-2.5 text-slate-200">{item.description}</td>
+                    <td className="px-4 py-2.5 text-center font-mono font-bold text-white">{item.qty}</td>
+                    <td className="px-4 py-2.5 text-right font-mono text-slate-200">
+                      {formatCurrencyAmount(convertUsdToCurrency(item.unitSalePriceUsd, currency, rates), currency)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono font-bold text-emerald-300">
+                      {formatCurrencyAmount(convertUsdToCurrency(item.extendedSalePriceUsd, currency, rates), currency)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Partner Confirmation Action */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="text-xs text-slate-400">
+            Preparado por <strong className="text-slate-200">{quote.preparedBy}</strong> &bull; Intcomex Chile S.A.
+          </div>
+          {confirmed ? (
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Conformidad registrada. Envía tu OC indicando Estimate {quote.estimateId}.</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmed(true)}
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/25"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Confirmar Propuesta para Emisión de OC</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -6,6 +6,36 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.37.0] - 2026-12-11
+
+### Añadido (Modernización Tecnológica Integral — 12 Mejoras Arquitectónicas)
+- **#1 Preventa IA 2.0 (Structured Outputs, Grounding Local 2026 & RFPs PDF/Excel) (`src/modules/configuriator/aiBomExtractor.ts`, `ConfiguriatorView.tsx`):**
+  - Añadido esquema estricto `GEMINI_BOM_RESPONSE_SCHEMA` (Structured Outputs), grounding determinístico sobre catálogo local EOL 2026 y SKUs aprendidos (`buildLocalCatalogGroundingSnippet`), soporte nativo de carga de RFPs en PDF (`inlineData`) y planillas BOM competidoras (`.xlsx`/`.xls`/`.csv`), además de indicador de progreso en vivo.
+- **#2 Procesamiento Excel Off-Thread con Web Worker Comlink (`src/core/workers/excelWorker.ts`, `excelWorkerClient.ts`, `store.tsx`, `Navbar.tsx`):**
+  - Delegación del parseo y exportación `.xlsx`/`.xls` a un Web Worker dedicado en entornos Web HTTP(S) para mantener la interfaz fluida a 60 FPS, con indicador visual en barra superior y respaldo transparente en hilo principal para el paquete portable `file://` y tests.
+- **#3 Write-Ahead Log (WAL) Incremental sobre OPFS (`src/core/storage/opfsIncrementalWal.ts`, `sqliteStorageEngine.ts`):**
+  - Registro incremental NDJSON en disco OPFS con compactación automática tras persistencia SQLite WASM.
+- **#4 Cloudflare Edge Security KV, Rate Limiting Nativo & Workflows (`functions/lib/edgeAuth.ts`, `functions/api/cisco-proxy.ts`, `cloudflare-workflows/`):**
+  - Soporte para bindings nativos `EDGE_RATE_LIMITER` y `EDGE_SECURITY_KV` en revocación global JTI, límites de tasa y nonces 2FA con respaldo automático.
+  - Corregida clave de caché OAuth en `/api/cisco-proxy` incorporando `clientSecret` en el hash SHA-256.
+  - Reemplazado demo por `CiscoAutomatedOpsWorkflow` durable con cron diario y reintentos exponenciales (FX BCCh + health check de manifiesto).
+- **#5 Exportación Nativa Vectorial PDF (`pdf-lib`) & PowerPoint Editable (`pptxgenjs`) (`src/modules/estimate/nativeProposalExporter.ts`, `ExecutiveSlideModal.tsx`, `DownloadModal.tsx`):**
+  - Generación nativa multipágina en PDF vectorial (`.pdf`) y presentaciones editables de 4 láminas (`.pptx`) respetando conversión Opción A (`USD` / `CLP` / `UF`) y cargadas 100% diferidas en chunks lazy (`vendor-pdf`, `vendor-pptx`).
+- **#6 Desktop Next-Gen: Scaffold Tauri v2 & Firma Asimétrica Ed25519 (`src-tauri/`, `desktop_app/desktop_window.py`, `scripts/prepare_deploy.js`):**
+  - Incorporado scaffold nativo **Tauri v2** (`Cargo.toml`, `tauri.conf.json` con asociaciones `.xlsx`/`.xls`, `src/lib.rs`) y soporte opcional de firma/verificación Ed25519 (`desktop_bundle_sig_ed25519`) junto al SHA-256 obligatorio.
+- **#7 React Compiler + Estado Atómico Zustand (`vite.config.ts`, `src/core/stores/uiCommandStore.ts`):**
+  - Habilitado `babel-plugin-react-compiler` en el pipeline de Vite y aislado el estado de alta frecuencia (Command Palette, Excel Worker, Presencia y filtros BI) en Zustand.
+- **#8 Dashboard BI Interactivo con Apache ECharts (`src/components/charts/InteractiveBiCharts.tsx`, `DashboardView.tsx`):**
+  - Integración lazy (`vendor-echarts`) de gráficos interactivos Canvas: Evolución Mensual (Cotizado vs Neto vs Margen %), Embudo Comercial con Win-Rate y Top Partners con Cross-Filtering al hacer clic.
+- **#9 Autenticación Sin Contraseña con Passkeys (WebAuthn FIDO2) (`functions/api/passkey-auth.ts`, `src/modules/security/passkeyService.ts`, `LoginScreen.tsx`, `SettingsView.tsx`):**
+  - Registro y autenticación biométrica/PIN (Windows Hello, TouchID, YubiKey) verificados por WebCrypto ECDSA P-256 en Edge + punto de activación para SSO Corporativo.
+- **#10 Cisco Support EoX v5 Live API & Payload CCW Draft (`src/modules/ciscoApi/ciscoApiService.ts`):**
+  - Consulta en vivo a Cisco EoX v5 (`EOXByProductID`) con caché local 24h, metadatos de frescura (`cisco_eox_v5_live` vs `local_catalog_2026`) y generador `buildCiscoCcwDraftPayload`.
+- **#11 Presencia Multi-PM en Vivo & Portal Compartible Solo-Lectura para Partners (`src/modules/cloud/estimatePresenceService.ts`, `functions/api/partner-quote.ts`, `PartnerQuotePortalView.tsx`, `DownloadModal.tsx`, `App.tsx`):**
+  - Aviso en vivo cuando otro PM/pestaña visualiza el mismo Estimate y generación de enlaces firmados HMAC-SHA256 (`?quote_share=...`, vigencia 14 días) que jamás exponen costos Cisco ni márgenes internos.
+- **#12 Command Palette Global (`Ctrl+K`), Servidor MCP Autenticado, Telemetría Estructurada, ESLint 9 & Vitest (`CommandPaletteModal.tsx`, `functions/api/mcp.ts`, `telemetryLogger.ts`, `HealthDashboardView.tsx`, `eslint.config.mjs`, `vitest.config.ts`):**
+  - Búsqueda instantánea multi-módulo `Ctrl+K`, endpoint JSON-RPC 2.0 `/api/mcp` exponiendo motor Opción A y catálogo EOL 2026, visor de telemetría con redacción automática de secretos en *Salud del Sistema* y suite Vitest + ESLint 9 (`react-hooks/rules-of-hooks: error`).
+
 ## [v2.36.2] - 2026-12-09
 
 ### Corregido (Parámetros CCW: Flechas Stepper ±0.1% en Inputs de Porcentaje)

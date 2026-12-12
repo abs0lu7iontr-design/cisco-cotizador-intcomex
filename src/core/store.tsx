@@ -547,8 +547,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       try {
         const safeBuffer = buffer.slice(0);
         const activePromoMap = promoPrices !== undefined ? promoPrices : fastTrackPromoMap;
-        const { parseEstimateWorkbook } = await import('./excelEngine');
-        const { result } = await parseEstimateWorkbook(
+        const { parseEstimateOffThread } = await import('./workers/excelWorkerClient');
+        const { result } = await parseEstimateOffThread(
           safeBuffer,
           currentParams,
           fileName,
@@ -628,8 +628,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           return;
         }
 
-        const [{ parseEstimateWorkbook }] = await Promise.all([import('./excelEngine')]);
-        const { result: rawResult } = await parseEstimateWorkbook(
+        const [{ parseEstimateOffThread }] = await Promise.all([import('./workers/excelWorkerClient')]);
+        const { result: rawResult } = await parseEstimateOffThread(
           safeBuffer.slice(0),
           DEFAULT_PARAMS,
           fileName,

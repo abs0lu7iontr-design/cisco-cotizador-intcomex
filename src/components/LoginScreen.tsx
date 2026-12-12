@@ -21,7 +21,14 @@ import {
   HardDrive,
   Check,
   Sparkles,
+  Fingerprint,
 } from 'lucide-react';
+import {
+  isWebAuthnSupported,
+  isCorporateSsoEnabled,
+  loginWithPasskey,
+} from '../modules/security/passkeyService';
+import { setEdgeSessionToken } from '../modules/security/edgeSessionService';
 import {
   CISCO_AUTOMATED_SEAL_DATA_URI,
   getSeasonalLoginLogo,
@@ -1006,6 +1013,46 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
               </>
             )}
           </button>
+
+          {!isOffline && isWebAuthnSupported() && (
+            <button
+              type="button"
+              disabled={isLocked || isLoading || !username.trim()}
+              onClick={async () => {
+                setErrorMsg(null);
+                setIsLoading(true);
+                try {
+                  const res = await loginWithPasskey(username.trim());
+                  if (res.success && res.user) {
+                    if (res.token) {
+                      setEdgeSessionToken(res.token, Date.now() + 12 * 60 * 60 * 1000, res.user.username);
+                    }
+                    onLoginSuccess({
+                      username: res.user.username,
+                      full_name: res.user.full_name,
+                      role: res.user.role as any,
+                      email: res.user.email || '',
+                    });
+                  } else {
+                    setErrorMsg(res.error || 'No se pudo autenticar con Passkey.');
+                  }
+                } finally {
+                  setIsLoading(false);
+                }
+              }}
+              className="w-full mt-2 py-2.5 px-4 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-indigo-500/40 text-indigo-200 font-bold text-xs flex items-center justify-center space-x-2 transition-all cursor-pointer disabled:opacity-50"
+              title="Iniciar sesión sin contraseña con Windows Hello, TouchID o YubiKey (WebAuthn FIDO2)"
+            >
+              <Fingerprint className="w-4 h-4 text-indigo-400" aria-hidden="true" />
+              <span>Ingresar con Passkey (Biometría / PIN)</span>
+            </button>
+          )}
+
+          {!isOffline && isCorporateSsoEnabled() && (
+            <div className="mt-2 text-center text-[11px] text-slate-400">
+              SSO Corporativo (Entra ID / Google Workspace) habilitado en este tenant.
+            </div>
+          )}
         </form>
 
         {/* Footer */}

@@ -1,0 +1,459 @@
+// ============================================================================
+// CISCO AUTOMATED v2.37.0 - NATIVE VECTOR PDF & POWERPOINT (.PPTX) EXPORTER
+// Reemplaza window.print() por archivos reales vectoriales multipágina (.pdf)
+// vía pdf-lib y presentaciones ejecutivas editables (.pptx) vía pptxgenjs.
+// Ambas librerías se cargan 100% diferidas (lazy import) para mantener el chunk
+// inicial liviano (< 950 KiB).
+// ============================================================================
+
+import type { ProcessedEstimateResult, QuoteParameters } from '../../core/types';
+import {
+  type CurrencyCode,
+  type CurrencyConversionRates,
+  DEFAULT_CURRENCY_RATES,
+  convertQuoteLineTotal,
+  convertQuoteTotal,
+  convertUsdToCurrency,
+  formatCurrencyAmount,
+} from '../../core/calculations';
+import { categorizeEstimateItems } from './estimateExportHelper';
+
+export interface ProposalExportMetadata {
+  partnerName?: string;
+  clientName?: string;
+  currency?: CurrencyCode;
+  rates?: CurrencyConversionRates;
+  validityDays?: number;
+  preparedBy?: string;
+}
+
+function sanitizePdfText(text: string): string {
+  // Standard PDF Helvetica WinAnsi safe characters (strips unsupported Unicode emoji/glyphs)
+  return String(text || '')
+    .normalize('NFC')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function truncateText(text: string, maxLen: number): string {
+  const clean = sanitizePdfText(text);
+  return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}...` : clean;
+}
+
+/**
+ * Genera un documento PDF comercial vectorial multipágina con cabecera Intcomex/Cisco,
+ * resumen ejecutivo por categoría (Hardware/Software/Servicios) y tabla paginada limpia.
+ */
+export async function generateCommercialPdfBuffer(
+  result: ProcessedEstimateResult,
+  _params: QuoteParameters,
+  meta: ProposalExportMetadata = {}
+): Promise<{ bytes: Uint8Array; filename: string; pageCount: number }> {
+  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+
+  const currency: CurrencyCode = meta.currency || 'USD';
+  const rates: CurrencyConversionRates = meta.rates || DEFAULT_CURRENCY_RATES;
+  const partner = sanitizePdfText(meta.partnerName || result.headerInfo?.companyName || 'Partner Intcomex');
+  const client = sanitizePdfText(meta.clientName || result.headerInfo?.customerName || 'Cliente Final');
+  const estimateId = sanitizePdfText(result.headerInfo?.estimateId || 'N/A');
+  const dealId = sanitizePdfText(result.headerInfo?.dealId || 'N/A');
+  const validityDays = meta.validityDays ?? 15;
+  const issueDate = new Date().toLocaleDateString('es-CL');
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(`Propuesta Comercial Cisco - ${estimateId}`);
+  pdfDoc.setAuthor(meta.preparedBy || 'Intcomex Chile - Cisco Automated');
+  pdfDoc.setCreator('Cisco Automated v2.37.0');
+
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+  const pageWidth = 595.28; // A4 portrait
+  const pageHeight = 841.89;
+  const margin = 36;
+  const contentWidth = pageWidth - margin * 2;
+
+  const darkNavy = rgb(0.05, 0.09, 0.17);
+  const brandBlue = rgb(0.15, 0.39, 0.92);
+  const slateText = rgb(0.2, 0.25, 0.33);
+  const mutedText = rgb(0.42, 0.48, 0.56);
+  const borderGray = rgb(0.84, 0.87, 0.91);
+  const softBg = rgb(0.95, 0.97, 0.99);
+  const emerald = rgb(0.04, 0.52, 0.36);
+
+  const categories = categorizeEstimateItems(result.items);
+  const activeItems = result.items.filter((i) => !i.isInfoRow);
+  const totalAmount = convertQuoteTotal(result, currency, rates);
+
+  const drawHeader = (page: any, pageNum: number) => {
+    page.drawRectangle({ x: 0, y: pageHeight - 74, width: pageWidth, height: 74, color: darkNavy });
+    page.drawRectangle({ x: 0, y: pageHeight - 78, width: pageWidth, height: 4, color: brandBlue });
+    page.drawText('INTCOMEX CHILE  |  PROPUESTA COMERCIAL CISCO', {
+      x: margin,
+      y: pageHeight - 34,
+      size: 13,
+      font: fontBold,
+      color: rgb(1, 1, 1),
+    });
+    page.drawText(`Estimate ID: ${estimateId}   |   Deal ID: ${dealId}   |   Fecha: ${issueDate}`, {
+      x: margin,
+      y: pageHeight - 54,
+      size: 8.5,
+      font: fontRegular,
+      color: rgb(0.75, 0.82, 0.95),
+    });
+    page.drawText(`Pag. ${pageNum}`, {
+      x: pageWidth - margin - 42,
+      y: pageHeight - 34,
+      size: 8.5,
+      font: fontBold,
+      color: rgb(0.75, 0.82, 0.95),
+    });
+  };
+
+  let pageNum = 1;
+  let page = pdfDoc.addPage([pageWidth, pageHeight]);
+  drawHeader(page, pageNum);
+
+  let y = pageHeight - 102;
+
+  // Bloque de datos comerciales + KPI Total
+  page.drawRectangle({
+    x: margin,
+    y: y - 58,
+    width: contentWidth,
+    height: 62,
+    color: softBg,
+    borderColor: borderGray,
+    borderWidth: 1,
+  });
+  page.drawText(`Partner / Canal: ${truncateText(partner, 42)}`, {
+    x: margin + 12,
+    y: y - 16,
+    size: 9.5,
+    font: fontBold,
+    color: darkNavy,
+  });
+  page.drawText(`Cliente Final: ${truncateText(client, 44)}`, {
+    x: margin + 12,
+    y: y - 32,
+    size: 9,
+    font: fontRegular,
+    color: slateText,
+  });
+  page.drawText(`Moneda: ${currency}   |   Lineas activas: ${activeItems.length}   |   Validez: ${validityDays} dias`, {
+    x: margin + 12,
+    y: y - 48,
+    size: 8,
+    font: fontRegular,
+    color: mutedText,
+  });
+
+  const totalLabel = formatCurrencyAmount(totalAmount, currency);
+  page.drawText('INVERSION TOTAL NETA', {
+    x: pageWidth - margin - 155,
+    y: y - 18,
+    size: 7.5,
+    font: fontBold,
+    color: mutedText,
+  });
+  page.drawText(sanitizePdfText(`${totalLabel} ${currency}`), {
+    x: pageWidth - margin - 155,
+    y: y - 40,
+    size: 14,
+    font: fontBold,
+    color: emerald,
+  });
+
+  y -= 76;
+
+  // Resumen por categoria (Hardware / Software / Servicios)
+  const catCards = [
+    { label: 'Hardware / Equipos', val: convertUsdToCurrency(categories.hardwareTotal, currency, rates) },
+    { label: 'Software / Licencias', val: convertUsdToCurrency(categories.softwareTotal, currency, rates) },
+    { label: 'Servicios / SmartNet', val: convertUsdToCurrency(categories.servicesTotal, currency, rates) },
+  ];
+  const cardGap = 10;
+  const cardW = (contentWidth - cardGap * 2) / 3;
+  catCards.forEach((c, idx) => {
+    const cx = margin + idx * (cardW + cardGap);
+    page.drawRectangle({
+      x: cx,
+      y: y - 36,
+      width: cardW,
+      height: 38,
+      color: rgb(1, 1, 1),
+      borderColor: borderGray,
+      borderWidth: 0.8,
+    });
+    page.drawText(c.label, { x: cx + 8, y: y - 13, size: 7.5, font: fontBold, color: mutedText });
+    page.drawText(sanitizePdfText(formatCurrencyAmount(c.val, currency)), {
+      x: cx + 8,
+      y: y - 28,
+      size: 10.5,
+      font: fontBold,
+      color: darkNavy,
+    });
+  });
+
+  y -= 54;
+
+  // Encabezado de tabla
+  const cols = [
+    { x: margin + 4, label: 'Linea', w: 34 },
+    { x: margin + 40, label: 'Part Number (SKU)', w: 112 },
+    { x: margin + 154, label: 'Descripcion', w: 168 },
+    { x: margin + 324, label: 'Entrega', w: 64 },
+    { x: margin + 390, label: 'Qty', w: 26 },
+    { x: margin + 418, label: 'Unitario', w: 52 },
+    { x: margin + 472, label: 'Extendido', w: 50 },
+  ];
+
+  const drawTableHeader = (targetPage: any, topY: number) => {
+    targetPage.drawRectangle({
+      x: margin,
+      y: topY - 18,
+      width: contentWidth,
+      height: 20,
+      color: darkNavy,
+    });
+    for (const col of cols) {
+      targetPage.drawText(col.label, {
+        x: col.x,
+        y: topY - 12,
+        size: 7.5,
+        font: fontBold,
+        color: rgb(1, 1, 1),
+      });
+    }
+    return topY - 22;
+  };
+
+  y = drawTableHeader(page, y);
+
+  // Filas paginadas
+  for (let i = 0; i < activeItems.length; i++) {
+    const item = activeItems[i];
+    if (y < 76) {
+      pageNum++;
+      page = pdfDoc.addPage([pageWidth, pageHeight]);
+      drawHeader(page, pageNum);
+      y = drawTableHeader(page, pageHeight - 98);
+    }
+
+    const rowHeight = 16;
+    if (i % 2 === 1) {
+      page.drawRectangle({
+        x: margin,
+        y: y - rowHeight + 3,
+        width: contentWidth,
+        height: rowHeight,
+        color: softBg,
+      });
+    }
+
+    const unitConverted = convertUsdToCurrency(item.precioVentaUnitario, currency, rates);
+    const extConverted = convertQuoteLineTotal(item, currency, rates, Boolean(result.preserveSavedPrices));
+    const isMother = /^\d+\.0$/.test((item.lineNumber || '').trim());
+    const rowFont = isMother ? fontBold : fontRegular;
+
+    page.drawText(truncateText(item.lineNumber || '', 8), { x: cols[0].x, y: y - 9, size: 7, font: rowFont, color: slateText });
+    page.drawText(truncateText(item.partNumber || '', 22), { x: cols[1].x, y: y - 9, size: 7, font: rowFont, color: darkNavy });
+    page.drawText(truncateText(item.description || '', 38), { x: cols[2].x, y: y - 9, size: 7, font: fontRegular, color: slateText });
+    page.drawText(truncateText(item.transformedLeadTime || '-', 14), { x: cols[3].x, y: y - 9, size: 6.5, font: fontRegular, color: mutedText });
+    page.drawText(String(item.qty || 0), { x: cols[4].x, y: y - 9, size: 7, font: rowFont, color: darkNavy });
+    page.drawText(truncateText(formatCurrencyAmount(unitConverted, currency), 12), { x: cols[5].x, y: y - 9, size: 7, font: fontRegular, color: slateText });
+    page.drawText(truncateText(formatCurrencyAmount(extConverted, currency), 13), { x: cols[6].x, y: y - 9, size: 7, font: fontBold, color: darkNavy });
+
+    y -= rowHeight;
+  }
+
+  // Fila Total + Condiciones Comerciales
+  if (y < 92) {
+    pageNum++;
+    page = pdfDoc.addPage([pageWidth, pageHeight]);
+    drawHeader(page, pageNum);
+    y = pageHeight - 104;
+  }
+  page.drawRectangle({
+    x: margin,
+    y: y - 22,
+    width: contentWidth,
+    height: 22,
+    color: rgb(0.92, 0.98, 0.95),
+    borderColor: emerald,
+    borderWidth: 1,
+  });
+  page.drawText(`TOTAL COTIZACION (${currency})`, {
+    x: margin + 10,
+    y: y - 14,
+    size: 9,
+    font: fontBold,
+    color: darkNavy,
+  });
+  page.drawText(sanitizePdfText(`${formatCurrencyAmount(totalAmount, currency)} ${currency}`), {
+    x: pageWidth - margin - 140,
+    y: y - 14,
+    size: 10,
+    font: fontBold,
+    color: emerald,
+  });
+
+  page.drawText(
+    `Condiciones: Valores netos + IVA. Validez ${validityDays} dias corridos. Precios y plazos sujetos a disponibilidad Cisco / Intcomex Chile.`,
+    { x: margin, y: 34, size: 7, font: fontRegular, color: mutedText }
+  );
+
+  const bytes = await pdfDoc.save();
+  const safeId = estimateId.replace(/[^A-Za-z0-9_-]/g, '_') || 'Estimate';
+  return {
+    bytes,
+    filename: `Propuesta_Cisco_Intcomex_${safeId}_${currency}.pdf`,
+    pageCount: pdfDoc.getPageCount(),
+  };
+}
+
+/**
+ * Genera una presentación PowerPoint (.pptx) ejecutiva de 4 láminas 100% editable
+ * para comités comerciales y presentaciones a clientes/partners.
+ */
+export async function generateExecutivePptxBuffer(
+  result: ProcessedEstimateResult,
+  _params: QuoteParameters,
+  meta: ProposalExportMetadata = {}
+): Promise<{ buffer: ArrayBuffer; filename: string; slideCount: number }> {
+  const pptxMod = await import('pptxgenjs');
+  const PptxGenJS = pptxMod.default ?? (pptxMod as any);
+  const pptx = new PptxGenJS();
+
+  const currency: CurrencyCode = meta.currency || 'USD';
+  const rates: CurrencyConversionRates = meta.rates || DEFAULT_CURRENCY_RATES;
+  const partner = meta.partnerName || result.headerInfo?.companyName || 'Partner Intcomex';
+  const client = meta.clientName || result.headerInfo?.customerName || 'Cliente Final';
+  const estimateId = result.headerInfo?.estimateId || 'N/A';
+  const dealId = result.headerInfo?.dealId || 'N/A';
+  const validityDays = meta.validityDays ?? 15;
+  const issueDate = new Date().toLocaleDateString('es-CL');
+
+  pptx.layout = 'LAYOUT_WIDE';
+  pptx.title = `Propuesta Ejecutiva Cisco - ${client}`;
+  pptx.author = meta.preparedBy || 'Intcomex Chile - Cisco Automated';
+
+  const categories = categorizeEstimateItems(result.items);
+  const activeItems = result.items.filter((i) => !i.isInfoRow);
+  const totalAmount = convertQuoteTotal(result, currency, rates);
+  const hwTotal = convertUsdToCurrency(categories.hardwareTotal, currency, rates);
+  const swTotal = convertUsdToCurrency(categories.softwareTotal, currency, rates);
+  const svcTotal = convertUsdToCurrency(categories.servicesTotal, currency, rates);
+  const baseUsd = result.calculatedProductTotal || 1;
+
+  // Slide 1: Portada Ejecutiva
+  const slide1 = pptx.addSlide();
+  slide1.background = { color: '0B1120' };
+  slide1.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 0.18, fill: { color: '3B82F6' } });
+  slide1.addText('PROPUESTA COMERCIAL CISCO', {
+    x: 0.8, y: 1.5, w: 11.5, h: 0.8, fontSize: 36, bold: true, color: 'FFFFFF', fontFace: 'Arial',
+  });
+  slide1.addText(`${client}  •  Canal: ${partner}`, {
+    x: 0.8, y: 2.45, w: 11.5, h: 0.6, fontSize: 20, color: '93C5FD', fontFace: 'Arial',
+  });
+  slide1.addText(
+    `Estimate ID: ${estimateId}   |   Deal ID: ${dealId}   |   Emisión: ${issueDate}`,
+    { x: 0.8, y: 3.3, w: 11.5, h: 0.45, fontSize: 13, color: '94A3B8', fontFace: 'Arial' }
+  );
+  slide1.addShape(pptx.ShapeType.roundRect, {
+    x: 0.8, y: 4.5, w: 5.2, h: 1.6, fill: { color: '0F172A' }, line: { color: '10B981', width: 1.5 },
+  });
+  slide1.addText(`INVERSIÓN TOTAL NETA (${currency})`, {
+    x: 1.05, y: 4.72, w: 4.7, h: 0.35, fontSize: 11, bold: true, color: '6EE7B7',
+  });
+  slide1.addText(`${formatCurrencyAmount(totalAmount, currency)} ${currency}`, {
+    x: 1.05, y: 5.12, w: 4.7, h: 0.75, fontSize: 28, bold: true, color: 'FFFFFF',
+  });
+  slide1.addText('Intcomex Chile · División Cisco Automated Enterprise', {
+    x: 0.8, y: 6.75, w: 11.5, h: 0.4, fontSize: 11, color: '64748B',
+  });
+
+  // Slide 2: Resumen Ejecutivo & Composición de la Inversión
+  const slide2 = pptx.addSlide();
+  slide2.background = { color: '0F172A' };
+  slide2.addText('Resumen Ejecutivo y Composición Tecnológica', {
+    x: 0.6, y: 0.4, w: 12.0, h: 0.6, fontSize: 24, bold: true, color: 'FFFFFF',
+  });
+  const mixCards = [
+    { title: 'Hardware / Infraestructura', value: formatCurrencyAmount(hwTotal, currency), pct: `${((categories.hardwareTotal / baseUsd) * 100).toFixed(1)}%`, color: '3B82F6' },
+    { title: 'Software / Licenciamiento', value: formatCurrencyAmount(swTotal, currency), pct: `${((categories.softwareTotal / baseUsd) * 100).toFixed(1)}%`, color: 'A855F7' },
+    { title: 'Servicios / SmartNet', value: formatCurrencyAmount(svcTotal, currency), pct: `${((categories.servicesTotal / baseUsd) * 100).toFixed(1)}%`, color: '10B981' },
+  ];
+  mixCards.forEach((card, idx) => {
+    const x = 0.6 + idx * 4.1;
+    slide2.addShape(pptx.ShapeType.roundRect, {
+      x, y: 1.4, w: 3.85, h: 2.3, fill: { color: '1E293B' }, line: { color: card.color, width: 1.5 },
+    });
+    slide2.addText(card.title, { x: x + 0.25, y: 1.65, w: 3.35, h: 0.4, fontSize: 12, bold: true, color: 'CBD5E1' });
+    slide2.addText(`${card.value} ${currency}`, { x: x + 0.25, y: 2.15, w: 3.35, h: 0.65, fontSize: 22, bold: true, color: 'FFFFFF' });
+    slide2.addText(`Participación: ${card.pct}`, { x: x + 0.25, y: 2.95, w: 3.35, h: 0.35, fontSize: 12, color: card.color, bold: true });
+  });
+  slide2.addText(
+    `Total líneas cotizadas: ${activeItems.length}   •   Validez de oferta: ${validityDays} días corridos   •   Moneda de presentación: ${currency}`,
+    { x: 0.6, y: 4.25, w: 12.0, h: 0.5, fontSize: 13, color: '94A3B8' }
+  );
+
+  // Slide 3: Principales Equipos / Detalle BOM (top 14 filas)
+  const slide3 = pptx.addSlide();
+  slide3.background = { color: '0F172A' };
+  slide3.addText(`Detalle de Arquitectura y Equipamiento (Top ${Math.min(activeItems.length, 14)} líneas)`, {
+    x: 0.6, y: 0.35, w: 12.0, h: 0.55, fontSize: 20, bold: true, color: 'FFFFFF',
+  });
+  const tableRows: any[][] = [
+    [
+      { text: 'Línea', options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' } } },
+      { text: 'SKU Cisco', options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' } } },
+      { text: 'Descripción', options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' } } },
+      { text: 'Qty', options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' }, align: 'center' } },
+      { text: `Extendido (${currency})`, options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' }, align: 'right' } },
+    ],
+  ];
+  activeItems.slice(0, 14).forEach((item, idx) => {
+    const ext = convertQuoteLineTotal(item, currency, rates, Boolean(result.preserveSavedPrices));
+    const fill = idx % 2 === 0 ? '1E293B' : '0F172A';
+    tableRows.push([
+      { text: item.lineNumber || '-', options: { color: 'CBD5E1', fill: { color: fill } } },
+      { text: item.partNumber || '-', options: { bold: true, color: 'FFFFFF', fill: { color: fill } } },
+      { text: (item.description || '').slice(0, 58), options: { color: 'CBD5E1', fill: { color: fill } } },
+      { text: String(item.qty || 0), options: { color: 'FFFFFF', fill: { color: fill }, align: 'center' } },
+      { text: formatCurrencyAmount(ext, currency), options: { bold: true, color: '6EE7B7', fill: { color: fill }, align: 'right' } },
+    ]);
+  });
+  slide3.addTable(tableRows, {
+    x: 0.6, y: 1.05, w: 12.1, fontSize: 10, border: { pt: 0.5, color: '334155' },
+    colW: [0.9, 2.5, 5.7, 0.8, 2.2],
+  });
+
+  // Slide 4: Condiciones Comerciales y Próximos Pasos
+  const slide4 = pptx.addSlide();
+  slide4.background = { color: '0B1120' };
+  slide4.addText('Condiciones Comerciales y Próximos Pasos', {
+    x: 0.8, y: 0.6, w: 11.5, h: 0.6, fontSize: 24, bold: true, color: 'FFFFFF',
+  });
+  slide4.addText(
+    [
+      { text: `• Oferta válida por ${validityDays} días corridos desde ${issueDate}.\n`, options: { fontSize: 15, color: 'E2E8F0', breakLine: true } },
+      { text: `• Valores expresados en ${currency} netos (+ IVA según legislación vigente en Chile).\n`, options: { fontSize: 15, color: 'E2E8F0', breakLine: true } },
+      { text: '• Plazos de entrega sujetos a disponibilidad de fábrica Cisco y bodega Intcomex (E1/ED).\n', options: { fontSize: 15, color: 'E2E8F0', breakLine: true } },
+      { text: '• Licenciamiento y contratos SmartNet con entrega digital inmediata tras emisión de OC.\n', options: { fontSize: 15, color: 'E2E8F0', breakLine: true } },
+      { text: `• Referencia oficial: Estimate ${estimateId} / Deal ${dealId}.`, options: { fontSize: 15, color: '93C5FD' } },
+    ],
+    { x: 0.8, y: 1.6, w: 11.5, h: 4.5, paraSpaceAfter: 12 }
+  );
+
+  const output = await pptx.write({ outputType: 'arraybuffer' });
+  const buffer = output instanceof ArrayBuffer ? output : (output as Uint8Array).buffer;
+  const safeId = estimateId.replace(/[^A-Za-z0-9_-]/g, '_') || 'Estimate';
+  return {
+    buffer,
+    filename: `Presentacion_Ejecutiva_Cisco_${safeId}_${currency}.pptx`,
+    slideCount: 4,
+  };
+}

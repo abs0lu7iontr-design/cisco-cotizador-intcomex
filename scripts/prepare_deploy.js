@@ -29,9 +29,21 @@ if (!fs.existsSync(portableHtmlPath)) {
 
 const portableBundleBuffer = fs.readFileSync(portableHtmlPath);
 const desktopBundleSha256 = crypto.createHash('sha256').update(portableBundleBuffer).digest('hex');
+let desktopBundleSigEd25519 = null;
+const ed25519PrivateKeyPem = String(process.env.DESKTOP_ED25519_PRIVATE_KEY_PEM || '').trim();
+if (ed25519PrivateKeyPem) {
+  try {
+    desktopBundleSigEd25519 = crypto
+      .sign(null, portableBundleBuffer, crypto.createPrivateKey(ed25519PrivateKeyPem))
+      .toString('base64');
+    console.log('🔐 [deploy-prep] Firma asimétrica Ed25519 generada para desktop_build.html');
+  } catch (e) {
+    console.warn('⚠️ [deploy-prep] Error firmando Ed25519:', e.message);
+  }
+}
 console.log(`✅ [deploy-prep] Bundle portable compilado: ${(portableBundleBuffer.length / (1024 * 1024)).toFixed(2)} MB (sha256: ${desktopBundleSha256.slice(0, 12)}...)`);
 
-// Inyectar `desktop_bundle_sha256` en todos los version.json generados para verificación obligatoria en Desktop
+// Inyectar `desktop_bundle_sha256` (y firma Ed25519 opcional) en todos los version.json generados para verificación obligatoria en Desktop
 for (const vPath of [
   path.join(rootDir, 'public', 'version.json'),
   path.join(rootDir, 'dist', 'version.json'),
@@ -42,6 +54,10 @@ for (const vPath of [
     if (fs.existsSync(vPath)) {
       const meta = JSON.parse(fs.readFileSync(vPath, 'utf8'));
       meta.desktop_bundle_sha256 = desktopBundleSha256;
+      meta.release_channel = process.env.RELEASE_CHANNEL || 'develop';
+      if (desktopBundleSigEd25519) {
+        meta.desktop_bundle_sig_ed25519 = desktopBundleSigEd25519;
+      }
       fs.writeFileSync(vPath, JSON.stringify(meta, null, 2), 'utf8');
     }
   } catch (e) {

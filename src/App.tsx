@@ -52,6 +52,7 @@ import {
 } from './core/storage/offlineModeManager';
 import { getOfflineQueueSummary } from './core/storage/offlineSyncQueue';
 import { hasActiveCloudUploads } from './modules/cloud';
+import { joinEstimatePresence } from './modules/cloud/estimatePresenceService';
 import {
   subscribeSystemHealth,
   triggerBackgroundHealthCheck,
@@ -152,6 +153,12 @@ const SaveEstimateModal = lazy(() =>
 );
 const CiscoCloudEstimateImportModal = lazy(() =>
   import('./modules/ciscoApi/CiscoCloudEstimateImportModal').then((m) => ({ default: m.CiscoCloudEstimateImportModal }))
+);
+const CommandPaletteModal = lazy(() =>
+  import('./components/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
+);
+const PartnerQuotePortalView = lazy(() =>
+  import('./components/PartnerQuotePortalView').then((m) => ({ default: m.PartnerQuotePortalView }))
 );
 
 function LazyViewFallback() {
@@ -277,6 +284,16 @@ function AuthenticatedApp() {
       setActiveQuoterTab('excel');
     }
   }, [isClientMode, activeQuoterTab, setActiveQuoterTab]);
+
+  // Live Multi-PM Presence & Soft-Lock Heartbeat per Estimate ID (v2.37.0)
+  useEffect(() => {
+    const estId = processedResult?.headerInfo?.estimateId || '';
+    if (!currentUser || !estId) return;
+    return joinEstimatePresence(estId, {
+      username: currentUser.username,
+      fullName: currentUser.full_name || currentUser.username,
+    });
+  }, [processedResult?.headerInfo?.estimateId, currentUser]);
 
   // 30-minute Inactivity Monitor & Auto-Logout Security Layer
   const { showWarning, secondsRemaining, stayActive } = useSessionInactivity({
@@ -1772,6 +1789,16 @@ function AuthenticatedApp() {
         isNavigatorOffline={isNavigatorOffline}
         onSwitchToOnline={handleSwitchOnlineFromModal}
       />
+
+      {/* Global Command Palette (Ctrl+K / Cmd+K) */}
+      <Suspense fallback={null}>
+        <CommandPaletteModal
+          onNavigate={(view) => setCurrentView(view as any)}
+          onTriggerUpload={handleUploadClick}
+          onTriggerDownload={() => setIsDownloadModalOpen(true)}
+          hasActiveEstimate={Boolean(processedResult)}
+        />
+      </Suspense>
     </div>
   );
 }
@@ -1784,6 +1811,26 @@ function AppContent() {
     const savedTheme = getSavedThemeId();
     applyTheme(savedTheme);
   }, []);
+
+  // Read-Only Partner Quote Portal (?quote_share=<signed_token>) works without login
+  const partnerQuoteShareToken = useMemo(() => {
+    try {
+      if (typeof window === 'undefined') return '';
+      return new URLSearchParams(window.location.search).get('quote_share') || '';
+    } catch {
+      return '';
+    }
+  }, []);
+
+  if (partnerQuoteShareToken) {
+    return (
+      <ErrorBoundary fallbackTitle="Error en Portal Partner">
+        <Suspense fallback={<LazyViewFallback />}>
+          <PartnerQuotePortalView token={partnerQuoteShareToken} />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
 
   // If not logged in, render LoginScreen with instant sub-50ms latency and ZERO dashboard overhead
   if (!currentUser) {

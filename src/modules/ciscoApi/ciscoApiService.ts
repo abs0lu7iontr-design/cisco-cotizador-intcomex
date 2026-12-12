@@ -22,7 +22,7 @@ import {
   CiscoApiHealthStatus,
   CiscoSuiteDiagnosticReport,
 } from './types';
-import { validateOfficialCiscoSku } from '../configuriator/catalogRules';
+import { EOL_CATALOG_2026, validateOfficialCiscoSku } from '../configuriator/catalogRules';
 
 interface GatewayCallResult {
   success: boolean;
@@ -679,5 +679,172 @@ export function resolvePoeBudgetFromSku(sku: string): PoeBudgetInfo {
     standard: 'No PoE',
     recommendedDefaultPsu: upper.startsWith('C9300') ? 'PWR-C1-350WAC-P' : 'PWR-C5-125WAC',
     notes: 'Modelo Data-Only (sufijo T). No entrega energía PoE por puertos RJ45.',
+  };
+}
+
+// ============================================================================
+// CISCO SUPPORT EoX v5 LIVE API + CATALOG FRESHNESS METADATA (v2.37.0)
+// ============================================================================
+
+export interface CiscoEoXStatusRecord {
+  sku: string;
+  isEol: boolean;
+  endOfSaleDate?: string;
+  lastDateOfSupport?: string;
+  migrationProductId?: string;
+  bulletinUrl?: string;
+  source: 'cisco_eox_v5_live' | 'local_catalog_2026';
+  checkedAt: string;
+}
+
+const EOX_CACHE_STORAGE_KEY = 'cisco_automated_eox_v5_cache_v1';
+const EOX_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function parseCiscoEoXApiRecords(
+  rawData: any,
+  checkedAt = new Date().toISOString()
+): CiscoEoXStatusRecord[] {
+  const list = Array.isArray(rawData?.EOXRecord) ? rawData.EOXRecord : [];
+  const results: CiscoEoXStatusRecord[] = [];
+  for (const rec of list) {
+    const sku = String(rec?.EOLProductID || '').trim().toUpperCase();
+    if (!sku) continue;
+    const eos = String(rec?.EndOfSaleDate?.value || '').trim();
+    const ldos = String(rec?.LastDateOfSupport?.value || '').trim();
+    const migPid = String(rec?.EOXMigrationDetails?.MigrationProductId || '').trim();
+    const bulletinUrl = String(rec?.LinkToProductBulletinURL || '').trim();
+    const hasError = Boolean(rec?.EOXError?.ErrorID);
+    results.push({
+      sku,
+      isEol: !hasError && Boolean(eos || ldos),
+      endOfSaleDate: eos || undefined,
+      lastDateOfSupport: ldos || undefined,
+      migrationProductId: migPid || undefined,
+      bulletinUrl: bulletinUrl || undefined,
+      source: 'cisco_eox_v5_live',
+      checkedAt,
+    });
+  }
+  return results;
+}
+
+/**
+ * Consulta en vivo la API oficial Cisco Support EoX v5 (EOXByProductID)
+ * con caché local de 24h y respaldo determinístico al catálogo 2026 local.
+ */
+export async function fetchCiscoEoXByProductIds(
+  skus: string[]
+): Promise<{
+  records: Record<string, CiscoEoXStatusRecord>;
+  source: 'cisco_eox_v5_live' | 'local_catalog_2026';
+  checkedAt: string;
+}> {
+  const cleanSkus = Array.from(
+    new Set(skus.map((s) => String(s || '').trim().toUpperCase()).filter(Boolean))
+  ).slice(0, 20);
+  const nowIso = new Date().toISOString();
+  const records: Record<string, CiscoEoXStatusRecord> = {};
+
+  if (cleanSkus.length === 0) {
+    return { records, source: 'local_catalog_2026', checkedAt: nowIso };
+  }
+
+  // 1. Check 24h local cache
+  let cachedMap: Record<string, CiscoEoXStatusRecord> = {};
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(EOX_CACHE_STORAGE_KEY);
+      cachedMap = raw ? JSON.parse(raw) : {};
+    }
+  } catch {
+    cachedMap = {};
+  }
+
+  const missing: string[] = [];
+  const nowMs = Date.now();
+  for (const sku of cleanSkus) {
+    const hit = cachedMap[sku];
+    if (hit && nowMs - new Date(hit.checkedAt).getTime() < EOX_CACHE_TTL_MS) {
+      records[sku] = hit;
+    } else {
+      missing.push(sku);
+    }
+  }
+
+  if (missing.length === 0) {
+    const anyLive = Object.values(records).some((r) => r.source === 'cisco_eox_v5_live');
+    return { records, source: anyLive ? 'cisco_eox_v5_live' : 'local_catalog_2026', checkedAt: nowIso };
+  }
+
+  // 2. Query Cisco Support EoX v5 via authenticated gateway
+  try {
+    const joined = missing.map((s) => encodeURIComponent(s)).join(',');
+    const url = `https://apix.cisco.com/supporttools/eox/rest/5/EOXByProductID/1/${joined}`;
+    const res = await callCiscoGateway(url, 'GET');
+    if (res.success && res.data?.EOXRecord) {
+      const parsed = parseCiscoEoXApiRecords(res.data, nowIso);
+      for (const rec of parsed) {
+        records[rec.sku] = rec;
+        cachedMap[rec.sku] = rec;
+      }
+      for (const sku of missing) {
+        if (!records[sku]) {
+          const activeRec: CiscoEoXStatusRecord = {
+            sku,
+            isEol: false,
+            source: 'cisco_eox_v5_live',
+            checkedAt: nowIso,
+          };
+          records[sku] = activeRec;
+          cachedMap[sku] = activeRec;
+        }
+      }
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(EOX_CACHE_STORAGE_KEY, JSON.stringify(cachedMap));
+        }
+      } catch {}
+      return { records, source: 'cisco_eox_v5_live', checkedAt: nowIso };
+    }
+  } catch {
+    // Fallback below to local catalog
+  }
+
+  // 3. Fallback determinístico al catálogo local 2026
+  for (const sku of missing) {
+    const eolMatch = (EOL_CATALOG_2026 as Record<string, any>)[sku];
+    records[sku] = {
+      sku,
+      isEol: Boolean(eolMatch),
+      migrationProductId: eolMatch?.replacementSku || undefined,
+      source: 'local_catalog_2026',
+      checkedAt: nowIso,
+    };
+  }
+  return { records, source: 'local_catalog_2026', checkedAt: nowIso };
+}
+
+/**
+ * Construye un payload JSON estructurado compatible con Cisco CCW Commerce Estimate Import.
+ */
+export function buildCiscoCcwDraftPayload(
+  items: Array<{ partNumber: string; qty: number; lineNumber?: string }>,
+  meta: { estimateName: string; dealId?: string; customerName?: string }
+) {
+  return {
+    schemaVersion: 'ccw-estimate-draft-v1',
+    estimateName: meta.estimateName.slice(0, 80),
+    dealId: meta.dealId || undefined,
+    endCustomer: meta.customerName || undefined,
+    currency: 'USD',
+    priceList: 'GLUS',
+    lines: items
+      .filter((i) => i.partNumber && Number(i.qty) > 0)
+      .map((i, idx) => ({
+        lineNumber: i.lineNumber || `${idx + 1}.0`,
+        sku: i.partNumber.trim().toUpperCase(),
+        quantity: Math.max(1, Math.round(Number(i.qty))),
+      })),
+    generatedAt: new Date().toISOString(),
   };
 }

@@ -467,9 +467,27 @@ export function DownloadModal({
     }
   };
 
-  // Idea 2: Exportación / Descarga en PDF Comercial
-  const handleDownloadPdf = () => {
+  // Idea 2: Exportación / Descarga en PDF Comercial Vectorial Nativo (pdf-lib) con respaldo de impresión
+  const handleDownloadPdf = async () => {
     try {
+      if (processedResult) {
+        setIsSaving(true);
+        const { generateCommercialPdfBuffer } = await import('../modules/estimate/nativeProposalExporter');
+        const { bytes, filename, pageCount } = await generateCommercialPdfBuffer(processedResult, params, {
+          partnerName: partnerName.trim() || 'Intcomex',
+          clientName: clientName.trim() || 'Cliente Final',
+          currency: enableClp ? 'CLP' : 'USD',
+          rates: { USD: 1, CLP: clpExchangeRate || 950, UF: 38500 },
+        });
+        await browserDownload(
+          filename,
+          bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+        );
+        setSaveSuccess({
+          message: `PDF comercial vectorial '${filename}' (${pageCount} pág.) descargado exitosamente.`,
+        });
+        return;
+      }
       const html = generateCommercialPdfHtml({
         headerInfo,
         partnerName: partnerName.trim() || 'Intcomex',
@@ -481,6 +499,8 @@ export function DownloadModal({
     } catch (err: any) {
       console.error('Error generando PDF:', err);
       setErrorMessage('No se pudo generar el PDF: ' + (err?.message || 'Error desconocido'));
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -514,21 +534,22 @@ export function DownloadModal({
     }
   };
 
-  // Exportación de Presentación PowerPoint (.pptx)
+  // Exportación de Presentación PowerPoint (.pptx) editable vía pptxgenjs (lazy)
   const handleDownloadPptx = async () => {
     if (!processedResult) return;
     try {
       setIsSaving(true);
-      const pptxBlob = await generateExecutivePresentationPptx(
-        processedResult,
-        params,
-        partnerName.trim() || 'Intcomex Partner',
-        clientName.trim() || 'Cliente Final'
-      );
-      const pptxFileName = `Propuesta_Comercial_Cisco_${processedResult.headerInfo?.dealId || 'Deal'}.pptx`;
-      const arrayBuffer = await pptxBlob.arrayBuffer();
-      await browserDownload(pptxFileName, arrayBuffer);
-      setSaveSuccess({ message: `Presentación PowerPoint '${pptxFileName}' descargada con éxito.` });
+      const { generateExecutivePptxBuffer } = await import('../modules/estimate/nativeProposalExporter');
+      const { buffer, filename, slideCount } = await generateExecutivePptxBuffer(processedResult, params, {
+        partnerName: partnerName.trim() || 'Intcomex Partner',
+        clientName: clientName.trim() || 'Cliente Final',
+        currency: enableClp ? 'CLP' : 'USD',
+        rates: { USD: 1, CLP: clpExchangeRate || 950, UF: 38500 },
+      });
+      await browserDownload(filename, buffer);
+      setSaveSuccess({
+        message: `Presentación PowerPoint '${filename}' (${slideCount} láminas) descargada con éxito.`,
+      });
     } catch (err: any) {
       console.error('Error generando PPTX:', err);
       setErrorMessage('No se pudo generar la presentación PowerPoint: ' + (err?.message || 'Error desconocido'));
@@ -1122,8 +1143,63 @@ export function DownloadModal({
                   </button>
                 </div>
 
-                {/* Enlace rápido para configurar firma corporativa Outlook */}
-                <div className="flex justify-end pr-1">
+                {/* Enlace rápido para Portal Partner Compartible + Firma Outlook */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                  <button
+                    type="button"
+                    disabled={isSaving || !processedResult}
+                    onClick={async () => {
+                      if (!processedResult) return;
+                      try {
+                        setIsSaving(true);
+                        const { getEdgeSessionHeaders } = await import('../modules/security/edgeSessionService');
+                        const activeItems = processedResult.items
+                          .filter((i) => !i.isInfoRow)
+                          .map((i) => ({
+                            lineNumber: i.lineNumber,
+                            partNumber: i.partNumber,
+                            description: i.description,
+                            qty: i.qty,
+                            unitSalePriceUsd: i.precioVentaUnitario,
+                            extendedSalePriceUsd: i.precioVentaExtendido,
+                            leadTime: i.transformedLeadTime,
+                          }));
+                        const res = await fetch('/api/partner-quote', {
+                          method: 'POST',
+                          credentials: 'same-origin',
+                          headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
+                          body: JSON.stringify({
+                            estimateId: headerInfo?.estimateId || 'N/A',
+                            dealId: headerInfo?.dealId || 'N/A',
+                            partnerName: partnerName.trim() || 'Partner Intcomex',
+                            clientName: clientName.trim() || 'Cliente Final',
+                            currency: enableClp ? 'CLP' : 'USD',
+                            usdToClp: clpExchangeRate || 950,
+                            ufToClp: 38500,
+                            totalSaleUsd: solutionSummary.grandTotal,
+                            ttlDays: 14,
+                            items: activeItems,
+                          }),
+                        });
+                        const data: any = await res.json().catch(() => null);
+                        if (!res.ok || !data?.shareUrl) {
+                          setErrorMessage(data?.error || 'No se pudo generar el enlace del Portal Partner.');
+                          return;
+                        }
+                        await navigator.clipboard?.writeText(data.shareUrl).catch(() => {});
+                        setEmailNotice(`🔗 Enlace Portal Partner (solo venta, 14 días) copiado: ${data.shareUrl}`);
+                        setTimeout(() => setEmailNotice(null), 7000);
+                      } catch (err: any) {
+                        setErrorMessage(`Error generando Portal Partner: ${err?.message || 'Error de red'}`);
+                      } finally {
+                        setIsSaving(false);
+                      }
+                    }}
+                    className="text-[10px] font-bold text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer underline disabled:opacity-50"
+                    title="Generar enlace firmado de solo lectura (sin costos ni márgenes) válido por 14 días"
+                  >
+                    <span>🔗 Generar Enlace Portal Partner (Solo Venta)</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setIsSignatureModalOpen(true)}

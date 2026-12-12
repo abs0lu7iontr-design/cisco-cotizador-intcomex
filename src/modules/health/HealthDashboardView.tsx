@@ -46,6 +46,13 @@ import {
 } from '../../core/storage/sqliteStorageEngine';
 import { fetchDailyOfficialChileanRates } from '../../core/chileanExchangeRateService';
 import { getFormattedAppVersion } from '../../core/appVersion';
+import {
+  clearTelemetryEvents,
+  getTelemetryEvents,
+  getTelemetrySummary,
+  subscribeTelemetry,
+  type TelemetryEvent,
+} from '../../core/telemetryLogger';
 
 interface HealthDashboardViewProps {
   onOpenOfflineModal?: () => void;
@@ -57,6 +64,13 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
   const [copiedReport, setCopiedReport] = useState<boolean>(false);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [repairFeedback, setRepairFeedback] = useState<string | null>(null);
+  const [telemetryEvents, setTelemetryEvents] = useState<readonly TelemetryEvent[]>(() => getTelemetryEvents());
+
+  useEffect(() => {
+    return subscribeTelemetry(() => {
+      setTelemetryEvents(getTelemetryEvents());
+    });
+  }, []);
 
   const executeDiagnostics = useCallback(async () => {
     setIsLoading(true);
@@ -836,6 +850,66 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
               );
             })}
         </div>
+      </div>
+
+      {/* Structured Telemetry & Observability Ring-Buffer */}
+      <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-6 shadow-xl">
+        <div className="flex items-center justify-between pb-4 border-b border-slate-800 flex-wrap gap-3">
+          <div className="flex items-center space-x-3">
+            <Activity className="w-5 h-5 text-cyan-400" />
+            <div>
+              <h3 className="text-sm font-black text-white">Telemetría Estructurada en Vivo (Secretos Redactados)</h3>
+              <p className="text-[11px] text-slate-400">
+                Trazabilidad de Web Workers, OPFS WAL, Edge API y errores capturados ({getTelemetrySummary().errors} errores · {getTelemetrySummary().warnings} alertas)
+              </p>
+            </div>
+          </div>
+          {telemetryEvents.length > 0 && (
+            <button
+              type="button"
+              onClick={() => clearTelemetryEvents()}
+              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold border border-slate-700 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Limpiar trazas</span>
+            </button>
+          )}
+        </div>
+        {telemetryEvents.length === 0 ? (
+          <div className="py-6 text-center text-xs text-slate-400">
+            Sin incidentes ni alertas registradas en esta sesión.
+          </div>
+        ) : (
+          <div className="mt-3 max-h-64 overflow-y-auto custom-scrollbar divide-y divide-slate-800/70">
+            {telemetryEvents.slice(0, 40).map((ev) => (
+              <div key={ev.id} className="py-2.5 flex items-start justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                        ev.level === 'error'
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : ev.level === 'warn'
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : 'bg-cyan-500/20 text-cyan-300'
+                      }`}
+                    >
+                      {ev.level}
+                    </span>
+                    <span className="font-mono text-[10px] text-indigo-300">[{ev.module}]</span>
+                    <span className="text-slate-200 font-semibold truncate">{ev.message}</span>
+                  </div>
+                  {ev.detail && (
+                    <p className="text-[10px] font-mono text-slate-400 mt-0.5 truncate">{ev.detail}</p>
+                  )}
+                </div>
+                <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                  {new Date(ev.timestamp).toLocaleTimeString('es-CL')}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

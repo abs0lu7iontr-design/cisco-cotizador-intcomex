@@ -30,6 +30,7 @@ import {
   WifiOff,
   HardDrive,
   Shield,
+  Command,
 } from 'lucide-react';
 import { CISCO_AUTOMATED_SEAL_DATA_URI } from '../core/brandingLogos';
 import { getFormattedAppVersion } from '../core/appVersion';
@@ -37,6 +38,7 @@ import { useUiExperience } from '../core/themeEngine';
 import { useOfflineMode } from '../core/storage/offlineModeManager';
 import { AccessNotificationsDropdown } from './AccessNotificationsDropdown';
 import { useAutoUpdate, applyUpdateNow } from '../core/autoUpdateManager';
+import { useUiCommandStore } from '../core/stores/uiCommandStore';
 
 interface NavbarProps {
   onUploadClick: () => void;
@@ -112,6 +114,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { isAesthetic } = useUiExperience();
   const { isOffline, isNavigatorOffline } = useOfflineMode();
   const { hasUpdate, latestVersion, isApplying } = useAutoUpdate();
+  const excelWorkerProgress = useUiCommandStore((s) => s.excelWorkerProgress);
+  const setCommandPaletteOpen = useUiCommandStore((s) => s.setCommandPaletteOpen);
+  const activePeers = useUiCommandStore((s) => s.activePeers);
 
   return (
     <header
@@ -286,6 +291,41 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <span>{pendingOfflineCount} pendientes</span>
                 </button>
               )}
+            </div>
+          )}
+
+          {/* Global Ctrl+K Command Palette Trigger + Worker Progress Pill */}
+          <button
+            id="btn-command-palette"
+            type="button"
+            onClick={() => setCommandPaletteOpen(true)}
+            className="hidden md:inline-flex items-center space-x-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-slate-950/90 hover:bg-slate-800 text-slate-300 border border-slate-800 hover:border-indigo-500/50 transition-all cursor-pointer"
+            title="Abrir Command Palette global (Ctrl+K / Cmd+K)"
+          >
+            <Command className="w-3.5 h-3.5 text-indigo-400" />
+            <span>Buscar</span>
+            <kbd className="px-1.5 py-0.5 text-[9px] font-mono rounded bg-slate-900 text-slate-400 border border-slate-700">
+              Ctrl+K
+            </kbd>
+          </button>
+
+          {excelWorkerProgress.active && (
+            <div className="inline-flex items-center space-x-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-indigo-950/80 text-indigo-200 border border-indigo-500/40 animate-pulse">
+              <RefreshCw className="w-3.5 h-3.5 text-indigo-400 animate-spin" />
+              <span className="max-w-[180px] truncate">{excelWorkerProgress.label}</span>
+            </div>
+          )}
+
+          {activePeers.length > 0 && (
+            <div
+              className="inline-flex items-center space-x-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-amber-950/80 text-amber-200 border border-amber-500/50"
+              title={`Otros PMs/pestañas viendo este Estimate: ${activePeers.map((p) => p.fullName || p.username).join(', ')}`}
+            >
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+              <span className="max-w-[160px] truncate">
+                En vivo: {activePeers[0].fullName || activePeers[0].username}
+                {activePeers.length > 1 ? ` +${activePeers.length - 1}` : ''}
+              </span>
             </div>
           )}
 

@@ -15,11 +15,27 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.37.0',
+    date: '2026-12-11',
+    commit: 'feat-v2.37.0-modernization-12-improvements',
+    title: 'Modernización Tecnológica Integral (12 Mejoras): IA PDF/Structured, Excel Worker, PDF/PPTX Nativos, ECharts BI, Passkeys, Portal Partner & MCP',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Preventa IA 2.0 (Structured Outputs + PDF RFP + Grounding Local 2026): Carga directa de RFPs PDF y BOMs Excel competidores con esquema JSON estricto y progreso en vivo.',
+      'Motor Excel Web Worker (Comlink) + OPFS WAL Incremental + React Compiler + Zustand: UI a 60 FPS en BOMs grandes, registro WAL incremental en OPFS y estado atómico sin re-renders globales.',
+      'PDF Vectorial Nativo (pdf-lib) & PowerPoint Editable (pptxgenjs): Descarga real de propuestas multipágina y decks de 4 láminas en USD/CLP/UF sin depender de window.print().',
+      'Dashboard BI Interactivo (Apache ECharts): Evolución Mensual, Embudo Comercial con Win-Rate y Top Partners con Cross-Filtering en vivo.',
+      'Passkeys Biométricas (WebAuthn FIDO2), Cisco EoX v5 Live API, Presencia Multi-PM y Portal Compartible Partner (?quote_share= firmado HMAC sin costos ni márgenes).',
+      'Command Palette Global (Ctrl+K), Servidor MCP (/api/mcp), Telemetría Estructurada en Salud del Sistema, Cloudflare Workflows, ESLint 9 + Vitest y scaffold Desktop Tauri v2 + firma Ed25519.'
+    ]
+  },
+  {
     version: '2.36.2',
     date: '2026-12-09',
     commit: 'fix-percentage-input-stepper-arrows',
     title: 'Parámetros CCW: Restauradas Flechas ▲/▼ de Ajuste Fino ±0.1%',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Flechas Stepper ±0.1% (PercentageInput.tsx, ParameterSidebar.tsx): Restaurados los botones ▲/▼ y teclas ArrowUp/ArrowDown en Internación, Arancel y Margen (Estándar CCW y Por Línea) para ajustar en pasos exactos de 0.1% sin perder la edición decimal segura.'

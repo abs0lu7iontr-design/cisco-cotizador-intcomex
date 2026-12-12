@@ -31,7 +31,15 @@ import {
   Laptop,
   RotateCcw,
   UserCheck,
+  Fingerprint,
 } from 'lucide-react';
+import {
+  getRegisteredPasskeys,
+  isWebAuthnSupported,
+  registerUserPasskey,
+  removeRegisteredPasskey,
+  type StoredPasskeyMeta,
+} from '../modules/security/passkeyService';
 import { APP_THEMES, getSavedThemeId, useUiExperience } from '../core/themeEngine';
 import { useAppTheme } from '../context/ThemeContext';
 import {
@@ -79,7 +87,10 @@ export function SettingsView({
   const { mode: uiMode, changeMode: changeUiMode, isAesthetic } = useUiExperience();
   const localConfig = useLocalPlatformConfig();
   const { isOffline, isManualOffline } = useOfflineMode();
-  const { params, setParams } = useCiscoAutomatedStore();
+  const { params, setParams, currentUser } = useCiscoAutomatedStore();
+  const [passkeys, setPasskeys] = useState<StoredPasskeyMeta[]>(() => getRegisteredPasskeys());
+  const [passkeyStatus, setPasskeyStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isRegisteringPasskey, setIsRegisteringPasskey] = useState(false);
   const [localFeedbackMsg, setLocalFeedbackMsg] = useState<string | null>(null);
   const [supabaseUrl, setSupabaseUrl] = useState('');
   const [supabaseKey, setSupabaseKey] = useState('');
@@ -984,6 +995,84 @@ export function SettingsView({
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
             )}
             <span>{testResult.message}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Passkeys (WebAuthn FIDO2) Biometric Auth Card */}
+      <div className="bg-slate-900/90 border border-slate-800 p-6 rounded-2xl space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center space-x-2.5 text-slate-300 font-bold text-xs uppercase tracking-wider">
+            <Fingerprint className="w-4 h-4 text-indigo-400" />
+            <span>Acceso Biométrico &bull; Passkeys (WebAuthn FIDO2)</span>
+          </div>
+          <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-indigo-950/70 text-indigo-300 border border-indigo-700/40">
+            {isWebAuthnSupported() ? 'WebAuthn Disponible' : 'Requiere HTTPS'}
+          </span>
+        </div>
+        <p className="text-xs text-slate-400 leading-relaxed">
+          Activa Windows Hello, TouchID o llave FIDO2 para iniciar sesión sin escribir contraseña y con protección anti-phishing.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={!isWebAuthnSupported() || isRegisteringPasskey || !currentUser}
+            onClick={async () => {
+              if (!currentUser) return;
+              setIsRegisteringPasskey(true);
+              setPasskeyStatus(null);
+              try {
+                const res = await registerUserPasskey(
+                  currentUser.username,
+                  currentUser.full_name || currentUser.username
+                );
+                setPasskeyStatus({ ok: res.success, text: res.message });
+                setPasskeys(getRegisteredPasskeys());
+              } finally {
+                setIsRegisteringPasskey(false);
+              }
+            }}
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-2 cursor-pointer"
+          >
+            <Fingerprint className="w-4 h-4" />
+            <span>{isRegisteringPasskey ? 'Esperando biometría...' : 'Activar Passkey en este Dispositivo'}</span>
+          </button>
+        </div>
+        {passkeyStatus && (
+          <div
+            className={`p-3 rounded-xl border text-xs ${
+              passkeyStatus.ok
+                ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                : 'bg-rose-950/40 border-rose-500/40 text-rose-300'
+            }`}
+          >
+            {passkeyStatus.text}
+          </div>
+        )}
+        {passkeys.length > 0 && (
+          <div className="divide-y divide-slate-800/80 border-t border-slate-800 pt-2">
+            {passkeys.map((pk) => (
+              <div key={pk.credentialId} className="py-2 flex items-center justify-between text-xs">
+                <div>
+                  <span className="font-bold text-slate-200">{pk.username}</span>{' '}
+                  <span className="text-slate-400">({pk.deviceLabel})</span>
+                  <div className="text-[10px] font-mono text-slate-500">
+                    ID: {pk.credentialId.slice(0, 18)}... &bull; {new Date(pk.createdAt).toLocaleDateString('es-CL')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    removeRegisteredPasskey(pk.credentialId);
+                    setPasskeys(getRegisteredPasskeys());
+                  }}
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-300 cursor-pointer"
+                  title="Eliminar Passkey local"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>

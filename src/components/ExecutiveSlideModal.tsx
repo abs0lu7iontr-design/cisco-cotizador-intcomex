@@ -3,11 +3,13 @@
 // Lámina ejecutiva de alta resolución para presentaciones con clientes y comités
 // ============================================================================
 
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Presentation,
   Download,
   Printer,
+  FileText,
+  Loader2,
   X,
   Layers,
   Sparkles,
@@ -18,8 +20,21 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { ProcessedEstimateResult, QuoteParameters } from '../core/types';
+import { type CurrencyCode, DEFAULT_CURRENCY_RATES } from '../core/calculations';
 import { categorizeEstimateItems, formatUSD } from '../modules/estimate';
 import { CISCO_AUTOMATED_SEAL_DATA_URI } from '../core/brandingLogos';
+
+function triggerBinaryDownload(filename: string, buffer: ArrayBuffer, mimeType: string) {
+  const blob = new Blob([buffer], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 interface ExecutiveSlideModalProps {
   isOpen: boolean;
@@ -39,6 +54,9 @@ export const ExecutiveSlideModal: React.FC<ExecutiveSlideModalProps> = ({
   clientName = 'Cliente Final',
 }) => {
   const slideRef = useRef<HTMLDivElement>(null);
+  const [exportingKind, setExportingKind] = useState<'pdf' | 'pptx' | null>(null);
+  const [exportCurrency, setExportCurrency] = useState<CurrencyCode>('USD');
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   if (!isOpen || !result) return null;
 
@@ -53,6 +71,54 @@ export const ExecutiveSlideModal: React.FC<ExecutiveSlideModalProps> = ({
     window.print();
   };
 
+  const handleExportVectorPdf = async () => {
+    setExportingKind('pdf');
+    setExportNotice(null);
+    try {
+      const { generateCommercialPdfBuffer } = await import('../modules/estimate/nativeProposalExporter');
+      const { bytes, filename, pageCount } = await generateCommercialPdfBuffer(result, params, {
+        partnerName,
+        clientName,
+        currency: exportCurrency,
+        rates: DEFAULT_CURRENCY_RATES,
+      });
+      triggerBinaryDownload(
+        filename,
+        bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+        'application/pdf'
+      );
+      setExportNotice(`PDF vectorial (${pageCount} pág.) descargado: ${filename}`);
+    } catch (err: any) {
+      setExportNotice(`Error generando PDF: ${err?.message || 'Error desconocido'}`);
+    } finally {
+      setExportingKind(null);
+    }
+  };
+
+  const handleExportPptx = async () => {
+    setExportingKind('pptx');
+    setExportNotice(null);
+    try {
+      const { generateExecutivePptxBuffer } = await import('../modules/estimate/nativeProposalExporter');
+      const { buffer, filename, slideCount } = await generateExecutivePptxBuffer(result, params, {
+        partnerName,
+        clientName,
+        currency: exportCurrency,
+        rates: DEFAULT_CURRENCY_RATES,
+      });
+      triggerBinaryDownload(
+        filename,
+        buffer,
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+      );
+      setExportNotice(`Presentación PowerPoint (${slideCount} láminas) descargada: ${filename}`);
+    } catch (err: any) {
+      setExportNotice(`Error generando PPTX: ${err?.message || 'Error desconocido'}`);
+    } finally {
+      setExportingKind(null);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fade-in">
       <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-4xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
@@ -64,15 +130,47 @@ export const ExecutiveSlideModal: React.FC<ExecutiveSlideModalProps> = ({
               Lámina Resumen Comercial Ejecutivo &bull; Propuesta Cisco Intcomex
             </span>
           </div>
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center flex-wrap gap-2">
+            <select
+              value={exportCurrency}
+              onChange={(e) => setExportCurrency(e.target.value as CurrencyCode)}
+              aria-label="Moneda de exportación"
+              className="px-2 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-200 text-xs font-bold focus:outline-none focus:border-indigo-500"
+            >
+              <option value="USD">USD</option>
+              <option value="CLP">CLP</option>
+              <option value="UF">UF</option>
+            </select>
             <button
+              type="button"
+              disabled={exportingKind !== null}
+              onClick={handleExportVectorPdf}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold flex items-center space-x-1.5 transition-colors cursor-pointer"
+              title="Generar archivo PDF vectorial multipágina nativo (pdf-lib)"
+            >
+              {exportingKind === 'pdf' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+              <span>PDF Vectorial</span>
+            </button>
+            <button
+              type="button"
+              disabled={exportingKind !== null}
+              onClick={handleExportPptx}
+              className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-bold flex items-center space-x-1.5 transition-colors cursor-pointer"
+              title="Descargar presentación editable PowerPoint (.pptx) de 4 láminas"
+            >
+              {exportingKind === 'pptx' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+              <span>PowerPoint (.pptx)</span>
+            </button>
+            <button
+              type="button"
               onClick={handlePrint}
               className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center space-x-1.5 transition-colors cursor-pointer"
             >
-              <Printer className="w-3.5 h-3.5 text-rose-400" />
-              <span>Imprimir / PDF</span>
+              <Printer className="w-3.5 h-3.5 text-slate-400" />
+              <span>Imprimir</span>
             </button>
             <button
+              type="button"
               onClick={onClose}
               className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors"
             >
@@ -80,6 +178,14 @@ export const ExecutiveSlideModal: React.FC<ExecutiveSlideModalProps> = ({
             </button>
           </div>
         </div>
+        {exportNotice && (
+          <div className="px-4 py-2 bg-emerald-950/60 border-b border-emerald-700/40 text-xs text-emerald-200 font-semibold flex items-center justify-between">
+            <span>{exportNotice}</span>
+            <button type="button" onClick={() => setExportNotice(null)} className="text-emerald-400 hover:text-white">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Slide Canvas */}
         <div className="p-6 overflow-y-auto custom-scrollbar flex-1 bg-slate-950">

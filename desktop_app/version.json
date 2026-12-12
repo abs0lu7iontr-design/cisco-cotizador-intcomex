@@ -1,12 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.36.2",
-  "git_commit": "bbb9be3",
+  "version": "2.37.0",
+  "git_commit": "beb43d0",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-10T01:05:41.816Z",
-  "release_notes": "fix(v2.36.1): allow subscription info rows (isInfoRow) in hasCompleteEstimateDetail cloud upload validation",
+  "build_timestamp": "2026-12-12T02:05:05.109Z",
+  "release_notes": "fix(v2.36.2): restore 0.1% up/down stepper arrows and keyboard stepping in ParameterSidebar PercentageInput",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "d657753c9df63e62b958c320af617ad47516470973c648902a418e38ae029eea"
+  "desktop_bundle_sha256": "8e2504d965c2f74a73d90f7b869a6fc9d50f8700b800390aa453a224f44b5eac",
+  "release_channel": "develop"
 }

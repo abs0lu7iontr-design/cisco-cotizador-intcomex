@@ -506,7 +506,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.36.2",
+            "version": "2.37.0",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -522,7 +522,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.36.2")
+        current_version = local_meta.get("version", "2.37.0")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 
@@ -1380,7 +1380,9 @@ class DesktopBridge:
 def _verify_bundle_manifest_sha256(html_path: str) -> bool:
     """
     If a sibling version.json manifest exists with desktop_bundle_sha256 / sha256,
-    validates the local bundle's SHA-256 hash before loading it in PyWebView.
+    validates the local bundle's SHA-256 hash (and optional Ed25519 signature when
+    CISCO_DESKTOP_ED25519_PUBKEY + desktop_bundle_sig_ed25519 are configured)
+    before loading it in PyWebView.
     """
     try:
         manifest_path = os.path.join(os.path.dirname(html_path), "version.json")
@@ -1392,12 +1394,26 @@ def _verify_bundle_manifest_sha256(html_path: str) -> bool:
         if not isinstance(expected, str) or len(expected.strip()) != 64:
             return True
         import hashlib
-        h = hashlib.sha256()
         with open(html_path, "rb") as hf:
-            for chunk in iter(lambda: hf.read(65536), b""):
-                h.update(chunk)
-        actual = h.hexdigest().lower()
-        return actual == expected.strip().lower()
+            bundle_bytes = hf.read()
+        actual = hashlib.sha256(bundle_bytes).hexdigest().lower()
+        if actual != expected.strip().lower():
+            return False
+
+        # Optional Ed25519 asymmetric signature verification (v2.37.0)
+        pubkey_pem = os.environ.get("CISCO_DESKTOP_ED25519_PUBKEY", "").strip()
+        sig_b64 = meta.get("desktop_bundle_sig_ed25519")
+        if pubkey_pem:
+            if not isinstance(sig_b64, str) or not sig_b64.strip():
+                return False
+            try:
+                import base64
+                from cryptography.hazmat.primitives.serialization import load_pem_public_key
+                pub = load_pem_public_key(pubkey_pem.encode("utf-8"))
+                pub.verify(base64.b64decode(sig_b64.strip()), bundle_bytes)
+            except Exception:
+                return False
+        return True
     except Exception:
         return False
 

@@ -6,6 +6,7 @@
 // ============================================================================
 
 import type { Database } from 'sql.js';
+import { appendOpfsWalEntry, compactOpfsWal } from './opfsIncrementalWal';
 let sqliteModule: Promise<{ Database: new (bytes?: Uint8Array) => Database }> | undefined;
 
 async function loadSqlJs() {
@@ -382,6 +383,9 @@ async function persistSqliteToDisk(database: Database, requireOpfs: boolean): Pr
     lastPersistWarning = bytes.length > SQLITE_WASM_RECOMMENDED_MAX_BYTES
       ? `Base SQLite WASM (${formatSqliteBytes(bytes.length)}) supera el umbral recomendado en RAM.`
       : null;
+    if (opfsDone) {
+      void compactOpfsWal();
+    }
     return true;
   } catch (err: any) {
     lastPersistWarning = err?.message || 'Error exportando snapshot SQLite WASM';
@@ -594,6 +598,7 @@ export async function sqliteSet<T>(storeName: string, key: string, value: T): Pr
         );
       }
     }, { store: storeName, key });
+    void appendOpfsWalEntry('put', storeName, key, { updatedAt: new Date().toISOString() });
     return true;
   } catch (err) {
     if (err instanceof SqliteWriteConflict || err instanceof SqlitePersistenceError) throw err;
@@ -631,6 +636,7 @@ export async function sqliteDelete(storeName: string, key: string): Promise<bool
         db.run(`DELETE FROM cisco_offline_queue WHERE id = ?`, [key]);
       }
     }, { store: storeName, key });
+    void appendOpfsWalEntry('delete', storeName, key);
     return true;
   } catch (err) {
     if (err instanceof SqliteWriteConflict || err instanceof SqlitePersistenceError) throw err;
