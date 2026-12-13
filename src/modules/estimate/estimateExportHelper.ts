@@ -80,11 +80,17 @@ export function categorizeEstimateItems(
   let grandTotal = 0;
   let totalQty = 0;
 
-  // Filtrar ítems si se seleccionó una línea madre específica
+  // Filtrar ítems si se seleccionó una línea madre específica (respetando filas info asociadas)
   let activeItems = items || [];
   if (selectedLine && selectedLine !== 'ALL') {
+    let lastObservedMother = '';
     activeItems = activeItems.filter((it) => {
+      if (it.isInfoRow) {
+        const infoMother = it.inheritedFromMotherLine || (it.lineNumber ? getMotherLineKey(it.lineNumber) : lastObservedMother);
+        return infoMother === selectedLine;
+      }
       const mKey = getMotherLineKey(it.lineNumber);
+      lastObservedMother = mKey;
       return mKey === selectedLine;
     });
   }
@@ -123,8 +129,12 @@ export function categorizeEstimateItems(
     const skuUpper = (it.partNumber || '').toUpperCase().trim();
     const descLower = (it.description || '').toLowerCase().trim();
 
-    // Detección estricta de naturaleza comercial Cisco
+    // Detección estricta de naturaleza comercial Cisco (respetando overrides manuales it.isIntangible)
     // 1. Servicios y Soporte SmartNet (Prioridad Máxima: CON-*, SVS-*, CXS-*, SmartNet, etc.)
+    const effectiveIsIntangible =
+      it.isIntangible !== undefined
+        ? Boolean(it.isIntangible)
+        : checkIsIntangible(it.partNumber, it.description) || isCloudSubscriptionSku(it.partNumber);
     if (isCiscoServiceItem(it.partNumber, it.description)) {
       servicesTotal += extNet;
       servicesCount++;
@@ -132,11 +142,8 @@ export function categorizeEstimateItems(
         servicesQty += itemQty;
       }
     }
-    // 2. Licenciamiento y Software Cloud / SaaS (DNA, LIC-*, L-*, Suscripciones, etc.)
-    else if (
-      checkIsIntangible(it.partNumber, it.description) ||
-      isCloudSubscriptionSku(it.partNumber)
-    ) {
+    // 2. Licenciamiento y Software Cloud / SaaS (DNA, LIC-*, L-*, Suscripciones, o override intangible)
+    else if (effectiveIsIntangible) {
       softwareTotal += extNet;
       softwareCount++;
       if (hasValue) {
@@ -305,7 +312,7 @@ export function generatePartnerEmailDraft(options: {
   const clpHtmlRow = clpActive
     ? `
       <tr style="background-color: #f0fdf4;">
-        <td colspan="2" style="padding: 8px 10px; border-top: 1px dashed #86efac; font-weight: bold; color: #166534;">
+        <td style="padding: 8px 10px; border-top: 1px dashed #86efac; font-weight: bold; color: #166534;">
           💵 Total Referencial Moneda Local (CLP + IVA):
         </td>
         <td style="padding: 8px 10px; border-top: 1px dashed #86efac; text-align: right; font-weight: bold; color: #166534; font-size: 11pt;">

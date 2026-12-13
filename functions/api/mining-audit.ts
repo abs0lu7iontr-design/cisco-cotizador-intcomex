@@ -43,7 +43,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const rate = await checkEdgeRateLimit(`mining-audit:${session.username || 'anon'}`, 30, 300);
+    const rate = await checkEdgeRateLimit(`mining-audit:${session.username || 'anon'}`, 30, 300, context.env);
     if (!rate.allowed) {
       return new Response(
         JSON.stringify({ success: false, error: 'Límite de auditorías por minuto alcanzado.' }),
@@ -51,7 +51,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const body: any = await context.request.json();
+    const body: any = await context.request.json().catch(() => null);
 
     if (!body || !Array.isArray(body.items)) {
       return new Response(
@@ -91,7 +91,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     const bomTotalUsd = typeof body.bomTotalUsd === 'number' ? body.bomTotalUsd : (body.totalUsd || 0);
 
-    const report = runMiningAudit(customerInput, body.items, bomTotalUsd);
+    const sanitizedItems = body.items.filter((it: any) => it && typeof it === 'object');
+    const report = runMiningAudit(customerInput, sanitizedItems, bomTotalUsd);
 
     return new Response(
       JSON.stringify({

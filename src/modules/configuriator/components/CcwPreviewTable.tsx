@@ -6,10 +6,13 @@
 import React, { useState } from 'react';
 import { FileSpreadsheet, Eye, EyeOff, ChevronDown, ChevronUp } from 'lucide-react';
 import type { CcwAssembledRow } from '../ccwExcelGenerator';
+import { resolveEffectiveRowPricing } from '../pricePreventaBom';
 
 export interface CcwPreviewTableProps {
   assembledRows: CcwAssembledRow[];
   clientName: string;
+  globalDiscountPct?: number;
+  isPureGplMode?: boolean;
   isTableCollapsed?: boolean;
   onToggleTableCollapse?: () => void;
 }
@@ -17,6 +20,8 @@ export interface CcwPreviewTableProps {
 export const CcwPreviewTable: React.FC<CcwPreviewTableProps> = ({
   assembledRows,
   clientName,
+  globalDiscountPct = 38,
+  isPureGplMode = false,
   isTableCollapsed,
   onToggleTableCollapse,
 }) => {
@@ -38,8 +43,14 @@ export const CcwPreviewTable: React.FC<CcwPreviewTableProps> = ({
   const sanitizedClient = (clientName || 'Cliente').replace(/\s+/g, '_');
   const parentCount = assembledRows.filter((r) => r.isParent).length;
   const childCount = assembledRows.filter((r) => !r.isParent).length;
-  const totalGpl = assembledRows.reduce((acc, r) => acc + (Number(r.estimatedTotalListUsd) || 0), 0);
-  const totalNet = assembledRows.reduce((acc, r) => acc + (Number(r.estimatedTotalNetUsd) || 0), 0);
+  const totalGpl = assembledRows.reduce(
+    (acc, r) => acc + resolveEffectiveRowPricing(r, globalDiscountPct, isPureGplMode).totalListUsd,
+    0
+  );
+  const totalNet = assembledRows.reduce(
+    (acc, r) => acc + resolveEffectiveRowPricing(r, globalDiscountPct, isPureGplMode).totalNetUsd,
+    0
+  );
 
   return (
     <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-3 transition-all">
@@ -186,29 +197,10 @@ export const CcwPreviewTable: React.FC<CcwPreviewTableProps> = ({
                       : '$0.00'}
                   </td>
                   {(() => {
-                    const hasList =
-                      typeof row.estimatedTotalListUsd === 'number' &&
-                      row.estimatedTotalListUsd > 0;
-                    const skuUpper = (row.partNumber || '').toUpperCase();
-                    const rawDisc =
-                      row.clientDiscountPct !== undefined && row.clientDiscountPct > 0
-                        ? row.clientDiscountPct
-                        : row.fastTrackInfo
-                          ? row.fastTrackInfo.distributorDiscount
-                          : 38;
-                    const effectiveDisc = skuUpper.startsWith('CON-')
-                      ? Math.min(rawDisc, 22.65)
-                      : rawDisc;
-                    const displayNet = hasList
-                      ? row.clientDiscountPct !== undefined &&
-                        row.clientDiscountPct > 0 &&
-                        typeof row.estimatedTotalNetUsd === 'number' &&
-                        !skuUpper.startsWith('CON-')
-                        ? row.estimatedTotalNetUsd
-                        : Number(
-                            (row.estimatedTotalListUsd! * (1 - effectiveDisc / 100)).toFixed(2)
-                          )
-                      : 0;
+                    const pricing = resolveEffectiveRowPricing(row, globalDiscountPct, isPureGplMode);
+                    const hasList = pricing.totalListUsd > 0;
+                    const effectiveDisc = pricing.effectiveDiscountPct;
+                    const displayNet = pricing.totalNetUsd;
                     return (
                       <>
                         <td className="py-2 px-3 text-center font-mono text-[11px] text-amber-300">

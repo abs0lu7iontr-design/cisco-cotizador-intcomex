@@ -53,6 +53,7 @@ import {
 import { getOfflineQueueSummary } from './core/storage/offlineSyncQueue';
 import { hasActiveCloudUploads } from './modules/cloud';
 import { joinEstimatePresence } from './modules/cloud/estimatePresenceService';
+import { canWrite, isAdminRole } from './utils/accessControl';
 import {
   subscribeSystemHealth,
   triggerBackgroundHealthCheck,
@@ -588,12 +589,16 @@ function AuthenticatedApp() {
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
 
   const handleSaveCloud = () => {
-    if (!processedResult) return;
-    if (processedResult.preserveSavedPrices) {
-      showCloudToast('Usa «Crear recálculo nuevo» para guardar cambios en otra versión.', 'error');
-      return;
-    }
-    setIsSaveModalOpen(true);
+      if (!canWrite(currentUser)) {
+        showCloudToast('🔒 Tu perfil tiene permisos de Solo Lectura (Viewer).', 'error', 4000);
+        return;
+      }
+      if (!processedResult) return;
+      if (processedResult.preserveSavedPrices) {
+        showCloudToast('Usa «Crear recálculo nuevo» para guardar cambios en otra versión.', 'error');
+        return;
+      }
+      setIsSaveModalOpen(true);
   };
 
   const handleCopyEmailSummary = async () => {
@@ -642,11 +647,11 @@ function AuthenticatedApp() {
       try {
         const { importEstimateIntoPipeline } = await import('./modules/pipeline/pipelineService');
         await importEstimateIntoPipeline(processedResult, currentUser);
-        setCloudToast({
-          message: `📌 Cotización vinculada al Pipeline Comercial exitosamente (${processedResult.headerInfo?.companyName || 'Partner'}).`,
-          type: 'success',
-        });
-        setTimeout(() => setCloudToast(null), 4000);
+        showCloudToast(
+          `📌 Cotización vinculada al Pipeline Comercial exitosamente (${processedResult.headerInfo?.companyName || 'Partner'}).`,
+          'success',
+          4000
+        );
       } catch (err: any) {
         console.warn('Error vinculando al pipeline:', err);
       }
@@ -666,11 +671,11 @@ function AuthenticatedApp() {
         const existing = await getForecastRecords();
         const res = crossSyncEstimateToForecast(processedResult, existing);
         await saveForecastRecord(res.affectedRecord);
-        setCloudToast({
-          message: `📊 Cotización vinculada al Forecast Comercial (${res.affectedRecord.partner} - ${res.affectedRecord.endUser}).`,
-          type: 'success',
-        });
-        setTimeout(() => setCloudToast(null), 4000);
+        showCloudToast(
+          `📊 Cotización vinculada al Forecast Comercial (${res.affectedRecord.partner} - ${res.affectedRecord.endUser}).`,
+          'success',
+          4000
+        );
       } catch (err: any) {
         console.warn('Error vinculando al forecast:', err);
       }
@@ -1475,7 +1480,7 @@ function AuthenticatedApp() {
             </ErrorBoundary>
           )}
 
-          {currentView === 'health' && (
+          {currentView === 'health' && isAdminRole(currentUser) && (
             <ErrorBoundary
               fallbackTitle="Error en Monitor de Salud"
               resetKeys={[currentView]}
@@ -1795,7 +1800,18 @@ function AuthenticatedApp() {
       <Suspense fallback={null}>
         <CommandPaletteModal
           currentUser={currentUser}
-          onNavigate={(view) => setCurrentView(view as any)}
+          onNavigate={(view) => {
+            const cloudOnlyViews = ['configuriator', 'feedback', 'users', 'audit', 'health'];
+            if (isOffline && cloudOnlyViews.includes(view)) {
+              handleAttemptCloudFeature(view, view);
+              return;
+            }
+            if ((view === 'health' || view === 'users' || view === 'audit') && !isAdminRole(currentUser)) {
+              showCloudToast('🔒 Vista restringida a Administradores.', 'error', 3500);
+              return;
+            }
+            setCurrentView(view as any);
+          }}
           onOpenEstimate={(record) => {
             void loadCloudEstimateIntoStore(record);
             setCurrentView('quoter');

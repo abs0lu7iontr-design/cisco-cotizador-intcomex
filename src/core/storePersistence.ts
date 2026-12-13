@@ -7,6 +7,7 @@
 // 4. Construcción y reconstrucción de CloudEstimateRecord (v0 RAW y v1..vN)
 // ============================================================================
 
+import { roundQuoteAmount } from './calculations';
 import {
   QuoteParameters,
   ProcessedEstimateResult,
@@ -333,7 +334,7 @@ export function buildRawV0EstimatePayload(
       costoArancel: 0,
       costoTotalUnitario: it.netCiscoUnit || 0,
       precioVentaUnitario: it.netCiscoUnit || 0,
-      precioVentaExtendido: (it.netCiscoUnit || 0) * (it.isInfoRow ? 0 : (it.qty ?? 0)),
+      precioVentaExtendido: roundQuoteAmount((it.netCiscoUnit || 0) * (it.isInfoRow ? 0 : (it.qty ?? 0))),
     })),
   };
 }
@@ -398,8 +399,8 @@ export function reconstructProcessedResultFromCloudRecord(record: CloudEstimateR
   const processedResult: ProcessedEstimateResult = {
     fileName,
     headerInfo: record.headerInfo || {
-      customerName: record.partnerName || 'Intcomex Partner',
-      companyName: record.clientFinalName || 'Cliente Final',
+      customerName: record.clientFinalName || 'Cliente Final',
+      companyName: record.partnerName || 'Intcomex Partner',
       address: '',
       city: 'Santiago',
       country: 'Chile',

@@ -108,10 +108,14 @@ if (fs.existsSync(distPagesDir)) {
 }
 fs.mkdirSync(distPagesDir, { recursive: true });
 
-// Copiar todo el contenido de dist a dist-pages
+// Copiar todo el contenido de dist a dist-pages (excluyendo artefactos internos de tooling como wrangler.json)
+const EXCLUDED_PUBLIC_DIST_FILES = new Set(['wrangler.json', 'wrangler.toml', '.assetsignore']);
 function copyDirRecursive(src, dst) {
   fs.mkdirSync(dst, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    if (EXCLUDED_PUBLIC_DIST_FILES.has(entry.name)) {
+      continue;
+    }
     const srcPath = path.join(src, entry.name);
     const dstPath = path.join(dst, entry.name);
     if (entry.isDirectory()) {
@@ -167,15 +171,16 @@ for (const h of headersCandidates) {
   }
 }
 
-// Inyectar manifiesto real de chunks code-split y versión actual en dist-pages/sw.js para soporte 100% offline PWA
+// Inyectar manifiesto real de chunks code-split esenciales, versión y hash de build en dist-pages/sw.js
 const distAssetsPath = path.join(distPagesDir, 'assets');
 const distSwPath = path.join(distPagesDir, 'sw.js');
 if (fs.existsSync(distAssetsPath) && fs.existsSync(distSwPath)) {
   const pkgJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const appVersion = String(pkgJson.version || '0.0.0').trim();
+  const shortBuildHash = desktopBundleSha256.slice(0, 8);
   const precacheChunks = fs
     .readdirSync(distAssetsPath)
-    .filter((f) => /\.(js|css)$/i.test(f))
+    .filter((f) => /^index-.*\.(js|css)$/i.test(f))
     .sort()
     .map((f) => `/assets/${f}`);
 
@@ -183,14 +188,14 @@ if (fs.existsSync(distAssetsPath) && fs.existsSync(distSwPath)) {
   swCode = swCode
     .replace(
       /const CACHE_NAME = ['"][^'"]+['"];/,
-      `const CACHE_NAME = 'cisco-automated-shell-v${appVersion}';`
+      `const CACHE_NAME = 'cisco-automated-shell-v${appVersion}-${shortBuildHash}';`
     )
     .replace(
       /const PRECACHE_CHUNKS = \[\];/,
       `const PRECACHE_CHUNKS = ${JSON.stringify(precacheChunks)};`
     );
   fs.writeFileSync(distSwPath, swCode, 'utf8');
-  console.log(`🛡️ [deploy-prep] Inyectados ${precacheChunks.length} chunks en dist-pages/sw.js (cache v${appVersion}) para Modo Offline PWA 100% completo.`);
+  console.log(`🛡️ [deploy-prep] Inyectados ${precacheChunks.length} assets shell en dist-pages/sw.js (cache v${appVersion}-${shortBuildHash}).`);
 }
 
 console.log('🎉 [deploy-prep] ¡Preparación de despliegue completada con éxito!');

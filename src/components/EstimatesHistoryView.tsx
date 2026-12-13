@@ -28,6 +28,7 @@ import {
   publishLocalEstimateToCloud,
 } from '../modules/cloud';
 import { useCiscoAutomatedStore } from '../core/store';
+import { canUserAccessEstimate, canWrite, isAdminRole } from '../utils/accessControl';
 import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
 import { estimateSaveFeedback } from '../modules/cloud/estimateSaveFeedback';
 import { savePipelineDeal } from '../modules/pipeline/pipelineStorage';
@@ -373,15 +374,13 @@ export function EstimatesHistoryView() {
     const myUsername = (currentUser?.username || '').trim().toLowerCase();
     const creatorUsername = (est.creator?.username || '').trim().toLowerCase();
     const isOwner = Boolean(myUsername && creatorUsername && myUsername === creatorUsername);
-    const isAdmin = currentUser?.role === 'admin';
+    const isAdmin = isAdminRole(currentUser);
     const isAllowed = Boolean(
       myUsername &&
         (est.allowedUsers || []).some((u) => String(u || '').trim().toLowerCase() === myUsername)
     );
-    const canManagePrivacy = isOwner || isAdmin;
-    const hasAccess = est.isLocalOnly
-      ? isOwner || isAdmin
-      : !est.isRestricted || isOwner || isAdmin || isAllowed;
+    const canManagePrivacy = (isOwner || isAdmin) && canWrite(currentUser);
+    const hasAccess = canUserAccessEstimate(est, currentUser);
 
     const sanitizedRequests = deduplicateAccessRequests(est.accessRequests);
     const myRequest: EstimateAccessRequest | undefined = sanitizedRequests.find(
@@ -922,13 +921,25 @@ export function EstimatesHistoryView() {
     }
   };
 
-  const handleDeleteDsv = async (docId?: string) => {
+  const handleDeleteDsv = async (docId?: string, creatorUsername?: string) => {
     if (!docId) return;
+    if (!canWrite(currentUser)) {
+      showToast('🔒 Tu rol de Solo Lectura no puede eliminar registros DSV.', 'error');
+      return;
+    }
+    const me = String(currentUser?.username || '').trim().toLowerCase();
+    const owner = String(creatorUsername || '').trim().toLowerCase();
+    if (!isAdminRole(currentUser) && (!me || !owner || me !== owner)) {
+      showToast('🔒 Solo el propietario o un Administrador puede eliminar este DSV.', 'error');
+      return;
+    }
     if (window.confirm('¿Está seguro de eliminar este registro DSV del historial compartido?')) {
       const res = await deleteCloudDsv(docId);
       if (res.success) {
         setDsvRecords((prev) => prev.filter((x) => x.id !== docId));
         showToast('Registro DSV eliminado del historial.', 'success');
+      } else {
+        showToast(res.error || 'No se pudo eliminar el registro DSV en la nube.', 'error');
       }
     }
   };
@@ -1526,7 +1537,7 @@ export function EstimatesHistoryView() {
                                 </span>
                               )}
 
-                              {est.dealId && est.dealId !== 'NA' && (
+                              {hasAccess && est.dealId && est.dealId !== 'NA' && (
                                 <span className="text-[9.5px] text-slate-500 font-mono truncate max-w-[95px]" title={`Deal ID: ${est.dealId}`}>
                                   Deal: {est.dealId}
                                 </span>
@@ -1564,9 +1575,13 @@ export function EstimatesHistoryView() {
                         </td>
 
                         <td className={`${cellPaddingClass} text-slate-300`}>
-                          <span className="block truncate max-w-[95px] 2xl:max-w-[135px] text-[11px] 2xl:text-xs" title={est.clientFinalName || '—'}>
-                            {est.clientFinalName || '—'}
-                          </span>
+                          {hasAccess ? (
+                            <span className="block truncate max-w-[95px] 2xl:max-w-[135px] text-[11px] 2xl:text-xs" title={est.clientFinalName || '—'}>
+                              {est.clientFinalName || '—'}
+                            </span>
+                          ) : (
+                            <span className="text-[9.5px] text-amber-400/80 italic">Confidencial</span>
+                          )}
                         </td>
 
                         <td className={`${cellPaddingClass} text-right font-mono text-slate-400 whitespace-nowrap text-[11px] 2xl:text-xs`}>
@@ -1942,13 +1957,18 @@ export function EstimatesHistoryView() {
                             <Eye className="w-3.5 h-3.5" />
                           </button>
 
-                          <button
-                            onClick={() => handleDeleteDsv(dsv.id)}
-                            className="p-1 rounded-lg bg-rose-950/30 hover:bg-rose-950/70 text-rose-400 border border-rose-800/30 transition-colors cursor-pointer"
-                            title="Eliminar registro DSV de la nube"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {(isAdminRole(currentUser) ||
+                            (canWrite(currentUser) &&
+                              String((dsv as any).creator?.username || '').trim().toLowerCase() ===
+                                String(currentUser?.username || '').trim().toLowerCase())) && (
+                            <button
+                              onClick={() => handleDeleteDsv(dsv.id, (dsv as any).creator?.username)}
+                              className="p-1 rounded-lg bg-rose-950/30 hover:bg-rose-950/70 text-rose-400 border border-rose-800/30 transition-colors cursor-pointer"
+                              title="Eliminar registro DSV de la nube"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

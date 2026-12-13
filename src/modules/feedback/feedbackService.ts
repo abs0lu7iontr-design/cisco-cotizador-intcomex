@@ -332,14 +332,21 @@ export async function createFeedbackTicket(
 
     // Save to Firestore
     try {
+      const { ensureFirebaseAuthSession } = await import('../cloud/firebaseConfig');
+      await ensureFirebaseAuthSession().catch(() => false);
       const { db, isReady } = getFirestoreInstance();
       if (isReady && db) {
         const docRef = doc(db, FEEDBACK_TICKETS_COLLECTION, ticketId);
         const cleanPayload = sanitizeForFirestore(newTicket);
         await setDoc(docRef, cleanPayload);
       }
-    } catch (fsErr) {
+    } catch (fsErr: any) {
       console.warn('[feedbackService] Guardado en Firestore falló, conservado en caché local:', fsErr);
+      return {
+        success: false,
+        ticket: newTicket,
+        error: `Guardado en caché local, pero falló la sincronización con la nube: ${fsErr?.message || 'Permisos o red'}`,
+      };
     }
 
     return { success: true, ticket: newTicket };
@@ -394,7 +401,7 @@ export async function addFeedbackResponse(
     if (updatedStatus === 'RESOLVED' && !currentTicket.resolvedAt) {
       resolvedAt = nowIso;
       const createdMs = new Date(currentTicket.createdAt).getTime();
-      timeToResolutionMinutes = Math.round((Date.now() - createdMs) / (1000 * 60));
+      timeToResolutionMinutes = Math.max(0, Math.round((Date.now() - createdMs) / (1000 * 60)));
     } else if (updatedStatus !== 'RESOLVED' && updatedStatus !== 'CLOSED') {
       resolvedAt = undefined;
       timeToResolutionMinutes = undefined;
@@ -417,13 +424,19 @@ export async function addFeedbackResponse(
 
     // Firestore sync
     try {
+      const { ensureFirebaseAuthSession } = await import('../cloud/firebaseConfig');
+      await ensureFirebaseAuthSession().catch(() => false);
       const { db, isReady } = getFirestoreInstance();
       if (isReady && db) {
         const docRef = doc(db, FEEDBACK_TICKETS_COLLECTION, ticketId);
         await setDoc(docRef, sanitizeForFirestore(updatedTicket), { merge: true });
       }
-    } catch (fsErr) {
+    } catch (fsErr: any) {
       console.warn('[feedbackService] Error sincronizando respuesta en Firestore:', fsErr);
+      return {
+        success: false,
+        error: `No se pudo sincronizar la respuesta con Firestore: ${fsErr?.message || 'Permisos insuficientes'}`,
+      };
     }
 
     return { success: true };
@@ -490,13 +503,19 @@ export async function updateFeedbackTicketStatus(
     setLocalCachedTickets([...tickets]);
 
     try {
+      const { ensureFirebaseAuthSession } = await import('../cloud/firebaseConfig');
+      await ensureFirebaseAuthSession().catch(() => false);
       const { db, isReady } = getFirestoreInstance();
       if (isReady && db) {
         const docRef = doc(db, FEEDBACK_TICKETS_COLLECTION, ticketId);
         await setDoc(docRef, sanitizeForFirestore(updatedTicket), { merge: true });
       }
-    } catch (fsErr) {
+    } catch (fsErr: any) {
       console.warn('[feedbackService] Error actualizando estado en Firestore:', fsErr);
+      return {
+        success: false,
+        error: `No se pudo actualizar el estado en Firestore: ${fsErr?.message || 'Permisos insuficientes'}`,
+      };
     }
 
     return { success: true };

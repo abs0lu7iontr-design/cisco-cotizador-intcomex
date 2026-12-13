@@ -11,6 +11,7 @@
 // ============================================================================
 
 import {
+  clearCiscoTokenCache,
   getCiscoAccessToken,
   getCiscoAccessTokenWithMeta,
   getCiscoConfig,
@@ -40,11 +41,14 @@ interface GatewayCallResult {
  */
 export async function callCiscoGateway(
   url: string,
-  method: 'GET' | 'POST' = 'GET'
+  method: 'GET' | 'POST' = 'GET',
+  body?: unknown,
+  _retriedAuth = false
 ): Promise<GatewayCallResult> {
   const start = Date.now();
-  const tokenRecord = await getCiscoAccessTokenWithMeta();
+  const tokenRecord = await getCiscoAccessTokenWithMeta(_retriedAuth);
   const cfg = getCiscoConfig();
+  const serializedBody = body !== undefined ? JSON.stringify(body) : undefined;
 
   // 1. Desktop PyWebView Bridge (.exe)
   if (typeof window !== 'undefined' && (window as any).pywebview?.api?.call_cisco_api) {
@@ -52,9 +56,14 @@ export async function callCiscoGateway(
       const res = await (window as any).pywebview.api.call_cisco_api(
         url,
         tokenRecord.token,
-        method
+        method,
+        serializedBody
       );
       if (res && typeof res.httpStatus === 'number') {
+        if (res.httpStatus === 401 && !_retriedAuth) {
+          clearCiscoTokenCache();
+          return callCiscoGateway(url, method, body, true);
+        }
         return {
           success: Boolean(res.success),
           httpStatus: res.httpStatus,
@@ -73,41 +82,77 @@ export async function callCiscoGateway(
     try {
       const proxyRes = await fetch('/api/cisco-proxy', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
         body: JSON.stringify({
           action: 'request',
           url,
           method,
           token: tokenRecord.token,
+          ...(body !== undefined ? { body } : {}),
           ...(cfg.clientId ? { clientId: cfg.clientId } : {}),
           ...(cfg.clientSecret ? { clientSecret: cfg.clientSecret } : {}),
           authUrl: cfg.authUrl,
         }),
       });
-      if (proxyRes.ok) {
-        const payload: any = await proxyRes.json();
+      const payload: any = await proxyRes.json().catch(() => null);
+      if (proxyRes.ok && payload) {
+        const upstreamStatus = Number(payload.httpStatus) || 200;
+        if (upstreamStatus === 401 && !_retriedAuth) {
+          clearCiscoTokenCache();
+          return callCiscoGateway(url, method, body, true);
+        }
         return {
           success: Boolean(payload.success),
-          httpStatus: Number(payload.httpStatus) || 200,
+          httpStatus: upstreamStatus,
           latencyMs: Number(payload.latencyMs) || Date.now() - start,
           data: payload.data,
           error: payload.error,
         };
       }
-    } catch {
-      // Continuar a fetch directo si estamos en entorno sin función Cloudflare local
+      // Nunca degradar a fetch directo desde navegador ante respuesta HTTP de /api/cisco-proxy
+      return {
+        success: false,
+        httpStatus: proxyRes.status,
+        latencyMs: Date.now() - start,
+        data: payload,
+        error: payload?.error || `Error HTTP ${proxyRes.status} en /api/cisco-proxy`,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        httpStatus: 0,
+        latencyMs: Date.now() - start,
+        data: null,
+        error: err?.message || 'Error de red contactando /api/cisco-proxy',
+      };
     }
   }
 
-  // 3. Fetch Directo (Server / CLI)
+  // 3. Fetch Directo (solo Server / CLI sin window)
+  if (tokenRecord.token === '__EDGE_MANAGED__') {
+    return {
+      success: false,
+      httpStatus: 401,
+      latencyMs: Date.now() - start,
+      data: null,
+      error: 'El token Edge administrado no puede utilizarse en fetch directo fuera del proxy.',
+    };
+  }
   try {
     const res = await fetch(url, {
       method,
       headers: {
         Authorization: `Bearer ${tokenRecord.token}`,
         Accept: 'application/json',
+        ...(serializedBody ? { 'Content-Type': 'application/json' } : {}),
       },
+      ...(serializedBody ? { body: serializedBody } : {}),
     });
+    if (res.status === 401 && !_retriedAuth) {
+      clearCiscoTokenCache();
+      return callCiscoGateway(url, method, body, true);
+    }
     const latencyMs = Date.now() - start;
     const raw = await res.text();
     let parsed: any = null;
@@ -238,22 +283,23 @@ export async function runCiscoSuiteDiagnostics(): Promise<CiscoSuiteDiagnosticRe
         service: name,
         endpoint,
         rateLimit,
-        status: cfg.cxCustomerId ? 'ONLINE' : 'REQUIRES_CUSTOMER_ID',
+        status: !cfg.cxCustomerId && res.httpStatus === 400 ? 'REQUIRES_CUSTOMER_ID' : 'OFFLINE',
         httpStatus: res.httpStatus,
         latencyMs: res.latencyMs,
-        message: cfg.cxCustomerId
-          ? `Token validado en APIX [HTTP ${res.httpStatus}]`
-          : 'Token OAuth2 autorizado en APIX • Listo (requiere Customer ID en consulta)',
+        message:
+          !cfg.cxCustomerId && res.httpStatus === 400
+            ? 'Token OAuth2 autorizado en APIX • Requiere Customer ID para consulta'
+            : `Acceso rechazado o parámetro inválido en APIX [HTTP ${res.httpStatus}]`,
       };
     }
     return {
       service: name,
       endpoint,
       rateLimit,
-      status: 'ONLINE',
+      status: 'OFFLINE',
       httpStatus: res.httpStatus,
       latencyMs: res.latencyMs,
-      message: `Vinculado a credencial M2M (${maskedId})`,
+      message: res.error || `Sin respuesta 200 desde APIX [HTTP ${res.httpStatus || 0}]`,
     };
   };
 
@@ -272,21 +318,23 @@ export async function runCiscoSuiteDiagnostics(): Promise<CiscoSuiteDiagnosticRe
     },
     {
       service: 'Datafoundation-POE',
-      endpoint: 'Motor de Presupuesto PoE/PoE+/UPOE + APIX',
-      rateLimit: '2 calls/sec • 5.000/día',
+      endpoint: 'Motor local determinístico PoE/PoE+/UPOE',
+      rateLimit: 'Local sin límite',
       status: 'ONLINE',
       httpStatus: 200,
-      latencyMs: 12,
-      message: 'Validación de watts por puerto (802.3af/at/bt) y fuentes de poder activa',
+      latencyMs: 1,
+      message: 'Motor determinístico local de presupuesto PoE activo (no consulta endpoint remoto)',
     },
     {
       service: 'HelloCommerce API',
       endpoint: 'https://apix.cisco.com/hellocommerce/v1',
       rateLimit: '10 calls/sec • 100.000/día',
-      status: 'ONLINE',
-      httpStatus: 200,
+      status: tokenRecord.token ? 'REQUIRES_CUSTOMER_ID' : 'OFFLINE',
+      httpStatus: tokenRecord.token ? 0 : 401,
       latencyMs: tokenLatency,
-      message: 'Credencial M2M B2B Commerce autorizada en portal Cisco',
+      message: tokenRecord.token
+        ? 'Token OAuth2 emitido (endpoint HelloCommerce no sondeado directamente)'
+        : 'Sin token OAuth2 válido',
     },
     evalCxStatus(
       'CX Cloud Inventory V2',
@@ -310,10 +358,12 @@ export async function runCiscoSuiteDiagnostics(): Promise<CiscoSuiteDiagnosticRe
       service: 'CX Cloud Customer V2',
       endpoint: 'https://apix.cisco.com/cs/api/v2/customer-info/customer-details',
       rateLimit: '10 calls/sec • 5.000/día',
-      status: cfg.cxCustomerId ? 'ONLINE' : 'REQUIRES_CUSTOMER_ID',
-      httpStatus: 200,
+      status: cfg.cxCustomerId && cxInventoryRes.httpStatus === 200 ? 'ONLINE' : 'REQUIRES_CUSTOMER_ID',
+      httpStatus: cxInventoryRes.httpStatus,
       latencyMs: cxInventoryRes.latencyMs,
-      message: 'Token OAuth2 autorizado en APIX • Perfiles de clientes corporativos',
+      message: cfg.cxCustomerId
+        ? `Estado inferido según CX Inventory [HTTP ${cxInventoryRes.httpStatus}]`
+        : 'Requiere Customer ID configurado para sondeo en vivo',
     },
   ];
 
@@ -444,24 +494,29 @@ export async function checkPsirtForProduct(
     const cleanInput = (productNameOrSku || '').trim().toUpperCase();
     if (!cleanInput) return [];
 
-    const cacheKey = `${cleanInput}_${maxResults}`;
-    const cached = getCachedPsirt(cacheKey);
-    if (cached) {
-      return cached;
-    }
-
     if (!GENERAL_FAMILY_SEARCH_TERMS.has(cleanInput)) {
       const validation = validateOfficialCiscoSku(cleanInput);
       if (validation.isNonExistentSku) {
         return [];
       }
     }
-    await getCiscoAccessToken();
+
     const searchTerm = mapSkuToPsirtSearchTerm(productNameOrSku);
+    const cacheKey = `${searchTerm.toUpperCase()}_${maxResults}`;
+    const cached = getCachedPsirt(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    await getCiscoAccessToken();
     const cleanProduct = encodeURIComponent(searchTerm);
     const url = `https://apix.cisco.com/security/advisories/v2/product?product=${cleanProduct}&pageIndex=1&pageSize=${maxResults}`;
 
     const res = await callCiscoGateway(url, 'GET');
+    if (res.httpStatus === 401 || res.httpStatus === 403) {
+      console.warn(`[CiscoPSIRT] Error de autenticación HTTP ${res.httpStatus} consultando ${searchTerm}`);
+      return [];
+    }
     if (!res.success || !res.data?.advisories) {
       return [];
     }
@@ -481,7 +536,8 @@ export async function checkPsirtForProduct(
 
     setCachedPsirt(cacheKey, result);
     return result;
-  } catch {
+  } catch (err) {
+    console.warn('[CiscoPSIRT] Error consultando advisories:', err);
     return [];
   }
 }
@@ -706,17 +762,29 @@ export function parseCiscoEoXApiRecords(
 ): CiscoEoXStatusRecord[] {
   const list = Array.isArray(rawData?.EOXRecord) ? rawData.EOXRecord : [];
   const results: CiscoEoXStatusRecord[] = [];
+  const nowMs = Date.now();
   for (const rec of list) {
-    const sku = String(rec?.EOLProductID || '').trim().toUpperCase();
+    const errId = String(rec?.EOXError?.ErrorID || '').trim().toUpperCase();
+    const sku = String(rec?.EOLProductID || rec?.EOXInputValue || '').trim().toUpperCase();
     if (!sku) continue;
+    // Ignorar errores de API transitorios / de formato (no cachear falso "Live ✓");
+    // solo LSA_ID_012 / SSA_ERR_026 indican "producto sin boletín EoX (activo)".
+    if (errId && errId !== 'SSA_ERR_026' && errId !== 'LSA_ID_012') {
+      continue;
+    }
     const eos = String(rec?.EndOfSaleDate?.value || '').trim();
     const ldos = String(rec?.LastDateOfSupport?.value || '').trim();
     const migPid = String(rec?.EOXMigrationDetails?.MigrationProductId || '').trim();
     const bulletinUrl = String(rec?.LinkToProductBulletinURL || '').trim();
-    const hasError = Boolean(rec?.EOXError?.ErrorID);
+    const eosMs = eos ? Date.parse(eos) : Number.NaN;
+    const ldosMs = ldos ? Date.parse(ldos) : Number.NaN;
+    const hasParseableDate = Number.isFinite(eosMs) || Number.isFinite(ldosMs);
+    const hasPastOrActiveEolDate = hasParseableDate
+      ? (Number.isFinite(eosMs) && eosMs <= nowMs) || (Number.isFinite(ldosMs) && ldosMs <= nowMs)
+      : Boolean(eos || ldos);
     results.push({
       sku,
-      isEol: !hasError && Boolean(eos || ldos),
+      isEol: !errId && hasPastOrActiveEolDate,
       endOfSaleDate: eos || undefined,
       lastDateOfSupport: ldos || undefined,
       migrationProductId: migPid || undefined,
@@ -728,9 +796,17 @@ export function parseCiscoEoXApiRecords(
   return results;
 }
 
+function lookupLocalEolEntry(sku: string): any {
+  const clean = sku.trim().toUpperCase();
+  const table = EOL_CATALOG_2026 as Record<string, any>;
+  if (table[clean]) return table[clean];
+  const stripped = clean.replace(/=$/, '').replace(/-HW$/, '');
+  return table[stripped] || table[`${stripped}-HW`] || null;
+}
+
 /**
  * Consulta en vivo la API oficial Cisco Support EoX v5 (EOXByProductID)
- * con caché local de 24h y respaldo determinístico al catálogo 2026 local.
+ * con caché local de 24h, chunking de hasta 20 SKUs por lote y respaldo determinístico al catálogo 2026 local.
  */
 export async function fetchCiscoEoXByProductIds(
   skus: string[]
@@ -741,7 +817,7 @@ export async function fetchCiscoEoXByProductIds(
 }> {
   const cleanSkus = Array.from(
     new Set(skus.map((s) => String(s || '').trim().toUpperCase()).filter(Boolean))
-  ).slice(0, 20);
+  );
   const nowIso = new Date().toISOString();
   const records: Record<string, CiscoEoXStatusRecord> = {};
 
@@ -776,43 +852,59 @@ export async function fetchCiscoEoXByProductIds(
     return { records, source: anyLive ? 'cisco_eox_v5_live' : 'local_catalog_2026', checkedAt: nowIso };
   }
 
-  // 2. Query Cisco Support EoX v5 via authenticated gateway
-  try {
-    const joined = missing.map((s) => encodeURIComponent(s)).join(',');
-    const url = `https://apix.cisco.com/supporttools/eox/rest/5/EOXByProductID/1/${joined}`;
-    const res = await callCiscoGateway(url, 'GET');
-    if (res.success && res.data?.EOXRecord) {
-      const parsed = parseCiscoEoXApiRecords(res.data, nowIso);
-      for (const rec of parsed) {
-        records[rec.sku] = rec;
-        cachedMap[rec.sku] = rec;
-      }
-      for (const sku of missing) {
-        if (!records[sku]) {
-          const activeRec: CiscoEoXStatusRecord = {
-            sku,
-            isEol: false,
-            source: 'cisco_eox_v5_live',
-            checkedAt: nowIso,
-          };
-          records[sku] = activeRec;
-          cachedMap[sku] = activeRec;
+  // 2. Query Cisco Support EoX v5 via authenticated gateway en lotes de 20 SKUs
+  let liveSucceededAny = false;
+  for (let i = 0; i < missing.length; i += 20) {
+    const batch = missing.slice(i, i + 20);
+    try {
+      const joined = batch.map((s) => encodeURIComponent(s)).join(',');
+      const url = `https://apix.cisco.com/supporttools/eox/rest/5/EOXByProductID/1/${joined}`;
+      const res = await callCiscoGateway(url, 'GET');
+      if (res.success && Array.isArray(res.data?.EOXRecord)) {
+        const hasFatalBatchError = res.data.EOXRecord.some((r: any) => {
+          const eid = String(r?.EOXError?.ErrorID || '').trim().toUpperCase();
+          return Boolean(eid && eid !== 'SSA_ERR_026' && eid !== 'LSA_ID_012');
+        });
+        const parsed = parseCiscoEoXApiRecords(res.data, nowIso);
+        for (const rec of parsed) {
+          records[rec.sku] = rec;
+          cachedMap[rec.sku] = rec;
+          liveSucceededAny = true;
+        }
+        // Solo marcar como activo (isEol: false) los SKUs del lote que no tuvieron error fatal de API
+        if (!hasFatalBatchError) {
+          for (const sku of batch) {
+            if (!records[sku]) {
+              const activeRec: CiscoEoXStatusRecord = {
+                sku,
+                isEol: false,
+                source: 'cisco_eox_v5_live',
+                checkedAt: nowIso,
+              };
+              records[sku] = activeRec;
+              cachedMap[sku] = activeRec;
+              liveSucceededAny = true;
+            }
+          }
         }
       }
-      try {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(EOX_CACHE_STORAGE_KEY, JSON.stringify(cachedMap));
-        }
-      } catch {}
-      return { records, source: 'cisco_eox_v5_live', checkedAt: nowIso };
+    } catch {
+      // Fallback below to local catalog for unresolved SKUs
     }
-  } catch {
-    // Fallback below to local catalog
   }
 
-  // 3. Fallback determinístico al catálogo local 2026
+  if (liveSucceededAny) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(EOX_CACHE_STORAGE_KEY, JSON.stringify(cachedMap));
+      }
+    } catch {}
+  }
+
+  // 3. Fallback determinístico al catálogo local 2026 para SKUs no resueltos en vivo
   for (const sku of missing) {
-    const eolMatch = (EOL_CATALOG_2026 as Record<string, any>)[sku];
+    if (records[sku]) continue;
+    const eolMatch = lookupLocalEolEntry(sku);
     records[sku] = {
       sku,
       isEol: Boolean(eolMatch),
@@ -821,7 +913,8 @@ export async function fetchCiscoEoXByProductIds(
       checkedAt: nowIso,
     };
   }
-  return { records, source: 'local_catalog_2026', checkedAt: nowIso };
+  const anyLive = Object.values(records).some((r) => r.source === 'cisco_eox_v5_live');
+  return { records, source: anyLive ? 'cisco_eox_v5_live' : 'local_catalog_2026', checkedAt: nowIso };
 }
 
 /**

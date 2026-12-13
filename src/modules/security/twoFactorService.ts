@@ -86,6 +86,27 @@ export async function checkGeoLocation(): Promise<GeoLocationInfo> {
   };
 }
 
+async function postTwoFactorBridgeOrFetch(payload: Record<string, unknown>, extraHeaders?: Record<string, string>): Promise<{ ok: boolean; status: number; data: OtpResponse }> {
+  const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+  if (typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_send_2fa_otp === 'function') {
+    const token = extraHeaders?.['X-Session-Token'] || '';
+    const data = (await pyApi.edge_send_2fa_otp(JSON.stringify(payload), token)) as OtpResponse;
+    return {
+      ok: Boolean(data?.success),
+      status: data?.success ? 200 : Number((data as any)?.status || 400),
+      data: data || { success: false, error: 'Respuesta vacía de DesktopBridge 2FA.' },
+    };
+  }
+  const res = await fetch('/api/send-2fa-otp', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(extraHeaders || {}) },
+    body: JSON.stringify(payload),
+  });
+  const data = await readOtpResponse(res);
+  return { ok: res.ok, status: res.status, data };
+}
+
 /**
  * Dispatches an email with a 6-digit verification code to the user's corporate email
  */
@@ -96,23 +117,17 @@ export async function sendTwoFactorOtp(
   twoFactorChallenge?: string
 ): Promise<{ success: boolean; message: string; otpSession?: OtpSessionState; error?: string }> {
   try {
-    const res = await fetch('/api/send-2fa-otp', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'send',
-        username,
-        email,
-        country: geoInfo.country,
-        city: geoInfo.city,
-        ip: geoInfo.ip,
-        ...(twoFactorChallenge ? { twoFactorChallenge } : {}),
-      }),
+    const { ok, data } = await postTwoFactorBridgeOrFetch({
+      action: 'send',
+      username,
+      email,
+      country: geoInfo.country,
+      city: geoInfo.city,
+      ip: geoInfo.ip,
+      ...(twoFactorChallenge ? { twoFactorChallenge } : {}),
     });
 
-    const data = await readOtpResponse(res);
-    if (res.ok && data.success === true && typeof data.otpSignature === 'string' && typeof data.expiresAt === 'number') {
+    if (ok && data.success === true && typeof data.otpSignature === 'string' && typeof data.expiresAt === 'number') {
       return {
         success: true,
         message: data.message || 'Código de verificación enviado.',
@@ -146,22 +161,16 @@ export async function verifyTwoFactorOtp(
   otpSession?: OtpSessionState
 ): Promise<{ success: boolean; message?: string; isOverride?: boolean; twoFactorProof?: string; error?: string }> {
   try {
-    const res = await fetch('/api/send-2fa-otp', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'verify',
-        username,
-        code,
-        otpSignature: otpSession?.otpSignature,
-        expiresAt: otpSession?.expiresAt,
-        nonce: otpSession?.nonce,
-      }),
+    const { ok, data } = await postTwoFactorBridgeOrFetch({
+      action: 'verify',
+      username,
+      code,
+      otpSignature: otpSession?.otpSignature,
+      expiresAt: otpSession?.expiresAt,
+      nonce: otpSession?.nonce,
     });
 
-    const data = await readOtpResponse(res);
-    if (res.ok && data.success === true) {
+    if (ok && data.success === true) {
       return {
         success: true,
         message: data.message,
@@ -191,22 +200,16 @@ export async function requestAdminUnlock(
   twoFactorChallenge?: string
 ): Promise<{ success: boolean; message: string }> {
   try {
-    const res = await fetch('/api/send-2fa-otp', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'request_admin_unlock',
-        username,
-        email,
-        country: geoInfo.country,
-        city: geoInfo.city,
-        ip: geoInfo.ip,
-        ...(twoFactorChallenge ? { twoFactorChallenge } : {}),
-      }),
+    const { ok, data } = await postTwoFactorBridgeOrFetch({
+      action: 'request_admin_unlock',
+      username,
+      email,
+      country: geoInfo.country,
+      city: geoInfo.city,
+      ip: geoInfo.ip,
+      ...(twoFactorChallenge ? { twoFactorChallenge } : {}),
     });
-    const data = await readOtpResponse(res);
-    if (res.ok && data.success === true) {
+    if (ok && data.success === true) {
       return { success: true, message: data.message || 'Se ha notificado al Administrador Principal.' };
     }
     return { success: false, message: data.error || data.message || 'No se pudo contactar al Administrador.' };
@@ -226,18 +229,17 @@ export async function getAdminOverrideCode(
   adminCredentials?: { adminUsername: string; adminPassword: string }
 ): Promise<{ success: boolean; code?: string; dayStamp?: string; target?: string; error?: string }> {
   try {
-    const res = await fetch('/api/send-2fa-otp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const { getEdgeSessionHeaders } = await import('./edgeSessionService');
+    const { ok, data } = await postTwoFactorBridgeOrFetch(
+      {
         action: 'generate_admin_override',
         username: username || '',
         ...(adminCredentials?.adminUsername ? { adminUsername: adminCredentials.adminUsername } : {}),
         ...(adminCredentials?.adminPassword ? { adminPassword: adminCredentials.adminPassword } : {}),
-      }),
-    });
-    const data = await readOtpResponse(res);
-    if (res.ok && data.success === true) {
+      },
+      getEdgeSessionHeaders()
+    );
+    if (ok && data.success === true) {
       return {
         success: true,
         code: data.code,

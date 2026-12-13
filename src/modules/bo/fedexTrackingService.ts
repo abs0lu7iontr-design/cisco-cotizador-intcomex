@@ -5,7 +5,7 @@
 // y registra novedades sin duplicar notas en Firestore/IndexedDB.
 // ============================================================================
 
-import { getEdgeSessionHeaders } from '../security/edgeSessionService';
+import { getEdgeSessionHeaders, getEdgeSessionToken } from '../security/edgeSessionService';
 import {
   BO_STAGES_METADATA,
   BoDailyNote,
@@ -319,6 +319,29 @@ export function applyFedExUpdateToOrder(
   };
 }
 
+async function postFedExEndpoint(payload: Record<string, unknown>): Promise<{ ok: boolean; status: number; data: any }> {
+  const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+  if (typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_fedex_track === 'function') {
+    const res = await pyApi.edge_fedex_track(JSON.stringify(payload), getEdgeSessionToken() || '');
+    return {
+      ok: Boolean(res?.success),
+      status: res?.success ? 200 : Number(res?.status || 400),
+      data: res || {},
+    };
+  }
+  const res = await fetch(getFedExEndpointUrl(), {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getEdgeSessionHeaders(),
+    },
+    body: JSON.stringify(payload),
+  });
+  const data: any = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
 export async function checkFedExEdgeStatus(): Promise<{
   success: boolean;
   configured: boolean;
@@ -328,22 +351,15 @@ export async function checkFedExEdgeStatus(): Promise<{
 }> {
   const cfg = loadFedExConfig();
   try {
-    const res = await fetch(getFedExEndpointUrl(), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getEdgeSessionHeaders(),
-      },
-      body: JSON.stringify({
-        action: 'status',
-        environment: cfg.environment,
-        ...(cfg.apiKey && cfg.secretKey ? { apiKey: cfg.apiKey, secretKey: cfg.secretKey } : {}),
-      }),
+    const { ok, status, data } = await postFedExEndpoint({
+      action: 'status',
+      environment: cfg.environment,
+      ...(cfg.apiKey && cfg.secretKey ? { apiKey: cfg.apiKey, secretKey: cfg.secretKey } : {}),
     });
-    if (!res.ok) {
-      return { success: false, configured: false, error: `HTTP ${res.status}` };
+    if (!ok) {
+      return { success: false, configured: false, error: data?.error || `HTTP ${status}` };
     }
-    return await res.json();
+    return data;
   } catch (err: any) {
     return {
       success: false,
@@ -358,19 +374,11 @@ export async function testFedExConnection(
 ): Promise<{ success: boolean; message: string }> {
   const cfg = { ...loadFedExConfig(), ...override };
   try {
-    const res = await fetch(getFedExEndpointUrl(), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getEdgeSessionHeaders(),
-      },
-      body: JSON.stringify({
-        action: 'test',
-        environment: cfg.environment,
-        ...(cfg.apiKey && cfg.secretKey ? { apiKey: cfg.apiKey, secretKey: cfg.secretKey } : {}),
-      }),
+    const { status, data } = await postFedExEndpoint({
+      action: 'test',
+      environment: cfg.environment,
+      ...(cfg.apiKey && cfg.secretKey ? { apiKey: cfg.apiKey, secretKey: cfg.secretKey } : {}),
     });
-    const data: any = await res.json().catch(() => ({}));
     if (data?.success) {
       return {
         success: true,
@@ -379,7 +387,7 @@ export async function testFedExConnection(
     }
     return {
       success: false,
-      message: data?.error || `No se pudo validar conexión FedEx (HTTP ${res.status}).`,
+      message: data?.error || `No se pudo validar conexión FedEx (HTTP ${status}).`,
     };
   } catch (err: any) {
     return {
@@ -430,22 +438,14 @@ export async function syncFedExTrackingsForOrders(
   const trackMap = new Map<string, FedExTrackResult>();
   for (let i = 0; i < uniqueTrackNumbers.length; i += 30) {
     const chunk = uniqueTrackNumbers.slice(i, i + 30);
-    const res = await fetch(getFedExEndpointUrl(), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getEdgeSessionHeaders(),
-      },
-      body: JSON.stringify({
-        action: 'track',
-        trackingNumbers: chunk,
-        environment: cfg.environment,
-        ...(cfg.apiKey && cfg.secretKey ? { apiKey: cfg.apiKey, secretKey: cfg.secretKey } : {}),
-      }),
+    const { ok, status, data: payload } = await postFedExEndpoint({
+      action: 'track',
+      trackingNumbers: chunk,
+      environment: cfg.environment,
+      ...(cfg.apiKey && cfg.secretKey ? { apiKey: cfg.apiKey, secretKey: cfg.secretKey } : {}),
     });
 
-    const payload: any = await res.json().catch(() => ({}));
-    if (!res.ok) {
+    if (!ok) {
       return {
         success: false,
         configured: false,
@@ -454,7 +454,7 @@ export async function syncFedExTrackingsForOrders(
         stageAdvancedCount: 0,
         updatedOrders: [],
         liveStatuses: liveCache,
-        error: payload?.error || `HTTP ${res.status} al consultar /api/fedex-track`,
+        error: payload?.error || `HTTP ${status} al consultar /api/fedex-track`,
       };
     }
 

@@ -36,6 +36,7 @@ import {
 import { copyDealReminderToClipboard } from './dealEmailHelper';
 import { useCiscoAutomatedStore } from '../../core/store';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
+import { canWrite } from '../../utils/accessControl';
 
 interface DealReminderAlertModalProps {
   deals: DealReminderRecord[];
@@ -66,12 +67,18 @@ export function DealReminderAlertModal({
   if (!currentDeal) return null;
 
   const popupInfo = checkDealPopupDue(currentDeal);
-  const channelMeta = DEAL_ESCALATION_METADATA[currentDeal.escalationChannel];
+  const channelMeta =
+    DEAL_ESCALATION_METADATA[currentDeal.escalationChannel] || DEAL_ESCALATION_METADATA.AM_CISCO;
   const isVF = currentDeal.escalationChannel === 'VELOCITY_HUB';
+  const userCanWrite = canWrite(currentUser);
   const author = formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio');
 
   // 1. Manejo de "Recordar más tarde" o Cerrar con 'X' (Snooze al siguiente horario)
   const handleSnooze = async (customHours?: number) => {
+    if (!userCanWrite) {
+      onClose();
+      return;
+    }
     let snoozeDate: Date;
     let reasonText = 'Recordatorio pospuesto';
 
@@ -99,6 +106,7 @@ export function DealReminderAlertModal({
 
   // 2. Manejo de "Ya se aprobaron los descuentos" (Parar los pop-ups)
   const handleMarkApproved = async () => {
+    if (!userCanWrite) return;
     setApprovedSuccessDealId(currentDeal.id);
     await markDealDiscountsApproved(
       currentDeal.id,
@@ -132,6 +140,7 @@ export function DealReminderAlertModal({
 
   // 4. Confirmación manual explícita de que el correo fue enviado
   const handleConfirmEmailSent = async () => {
+    if (!userCanWrite) return;
     setSentConfirmedSuccess(true);
     await confirmDealReminderSent(currentDeal.id, author, 'MANUAL_CONFIRMATION');
     if (onRefreshData) onRefreshData();

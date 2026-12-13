@@ -107,7 +107,17 @@ function getExcelWorkerProxy(): Comlink.Remote<ExcelWorkerApi> | null {
   }
 }
 
-export function terminateExcelWorker(): void {
+function isWorkerTransportError(err: unknown): boolean {
+  const msg = String(err instanceof Error ? err.message : err || '');
+  const name = err instanceof Error ? err.name : '';
+  if (name === 'RangeError') return false;
+  if (/ccw-r|no contiene ninguna hoja|central directory|margen comercial inv[aá]lido/i.test(msg)) {
+    return false;
+  }
+  return /worker|timeout|messageerror|datacloneerror|network|import|script|terminated/i.test(msg);
+}
+
+export function terminateExcelWorker(reason?: string): void {
   if (workerInstance) {
     try {
       workerInstance.terminate();
@@ -117,6 +127,9 @@ export function terminateExcelWorker(): void {
   }
   workerInstance = null;
   workerProxy = null;
+  if (reason) {
+    rejectAllPendingWorkerCalls(reason);
+  }
 }
 
 export async function parseEstimateOffThread(
@@ -155,9 +168,13 @@ export async function parseEstimateOffThread(
       store.resetExcelWorkerProgress();
       return { ...res, engine: 'worker' };
     } catch (err) {
+      if (!isWorkerTransportError(err)) {
+        store.resetExcelWorkerProgress();
+        throw err;
+      }
       logTelemetry('warn', 'ExcelWorker', 'Worker parse failed; falling back to main thread', err);
       workerDisabled = true;
-      terminateExcelWorker();
+      terminateExcelWorker('Excel Web Worker parse fallback');
     }
   }
 
@@ -215,9 +232,13 @@ export async function generateOptimizedOffThread(
       store.resetExcelWorkerProgress();
       return out;
     } catch (err) {
+      if (!isWorkerTransportError(err)) {
+        store.resetExcelWorkerProgress();
+        throw err;
+      }
       logTelemetry('warn', 'ExcelWorker', 'Worker export failed; falling back to main thread', err);
       workerDisabled = true;
-      terminateExcelWorker();
+      terminateExcelWorker('Excel Web Worker export fallback');
     }
   }
 

@@ -14,8 +14,12 @@ class AnalyticsEngine:
         self.db = db_manager
 
     def generate_dashboard_metrics(self, user_id: str = None, is_admin: bool = False) -> Dict[str, Any]:
-        """Calculates interactive metrics and chart data series."""
-        estimates = self.db.get_estimates_list(user_id=user_id, is_admin=is_admin)
+        """Calculates interactive metrics and chart data series (active non-duplicate versions only)."""
+        raw_estimates = self.db.get_estimates_list(user_id=user_id, is_admin=is_admin)
+        estimates = [
+            e for e in raw_estimates
+            if int(e.get("is_active_version", 1) or 0) == 1 and not e.get("legacy_duplicate_of")
+        ]
 
         total_estimates = len(estimates)
         total_revenue = sum(e["total_cotizado_intcomex"] for e in estimates)
@@ -62,8 +66,8 @@ class AnalyticsEngine:
             return value
         text = "" if value is None else str(value)
         stripped = text.lstrip()
-        if stripped and stripped[0] in ("=", "+", "-", "@", "\t", "\r"):
-            if not (stripped[0] == "-" and re.match(r"^-\d+(?:\.\d+)?$", stripped)):
+        if (text and text[0] in ("\t", "\r")) or (stripped and stripped[0] in ("=", "+", "-", "@")):
+            if not (stripped and stripped[0] == "-" and re.match(r"^-\d+(?:\.\d+)?$", stripped)):
                 return f"'{text}"
         return text
 

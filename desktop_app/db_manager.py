@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import sqlite3
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -39,6 +40,8 @@ class ManagedSQLiteConnection:
             self._on_open()
         try:
             self._conn.execute(f"PRAGMA busy_timeout = {int(self.busy_timeout_ms)};")
+            self._conn.execute("PRAGMA journal_mode = WAL;")
+            self._conn.execute("PRAGMA synchronous = NORMAL;")
             fk_val = "ON" if self.enforce_foreign_keys else "OFF"
             self._conn.execute(f"PRAGMA foreign_keys = {fk_val};")
         except Exception:
@@ -131,6 +134,7 @@ class DatabaseManager:
         canonical_dir = os.path.join(user_home, ".cotizador_intcomex")
         canonical_db_path = os.path.join(canonical_dir, "gravity_database.db")
 
+        self._conn_lock = threading.Lock()
         self._open_connections_count = 0
         self._total_connections_opened = 0
         self._total_connections_closed = 0
@@ -166,20 +170,23 @@ class DatabaseManager:
             self._init_db_schema()
 
     def _on_conn_open(self):
-        self._open_connections_count += 1
-        self._total_connections_opened += 1
+        with self._conn_lock:
+            self._open_connections_count += 1
+            self._total_connections_opened += 1
 
     def _on_conn_close(self):
-        self._open_connections_count = max(0, self._open_connections_count - 1)
-        self._total_connections_closed += 1
+        with self._conn_lock:
+            self._open_connections_count = max(0, self._open_connections_count - 1)
+            self._total_connections_closed += 1
 
     def get_connection_stats(self) -> Dict[str, int]:
         """Item 14: Returns connection lifecycle counters to verify zero leaked connections."""
-        return {
-            "open_connections": self._open_connections_count,
-            "total_opened": self._total_connections_opened,
-            "total_closed": self._total_connections_closed,
-        }
+        with self._conn_lock:
+            return {
+                "open_connections": self._open_connections_count,
+                "total_opened": self._total_connections_opened,
+                "total_closed": self._total_connections_closed,
+            }
 
     def get_connection(self, enforce_foreign_keys: bool = True) -> ManagedSQLiteConnection:
         """
@@ -259,7 +266,13 @@ class DatabaseManager:
                     if should_create_backup:
                         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
                         backup_file = os.path.join(backup_dir, f"gravity_database_backup_{ts}.db")
-                        shutil.copy2(canonical_path, backup_file)
+                        src_conn = sqlite3.connect(canonical_path, timeout=5.0)
+                        dst_conn = sqlite3.connect(backup_file, timeout=5.0)
+                        try:
+                            src_conn.backup(dst_conn)
+                        finally:
+                            dst_conn.close()
+                            src_conn.close()
                         existing_backups.append(backup_file)
                         existing_backups.sort()
 
@@ -1154,12 +1167,31 @@ class DatabaseManager:
             except ImportError:
                 from desktop_app.auth_manager import AuthManager
             import secrets as _secrets
-            initial_pwd = os.getenv("INITIAL_ADMIN_PASSWORD") or _secrets.token_urlsafe(24)
+            env_pwd = os.getenv("INITIAL_ADMIN_PASSWORD")
+            initial_pwd = env_pwd if env_pwd else _secrets.token_urlsafe(18)
             default_pwd_hash = AuthManager.hash_password(initial_pwd)
             cursor.execute("""
                 INSERT OR IGNORE INTO users (id, username, full_name, email, password_hash, role)
                 VALUES (?, ?, ?, ?, ?, ?)
             """, ("usr-001-admin", "admin", "Administrador del Sistema", "admin@cotizador.local", default_pwd_hash, "admin"))
+            if not env_pwd:
+                try:
+                    cred_dir = os.path.dirname(os.path.abspath(self.db_path))
+                    os.makedirs(cred_dir, exist_ok=True)
+                    cred_path = os.path.join(cred_dir, "bootstrap_admin_credentials.txt")
+                    with open(cred_path, "w", encoding="utf-8") as cf:
+                        cf.write(
+                            "=== CISCO AUTOMATED DESKTOP - CREDENCIAL INICIAL DE ADMINISTRADOR ===\n"
+                            "Usuario: admin\n"
+                            f"Contraseña temporal única: {initial_pwd}\n"
+                            "Cambia esta contraseña tras el primer inicio de sesión y elimina este archivo.\n"
+                        )
+                    try:
+                        os.chmod(cred_path, 0o600)
+                    except Exception:
+                        pass
+                except Exception:
+                    pass
 
     def update_user_role(self, username: str, new_role: str) -> Tuple[bool, str]:
         """Updates user role (admin, pm, preventa, viewer, standard, user)."""
@@ -1303,7 +1335,7 @@ class DatabaseManager:
                 # 2. Check if `(commercial_scope_key, version_tag)` already exists
                 cursor.execute(
                     """
-                    SELECT id, idempotency_key, net_cisco_total, total_cotizado_intcomex, items_count
+                    SELECT id, user_id, idempotency_key, net_cisco_total, total_cotizado_intcomex, items_count
                     FROM estimates
                     WHERE commercial_scope_key = ? AND version_tag = ? AND legacy_duplicate_of IS NULL
                     """,
@@ -1312,6 +1344,9 @@ class DatabaseManager:
                 existing_by_ver = cursor.fetchone()
                 if existing_by_ver:
                     existing_id = existing_by_ver["id"]
+                    existing_owner = str(existing_by_ver["user_id"] or "")
+                    caller_uid = str(estimate_data.get("user_id") or "")
+                    caller_is_admin = bool(estimate_data.get("_is_admin", False))
                     same_totals = (
                         abs(float(existing_by_ver["net_cisco_total"] or 0.0) - float(estimate_data.get("net_cisco_total", 0.0))) < 0.005
                         and abs(float(existing_by_ver["total_cotizado_intcomex"] or 0.0) - float(estimate_data.get("total_cotizado_intcomex", 0.0))) < 0.005
@@ -1329,6 +1364,10 @@ class DatabaseManager:
                         raise ValueError(
                             f"Conflicto de versión duplicada: la versión '{ver_tag}' para '{scope_key}' "
                             f"ya existe (id={existing_id}) con contenido distinto y es inmutable."
+                        )
+                    if existing_owner and caller_uid and existing_owner != caller_uid and not caller_is_admin:
+                        raise PermissionError(
+                            "Permiso denegado: no puedes sobrescribir una cotización perteneciente a otro usuario."
                         )
 
                     # Si es edición explícita de borrador (`allow_draft_overwrite=True`), actualizar in-place

@@ -33,10 +33,12 @@ import {
   exportStockProposalToExcel,
 } from './demandIntelligenceService';
 import { getFormattedAppVersion } from '../../core/appVersion';
+import { useCiscoAutomatedStore } from '../../core/store';
 import { useTableDensityAndZoom } from '../../hooks/useTableDensityAndZoom';
 import { TableDensityZoomControls } from '../../components/TableDensityZoomControls';
 
 export const DemandIntelligenceView: React.FC = () => {
+  const { currentUser } = useCiscoAutomatedStore();
   const [summary, setSummary] = useState<DemandIntelligenceSummary | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'hardware' | 'licenses' | 'comparison' | 'stockPlan'>('stockPlan');
@@ -62,14 +64,14 @@ export const DemandIntelligenceView: React.FC = () => {
   const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const data = await generateDemandIntelligenceReport();
+      const data = await generateDemandIntelligenceReport(currentUser);
       setSummary(data);
     } catch (err) {
       console.error('[DemandIntelligence] Error generating report:', err);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [currentUser]);
 
   useEffect(() => {
     loadData();

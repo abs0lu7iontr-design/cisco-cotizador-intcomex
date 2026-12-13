@@ -37,16 +37,43 @@ const gitBranch = getGitValue('git rev-parse --abbrev-ref HEAD', 'develop');
 const gitMessage = getGitValue('git log -1 --pretty=%s', 'Build de desarrollo');
 const buildTimestamp = new Date().toISOString();
 
+function extractChangelogNotesForVersion(version) {
+  try {
+    const changelogPath = path.join(rootDir, 'CHANGELOG.md');
+    if (!fs.existsSync(changelogPath)) return null;
+    const raw = fs.readFileSync(changelogPath, 'utf8');
+    const escaped = String(version).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const sectionRe = new RegExp(`## \\[${escaped}\\][^\\r\\n]*\\r?\\n([\\s\\S]*?)(?=\\r?\\n## \\[|$)`);
+    const match = raw.match(sectionRe);
+    if (!match || !match[1]) return null;
+    const bullets = match[1]
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('- '))
+      .slice(0, 6)
+      .map((l) => l.replace(/^- /, '• ').replace(/\*\*/g, ''));
+    return bullets.length > 0 ? bullets.join('\n') : null;
+  } catch {
+    return null;
+  }
+}
+
+const changelogSummary = extractChangelogNotesForVersion(pkg.version);
+const isMainChannel = gitBranch === 'main';
+const pagesBaseUrl = isMainChannel
+  ? 'https://cisco-automated.pages.dev'
+  : 'https://develop.cisco-automated.pages.dev';
+
 const buildInfo = {
   name: pkg.name || 'cisco-automated',
   version: pkg.version || '2.2.0',
   git_commit: gitCommit,
   git_branch: gitBranch,
   build_timestamp: buildTimestamp,
-  release_notes: gitMessage,
-  download_url: 'https://develop.cisco-automated.pages.dev/desktop_build.html',
-  fallback_url: 'https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html',
-  channel: gitBranch === 'main' ? 'production' : 'develop',
+  release_notes: changelogSummary || gitMessage,
+  download_url: `${pagesBaseUrl}/desktop_build.html`,
+  fallback_url: `https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/${gitBranch || 'develop'}/dist_exe/GravityDesktop/_internal/index.html`,
+  channel: isMainChannel ? 'production' : 'develop',
 };
 
 const jsonStr = JSON.stringify(buildInfo, null, 2);

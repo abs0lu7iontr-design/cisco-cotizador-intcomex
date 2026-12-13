@@ -32,7 +32,9 @@ function parseDiscountNumber(val: any): number {
     if (val > 0 && val <= 1) return Number((val * 100).toFixed(2));
     return isNaN(val) ? 0 : Number(val.toFixed(2));
   }
-  let str = String(val).trim().replace(/[$%USD\s]/gi, '');
+  const rawStr = String(val).trim();
+  const hadPercentSign = rawStr.includes('%');
+  let str = rawStr.replace(/[$%USD\s]/gi, '');
   if (!str) return 0;
 
   if (str.includes(',') && str.includes('.')) {
@@ -47,7 +49,8 @@ function parseDiscountNumber(val: any): number {
 
   const num = parseFloat(str);
   if (isNaN(num)) return 0;
-  if (num > 0 && num <= 1) return Number((num * 100).toFixed(2));
+  // Si el string original contenía '%' (ej. "0.5%"), ya está en escala porcentual 0-100
+  if (!hadPercentSign && num > 0 && num <= 1) return Number((num * 100).toFixed(2));
   return Number(num.toFixed(2));
 }
 
@@ -79,18 +82,23 @@ function parseDateSegment(dateText: string, fallbackYear?: number): number | nul
   let month = 0;
   let year = fallbackYear || new Date().getFullYear();
 
-  // Si el formato es DD/MM/YYYY o MM/DD/YYYY puramente numérico
+  // Si el formato es YYYY-MM-DD, MM/DD/YYYY o DD/MM/YYYY puramente numérico
   if (parts.length === 3 && parts.every((p) => /^\d+$/.test(p))) {
     const p0 = parseInt(parts[0], 10);
     const p1 = parseInt(parts[1], 10);
     const p2 = parseInt(parts[2], 10);
-    const y = p2 < 100 ? 2000 + p2 : p2;
-    if (p1 <= 12 && p0 <= 31) {
-      const d = new Date(y, p1 - 1, p0, 23, 59, 59);
+    if (p0 > 1900 && p1 >= 1 && p1 <= 12 && p2 >= 1 && p2 <= 31) {
+      const d = new Date(p0, p1 - 1, p2, 23, 59, 59);
       return isNaN(d.getTime()) ? null : d.getTime();
     }
-    if (p0 <= 12 && p1 <= 31) {
+    const y = p2 < 100 ? 2000 + p2 : p2;
+    // Desambiguar MM/DD/YYYY (ej. 01/23/2027) vs DD/MM/YYYY (ej. 23/01/2027)
+    if (p0 <= 12 && p1 > 12 && p1 <= 31) {
       const d = new Date(y, p0 - 1, p1, 23, 59, 59);
+      return isNaN(d.getTime()) ? null : d.getTime();
+    }
+    if (p1 <= 12 && p0 <= 31) {
+      const d = new Date(y, p1 - 1, p0, 23, 59, 59);
       return isNaN(d.getTime()) ? null : d.getTime();
     }
   }
@@ -135,7 +143,7 @@ export function parseFastTrackDateRange(text: string): {
       MONTH_NAMES +
       ')\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:[\\s,]+(\\d{4}))?|(\\d{1,2})(?:st|nd|rd|th)?[\\s/-]+(' +
       MONTH_NAMES +
-      ')(?:[\\s/-]+(\\d{4}))?|(\\d{1,2})[/-](\\d{1,2})[/-](\\d{2,4}))',
+      ')(?:[\\s/-]+(\\d{4}))?|\\b\\d{4}[/-]\\d{1,2}[/-]\\d{1,2}\\b|\\b(\\d{1,2})[/-](\\d{1,2})[/-](\\d{2,4})\\b)',
     'gi'
   );
 

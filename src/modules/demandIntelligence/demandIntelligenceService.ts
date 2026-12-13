@@ -16,6 +16,7 @@ import { getPipelineDeals } from '../pipeline/pipelineStorage';
 import { getEstimatesMirrorSnapshot } from '../cloud/firestoreService';
 import { getCcwrQuoteHistory } from '../ccwrQuote/ccwrStorage';
 import { isMainLineItem } from '../../core/calculations';
+import { canUserAccessEstimate, type AccessUserLike } from '../../utils/accessControl';
 import { isCiscoAccessorySku, isMainHardwareChassisSku } from '../../core/ciscoAccessoriesCatalog';
 import ExcelJS from 'exceljs';
 
@@ -330,7 +331,9 @@ export function computeStockRecommendation(
 /**
  * Main Aggregator: Cross-examines all 5 modules and produces the complete Demand Intelligence summary.
  */
-export async function generateDemandIntelligenceReport(): Promise<DemandIntelligenceSummary> {
+export async function generateDemandIntelligenceReport(
+  currentUser?: AccessUserLike | null
+): Promise<DemandIntelligenceSummary> {
   const [boOrders, forecastRecords, pipelineDeals, ccwrQuotes] = await Promise.all([
     getBoTrackings().catch(() => []),
     getForecastRecords().catch(() => []),
@@ -338,7 +341,10 @@ export async function generateDemandIntelligenceReport(): Promise<DemandIntellig
     getCcwrQuoteHistory().catch(() => []),
   ]);
 
-  const estimatesList = getEstimatesMirrorSnapshot();
+  const rawEstimatesList = getEstimatesMirrorSnapshot();
+  const estimatesList = rawEstimatesList.filter((est) =>
+    canUserAccessEstimate(est as any, currentUser)
+  );
 
   // Keyed map for SKU demand aggregation
   const skuMap = new Map<

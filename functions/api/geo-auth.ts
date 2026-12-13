@@ -42,7 +42,7 @@ async function handleGeoDetection(context: EventContext<any, any, any>): Promise
     }
 
     const reqIp = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
-    const rl = await checkEdgeRateLimit(`geo-auth:${reqIp}`, 60, 300);
+    const rl = await checkEdgeRateLimit(`geo-auth:${reqIp}`, 60, 300, context.env);
     if (!rl.allowed) {
       return new Response(
         JSON.stringify({ success: false, error: 'Límite de consultas geográficas alcanzado.' }),

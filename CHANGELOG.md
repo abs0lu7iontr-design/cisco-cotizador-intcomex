@@ -6,6 +6,31 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.37.3] - 2026-12-13
+
+### Corregido y Endurecido (Auditoría Forense Completa — 122 Hallazgos Verificados en 6 Streams)
+- **Seguridad Edge, Passkeys FIDO2, 2FA, Portal Partner, MCP & Workflows (`functions/`, `cloudflare-workflows/`, `public/_headers`, `src/utils/edgeCors.ts`, `src/modules/security/`):**
+  - Endurecimiento estricto de CORS (sin orígenes preview arbitrarios con credenciales), nonce KV `one-time` en Passkeys + validación criptográfica WebAuthn, obligatoriedad de `twoFactorChallenge` activo en `/api/send-2fa-otp`, fail-closed en `firebase_token` de `/api/session-auth`, normalización `'administrador' -> 'admin'` en Edge/Firestore, bloqueo anti-sobrescritura y clave case-insensitive en `/api/partner-quote`, validación `viewer` y tipos numéricos finitos en `/api/mcp` y protección con tokens dedicados/timing-safe en `verify-turnstile`, `mining-audit`, `fedex-track`, `cisco-proxy` y Cloudflare Workflows.
+  - Puente nativo Desktop (`edge_send_2fa_otp`, `edge_fedex_track`, `edge_logout`) en `desktop_window.py` para evitar errores `Origin: null` al operar en `file://`.
+- **Firestore Rules, SQLite WAL (OPFS), IndexedDB & Offline Sync (`firestore.rules`, `src/core/storage/`, `src/modules/cloud/`, `src/modules/storage/`):**
+  - Reglas de Firestore (`firestore.rules`) endurecidas con RBAC estricto (`viewer` sin escritura), inmutabilidad de creador en `dsv_records` e integridad de bloques `estimates/{id}/versions/{ver}/blocks`.
+  - Serialización real de `appendOpfsWalEntry` dentro del lock exclusivo de SQLite WASM después de verificar conflictos, huella compacta FNV en `observedKeys`, limpieza tras `sqliteClear`/`importSqliteDatabase`, `stmt.free()` con `try/finally`, reset de `dbPromise` en IndexedDB + confirmación en `tx.oncomplete` y barreras anti-resurrección de claves eliminadas.
+  - Descarte explícito de `permission-denied` en `offlineSyncQueue` (elimina bucles infinitos de reintento), etiquetas de versión válidas (`vN` sin sufijos inválidos), uso de `setDoc(..., { merge: true })` determinístico para DSVs, protección contra auto-resubida de seeds demo cuando Firestore está vacío y validación de `ensureFirebaseAuthSession()` en servicios cloud.
+- **Motor Financiero Opción A, ExcelJS/SheetJS, Web Worker, PDF/PPTX, DSV & CCW-R (`src/core/`, `src/modules/estimate/`, `src/modules/dsv/`, `src/modules/ccwrQuote/`):**
+  - Priorización de chasis hardware sobre falsos intangibles en `checkIsIntangible`, eliminación de drift en redondeos y soporte completo de `solveGoalSeekParameters` (objetivos mayores, `rowIdx === 0`, overrides por SKU y `lineCustomParams`).
+  - Sanitización anti-inyección de fórmulas (`sanitizeExcelText`, `sanitizeCsvCell`, `sanitizeSafeMailtoUrl`), conversión unificada `.xls`/BIFF a OpenXML en `excelEngine.ts`, recuperación limpia de `excelWorkerClient` ante errores de dominio, cuadratura exacta de categorías en PDF/PPTX + paginación completa >14 ítems en PowerPoint y prioridad de `dolarAplicadoClp` en tasas BCCh.
+  - Correcciones en DSV 48 cols (`billingModelColX`, preservación de ceros iniciales en IDs largos, cancelación/timeout seguro del Worker `.eml` y parsing MIME), y en CCW-R (sanitización de nombre de hoja `'S/N'`, tope 99% en Goal Seek, parseo chileno `"12.329,81"` y preservación de `qty === 0`).
+- **Preventa IA, Fast Track & Cisco APIs (`src/modules/configuriator/`, `src/modules/fasttrack/`, `src/modules/ciscoApi/`):**
+  - Corrección del orden `normalizeSpacedCiscoSkus` antes de `healClientTypoString` (garantizando respeto absoluto al sufijo Data `T` como `C9200L 24T E -> C9200L-24T-4G-E`), retiro de alias cruzados activos en `goldenTemplates.ts` y reemplazo `MS120-48FP -> MS225-48FP-HW` (740W).
+  - Esquema completo `GEMINI_BOM_RESPONSE_SCHEMA` + header `x-goog-api-key`, eliminación de modelos ficticios `gemini-3.*`, claves BYOK restringidas a sesión/DPAPI (sin copia en claro en IndexedDB/SQLite), desactivación de auto-aprovisionamiento externo OpenRouter, auditoría aislada por ítem y respeto real de expiración/kill-switch Fast Track y `parseFastTrackDateRange`.
+  - Integración completa de **Cisco Commerce & Orders GraphQL** a través de `DesktopBridge.call_cisco_api` (con `POST` body JSON), parámetros activos del cotizador, aislamiento de tracking por línea y validación honesta de errores `EOXError` y estado `CANCELLED`/`HOLD`.
+- **UI, RBAC (`viewer`), Privacidad (`isLocalOnly`/`isRestricted`) & Módulos Comerciales (`src/utils/accessControl.ts`, `src/components/`, `src/modules/`):**
+  - Centralización de RBAC (`viewer` read-only en UI, stores y bridges) y `canUserAccessEstimate()` en Dashboard, Demanda & Stock E1, Command Palette (`Ctrl+K`), Historial, SaveModal y `loadCloudEstimateIntoStore`.
+  - Aplicación universal del guardrail financiero `< 4.0%` a los 7 canales de exportación/compartición (`Excel`, `PDF`, `PPTX`, `ERP`, `Outlook`, `Lámina Slide`, `Portal Partner`), ocultamiento estricto de costos/márgenes en `Modo Cliente`, corrección definitiva del intercambio Partner/Cliente Final en BO Tracking y Deal Reminders, y sanitización CSV en Diff Modal.
+- **Desktop Python, Tauri v2, Build & Service Worker (`desktop_app/`, `src-tauri/`, `scripts/`, `public/sw.js`):**
+  - Restauración crítica de `save_estimate_structured` en `desktop_window.py`, hot-update persistente en `%LOCALAPPDATA%\CiscoAutomated\bundle` (compatible con `--onefile`) con rollback atómico de `version.json`, modos SQLite WAL + locks + `conn.backup()`, auto-rehash PBKDF2 + credencial inicial segura en primera instalación.
+  - Exclusión de `wrangler.json` del directorio público `dist-pages/`, caché PWA versionada por build hash sin `skipWaiting()` abrupto sobre pestañas abiertas, CSP estricta y `capabilities/default.json` en Tauri v2 y actualización integral de `README.md`.
+
 ## [v2.37.2] - 2026-12-13
 
 ### Corregido (Auditoría Integral QA — Resolución Total de 25 Hallazgos: 8 Críticos, 11 Altos y 6 Medios)

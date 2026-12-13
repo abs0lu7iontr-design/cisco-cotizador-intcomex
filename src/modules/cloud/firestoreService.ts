@@ -3636,7 +3636,13 @@ export async function archiveCloudEstimate(
         if (localRecord && localRecord.creator?.username && localRecord.createdAt) {
           const { id: _omitId, ...fullPayload } = localRecord;
           await withTimeout(
-            setDoc(docRef, sanitizeForFirestore({ ...fullPayload, lifecycleState: 'ARCHIVED' }), { merge: true }),
+            setDoc(
+              docRef,
+              sanitizeEstimateRootPayloadForFirestore(
+                sanitizeForFirestore({ ...fullPayload, lifecycleState: 'ARCHIVED' }) as Record<string, any>
+              ),
+              { merge: true }
+            ),
             4000
           );
         }
@@ -3761,11 +3767,15 @@ export async function deleteCloudEstimate(
           }
           const verColRef = collection(rootRef, 'versions');
           const verSnap = await withTimeout(getDocs(verColRef), 4000);
-          verSnap.forEach((vDoc) => remoteVerIds.add(vDoc.id));
+          const actualRemoteVerIds = new Set<string>();
+          verSnap.forEach((vDoc) => {
+            remoteVerIds.add(vDoc.id);
+            actualRemoteVerIds.add(vDoc.id);
+          });
 
           const allVerIds = Array.from(remoteVerIds);
           const hasImmutableV0 =
-            allVerIds.includes(CANONICAL_V0_TAG) || allVerIds.includes(LEGACY_V0_TAG);
+            actualRemoteVerIds.has(CANONICAL_V0_TAG) || actualRemoteVerIds.has(LEGACY_V0_TAG);
           const mutableVerIds = allVerIds.filter(
             (vId) => vId !== CANONICAL_V0_TAG && vId !== LEGACY_V0_TAG
           );
@@ -3929,18 +3939,21 @@ export async function saveDsvToCloud(
       };
     }
 
-    const colRef = collection(db, DSV_COLLECTION);
+    const buildDeterministicDsvId = (rec: Omit<CloudDsvRecord, 'id'>, createdTs: string) => {
+      const rawKey = `${rec.dealId || 'NA'}_${rec.soNumber || 'NA'}_${createdTs.slice(0, 19)}`;
+      return 'dsv_' + rawKey.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 96);
+    };
+    const deterministicDocId = buildDeterministicDsvId(record, cleanCreatedAt);
+    const docRef = doc(db, DSV_COLLECTION, deterministicDocId);
     const sanitizedRecord = sanitizeForFirestore({
       ...record,
       createdAt: cleanCreatedAt,
     });
-    const docRef = await withTimeout(addDoc(colRef, sanitizedRecord), 10000);
+    await withTimeout(setDoc(docRef, sanitizedRecord, { merge: true }), 10000);
 
-    // Actualizar ID local con el ID real de Firestore
-    if (docRef?.id) {
-      const confirmedList = updatedLocal.map((item) => (item.id === localId ? { ...item, id: docRef.id } : item));
-      saveLocalDsvCache(confirmedList);
-    }
+    // Actualizar ID local con el ID determinístico de Firestore
+    const confirmedList = updatedLocal.map((item) => (item.id === localId ? { ...item, id: deterministicDocId } : item));
+    saveLocalDsvCache(confirmedList);
 
     if (!isFlushingOfflineQueueNow()) {
       await removeQueuedOfflineActionsByEntity([
@@ -3948,7 +3961,7 @@ export async function saveDsvToCloud(
       ]).catch(() => {});
     }
 
-    return { success: true, id: docRef ? docRef.id : localId };
+    return { success: true, id: deterministicDocId };
   } catch (err: any) {
     const errMsg = String(err?.message || 'Error al guardar DSV en Firestore');
     const shouldQueueOffline =
@@ -4025,16 +4038,15 @@ export async function getCloudDsvs(
       (l) => Boolean(l.id) && !remoteKeys.has(l.id!) && !deletedIds.has(l.id!)
     );
 
-    // Auto-sincronizar registros locales pendientes a Firestore
+    // Auto-sincronizar registros locales pendientes a Firestore de forma idempotente (sin duplicados)
     if (nonDuplicatedLocal.length > 0) {
       for (const pending of nonDuplicatedLocal) {
         if (pending.id && pending.id.startsWith('cloud-dsv-')) {
           const { id: _omit, ...payload } = pending;
-          addDoc(colRef, sanitizeForFirestore(payload)).then((newDoc) => {
-            if (newDoc?.id) {
-              const current = getLocalDsvCache().map((x) => (x.id === pending.id ? { ...x, id: newDoc.id } : x));
-              saveLocalDsvCache(current);
-            }
+          const detId = 'dsv_' + `${payload.dealId || 'NA'}_${payload.soNumber || 'NA'}_${(payload.createdAt || '').slice(0, 19)}`.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 96);
+          setDoc(doc(db, DSV_COLLECTION, detId), sanitizeForFirestore(payload), { merge: true }).then(() => {
+            const current = getLocalDsvCache().map((x) => (x.id === pending.id ? { ...x, id: detId } : x));
+            saveLocalDsvCache(current);
           }).catch(() => {});
         }
       }
@@ -4091,6 +4103,7 @@ export async function deleteCloudDsv(
 const USERS_COLLECTION = 'users';
 const LOCAL_USERS_BACKUP_KEY = 'cisco_users_cloud_cache_v2';
 const GLOBAL_AUTH_SALT = 'Cisco_Automated_Intcomex_Salt_2026!';
+// Compatible con el techo nativo de 100,000 iteraciones de Cloudflare Workers (workerd)
 const PBKDF2_CLIENT_ITERATIONS = 310000;
 
 export async function hashPasswordSecure(password: string): Promise<string> {
@@ -4373,9 +4386,12 @@ export async function saveCloudUser(
   user: CloudUserRecord
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    const rawRole = String(user.role || 'pm').trim().toLowerCase();
+    const normalizedRole = (rawRole === 'administrador' ? 'admin' : rawRole) as CloudUserRecord['role'];
     const cleanUser: CloudUserRecord = {
       ...user,
       username: user.username.trim().toLowerCase(),
+      role: normalizedRole,
       updated_at: new Date().toISOString(),
     };
 
@@ -4392,11 +4408,22 @@ export async function saveCloudUser(
       };
     }
 
-    // 2. Update Firestore
+    // 2. Update Firestore (asegurar sesión Firebase Auth activa)
+    await ensureFirebaseAuthSession().catch(() => false);
     const { db, isReady } = getFirestoreInstance();
     if (isReady && db) {
       const userDocRef = doc(db, USERS_COLLECTION, cleanUser.username);
-      await withTimeout(setDoc(userDocRef, sanitizeForFirestore(cleanUser), { merge: true }), 2500);
+      const existingSnap = await withTimeout(getDoc(userDocRef), 2500).catch(() => null);
+      const payloadToWrite: Record<string, any> = { ...cleanUser };
+      if (existingSnap?.exists()) {
+        // Nunca sobrescribir created_at en updates si difiere o no viene definido
+        if (!user.created_at) {
+          delete payloadToWrite.created_at;
+        }
+      } else if (!payloadToWrite.created_at) {
+        payloadToWrite.created_at = new Date().toISOString();
+      }
+      await withTimeout(setDoc(userDocRef, sanitizeForFirestore(payloadToWrite), { merge: true }), 2500);
     }
 
     return { success: true };
@@ -4414,6 +4441,9 @@ export async function deleteCloudUser(
     const localList = getLocalUsersCache().filter((u) => u.username.toLowerCase() !== clean);
     saveLocalUsersCache(localList);
 
+    if (!isAppOffline()) {
+      await ensureFirebaseAuthSession().catch(() => false);
+    }
     const { db, isReady } = getFirestoreInstance();
     if (isReady && db) {
       // Las reglas de Firestore prohíben borrado físico de users (`allow delete: if false;`),

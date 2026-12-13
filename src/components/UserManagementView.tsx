@@ -256,7 +256,11 @@ export function UserManagementView() {
         updated_at: new Date().toISOString(),
       };
 
-      await saveCloudUser(updatedRecord);
+      const saveRes = await saveCloudUser(updatedRecord);
+      if (!saveRes.success) {
+        showToast(saveRes.error || 'Error guardando usuario en la nube.', 'error');
+        return;
+      }
       showToast(`Usuario '${selectedUserForAction.username}' actualizado en la nube.`);
       setShowEditModal(false);
       fetchUsers();
@@ -299,7 +303,11 @@ export function UserManagementView() {
         updated_at: new Date().toISOString(),
       };
 
-      await saveCloudUser(updatedRecord);
+      const saveRes = await saveCloudUser(updatedRecord);
+      if (!saveRes.success) {
+        showToast(saveRes.error || 'Error actualizando rol en la nube.', 'error');
+        return;
+      }
       showToast(`Rol de '${selectedUserForAction.username}' actualizado a ${targetRole.toUpperCase()}.`);
       setShowRoleModal(false);
       fetchUsers();
@@ -346,7 +354,11 @@ export function UserManagementView() {
         updated_at: new Date().toISOString(),
       };
 
-      await saveCloudUser(updatedRecord);
+      const saveRes = await saveCloudUser(updatedRecord);
+      if (!saveRes.success) {
+        showToast(saveRes.error || 'Error reseteando contraseña en la nube.', 'error');
+        return;
+      }
       showToast(`Contraseña reseteada exitosamente para '${selectedUserForAction.username}'.`);
       setShowResetModal(false);
       fetchUsers();
@@ -391,7 +403,11 @@ export function UserManagementView() {
         updated_at: new Date().toISOString(),
       };
 
-      await saveCloudUser(updatedRecord);
+      const saveRes = await saveCloudUser(updatedRecord);
+      if (!saveRes.success) {
+        showToast(saveRes.error || 'Error actualizando estado del usuario en la nube.', 'error');
+        return;
+      }
       showToast(
         nextState
           ? `Cuenta '${user.username}' reactivada exitosamente.`
@@ -422,12 +438,12 @@ export function UserManagementView() {
   };
 
   const filteredUsers = users.filter((u) => {
-    const q = searchQuery.toLowerCase();
+    const q = (searchQuery || '').toLowerCase();
     return (
-      u.username.toLowerCase().includes(q) ||
-      u.full_name.toLowerCase().includes(q) ||
-      u.email.toLowerCase().includes(q) ||
-      u.role.toLowerCase().includes(q)
+      String(u.username || '').toLowerCase().includes(q) ||
+      String(u.full_name || '').toLowerCase().includes(q) ||
+      String(u.email || '').toLowerCase().includes(q) ||
+      String(u.role || '').toLowerCase().includes(q)
     );
   });
 

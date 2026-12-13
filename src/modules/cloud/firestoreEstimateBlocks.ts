@@ -128,29 +128,53 @@ export async function writeFirestoreEstimateBlocks(options: {
   }
 
   await stage(version.tag, packed);
-  const stageOriginal = raw && !(await getDocFromServer(v0Ref)).exists() && !(await getDocFromServer(oldV0Ref)).exists();
-  if (stageOriginal) await stage('v0_RAW', raw);
-  await runTransaction(db, async (transaction) => {
-    const rootSnap = await transaction.get(root);
-    const current = await transaction.get(versionRef);
-    const v0 = isOriginal(version.tag) || raw ? await transaction.get(v0Ref) : null;
-    const legacy = isOriginal(version.tag) || raw ? await transaction.get(oldV0Ref) : null;
-    if (alreadyCommitted(current.data())) return;
-    if (current.exists() || (isOriginal(version.tag) && (v0?.exists() || legacy?.exists()))) {
-      throw new Error('La versión ya existe. Actualiza el historial antes de guardar.');
+  let stageOriginal = Boolean(raw && !(await getDocFromServer(v0Ref)).exists() && !(await getDocFromServer(oldV0Ref)).exists());
+  if (stageOriginal && raw) {
+    try {
+      await stage('v0_RAW', raw);
+    } catch (stageV0Err: any) {
+      const msg = String(stageV0Err?.code || stageV0Err?.message || '');
+      if (/permission-denied|insufficient permissions/i.test(msg)) {
+        // Non-owner collaborator on legacy estimate without v0_RAW: skip creating v0_RAW so version save proceeds
+        stageOriginal = false;
+      } else {
+        throw stageV0Err;
+      }
     }
-    const rootBefore = rootSnap.data();
-    const ownsStage = rootBefore?.detailStaging === true && sameRevision(expected, estimateRevision());
-    if (rootBefore?.lifecycleState === 'PENDING_DELETE' || rootBefore?.lifecycleState === 'ARCHIVED') {
-      throw new Error('La cotización está archivada o pendiente de eliminación.');
+  }
+  const commitVersionTx = async (includeOriginal: boolean) => {
+    await runTransaction(db, async (transaction) => {
+      const rootSnap = await transaction.get(root);
+      const current = await transaction.get(versionRef);
+      const v0 = isOriginal(version.tag) || (includeOriginal && raw) ? await transaction.get(v0Ref) : null;
+      const legacy = isOriginal(version.tag) || (includeOriginal && raw) ? await transaction.get(oldV0Ref) : null;
+      if (alreadyCommitted(current.data())) return;
+      if (current.exists() || (isOriginal(version.tag) && (v0?.exists() || legacy?.exists()))) {
+        throw new Error('La versión ya existe. Actualiza el historial antes de guardar.');
+      }
+      const rootBefore = rootSnap.data();
+      const ownsStage = rootBefore?.detailStaging === true && sameRevision(expected, estimateRevision());
+      if (rootBefore?.lifecycleState === 'PENDING_DELETE' || rootBefore?.lifecycleState === 'ARCHIVED') {
+        throw new Error('La cotización está archivada o pendiente de eliminación.');
+      }
+      if (!rootBefore || (!ownsStage && !sameRevision(estimateRevision(rootBefore), expected))) {
+        throw new Error('La cotización cambió en otro cliente. Actualiza el historial antes de guardar.');
+      }
+      transaction.set(versionRef, versionData);
+      if (includeOriginal && originalData && !v0?.exists() && !legacy?.exists()) transaction.set(v0Ref, originalData);
+      if (publish) transaction.set(root, finalRoot, { mergeFields: Object.keys(finalRoot) });
+    });
+  };
+  try {
+    await commitVersionTx(stageOriginal);
+  } catch (txErr: any) {
+    const msg = String(txErr?.code || txErr?.message || '');
+    if (stageOriginal && /permission-denied|insufficient permissions/i.test(msg)) {
+      await commitVersionTx(false);
+    } else {
+      throw txErr;
     }
-    if (!rootBefore || (!ownsStage && !sameRevision(estimateRevision(rootBefore), expected))) {
-      throw new Error('La cotización cambió en otro cliente. Actualiza el historial antes de guardar.');
-    }
-    transaction.set(versionRef, versionData);
-    if (stageOriginal && originalData && !v0?.exists() && !legacy?.exists()) transaction.set(v0Ref, originalData);
-    if (publish) transaction.set(root, finalRoot, { mergeFields: Object.keys(finalRoot) });
-  });
+  }
 }
 
 export async function deleteMutableEstimateBlocks(root: DocumentReference): Promise<void> {

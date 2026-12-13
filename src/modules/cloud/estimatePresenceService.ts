@@ -13,7 +13,12 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { useUiCommandStore, type ActivePresencePeer } from '../../core/stores/uiCommandStore';
-import { getFirestoreInstance, getFirebaseAuthInstance } from './firebaseConfig';
+import {
+  getFirestoreInstance,
+  getFirebaseAuthInstance,
+  ensureFirebaseAuthSession,
+  registerProjectListener,
+} from './firebaseConfig';
 import { buildEstimateDocId } from './firestoreService';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
 
@@ -129,9 +134,11 @@ export function joinEstimatePresence(
   let cloudPresenceDocRef: ReturnType<typeof doc> | null = null;
   let disposed = false;
 
-  const startCloudPresence = () => {
+  const startCloudPresence = async () => {
     try {
-      if (isAppOffline()) return;
+      if (isAppOffline() || disposed) return;
+      await ensureFirebaseAuthSession().catch(() => false);
+      if (disposed || isAppOffline()) return;
       const { db, isReady } = getFirestoreInstance();
       const auth = getFirebaseAuthInstance();
       if (!db || !isReady || !auth?.currentUser) return;
@@ -159,7 +166,7 @@ export function joinEstimatePresence(
       };
 
       cloudUnsubscribe?.();
-      cloudUnsubscribe = onSnapshot(
+      const unsub = onSnapshot(
         presenceColRef,
         (snap) => {
           if (disposed) return;
@@ -186,6 +193,7 @@ export function joinEstimatePresence(
           // Silently degrade to BroadcastChannel if estimate doesn't exist in cloud yet
         }
       );
+      cloudUnsubscribe = registerProjectListener(`presence:${cleanEstId}`, unsub);
 
       void writeCloudHeartbeat();
       if (cloudHeartbeatTimer) clearInterval(cloudHeartbeatTimer);
@@ -198,7 +206,7 @@ export function joinEstimatePresence(
     }
   };
 
-  startCloudPresence();
+  void startCloudPresence();
 
   return () => {
     disposed = true;

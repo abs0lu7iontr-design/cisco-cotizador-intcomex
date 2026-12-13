@@ -484,7 +484,7 @@ export async function saveForecastRecord(record: ForecastRecord): Promise<Foreca
   }
 
   const cloudRes = await pushForecastRecordToCloud(updatedRecord);
-  if (!cloudRes.success) {
+  if (!cloudRes.success && !/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(cloudRes.error || ''))) {
     console.warn('[ForecastStorage] Sincronización pendiente, encolando forecast:', cloudRes.error);
     await enqueueOfflineAction('save_forecast_record', updatedRecord, {
       entityKey: `forecast:${updatedRecord.id}`,
@@ -531,7 +531,7 @@ export async function bulkSaveForecastRecords(
       });
     } else {
       const pushRes = await pushForecastRecordsBatchToCloud(stampedBatch);
-      if (!pushRes.success) {
+      if (!pushRes.success && !/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(pushRes.error || ''))) {
         await enqueueOfflineAction('bulk_save_forecast', stampedBatch, {
           entityKey: 'forecast:bulk',
         });
@@ -562,7 +562,7 @@ export async function deleteForecastRecord(id: string): Promise<boolean> {
   }
 
   const cloudRes = await pushForecastDeleteToCloud(id);
-  if (!cloudRes.success) {
+  if (!cloudRes.success && !/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(cloudRes.error || ''))) {
     console.warn('[ForecastStorage] Error eliminando en nube, encolado tombstone:', cloudRes.error);
     await enqueueOfflineAction('delete_forecast_record', { id }, {
       entityKey: `forecast:${id}`,
@@ -614,15 +614,20 @@ export async function syncForecastWithCloud(): Promise<{
     const snap = await withTimeout(getDocs(collection(firestoreDb, FORECAST_COLLECTION)), 8000);
 
     if (snap.empty) {
-      if (localRecords.length > 0) {
-        const pushRes = await pushForecastRecordsBatchToCloud(localRecords);
+      // Nunca auto-empujar semillas de demostración hacia una colección Firestore vacía;
+      // solo subir registros reales creados por usuarios.
+      const { INITIAL_FORECAST_SEEDS } = await import('./forecastSeeds');
+      const seedIds = new Set(INITIAL_FORECAST_SEEDS.map((s) => s.id));
+      const userCreatedRecords = localRecords.filter((r) => !seedIds.has(r.id));
+      if (userCreatedRecords.length > 0) {
+        const pushRes = await pushForecastRecordsBatchToCloud(userCreatedRecords);
         return {
           count: localRecords.length,
           source: pushRes.uploaded > 0 ? 'cloud' : 'local',
           uploadedCount: pushRes.uploaded,
         };
       }
-      return { count: 0, source: 'local' };
+      return { count: localRecords.length, source: 'local' };
     }
 
     const cloudRecordsMap = new Map<string, ForecastRecord>();

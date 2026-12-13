@@ -4,10 +4,10 @@
 // Obtiene Estimates oficiales, Jerarquías Madre-Hijo y Tiempos de Entrega (Lead Time)
 // ============================================================================
 
-import { getCiscoConfig, getCiscoAccessTokenWithMeta } from './ciscoAuthService';
-import { getEdgeSessionHeaders } from '../security/edgeSessionService';
+import { getCiscoConfig } from './ciscoAuthService';
+import { callCiscoGateway } from './ciscoApiService';
 import { CiscoGraphQLEstimate, CiscoGraphQLLine } from './types';
-import { ProcessedEstimateResult, EstimateLineItem } from '../../core/types';
+import { ProcessedEstimateResult, EstimateLineItem, QuoteParameters } from '../../core/types';
 import {
   calculateLineItemCosts,
   checkIsIntangible,
@@ -24,6 +24,7 @@ export interface FetchEstimateOptions {
   priceListCode?: string;
   partnerFallback?: string;
   clientFallback?: string;
+  quoterParams?: QuoteParameters;
 }
 
 export interface FetchEstimateResult {
@@ -130,39 +131,13 @@ export async function fetchEstimateFromCiscoApi(
   `;
 
   try {
-    const tokenRecord = await getCiscoAccessTokenWithMeta();
-    const token = tokenRecord.token;
-
-    // Ejecución a través del proxy Edge Cloudflare (/api/cisco-proxy)
-    const proxyRes = await fetch('/api/cisco-proxy', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
-      body: JSON.stringify({
-        action: 'request',
-        url: targetUrl,
-        method: 'POST',
-        token,
-        ...(cfg.clientId ? { clientId: cfg.clientId } : {}),
-        ...(cfg.clientSecret ? { clientSecret: cfg.clientSecret } : {}),
-        body: {
-          query,
-          variables: {
-            estimateId: cleanId,
-            priceListCode,
-          },
-        },
-      }),
+    const payload = await callCiscoGateway(targetUrl, 'POST', {
+      query,
+      variables: {
+        estimateId: cleanId,
+        priceListCode,
+      },
     });
-
-    if (!proxyRes.ok) {
-      const errPayload: any = await proxyRes.json().catch(() => ({}));
-      return {
-        success: false,
-        error: errPayload?.error || `Error HTTP ${proxyRes.status} al consultar Cisco API.`,
-      };
-    }
-
-    const payload: any = await proxyRes.json();
 
     if (!payload?.success) {
       const httpStatus = payload?.httpStatus;
@@ -225,11 +200,12 @@ export function convertCiscoEstimateToProcessedResult(
   const items: EstimateLineItem[] = [];
 
   let parentCounter = 0;
-  const childCounterMap = new Map<string | number, number>();
+  const parentNumberByLineId = new Map<string, number>();
+  const childCounterMap = new Map<string, number>();
   let maxDays = 0;
 
-  // Parámetros comerciales estándar de Intcomex (7% internación, 6% arancel, 5% margen)
-  const defaultParams = {
+  // Parámetros comerciales activos del cotizador (fallback estándar Intcomex: 7% internación, 6% arancel, 5% margen)
+  const effectiveParams: QuoteParameters = options.quoterParams ?? {
     internacionPct: 7,
     arancelPct: 6,
     margenPct: 5,
@@ -241,21 +217,25 @@ export function convertCiscoEstimateToProcessedResult(
 
     const sku = (lineData.item.sku || '').trim();
     const desc = lineData.item.description || sku;
-    const parentId = lineData.configurationLineReference?.parentLineId ?? 0;
-    const lineId = lineData.configurationLineReference?.lineId ?? index + 1;
+    const rawParentId = lineData.configurationLineReference?.parentLineId;
+    const parentIdKey =
+      rawParentId !== undefined && rawParentId !== null ? String(rawParentId).trim() : '0';
+    const lineIdKey = String(lineData.configurationLineReference?.lineId ?? index + 1).trim();
 
-    // Calcular jerarquía de numeración (ej. 1.0 vs 1.0.1)
+    // Calcular jerarquía de numeración (ej. 1.0 vs 1.0.1) mapeando parentLineId -> número de madre real
     let displayLineNumber: string;
-    const isParent = parentId === 0 || parentId === '0';
+    const isParent = parentIdKey === '' || parentIdKey === '0';
 
     if (isParent) {
       parentCounter += 1;
       displayLineNumber = `${parentCounter}.0`;
-      childCounterMap.set(lineId, 0);
+      parentNumberByLineId.set(lineIdKey, parentCounter);
+      childCounterMap.set(lineIdKey, 0);
     } else {
-      const currentChildIdx = (childCounterMap.get(parentId) || 0) + 1;
-      childCounterMap.set(parentId, currentChildIdx);
-      displayLineNumber = `${parentCounter || 1}.0.${currentChildIdx}`;
+      const resolvedParentNum = parentNumberByLineId.get(parentIdKey) || parentCounter || 1;
+      const currentChildIdx = (childCounterMap.get(parentIdKey) || 0) + 1;
+      childCounterMap.set(parentIdKey, currentChildIdx);
+      displayLineNumber = `${resolvedParentNum}.0.${currentChildIdx}`;
     }
 
     // Lead Time
@@ -290,7 +270,7 @@ export function convertCiscoEstimateToProcessedResult(
       qty,
       sku,
       desc,
-      defaultParams,
+      effectiveParams,
       undefined,
       displayLineNumber
     );

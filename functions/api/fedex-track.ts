@@ -83,7 +83,7 @@ async function mintFedExOAuthToken(
   | { ok: false; status: number; error: string }
 > {
   const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
-  const cacheUrl = `https://fedex-token-cache.internal/${await sha256Hex(`${baseUrl}:${apiKey}`)}`;
+  const cacheUrl = `https://fedex-token-cache.internal/${await sha256Hex(`${baseUrl}:${apiKey}:${secretKey}`)}`;
 
   if (cacheStorage) {
     try {
@@ -275,9 +275,18 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         { status: 401, headers: jsonHeaders }
       );
     }
+    if (session.role === 'viewer') {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: 'El rol viewer no tiene permisos para consultar la API corporativa de FedEx.',
+        }),
+        { status: 403, headers: jsonHeaders }
+      );
+    }
 
     const clientIp = request.headers.get('CF-Connecting-IP') || session.username || 'unknown';
-    const rl = await checkEdgeRateLimit(`fedex:${clientIp}`, 40, 60);
+    const rl = await checkEdgeRateLimit(`fedex:${clientIp}`, 40, 60, env);
     if (!rl.allowed) {
       const retrySec = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
       return new Response(
@@ -292,14 +301,23 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const body = (await request.json().catch(() => ({}))) as FedExRequestPayload;
     const action = body.action || 'track';
 
-    const envPreference =
-      body.environment ||
-      (String(env.FEDEX_ENV || '').toUpperCase() === 'SANDBOX' ? 'SANDBOX' : 'PROD');
+    const bodyApiKey = String(body.apiKey || '').trim();
+    const bodySecretKey = String(body.secretKey || '').trim();
+    const hasServerSecrets = Boolean(env.FEDEX_API_KEY && env.FEDEX_SECRET_KEY);
+    const hasCompleteClientCreds = Boolean(bodyApiKey && bodySecretKey);
+    const usingServerCreds = hasServerSecrets && !hasCompleteClientCreds;
+
+    // Never mix partial client credentials with server secrets, and never let client override env with server secrets
+    const serverEnvPref = String(env.FEDEX_ENV || '').toUpperCase() === 'SANDBOX' ? 'SANDBOX' : 'PROD';
+    const envPreference = usingServerCreds
+      ? serverEnvPref
+      : body.environment === 'SANDBOX' || body.environment === 'PROD'
+        ? body.environment
+        : serverEnvPref;
     const baseUrl = FEDEX_BASE_URLS[envPreference] || FEDEX_BASE_URLS.PROD;
 
-    const apiKey = (body.apiKey || env.FEDEX_API_KEY || '').trim();
-    const secretKey = (body.secretKey || env.FEDEX_SECRET_KEY || '').trim();
-    const hasServerSecrets = Boolean(env.FEDEX_API_KEY && env.FEDEX_SECRET_KEY);
+    const apiKey = usingServerCreds ? String(env.FEDEX_API_KEY || '').trim() : hasCompleteClientCreds ? bodyApiKey : '';
+    const secretKey = usingServerCreds ? String(env.FEDEX_SECRET_KEY || '').trim() : hasCompleteClientCreds ? bodySecretKey : '';
     const configured = Boolean(apiKey && secretKey);
 
     if (action === 'status') {

@@ -292,7 +292,10 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
         !key.includes('cisco_sku_overrides_v2') &&
         !key.includes('cisco_partners_xcl_pending_writes_v1') &&
         !key.includes('cisco_local_platform_config_v1') &&
-        !key.includes('cisco_pipeline_tombstones') &&
+        !key.includes('tombstones') &&
+        !key.includes('_deleted_ids') &&
+        !key.includes('_deleted_v') &&
+        !key.includes('_pending_delete') &&
         ((isHeavyVault && raw.length > 6_000) || raw.length > 15_000)
       ) {
         let migratedOk = false;
@@ -300,16 +303,15 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
           const parsed = JSON.parse(raw);
           migratedOk = await idbSet(STORES.KEYVAL, key, parsed);
 
-          // Si es clave de Pipeline, Forecast o Bóveda de Versiones, persistir también bajo sus claves canónicas de IDB/SQLite (fusionando sin sobrescribir)
+          // Si es clave de Pipeline, Forecast o Bóveda de Versiones, persistir también bajo sus claves canónicas de IDB/SQLite respetando scope __proj_
+          const projSuffixIdx = key.indexOf('__proj_');
+          const keyScope =
+            projSuffixIdx >= 0 ? key.slice(projSuffixIdx + '__proj_'.length) : 'default_local';
+          const targetScopes =
+            keyScope === 'default_local' ? ['default_local', 'cisco_automated'] : [keyScope];
+
           if (migratedOk && key.includes('cisco_estimate_versions_vault_v1') && parsed && typeof parsed === 'object') {
-            const projSuffixIdx = key.indexOf('__proj_');
-            const vaultScope =
-              projSuffixIdx >= 0 ? key.slice(projSuffixIdx + '__proj_'.length) : 'default_local';
-            const scopesToMerge =
-              vaultScope === 'default_local'
-                ? ['default_local', 'cisco_automated']
-                : [vaultScope];
-            for (const targetScope of scopesToMerge) {
+            for (const targetScope of targetScopes) {
               const targetKey = `estimate_versions_vault_idb_v1::${targetScope}`;
               const existingVault = await idbGet<Record<string, Record<string, any>>>(STORES.KEYVAL, targetKey).catch(() => null);
               const mergedVault: Record<string, Record<string, any>> = {
@@ -323,11 +325,13 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
               await idbSet(STORES.KEYVAL, targetKey, mergedVault);
             }
           } else if (migratedOk && key.includes('cisco_pipeline_deals') && Array.isArray(parsed) && parsed.length > 0) {
-            await idbSet(STORES.KEYVAL, 'pipeline_deals_idb_v1::cisco_automated', parsed);
-            await idbSet(STORES.KEYVAL, 'pipeline_deals_idb_v1::default_local', parsed);
+            for (const targetScope of targetScopes) {
+              await idbSet(STORES.KEYVAL, `pipeline_deals_idb_v1::${targetScope}`, parsed);
+            }
           } else if (migratedOk && key.includes('cisco_forecast_records') && Array.isArray(parsed) && parsed.length > 0) {
-            await idbSet(STORES.KEYVAL, 'forecast_records_idb_v1::cisco_automated', parsed);
-            await idbSet(STORES.KEYVAL, 'forecast_records_idb_v1::default_local', parsed);
+            for (const targetScope of targetScopes) {
+              await idbSet(STORES.KEYVAL, `forecast_records_idb_v1::${targetScope}`, parsed);
+            }
           }
         } catch (_) {
           migratedOk = false;

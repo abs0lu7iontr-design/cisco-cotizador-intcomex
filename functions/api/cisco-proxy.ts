@@ -61,8 +61,17 @@ async function mintCiscoOAuthToken(
       const cached = await cacheStorage.match(cacheUrl);
       if (cached) {
         const cachedData: any = await cached.json();
-        if (cachedData?.access_token) {
-          return { ok: true, status: 200, data: cachedData, token: cachedData.access_token };
+        const remainingSec = cachedData?.__expires_at_ms
+          ? Math.floor((Number(cachedData.__expires_at_ms) - Date.now()) / 1000)
+          : 0;
+        if (cachedData?.access_token && remainingSec > 30) {
+          const { __expires_at_ms: _omit, ...publicData } = cachedData;
+          return {
+            ok: true,
+            status: 200,
+            data: { ...publicData, expires_in: remainingSec },
+            token: cachedData.access_token,
+          };
         }
       }
     } catch {}
@@ -102,9 +111,13 @@ async function mintCiscoOAuthToken(
   if (cacheStorage && cacheUrl) {
     try {
       const ttl = Math.max(60, Math.min(3500, (Number(parsed.expires_in) || 3600) - 90));
+      const payloadToCache = {
+        ...parsed,
+        __expires_at_ms: Date.now() + ttl * 1000,
+      };
       await cacheStorage.put(
         cacheUrl,
-        new Response(JSON.stringify(parsed), {
+        new Response(JSON.stringify(payloadToCache), {
           headers: {
             'Content-Type': 'application/json',
             'Cache-Control': `public, max-age=${ttl}`,

@@ -375,8 +375,8 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
           nextFtMap[canonicalKey] = nextFtMap[sku];
         }
       }
-      if (!cancelled && Object.keys(nextFtMap).length > 0) {
-        setFastTrackDiscountMap((prev) => ({ ...prev, ...nextFtMap }));
+      if (!cancelled) {
+        setFastTrackDiscountMap(nextFtMap);
       }
     })();
     return () => {
@@ -1677,6 +1677,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
                 if (e.target.files && e.target.files[0]) {
                   void handleImageFileSelect(e.target.files[0]);
                 }
+                e.target.value = '';
               }}
             />
 
@@ -3404,6 +3405,8 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
           <CcwPreviewTable
             assembledRows={assembledRows}
             clientName={clientName}
+            globalDiscountPct={typeof globalDiscountPct === 'number' ? globalDiscountPct : 38}
+            isPureGplMode={isPureGplMode}
             isTableCollapsed={isCcwTableCollapsed}
             onToggleTableCollapse={() => setIsCcwTableCollapsed((prev) => !prev)}
           />

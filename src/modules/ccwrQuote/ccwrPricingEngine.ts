@@ -19,9 +19,10 @@ export function calculateCcwrItemPricing(
   params: CcwrQuoteParameters
 ): CcwrLineItem {
   const netCiscoUnit = item.unitNetPrice;
-  const qty = item.quantity || 1;
+  const qty = typeof item.quantity === 'number' && Number.isFinite(item.quantity) ? item.quantity : 1;
 
-  // Determinar si aplica arancel o internación según regla de la línea o parámetros globales
+  // Servicios y licencias CCW-R son intangibles por defecto (0% Internación, 0% Arancel)
+  // salvo que el usuario aplique explícitamente una regla manual ('equipo' o 'arancel').
   const isArancel = item.overrideRule === 'arancel' || (params.arancelPct > 0 && item.overrideRule !== 'intangible');
   const isInternacion = item.overrideRule === 'equipo' || (params.internacionPct > 0 && item.overrideRule !== 'intangible');
 
@@ -94,8 +95,8 @@ export function recalculateCcwrQuote(
       serialsSet.add(it.serialNumber);
     }
 
-    // Agrupación por modelo de producto
-    const groupKey = `${it.productNumber}__${it.serviceSku}`;
+    // Agrupación por modelo de producto + SKU + precio unitario de venta (evita mismatch Qty * Unitario != Total)
+    const groupKey = `${it.productNumber}__${it.serviceSku}__${it.precioVentaUnitario.toFixed(2)}`;
     if (!productGroupMap[groupKey]) {
       productGroupMap[groupKey] = {
         productNumber: it.productNumber,
@@ -165,14 +166,14 @@ export function calculateCcwrGoalSeekMargin(
     };
   }
 
-  // 2. Búsqueda binaria entre 0% y 95%
+  // 2. Búsqueda binaria entre 0% y 99%
   let low = 0.0;
-  let high = 95.0;
+  let high = 99.0;
   let bestMargin = 0.0;
   let bestTotal = 0.0;
   let minDiff = Infinity;
 
-  for (let iter = 0; iter < 40; iter++) {
+  for (let iter = 0; iter < 45; iter++) {
     const mid = (low + high) / 2;
     const res = recalculateCcwrQuote(items, { ...baseParams, margenPct: mid }, onlyServicesWithCost);
     const currentTotal = res.summary.totalPrecioVenta;
@@ -195,11 +196,14 @@ export function calculateCcwrGoalSeekMargin(
     }
   }
 
-  const roundedMargin = roundFinancial(bestMargin);
+  const roundedMargin = Math.min(99.0, Math.max(0.0, roundFinancial(bestMargin)));
+  const verifiedRes = recalculateCcwrQuote(items, { ...baseParams, margenPct: roundedMargin }, onlyServicesWithCost);
+  const verifiedTotal = verifiedRes.summary.totalPrecioVenta;
+  const verifiedDiff = roundFinancial(verifiedTotal - targetTotalSalePrice);
   return {
     targetMarginPct: roundedMargin,
-    achievedTotal: bestTotal,
-    difference: roundFinancial(bestTotal - targetTotalSalePrice),
-    success: minDiff <= 0.5,
+    achievedTotal: verifiedTotal,
+    difference: verifiedDiff,
+    success: Math.abs(verifiedDiff) <= 0.5,
   };
 }

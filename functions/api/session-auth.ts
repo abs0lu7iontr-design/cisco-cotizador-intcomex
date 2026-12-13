@@ -14,8 +14,11 @@ import {
   mintEdgeSessionToken,
   mintFirebaseCustomToken,
   mintTwoFactorChallengeToken,
+  normalizeRoleName,
+  readBoundedJson,
   resolveFirebaseProjectId,
   revokeEdgeSessionJti,
+  timingSafeEqualStr,
   upgradeFirestoreUserLoginMetadata,
   verifyEdgeSessionToken,
   verifyFirestoreUserCredentialsDetailed,
@@ -67,7 +70,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const body: any = await context.request.json().catch(() => ({}));
+    const parsedBody = await readBoundedJson(context.request, 32 * 1024);
+    if (!parsedBody.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: parsedBody.error }),
+        { status: parsedBody.status, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+    const body: any = parsedBody.data || {};
     const action = String(body?.action || 'login').trim().toLowerCase();
 
     if (action === 'logout') {
@@ -100,25 +110,26 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 429, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
-      // Re-verify live active status & current role from Firestore so disabled/demoted users cannot keep minting Admin tokens
+      // Fail-closed: re-verify live active status & current role from Firestore
       const projectId = resolveFirebaseProjectId(context.env);
       const liveUser = await fetchFirestoreUserRecordDetailed(
         projectId,
         current.username,
         context.env.FIREBASE_SERVICE_ACCOUNT_JSON
       );
-      if (liveUser.status === 'not_found' || (liveUser.status === 'ok' && liveUser.user.is_active !== 1)) {
+      if (liveUser.status === 'backend_error') {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Servicio de directorio temporalmente no disponible.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      if (liveUser.status !== 'ok' || liveUser.user.is_active !== 1) {
         return new Response(
           JSON.stringify({ success: false, error: 'Cuenta desactivada o eliminada.' }),
           { status: 403, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
-      const rawRole = String(
-        liveUser.status === 'ok' ? liveUser.user.role : current.role || 'user'
-      )
-        .trim()
-        .toLowerCase();
-      const role = rawRole === 'administrador' ? 'admin' : rawRole;
+      const role = normalizeRoleName(liveUser.user.role || current.role);
       const firebaseCustomToken = await mintFirebaseCustomToken(
         current.username,
         {
@@ -153,10 +164,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     const userRate = await checkEdgeRateLimit(`session-auth:user:${username}:${ip}`, 10, 900, context.env);
-    const globalUserRate = await checkEdgeRateLimit(`session-auth:global-user:${username}`, 20, 900, context.env);
-    if (!userRate.allowed || !globalUserRate.allowed) {
+    if (!userRate.allowed) {
       return new Response(
-        JSON.stringify({ success: false, error: 'Cuenta bloqueada temporalmente por múltiples intentos fallidos.' }),
+        JSON.stringify({ success: false, error: 'Demasiados intentos para esta cuenta desde tu IP. Espera unos minutos.' }),
         { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
       );
     }
@@ -169,16 +179,26 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       : false;
 
     // Desktop PyWebView (.exe running on file://) cannot render Cloudflare Turnstile widget.
-    // Permit non-browser Desktop bridge auth under a tighter dedicated rate limit when Origin is absent
-    // and the Desktop native User-Agent + explicit client flag are present.
+    // When DESKTOP_BRIDGE_SECRET is configured, require matching X-Desktop-Bridge-Secret header;
+    // otherwise require absence of browser Origin/Referer/Sec-Fetch-Mode + Desktop UA under strict 4/15min IP cap.
     const ua = (context.request.headers.get('User-Agent') || '').trim();
-    const hasOriginHeader = Boolean(context.request.headers.get('Origin'));
+    const hasBrowserNavHeaders = Boolean(
+      context.request.headers.get('Origin') ||
+      context.request.headers.get('Referer') ||
+      context.request.headers.get('Sec-Fetch-Mode')
+    );
+    const configuredDesktopSecret = String((context.env as any).DESKTOP_BRIDGE_SECRET || '').trim();
+    const providedDesktopSecret = (context.request.headers.get('X-Desktop-Bridge-Secret') || '').trim();
+    const desktopSecretOk = configuredDesktopSecret
+      ? Boolean(providedDesktopSecret && timingSafeEqualStr(providedDesktopSecret, configuredDesktopSecret))
+      : true;
     const isNativeDesktopBridge =
-      !hasOriginHeader &&
+      !hasBrowserNavHeaders &&
       body?.desktopClient === true &&
-      ua.startsWith('CiscoAutomatedDesktop/');
+      ua.startsWith('CiscoAutomatedDesktop/') &&
+      desktopSecretOk;
     if (isNativeDesktopBridge) {
-      const desktopRate = await checkEdgeRateLimit(`session-auth:desktop:${username}:${ip}`, 6, 900, context.env);
+      const desktopRate = await checkEdgeRateLimit(`session-auth:desktop-ip:${ip}`, 4, 900, context.env);
       if (!desktopRate.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Demasiados intentos desde la App Desktop. Reintenta en unos minutos.' }),
@@ -288,7 +308,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     const ttlSeconds = 43200;
-    const session = await mintEdgeSessionToken(verifiedUser.username, verifiedUser.role, context.env, ttlSeconds);
+    const normalizedVerifiedRole = normalizeRoleName(verifiedUser.role);
+    const isVerifiedAdmin = normalizedVerifiedRole === 'admin';
+    const session = await mintEdgeSessionToken(verifiedUser.username, normalizedVerifiedRole, context.env, ttlSeconds);
     if (!session) {
       return new Response(
         JSON.stringify({ success: false, error: 'Servicio de sesión Edge no configurado.' }),
@@ -296,12 +318,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const normalizedVerifiedRole = String(verifiedUser.role || 'user').trim().toLowerCase();
-    const isVerifiedAdmin = normalizedVerifiedRole === 'admin' || normalizedVerifiedRole === 'administrador';
     const firebaseCustomToken = await mintFirebaseCustomToken(
       verifiedUser.username,
       {
-        role: isVerifiedAdmin ? 'admin' : verifiedUser.role,
+        role: normalizedVerifiedRole,
         admin: isVerifiedAdmin,
         username: verifiedUser.username,
         email: verifiedUser.email || undefined,
@@ -309,8 +329,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       context.env.FIREBASE_SERVICE_ACCOUNT_JSON
     );
 
+    const pbkdf2IterMatch = verifiedUser.password_hash.match(/^pbkdf2\$(\d+)\$/);
+    const needsHashUpgrade =
+      !verifiedUser.password_hash.startsWith('pbkdf2$') ||
+      (pbkdf2IterMatch && parseInt(pbkdf2IterMatch[1], 10) > 100000);
     const metadataTask = (async () => {
-      const upgradedHash = !verifiedUser.password_hash.startsWith('pbkdf2$')
+      const upgradedHash = needsHashUpgrade
         ? await hashPasswordPbkdf2Server(password.trim())
         : undefined;
       await upgradeFirestoreUserLoginMetadata(
@@ -336,7 +360,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         ...(firebaseCustomToken ? { firebaseCustomToken } : {}),
         user: {
           username: verifiedUser.username,
-          role: verifiedUser.role,
+          role: normalizedVerifiedRole,
           full_name: verifiedUser.full_name,
           email: verifiedUser.email,
         },

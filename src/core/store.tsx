@@ -64,6 +64,8 @@ import {
   resolveFallbackPartnerAndClient,
 } from './storePersistence';
 import { checkAndApplyUpdateOnLogout } from './autoUpdateManager';
+import { clearSessionAiKeys } from '../modules/configuriator/aiProviderManager';
+import { canUserAccessEstimate, canWrite } from '../utils/accessControl';
 
 export type NavViewId =
   | 'dashboard'
@@ -583,6 +585,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   );
 
   const isLoadingBufferRef = useRef<boolean>(false);
+  const loadSeqRef = useRef<number>(0);
 
   // Recalcular en memoria al cambiar parámetros, overrides o promociones Fast Track
   useEffect(() => {
@@ -607,6 +610,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
   const processFileBuffer = useCallback(
     async (buffer: ArrayBuffer, fileName: string) => {
+      const currentLoadSeq = ++loadSeqRef.current;
       isLoadingBufferRef.current = true;
       recalculatedFromVersionRef.current = null;
       setIsProcessing(true);
@@ -618,6 +622,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         // Verificación de formato: Detección proactiva de cotizaciones CCW-R en el módulo de Estimate
         const { detectCiscoFileType } = await import('./fileTypeDetector');
         const detection = detectCiscoFileType(safeBuffer);
+        if (currentLoadSeq !== loadSeqRef.current) return;
         if (detection.fileType === 'ccwr_quote') {
           setMisroutedFileAlert({
             isOpen: true,
@@ -638,6 +643,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           fileName,
           {}
         );
+        if (currentLoadSeq !== loadSeqRef.current) return;
 
         setFastTrackPromoMap({});
         setRawWorkbookBuffer(safeBuffer);
@@ -716,6 +722,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           rawV0SnapshotRef.current = null;
         }
 
+        if (currentLoadSeq !== loadSeqRef.current) return;
         setEstimateVersionNumber(currentVerNum);
         setEstimateVersionTag(currentVerTag);
         setBaselineV0Amount(baseV0Cost);
@@ -865,8 +872,10 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
             : msg || 'Error procesando archivo.'
         );
       } finally {
-        isLoadingBufferRef.current = false;
-        setIsProcessing(false);
+        if (currentLoadSeq === loadSeqRef.current) {
+          isLoadingBufferRef.current = false;
+          setIsProcessing(false);
+        }
       }
     },
     [recompute, skuOverridesMap, currentUser, currentFileName]
@@ -1026,6 +1035,10 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   );
 
   const loadCloudEstimateIntoStore = useCallback(async (source: CloudEstimateRecord) => {
+    if (!canUserAccessEstimate(source, currentUser)) {
+      setErrorMessage('🔒 No tienes permisos para abrir esta cotización restringida o confidencial local.');
+      return;
+    }
     try {
       setIsProcessing(true);
       let record = source;
@@ -1144,7 +1157,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     } finally {
       setIsProcessing(false);
     }
-  }, []);
+  }, [currentUser]);
 
   const loadDirectEstimateIntoStore = useCallback((estimate: ProcessedEstimateResult) => {
     recalculatedFromVersionRef.current = null;
@@ -1535,6 +1548,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
   const logout = useCallback(async () => {
     clearEdgeSessionToken();
+    clearSessionAiKeys();
     logoutEdgeSession().catch(() => {});
     clearEstimate();
     const desktopApi = getDesktopPyWebViewApi();

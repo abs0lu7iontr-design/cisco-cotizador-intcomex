@@ -89,45 +89,83 @@ export class CiscoAutomatedOpsWorkflow extends WorkflowEntrypoint<OpsWorkerEnv, 
   }
 }
 
+function timingSafeEqualString(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  const maxLen = Math.max(ab.length, bb.length);
+  let diff = ab.length ^ bb.length;
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+const ALLOWED_TASKS = new Set<OpsWorkflowParams['task']>([
+  'daily_sync',
+  'bo_tracking_refresh',
+  'deal_reminders',
+  'eox_audit',
+]);
+
 export default {
   async fetch(req: Request, env: OpsWorkerEnv): Promise<Response> {
     const url = new URL(req.url);
-    if (url.pathname === '/health') {
+    if (url.pathname === '/health' && req.method === 'GET') {
       return Response.json({
         ok: true,
         service: 'cisco-automated-ops-workflows',
-        version: '2.37.0',
+        version: '2.37.3',
       });
     }
 
-    // Protect manual workflow triggers with shared bearer secret when configured
+    // Fail-closed: WORKFLOW_AUTH_SECRET MUST be configured to access workflow endpoints
     const expectedSecret = String(env.WORKFLOW_AUTH_SECRET || '').trim();
-    if (expectedSecret) {
-      const provided = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
-      if (provided !== expectedSecret) {
-        return Response.json({ ok: false, error: 'Unauthorized workflow trigger.' }, { status: 401 });
+    if (!expectedSecret) {
+      return Response.json(
+        { ok: false, error: 'Workflow endpoint disabled: WORKFLOW_AUTH_SECRET not configured.' },
+        { status: 503 }
+      );
+    }
+
+    const provided = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+    if (!provided || !timingSafeEqualString(provided, expectedSecret)) {
+      return Response.json({ ok: false, error: 'Unauthorized workflow trigger.' }, { status: 401 });
+    }
+
+    if (req.method === 'GET' && url.pathname === '/status') {
+      const instanceId = (url.searchParams.get('instanceId') || '').trim();
+      if (!instanceId) {
+        return Response.json({ ok: false, error: 'Missing instanceId.' }, { status: 400 });
+      }
+      try {
+        const existing = await env.CISCO_OPS_WORKFLOW.get(instanceId);
+        return Response.json({ ok: true, id: instanceId, details: await existing.status() });
+      } catch {
+        return Response.json({ ok: false, error: 'Workflow instance not found.' }, { status: 404 });
       }
     }
 
-    const instanceId = url.searchParams.get('instanceId');
-    if (instanceId) {
-      const existing = await env.CISCO_OPS_WORKFLOW.get(instanceId);
-      return Response.json({ ok: true, id: instanceId, details: await existing.status() });
+    if (req.method === 'POST' && url.pathname === '/trigger') {
+      const rawTask = (url.searchParams.get('task') || 'daily_sync').trim() as OpsWorkflowParams['task'];
+      if (!ALLOWED_TASKS.has(rawTask)) {
+        return Response.json({ ok: false, error: 'Unsupported workflow task.' }, { status: 400 });
+      }
+      const instance = await env.CISCO_OPS_WORKFLOW.create({
+        params: {
+          task: rawTask,
+          triggeredBy: 'http-trigger',
+          targetBaseUrl: env.APP_BASE_URL,
+        },
+      });
+      return Response.json({
+        ok: true,
+        id: instance.id,
+        details: await instance.status(),
+      });
     }
 
-    const taskParam = (url.searchParams.get('task') || 'daily_sync') as OpsWorkflowParams['task'];
-    const instance = await env.CISCO_OPS_WORKFLOW.create({
-      params: {
-        task: taskParam,
-        triggeredBy: 'http-trigger',
-        targetBaseUrl: env.APP_BASE_URL,
-      },
-    });
-    return Response.json({
-      ok: true,
-      id: instance.id,
-      details: await instance.status(),
-    });
+    return Response.json({ ok: false, error: 'Method or route not allowed.' }, { status: 405 });
   },
 
   async scheduled(_controller: unknown, env: OpsWorkerEnv): Promise<void> {

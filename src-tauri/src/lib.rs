@@ -12,10 +12,24 @@ fn get_desktop_runtime_info() -> serde_json::Value {
 
 #[tauri::command]
 fn verify_sha256_hex(data: Vec<u8>, expected_hex: String) -> bool {
+    const MAX_BUNDLE_BYTES: usize = 32 * 1024 * 1024;
+    let trimmed = expected_hex.trim();
+    if data.is_empty() || data.len() > MAX_BUNDLE_BYTES || trimmed.len() != 64 {
+        return false;
+    }
+    let mut expected_bytes = [0u8; 32];
+    if hex::decode_to_slice(trimmed, &mut expected_bytes).is_err() {
+        return false;
+    }
     let mut hasher = Sha256::new();
     hasher.update(&data);
-    let actual = hex::encode(hasher.finalize());
-    actual.eq_ignore_ascii_case(expected_hex.trim())
+    let actual = hasher.finalize();
+    // Constant-time equality comparison
+    let mut diff: u8 = 0;
+    for (a, b) in actual.iter().zip(expected_bytes.iter()) {
+        diff |= a ^ b;
+    }
+    diff == 0
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

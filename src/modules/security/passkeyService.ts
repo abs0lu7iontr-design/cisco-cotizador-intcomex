@@ -74,23 +74,32 @@ function saveRegisteredPasskey(meta: StoredPasskeyMeta): void {
   }
 }
 
-export function removeRegisteredPasskey(credentialId: string): void {
+export async function removeRegisteredPasskey(
+  credentialId: string
+): Promise<{ success: boolean; error?: string }> {
   try {
-    if (typeof localStorage !== 'undefined') {
-      const remaining = getRegisteredPasskeys().filter((k) => k.credentialId !== credentialId);
-      localStorage.setItem(PASSKEY_REGISTRY_KEY, JSON.stringify(remaining));
-    }
-    // Also revoke server-side in EDGE_SECURITY_KV (fire-and-forget safe)
     if (typeof window !== 'undefined' && window.location?.protocol?.startsWith('http')) {
-      void fetch('/api/passkey-auth', {
+      const res = await fetch('/api/passkey-auth', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
         body: JSON.stringify({ action: 'revoke', credentialId }),
-      }).catch(() => {});
+      });
+      const data: any = await res.json().catch(() => null);
+      if (!res.ok || !data?.revoked) {
+        return {
+          success: false,
+          error: data?.error || 'No se pudo revocar la Passkey en el servidor.',
+        };
+      }
     }
-  } catch {
-    // ignore
+    if (typeof localStorage !== 'undefined') {
+      const remaining = getRegisteredPasskeys().filter((k) => k.credentialId !== credentialId);
+      localStorage.setItem(PASSKEY_REGISTRY_KEY, JSON.stringify(remaining));
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error revocando Passkey.' };
   }
 }
 
@@ -132,7 +141,7 @@ export async function registerUserPasskey(
         pubKeyCredParams: [{ alg: -7, type: 'public-key' }], // ES256 (P-256)
         authenticatorSelection: {
           residentKey: 'preferred',
-          userVerification: 'preferred',
+          userVerification: 'required',
         },
         timeout: 60000,
       },
@@ -155,6 +164,7 @@ export async function registerUserPasskey(
     const credentialId = toBase64Url(cred.rawId);
     const publicKeySpki = toBase64Url(spkiBuf);
     const clientDataJSON = toBase64Url(attestation.clientDataJSON);
+    const attestationObject = toBase64Url(attestation.attestationObject);
 
     const regRes = await fetch('/api/passkey-auth', {
       method: 'POST',
@@ -166,6 +176,7 @@ export async function registerUserPasskey(
         publicKeySpki,
         challengeToken: chData.challengeToken,
         clientDataJSON,
+        attestationObject,
       }),
     });
     const regData: any = await regRes.json().catch(() => null);
@@ -232,7 +243,7 @@ export async function loginWithPasskey(username: string): Promise<{
           id: fromBase64Url(k.credentialId).buffer as ArrayBuffer,
           type: 'public-key' as const,
         })),
-        userVerification: 'preferred',
+        userVerification: 'required',
         timeout: 60000,
       },
     })) as PublicKeyCredential | null;

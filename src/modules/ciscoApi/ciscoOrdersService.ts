@@ -5,9 +5,10 @@
 // NUNCA realiza compras, órdenes de compra ni mutaciones comerciales en Cisco CCW
 // ============================================================================
 
-import { getCiscoConfig, getCiscoAccessTokenWithMeta } from './ciscoAuthService';
-import { getEdgeSessionHeaders } from '../security/edgeSessionService';
+import { getCiscoConfig } from './ciscoAuthService';
+import { callCiscoGateway } from './ciscoApiService';
 import { COMMERCE_ENDPOINTS } from './ciscoCommerceService';
+import { sanitizeSafeHttpUrl } from '../../utils/exportSanitizers';
 import {
   BoStage,
   CourierProvider,
@@ -64,6 +65,17 @@ export interface FetchOrderTrackingResult {
  */
 export function mapCiscoStatusToBoStage(ciscoStatus: string): BoStage {
   const norm = (ciscoStatus || '').trim().toUpperCase();
+
+  // 0. Cancelado / Retenido / Rechazado -> etapa inicial/pendiente (nunca marcado como Booked)
+  if (
+    norm.includes('CANCEL') ||
+    norm.includes('HOLD') ||
+    norm.includes('REJECT') ||
+    norm.includes('CREDIT') ||
+    norm.includes('PENDING')
+  ) {
+    return 'OC_RECEIVED';
+  }
 
   // 1. Entregado / Completado
   if (
@@ -179,37 +191,12 @@ export async function fetchOrderDetailsFromCiscoApi(
   `;
 
   try {
-    const tokenRecord = await getCiscoAccessTokenWithMeta();
-    const token = tokenRecord.token;
-
-    const proxyRes = await fetch('/api/cisco-proxy', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
-      body: JSON.stringify({
-        action: 'request',
-        url: targetUrl,
-        method: 'POST',
-        token,
-        ...(cfg.clientId ? { clientId: cfg.clientId } : {}),
-        ...(cfg.clientSecret ? { clientSecret: cfg.clientSecret } : {}),
-        body: {
-          query,
-          variables: {
-            orderNumber: cleanOrder,
-          },
-        },
-      }),
+    const payload = await callCiscoGateway(targetUrl, 'POST', {
+      query,
+      variables: {
+        orderNumber: cleanOrder,
+      },
     });
-
-    if (!proxyRes.ok) {
-      const errPayload: any = await proxyRes.json().catch(() => ({}));
-      return {
-        success: false,
-        error: errPayload?.error || `Error HTTP ${proxyRes.status} al consultar Cisco API.`,
-      };
-    }
-
-    const payload: any = await proxyRes.json();
 
     if (!payload?.success) {
       const httpStatus = payload?.httpStatus;
@@ -263,22 +250,29 @@ export function parseCiscoOrderResponse(orderData: any, rawResponse?: any): Cisc
   const rawStatus = (orderData.orderStatus || 'BOOKED').trim();
   const mappedStage = mapCiscoStatusToBoStage(rawStatus);
 
-  // Extraer carrier y tracking principal de la cabecera o de la primera línea que tenga tracking
-  let primaryCarrier = orderData.carrier || '';
-  let primaryTracking = orderData.trackingNumber || '';
-  let primaryTrackingUrl = orderData.trackingUrl || '';
-  let primaryEsd = orderData.estimatedShipDate || '';
-  let primaryAsd = orderData.actualShipDate || '';
+  // Extraer carrier y tracking principal de la cabecera sin contaminar líneas individuales sin tracking
+  const headerCarrier = String(orderData.carrier || '').trim();
+  const headerTracking = String(orderData.trackingNumber || '').trim();
+  const headerTrackingUrl = sanitizeSafeHttpUrl(orderData.trackingUrl);
+  const headerEsd = String(orderData.estimatedShipDate || '').trim();
+  const headerAsd = String(orderData.actualShipDate || '').trim();
+
+  let primaryCarrier = headerCarrier;
+  let primaryTracking = headerTracking;
+  let primaryTrackingUrl = headerTrackingUrl;
+  let primaryEsd = headerEsd;
+  let primaryAsd = headerAsd;
 
   const lines: CiscoOrderLineItem[] = [];
 
   const rawLines = Array.isArray(orderData.lines) ? orderData.lines : [];
   rawLines.forEach((l: any, idx: number) => {
     const f = l.fulfillment || {};
-    const lineCarrier = f.carrier || primaryCarrier;
-    const lineTracking = f.trackingNumber || primaryTracking;
+    const lineCarrier = String(f.carrier || headerCarrier || '').trim();
+    const lineTracking = String(f.trackingNumber || headerTracking || '').trim();
     const lineCourier = mapCiscoCarrierToCourierProvider(lineCarrier);
-    const lineTrackingUrl = f.trackingUrl || getCourierTrackingUrl(lineCourier, lineTracking);
+    const rawLineUrl = sanitizeSafeHttpUrl(f.trackingUrl) || headerTrackingUrl;
+    const lineTrackingUrl = rawLineUrl || getCourierTrackingUrl(lineCourier, lineTracking);
 
     if (!primaryCarrier && lineCarrier) primaryCarrier = lineCarrier;
     if (!primaryTracking && lineTracking) primaryTracking = lineTracking;
@@ -286,24 +280,28 @@ export function parseCiscoOrderResponse(orderData: any, rawResponse?: any): Cisc
     if (!primaryEsd && f.estimatedShipDate) primaryEsd = f.estimatedShipDate;
     if (!primaryAsd && f.actualShipDate) primaryAsd = f.actualShipDate;
 
+    const rawQty = typeof l.quantity === 'object' && l.quantity !== null ? l.quantity.measurement : l.quantity;
+    const parsedQty = Number(rawQty);
+
     lines.push({
       lineNumber: l.lineNumber || `${idx + 1}.0`,
       sku: l.item?.sku || l.sku || '',
       description: l.item?.description || l.description || '',
-      quantity: Number(l.quantity || 1),
+      quantity: Number.isFinite(parsedQty) && parsedQty >= 0 ? parsedQty : 1,
       shipmentStatus: f.shipmentStatus || rawStatus,
       carrier: lineCarrier,
       courierProvider: lineCourier,
       trackingNumber: lineTracking,
       trackingUrl: lineTrackingUrl,
-      estimatedShipDate: f.estimatedShipDate || primaryEsd,
-      actualShipDate: f.actualShipDate || primaryAsd,
+      estimatedShipDate: f.estimatedShipDate || headerEsd,
+      actualShipDate: f.actualShipDate || headerAsd,
       serialNumbers: Array.isArray(f.serialNumbers) ? f.serialNumbers : [],
     });
   });
 
   const finalCourierProvider = mapCiscoCarrierToCourierProvider(primaryCarrier);
-  const finalTrackingUrl = primaryTrackingUrl || getCourierTrackingUrl(finalCourierProvider, primaryTracking);
+  const finalTrackingUrl =
+    sanitizeSafeHttpUrl(primaryTrackingUrl) || getCourierTrackingUrl(finalCourierProvider, primaryTracking);
 
   // Calcular ETA estimada en Chile (+2 semanas de tránsito respecto a ESD/ASD si están disponibles)
   let estimatedArrivalDate: string | undefined = undefined;

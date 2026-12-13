@@ -13,6 +13,7 @@ import {
 } from '../modules/cloud';
 import { useCiscoAutomatedStore } from '../core/store';
 import { getFormattedAppVersion } from '../core/appVersion';
+import { canUserAccessEstimate, isAdminRole } from '../utils/accessControl';
 import { formatShortUserFirstName } from '../utils/userNameUtils';
 import { useToast } from '../context/ToastContext';
 import {
@@ -157,24 +158,29 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
     syncMirrorWithFirebase(false);
   }, [syncMirrorWithFirebase]);
 
-  // Access check for restricted estimates
+  // Access check for restricted & local-only estimates
   const evaluateAccess = useCallback(
     (est: CloudEstimateRecord) => {
       const myUsername = (currentUser?.username || '').trim().toLowerCase();
       const creatorUsername = (est.creator?.username || '').trim().toLowerCase();
       const isOwner = Boolean(myUsername && creatorUsername && myUsername === creatorUsername);
-      const isAdmin = currentUser?.role === 'admin';
+      const isAdmin = isAdminRole(currentUser);
       const isAllowed = Boolean(
         myUsername &&
           (est.allowedUsers || []).some((u) => String(u || '').trim().toLowerCase() === myUsername)
       );
-      const hasAccess = !est.isRestricted || isOwner || isAdmin || isAllowed;
+      const hasAccess = canUserAccessEstimate(est, currentUser);
       const myRequest = (est.accessRequests || []).find(
         (r) => (r.username || '').trim().toLowerCase() === myUsername
       );
       return { hasAccess, isOwner, isAdmin, isAllowed, myRequest };
     },
     [currentUser]
+  );
+
+  const accessibleMirrorEstimates = useMemo(
+    () => mirrorEstimates.filter((e) => evaluateAccess(e).hasAccess),
+    [mirrorEstimates, evaluateAccess]
   );
 
   // Distinct available months, years, creators, and partners from the Mirror Snapshot
@@ -326,6 +332,11 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
     searchQuery,
     currentUser,
   ]);
+
+  const accessibleFilteredEstimates = useMemo(
+    () => filteredEstimates.filter((e) => evaluateAccess(e).hasAccess),
+    [filteredEstimates, evaluateAccess]
+  );
 
   // 4. Dynamic Aggregated Metrics & Breakdowns from Filtered Mirror Data
   const computedAnalytics = useMemo(() => {
@@ -1267,8 +1278,8 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
         }
       >
         <InteractiveBiCharts
-          estimates={filteredEstimates.filter((e) => evaluateAccess(e).hasAccess)}
-          allEstimates={mirrorEstimates.filter((e) => evaluateAccess(e).hasAccess)}
+          estimates={accessibleFilteredEstimates}
+          allEstimates={accessibleMirrorEstimates}
           selectedPartner={selectedPartner}
           selectedMonth={periodFilter === 'month' ? selectedMonth : ''}
           onSelectMonth={(ym) => {
@@ -1382,7 +1393,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
                             {e.activeVersionTag || (e.activeVersion === 0 ? 'v0' : `v${e.activeVersion ?? 1}`)}
                           </span>
                         </div>
-                        {e.dealId && e.dealId !== 'NA' && (
+                        {hasAccess && e.dealId && e.dealId !== 'NA' && (
                           <div className="text-[10px] text-slate-500 font-mono">
                             Deal: {e.dealId}
                           </div>
@@ -1401,12 +1412,18 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
                       <td className="px-5 py-3.5 font-bold text-white">
                         {formatPartnerName(e.partnerName) || 'Intcomex Partner'}
                       </td>
-                      <td className="px-5 py-3.5 text-slate-200">{e.clientFinalName}</td>
+                      <td className="px-5 py-3.5 text-slate-200">
+                        {hasAccess ? (
+                          e.clientFinalName
+                        ) : (
+                          <span className="text-[10px] text-amber-400/80 italic">Confidencial</span>
+                        )}
+                      </td>
                       <td
                         className="px-5 py-3.5 font-mono text-[11px] text-slate-400 max-w-[180px] truncate"
-                        title={e.originalFileName}
+                        title={hasAccess ? e.originalFileName : 'Archivo restringido'}
                       >
-                        {e.originalFileName}
+                        {hasAccess ? e.originalFileName : '••••••••.xlsx'}
                       </td>
                       <td className="px-5 py-3.5 font-mono text-right text-slate-400">
                         {hasAccess ? (

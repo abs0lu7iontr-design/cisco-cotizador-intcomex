@@ -56,6 +56,16 @@ export function addDeletedParamProfileId(id: string): void {
   } catch {}
 }
 
+export function clearDeletedParamProfileId(id: string): void {
+  try {
+    if (typeof localStorage === 'undefined' || !id) return;
+    const current = getDeletedParamProfileIds();
+    if (current.delete(id.trim())) {
+      localStorage.setItem(LOCAL_STORAGE_PROFILES_DELETED_KEY, JSON.stringify(Array.from(current)));
+    }
+  } catch {}
+}
+
 /**
  * Obtiene la caché local de perfiles con fusión redundante multi-capa
  */
@@ -217,24 +227,33 @@ export async function saveParamProfile(options: {
     updatedBy: username || 'mskill',
   };
 
-  // 1. Guardar inmediatamente en memoria local
+  // 1. Limpiar posible lápida previa y guardar inmediatamente en memoria local
+  clearDeletedParamProfileId(docId);
   const cache = getLocalProfilesCache();
   cache[docId] = record;
   saveLocalProfilesCache(cache);
 
   // 2. Persistir en Firestore de forma segura con sanitización
   try {
+    const { ensureFirebaseAuthSession } = await import('./firebaseConfig');
+    await ensureFirebaseAuthSession().catch(() => false);
     const { db, isReady, error } = getFirestoreInstance();
     if (isReady && db) {
       const docRef = doc(db, 'partner_custom_params', docId);
-      await withFailsafeTimeout(setDoc(docRef, sanitizeForFirestore(record), { merge: true }), 4000);
+      const written = await withFailsafeTimeout(
+        setDoc(docRef, sanitizeForFirestore(record), { merge: true }).then(() => true),
+        4000
+      );
+      if (!written) {
+        return { success: false, record, error: 'Tiempo de espera agotado guardando perfil en Firestore' };
+      }
       return { success: true, record };
     } else {
       return { success: true, record, error: error ? `Guardado local (${error})` : undefined };
     }
   } catch (err: any) {
     console.warn('[PartnerParamsService] Advertencia al sincronizar con Firestore:', err);
-    return { success: true, record, error: 'Guardado localmente (sin conexión nube)' };
+    return { success: false, record, error: err?.message || 'Error guardando perfil en Firestore' };
   }
 }
 

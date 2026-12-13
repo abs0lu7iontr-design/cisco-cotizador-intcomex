@@ -250,11 +250,21 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
 
   useEffect(() => {
     const key = `cisco_pm_row_notes_${data?.fileName || 'current'}`;
+    let cancelled = false;
+    try {
+      const localRaw = localStorage.getItem(key);
+      setRowNotes(localRaw ? JSON.parse(localRaw) : {});
+    } catch {
+      setRowNotes({});
+    }
     idbGet<Record<number, string>>(STORES.ROW_NOTES, key).then((saved) => {
-      if (saved && Object.keys(saved).length > 0) {
-        setRowNotes(saved);
+      if (!cancelled) {
+        setRowNotes(saved && typeof saved === 'object' ? saved : {});
       }
     });
+    return () => {
+      cancelled = true;
+    };
   }, [data?.fileName]);
 
   const bomReport = useMemo(() => {
@@ -390,13 +400,21 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
     (e: React.MouseEvent, item: EstimateLineItem) => {
       e.preventDefault();
       e.stopPropagation();
+      if (isClientMode || data?.preserveSavedPrices) {
+        return;
+      }
       openContextMenuAtPosition(e.clientX, e.clientY, item);
     },
-    [openContextMenuAtPosition]
+    [openContextMenuAtPosition, isClientMode, data?.preserveSavedPrices]
   );
 
   const handleSelectRule = (rule: OverrideRuleType) => {
     if (!contextMenu.item) return;
+    if (data?.preserveSavedPrices) {
+      showToast('Esta versión guardada es inmutable. Usa «Crear recálculo nuevo» para modificar reglas.', 'info', 3500);
+      setContextMenu({ isOpen: false, x: 0, y: 0, item: null });
+      return;
+    }
 
     const targetItem = contextMenu.item;
     if (onSetRowRule) {
@@ -649,15 +667,17 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
           </span>
         </div>
         <div className="flex items-center gap-3">
-          {params.parameterMode === 'custom_lines' ? (
-            <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-500/30 text-indigo-200 text-[10px] font-bold">
-              <Layers className="w-3 h-3 text-indigo-400" />
-              <span>Modo: Parámetros Custom por Línea</span>
-            </span>
-          ) : (
-            <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
-              Estándar CCW ({params.internacionPct}% Int &bull; {params.margenPct}% Mg)
-            </span>
+          {!isClientMode && (
+            params.parameterMode === 'custom_lines' ? (
+              <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-500/30 text-indigo-200 text-[10px] font-bold">
+                <Layers className="w-3 h-3 text-indigo-400" />
+                <span>Modo: Parámetros Custom por Línea</span>
+              </span>
+            ) : (
+              <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
+                Estándar CCW ({params.internacionPct}% Int &bull; {params.margenPct}% Mg)
+              </span>
+            )
           )}
 
           <span className="text-[10px] text-slate-500 font-mono hidden sm:inline">
@@ -680,8 +700,8 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
         <MobileEstimateCardList
           items={filteredItems}
           formatCurrency={formatCurrency}
-          onCycleRule={onToggleRowRule}
-          onSetRule={onSetRowRule}
+          onCycleRule={isClientMode || data?.preserveSavedPrices ? undefined : onToggleRowRule}
+          onSetRule={isClientMode || data?.preserveSavedPrices ? undefined : onSetRowRule}
         />
       </div>
 

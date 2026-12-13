@@ -70,21 +70,22 @@ class DesktopBridge:
         return username
 
     def _is_within_allowed_storage(self, target_path: str) -> bool:
-        """Verifies target_path lies inside an approved gravity_storage folder."""
+        """Verifies target_path (resolving symlinks via realpath) lies inside an approved gravity_storage folder."""
         try:
-            target_abs = os.path.abspath(target_path)
+            target_real = os.path.realpath(target_path)
             allowed_bases = [
                 self._file_processor.base_storage_dir,
-                os.path.join(os.getcwd(), "gravity_storage"),
             ]
+            if not getattr(sys, "frozen", False):
+                allowed_bases.append(os.path.join(os.getcwd(), "gravity_storage"))
             if getattr(sys, "frozen", False):
                 exe_dir = os.path.dirname(os.path.abspath(sys.executable))
                 allowed_bases.append(os.path.join(exe_dir, "gravity_storage"))
             for base_dir in allowed_bases:
                 if not base_dir:
                     continue
-                base_abs = os.path.abspath(base_dir)
-                if os.path.commonpath([base_abs, target_abs]) == base_abs:
+                base_real = os.path.realpath(base_dir)
+                if os.path.commonpath([base_real, target_real]) == base_real:
                     return True
             return False
         except Exception:
@@ -203,6 +204,88 @@ class DesktopBridge:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    def edge_send_2fa_otp(self, payload_json: str, session_token: str = ""):
+        """Proxies /api/send-2fa-otp from native Desktop (avoids Origin: null / file:// fetch failures)."""
+        try:
+            body_bytes = (
+                payload_json.encode("utf-8")
+                if isinstance(payload_json, str)
+                else json.dumps(payload_json).encode("utf-8")
+            )
+            headers = {
+                "Content-Type": "application/json",
+                "User-Agent": "CiscoAutomatedDesktop/2.37.3",
+            }
+            if session_token:
+                headers["X-Session-Token"] = str(session_token).strip()
+            req = urllib.request.Request(
+                "https://develop.cisco-automated.pages.dev/api/send-2fa-otp",
+                data=body_bytes,
+                headers=headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                return json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as he:
+            try:
+                return json.loads(he.read().decode("utf-8", errors="replace"))
+            except Exception:
+                return {"success": False, "status": he.code, "error": f"HTTP {he.code}"}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def edge_fedex_track(self, payload_json: str, session_token: str = ""):
+        """Proxies /api/fedex-track from native Desktop."""
+        try:
+            if not self._require_non_viewer_user():
+                return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
+            body_bytes = (
+                payload_json.encode("utf-8")
+                if isinstance(payload_json, str)
+                else json.dumps(payload_json).encode("utf-8")
+            )
+            headers = {
+                "Content-Type": "application/json",
+                "User-Agent": "CiscoAutomatedDesktop/2.37.3",
+            }
+            if session_token:
+                headers["X-Session-Token"] = str(session_token).strip()
+            req = urllib.request.Request(
+                "https://develop.cisco-automated.pages.dev/api/fedex-track",
+                data=body_bytes,
+                headers=headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                return json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as he:
+            try:
+                return json.loads(he.read().decode("utf-8", errors="replace"))
+            except Exception:
+                return {"success": False, "status": he.code, "error": f"HTTP {he.code}"}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def edge_logout(self, session_token: str = ""):
+        """Revokes Edge session from native Desktop."""
+        try:
+            headers = {
+                "Content-Type": "application/json",
+                "User-Agent": "CiscoAutomatedDesktop/2.37.3",
+            }
+            if session_token:
+                headers["X-Session-Token"] = str(session_token).strip()
+            req = urllib.request.Request(
+                "https://develop.cisco-automated.pages.dev/api/session-auth",
+                data=json.dumps({"action": "logout"}).encode("utf-8"),
+                headers=headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                return json.loads(resp.read().decode("utf-8", errors="replace"))
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     def logout_user(self):
         self._auth.logout()
         return {"success": True}
@@ -212,6 +295,9 @@ class DesktopBridge:
     # -------------------------------------------------------------------------
     def open_file_dialog(self):
         """Opens native desktop file dialog to pick an Estimate file (.xlsx)."""
+        current_user = self._require_authenticated_user()
+        if not current_user:
+            return {"success": False, "error": "Sesión de usuario requerida."}
         if not self._window:
             return None
 
@@ -233,9 +319,6 @@ class DesktopBridge:
             }
 
         try:
-            current_user = self._require_authenticated_user()
-            if not current_user:
-                return {"success": False, "error": "Sesión de usuario requerida."}
 
             # Store in hierarchical folder structure: Partner / ClienteFinal / YYYY-MM / YYYY-MM-DD /
             stored_info = self._file_processor.organize_and_store_file(filepath)
@@ -362,14 +445,16 @@ class DesktopBridge:
             }
         except Exception as e:
             return {"success": False, "error": str(e)}
+
+    def save_estimate_structured(self, partner_name, client_final_name, filename, file_bytes):
         """
         Saves processed Excel file in hierarchical folder structure:
         gravity_storage / [Partner] / [ClienteFinal] / [Mes] / [filename]
         """
         try:
-            current_user = self._require_authenticated_user()
+            current_user = self._require_non_viewer_user()
             if not current_user:
-                return {"success": False, "error": "Sesión de usuario requerida."}
+                return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
             if isinstance(file_bytes, str):
                 import base64
                 byte_data = base64.b64decode(file_bytes)
@@ -402,12 +487,16 @@ class DesktopBridge:
                 return {"success": False, "error": "Sesión de usuario requerida."}
             if not folder_path:
                 return {"success": False, "error": "Ruta no especificada"}
-            target = os.path.abspath(os.path.normpath(str(folder_path).strip()))
+            target = os.path.realpath(str(folder_path).strip())
             if not self._is_within_allowed_storage(target):
                 return {"success": False, "error": "Ruta fuera del almacenamiento autorizado."}
             if os.path.isfile(target):
                 import subprocess
-                subprocess.Popen(["explorer.exe", "/select,", target])
+                windir = os.environ.get("WINDIR") or r"C:\Windows"
+                explorer_bin = os.path.join(windir, "explorer.exe")
+                if not os.path.isfile(explorer_bin):
+                    explorer_bin = "explorer.exe"
+                subprocess.Popen([explorer_bin, "/select,", target])
                 return {"success": True}
             elif os.path.isdir(target):
                 os.startfile(target)
@@ -448,18 +537,30 @@ class DesktopBridge:
             return {"success": False, "error": str(e)}
 
     def search_storage(self, query_text=""):
-        """Searches gravity_storage hierarchical folder and database for matching estimates."""
+        """Searches gravity_storage hierarchical folder and database for matching estimates (scoped by RBAC)."""
         try:
             if not self._require_authenticated_user():
-                return []
+                return {"success": False, "error": "Sesión de usuario requerida.", "results": []}
             q = (query_text or "").strip().lower()
             results = []
+            curr_uid = self._auth.get_current_user_id()
+            curr_is_admin = self._auth.is_admin()
 
-            # Candidate directories to discover stored Excel files
-            candidate_dirs = [
-                self._file_processor.base_storage_dir,
-                os.path.join(os.getcwd(), "gravity_storage")
-            ]
+            db_estimates = (
+                self._db.get_estimates_list(user_id=curr_uid, is_admin=curr_is_admin)
+                if (curr_uid or curr_is_admin)
+                else []
+            )
+            allowed_owned_paths = {
+                os.path.realpath(str(est.get("stored_filepath") or ""))
+                for est in db_estimates
+                if est.get("stored_filepath")
+            }
+
+            # Candidate directories to discover stored Excel files (non-admins only see files owned in DB)
+            candidate_dirs = [self._file_processor.base_storage_dir]
+            if not getattr(sys, 'frozen', False):
+                candidate_dirs.append(os.path.join(os.getcwd(), "gravity_storage"))
             if getattr(sys, 'frozen', False):
                 exe_dir = os.path.dirname(os.path.abspath(sys.executable))
                 candidate_dirs.append(os.path.join(exe_dir, "gravity_storage"))
@@ -474,12 +575,14 @@ class DesktopBridge:
                     for file in files:
                         if not file.lower().endswith(('.xlsx', '.xls')):
                             continue
-                        full_path = os.path.abspath(os.path.join(root, file))
+                        full_path = os.path.realpath(os.path.join(root, file))
                         if full_path in seen_paths:
+                            continue
+                        if not curr_is_admin and full_path not in allowed_owned_paths:
                             continue
                         seen_paths.add(full_path)
 
-                        rel_path = os.path.relpath(full_path, base_dir)
+                        rel_path = os.path.relpath(full_path, os.path.realpath(base_dir))
                         path_parts = rel_path.split(os.sep)
                         partner = path_parts[0] if len(path_parts) > 1 else ""
                         client = path_parts[1] if len(path_parts) > 2 else ""
@@ -513,27 +616,22 @@ class DesktopBridge:
             # Also search in SQLite DB records if query is specified or results < 50
             if len(results) < 50:
                 try:
-                    curr_uid = self._auth.get_current_user_id()
-                    curr_is_admin = self._auth.is_admin()
-                    db_estimates = (
-                        self._db.get_estimates_list(user_id=curr_uid, is_admin=curr_is_admin)
-                        if (curr_uid or curr_is_admin)
-                        else []
-                    )
                     for est in db_estimates:
-                        est_id = str(est.get("estimate_id", "")).lower()
+                        est_id = str(est.get("estimate_id_cisco", "")).lower()
                         deal_id = str(est.get("deal_id", "")).lower()
-                        cust = str(est.get("customer_name", "")).lower()
-                        if not q or (q in est_id or q in deal_id or q in cust):
-                            fn = est.get("filename") or f"{est.get('estimate_id', 'estimate')}.xlsx"
+                        partner_db = str(est.get("partner_name", "")).lower()
+                        client_db = str(est.get("client_final_name", "")).lower()
+                        orig_fn = str(est.get("original_filename", "")).lower()
+                        if not q or (q in est_id or q in deal_id or q in partner_db or q in client_db or q in orig_fn):
+                            fn = est.get("original_filename") or f"{est.get('estimate_id_cisco', 'estimate')}.xlsx"
                             if not any(r.get("filename") == fn for r in results):
                                 results.append({
                                     "filename": fn,
-                                    "filepath": "",
-                                    "folder": "",
-                                    "partner": est.get("company_name", ""),
-                                    "client": est.get("customer_name", ""),
-                                    "month": est.get("created_at", "")[:7],
+                                    "filepath": est.get("stored_filepath", ""),
+                                    "folder": os.path.dirname(est.get("stored_filepath", "")) if est.get("stored_filepath") else "",
+                                    "partner": est.get("partner_name", ""),
+                                    "client": est.get("client_final_name", ""),
+                                    "month": str(est.get("created_at", ""))[:7],
                                     "size_bytes": 0,
                                     "modified_at": est.get("created_at", "")
                                 })
@@ -569,7 +667,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.37.2",
+            "version": "2.37.3",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -585,7 +683,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.37.2")
+        current_version = local_meta.get("version", "2.37.3")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 
@@ -665,14 +763,18 @@ class DesktopBridge:
     @staticmethod
     def _is_trusted_update_url(url: str) -> bool:
         try:
+            import posixpath
             from urllib.parse import urlparse
             parsed = urlparse(str(url or "").strip())
             if parsed.scheme.lower() != "https" or parsed.username or parsed.password:
                 return False
             host = (parsed.hostname or "").lower()
+            norm_path = posixpath.normpath(parsed.path or "/")
+            if ".." in norm_path.split("/"):
+                return False
             if host in ("develop.cisco-automated.pages.dev", "cisco-automated.pages.dev"):
                 return True
-            if host == "raw.githubusercontent.com" and parsed.path.startswith("/abs0lu7iontr-design/cisco-cotizador-intcomex/"):
+            if host == "raw.githubusercontent.com" and norm_path.startswith("/abs0lu7iontr-design/cisco-cotizador-intcomex/"):
                 return True
             return False
         except Exception:
@@ -681,7 +783,8 @@ class DesktopBridge:
     def apply_desktop_update(self, download_url=None):
         """
         Downloads and hot-replaces the portable singlefile bundle (index.html)
-        without requiring re-installation of the .exe wrapper, and reloads the WebView.
+        into a persistent user-local bundle directory (survives PyInstaller --onefile restarts),
+        with atomic rollback if version.json fails.
         """
         import urllib.request
         import shutil
@@ -694,15 +797,25 @@ class DesktopBridge:
         if user_role not in ("admin", "administrador", "pm"):
             return {"success": False, "error": "Permisos insuficientes: solo Admin o PM pueden instalar actualizaciones Desktop."}
 
-        # 1. Determine destination path
-        target_path = get_index_html_path()
-        if not target_path or not os.path.exists(target_path):
-            exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-            target_path = os.path.join(exe_dir, "_internal", "index.html")
-            if not os.path.exists(os.path.dirname(target_path)):
-                target_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
+        # 1. Determine persistent destination path (never write inside ephemeral _MEIPASS)
+        meipass_dir = os.path.realpath(getattr(sys, "_MEIPASS", "")) if hasattr(sys, "_MEIPASS") else ""
+        candidate_target = get_index_html_path()
+        is_in_meipass = bool(
+            meipass_dir
+            and candidate_target
+            and os.path.commonpath([meipass_dir, os.path.realpath(candidate_target)]) == meipass_dir
+        )
+        if getattr(sys, "frozen", False) and (is_in_meipass or not os.access(os.path.dirname(candidate_target or ""), os.W_OK)):
+            target_dir = _get_persistent_bundle_dir()
+            target_path = os.path.join(target_dir, "index.html")
+        else:
+            target_path = candidate_target
+            if not target_path or not os.path.exists(target_path):
+                target_dir = _get_persistent_bundle_dir()
+                target_path = os.path.join(target_dir, "index.html")
+            else:
+                target_dir = os.path.dirname(target_path)
 
-        target_dir = os.path.dirname(target_path)
         os.makedirs(target_dir, exist_ok=True)
 
         # 2. Allowlisted HTTPS URLs only (never allow arbitrary domains or file:// schemes)
@@ -720,24 +833,31 @@ class DesktopBridge:
         expected_sha256 = None
         expected_sig_ed25519 = None
         verified_version_bytes = None
-        try:
-            v_req = urllib.request.Request(
-                "https://develop.cisco-automated.pages.dev/version.json",
-                headers={'User-Agent': 'CiscoAutomatedDesktop/2.37.2', 'Cache-Control': 'no-cache'}
-            )
-            with urllib.request.urlopen(v_req, timeout=6) as v_resp:
-                if v_resp.status == 200:
-                    raw_v_bytes = v_resp.read()
-                    v_meta = json.loads(raw_v_bytes.decode('utf-8'))
-                    raw_hash = v_meta.get("desktop_bundle_sha256") or v_meta.get("sha256")
-                    if isinstance(raw_hash, str) and len(raw_hash.strip()) == 64:
-                        expected_sha256 = raw_hash.strip().lower()
-                        verified_version_bytes = raw_v_bytes
-                    raw_sig = v_meta.get("desktop_bundle_sig_ed25519")
-                    if isinstance(raw_sig, str) and raw_sig.strip():
-                        expected_sig_ed25519 = raw_sig.strip()
-        except Exception:
-            pass
+        version_manifest_urls = [
+            "https://develop.cisco-automated.pages.dev/version.json",
+            "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/public/version.json",
+        ]
+        for v_url in version_manifest_urls:
+            try:
+                v_req = urllib.request.Request(
+                    v_url,
+                    headers={'User-Agent': 'CiscoAutomatedDesktop/2.37.3', 'Cache-Control': 'no-cache'}
+                )
+                with urllib.request.urlopen(v_req, timeout=6) as v_resp:
+                    if v_resp.status == 200:
+                        raw_v_bytes = v_resp.read()
+                        v_meta = json.loads(raw_v_bytes.decode('utf-8'))
+                        raw_hash = v_meta.get("desktop_bundle_sha256") or v_meta.get("sha256")
+                        if isinstance(raw_hash, str) and len(raw_hash.strip()) == 64:
+                            expected_sha256 = raw_hash.strip().lower()
+                            verified_version_bytes = raw_v_bytes
+                        raw_sig = v_meta.get("desktop_bundle_sig_ed25519")
+                        if isinstance(raw_sig, str) and raw_sig.strip():
+                            expected_sig_ed25519 = raw_sig.strip()
+                        if expected_sha256:
+                            break
+            except Exception:
+                continue
 
         downloaded_bytes = None
         last_error = "No se pudo conectar a los servidores de actualización"
@@ -829,7 +949,7 @@ class DesktopBridge:
                     pass
             return {"success": False, "error": f"Error escribiendo actualización: {str(write_err)}"}
 
-        # 5. Atomically write the EXACT already-verified version.json bytes (eliminates TOCTOU drift)
+        # 5. Atomically write the EXACT already-verified version.json bytes; rollback index.html on failure
         if verified_version_bytes:
             try:
                 target_v_path = os.path.join(target_dir, "version.json")
@@ -838,7 +958,15 @@ class DesktopBridge:
                     f_v.write(verified_version_bytes)
                 os.replace(tmp_v_path, target_v_path)
             except Exception as v_err:
-                print(f"[DesktopUpdate] Nota: No se pudo actualizar version.json local ({v_err})")
+                if os.path.exists(bak_path):
+                    try:
+                        shutil.copy2(bak_path, target_path)
+                    except Exception:
+                        pass
+                return {
+                    "success": False,
+                    "error": f"Error escribiendo version.json (cambios revertidos por integridad): {v_err}",
+                }
 
         # 6. Audit event
         try:
@@ -870,13 +998,15 @@ class DesktopBridge:
     # 4. DATABASE & ANALYTICS
     # -------------------------------------------------------------------------
     def save_processed_estimate(self, estimate_data_json):
-        """Saves estimate headers and line items into database (requires authenticated user)."""
+        """Saves estimate headers and line items into database (requires non-viewer authenticated user)."""
         try:
+            current_user = self._require_non_viewer_user()
             user_id = self._auth.get_current_user_id()
-            if not user_id:
-                return {"success": False, "error": "Sesión de usuario requerida para guardar cotización."}
+            if not current_user or not user_id:
+                return {"success": False, "error": "Permisos insuficientes o sesión requerida para guardar cotización."}
             data = json.loads(estimate_data_json)
             data["user_id"] = user_id
+            data["_is_admin"] = self._auth.is_admin()
 
             est_id = self._db.save_estimate_record(data, data.get("items", []))
             return {"success": True, "estimate_id": est_id}
@@ -956,12 +1086,12 @@ class DesktopBridge:
         except Exception:
             pass
 
-        try:
-            exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-            paths.append(os.path.join(exe_dir, "overrides.json"))
-            paths.append(os.path.join(os.getcwd(), "overrides.json"))
-        except Exception:
-            pass
+        if getattr(sys, "frozen", False):
+            try:
+                exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+                paths.append(os.path.join(exe_dir, "overrides.json"))
+            except Exception:
+                pass
 
         return list(dict.fromkeys(paths))
 
@@ -1026,8 +1156,9 @@ class DesktopBridge:
         if not self._window:
             return {"success": False, "error": "No window reference"}
 
+        safe_zip_name = os.path.basename(str(filename or "backup.zip").strip()) or "backup.zip"
         file_types = ('ZIP Archive (*.zip)', 'All Files (*.*)')
-        save_path = self._window.create_file_dialog(webview.SAVE_DIALOG, save_filename=filename, file_types=file_types)
+        save_path = self._window.create_file_dialog(webview.SAVE_DIALOG, save_filename=safe_zip_name, file_types=file_types)
 
         if not save_path:
             return {"success": False, "cancelled": True}
@@ -1141,12 +1272,12 @@ class DesktopBridge:
         except Exception:
             pass
 
-        try:
-            exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-            paths.append(os.path.join(exe_dir, "partner_profiles.json"))
-            paths.append(os.path.join(os.getcwd(), "partner_profiles.json"))
-        except Exception:
-            pass
+        if getattr(sys, "frozen", False):
+            try:
+                exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+                paths.append(os.path.join(exe_dir, "partner_profiles.json"))
+            except Exception:
+                pass
 
         return list(dict.fromkeys(paths))
 
@@ -1393,8 +1524,8 @@ class DesktopBridge:
         except Exception as e:
             return {"error": "bridge_exception", "error_description": str(e)}
 
-    def call_cisco_api(self, url: str, token: str, method: str = "GET"):
-        """Calls https://apix.cisco.com endpoints natively from Python without browser CORS restrictions."""
+    def call_cisco_api(self, url: str, token: str, method: str = "GET", body_json: Optional[str] = None):
+        """Calls https://apix.cisco.com and Cisco Commerce GraphQL endpoints natively from Python."""
         import urllib.request
         import urllib.parse
         import urllib.error
@@ -1441,13 +1572,23 @@ class DesktopBridge:
                     "latencyMs": 0,
                     "error": f"Método HTTP no permitido en DesktopBridge ({clean_method}).",
                 }
+            headers = {
+                "Authorization": f"Bearer {clean_token}",
+                "Accept": "application/json",
+                "User-Agent": "CiscoAutomated-Desktop/2.37.3",
+            }
+            data_bytes = None
+            if clean_method == "POST" and body_json is not None:
+                if isinstance(body_json, str):
+                    data_bytes = body_json.encode("utf-8")
+                else:
+                    data_bytes = json.dumps(body_json).encode("utf-8")
+                headers["Content-Type"] = "application/json"
+
             req = urllib.request.Request(
                 target_url,
-                headers={
-                    "Authorization": f"Bearer {clean_token}",
-                    "Accept": "application/json",
-                    "User-Agent": "CiscoAutomated-Desktop/3.3",
-                },
+                data=data_bytes,
+                headers=headers,
                 method=clean_method,
             )
             with urllib.request.urlopen(req, timeout=15) as resp:
@@ -1527,34 +1668,31 @@ def _verify_bundle_manifest_sha256(html_path: str, require_manifest: bool = Fals
         return False
 
 
+def _get_persistent_bundle_dir() -> str:
+    """Returns a persistent per-user bundle directory outside PyInstaller's ephemeral _MEIPASS."""
+    if os.name == "nt":
+        local_app = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+        return os.path.join(local_app, "CiscoAutomated", "bundle")
+    return os.path.join(os.path.expanduser("~"), ".cotizador_intcomex", "bundle")
+
+
 def get_index_html_path() -> str:
     """
     Locates the absolute path to dist/index.html across all execution modes:
       - Direct source python execution / fresh local build
       - PyInstaller onedir (_internal)
-      - PyInstaller onefile (_MEIPASS)
-    If both an external dist/index.html and a bundled _MEIPASS/dist/index.html exist,
-    prefers whichever file has the most recent modification timestamp.
+      - PyInstaller onefile (_MEIPASS + persistent LOCALAPPDATA hot-update bundle)
     """
     exe_dir = os.path.dirname(os.path.abspath(sys.executable))
     script_dir = os.path.dirname(os.path.abspath(__file__))
     cwd = os.getcwd()
-
-    user_home = os.path.expanduser("~")
-    workspace_dist = os.path.join(
-        user_home,
-        "antigravity",
-        "Remix-Cotizador-Automático-Cisco---Intcomex",
-        "dist",
-        "index.html",
-    )
+    persistent_bundle_html = os.path.join(_get_persistent_bundle_dir(), "index.html")
 
     external_candidates = [
-        workspace_dist,
-        os.path.join(exe_dir, "dist", "index.html"),
-        os.path.join(exe_dir, "..", "dist", "index.html"),
         os.path.join(script_dir, "..", "dist", "index.html"),
         os.path.join(cwd, "dist", "index.html"),
+        os.path.join(exe_dir, "dist", "index.html"),
+        os.path.join(exe_dir, "..", "dist", "index.html"),
         os.path.join(exe_dir, "_internal", "dist", "index.html"),
         os.path.join(exe_dir, "_internal", "index.html"),
         os.path.join(exe_dir, "index.html"),
@@ -1568,14 +1706,20 @@ def get_index_html_path() -> str:
             os.path.join(sys._MEIPASS, "index.html"),
         ]
 
-    # En binarios empaquetados (PyInstaller frozen), jamás cargar HTML arbitrario desde CWD
+    # En binarios empaquetados (PyInstaller frozen), jamás cargar HTML arbitrario desde CWD;
+    # priorizar _internal/_MEIPASS y bundle persistente en LOCALAPPDATA (verificando SHA-256 + Ed25519 si está configurado).
     if getattr(sys, "frozen", False) or hasattr(sys, "_MEIPASS"):
+        has_pinned_ed25519 = bool(os.environ.get("CISCO_DESKTOP_ED25519_PUBKEY", "").strip())
         trusted_frozen_paths = [
+            persistent_bundle_html,
             os.path.join(exe_dir, "_internal", "dist", "index.html"),
             os.path.join(exe_dir, "_internal", "index.html"),
-            os.path.join(exe_dir, "dist", "index.html"),
-            os.path.join(exe_dir, "index.html"),
         ] + bundled_candidates
+        if has_pinned_ed25519:
+            trusted_frozen_paths.extend([
+                os.path.join(exe_dir, "dist", "index.html"),
+                os.path.join(exe_dir, "index.html"),
+            ])
         existing_trusted = [
             os.path.abspath(p)
             for p in trusted_frozen_paths
@@ -1613,7 +1757,7 @@ def launch_desktop_app():
         bridge = DesktopBridge()
 
         window = webview.create_window(
-            title="Cisco Automated v2.1 - Gestor de Cotizaciones Cisco CCW | Intcomex",
+            title="Cisco Automated - Gestor de Cotizaciones Cisco CCW | Intcomex",
             url=file_url,
             js_api=bridge,
             maximized=True,
@@ -1627,8 +1771,13 @@ def launch_desktop_app():
     except Exception as e:
         import traceback
         err_msg = f"Fatal error launching Desktop app:\n{traceback.format_exc()}"
-        with open("desktop_error.log", "w", encoding="utf-8") as f:
-            f.write(err_msg)
+        try:
+            log_dir = os.path.join(os.path.expanduser("~"), ".cotizador_intcomex", "logs")
+            os.makedirs(log_dir, exist_ok=True)
+            with open(os.path.join(log_dir, "desktop_error.log"), "w", encoding="utf-8") as f:
+                f.write(err_msg)
+        except Exception:
+            pass
         print(err_msg)
 
 if __name__ == "__main__":

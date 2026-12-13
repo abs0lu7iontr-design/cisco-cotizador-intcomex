@@ -104,7 +104,16 @@ export function buildEdgeCorsHeaders(
 
   if (isOriginAllowedForRequest(origin, request)) {
     baseHeaders['Access-Control-Allow-Origin'] = origin!;
-    baseHeaders['Access-Control-Allow-Credentials'] = 'true';
+    // Grant credentialed CORS only to exact same-host origin (or local dev), never cross-subdomain preview -> prod
+    try {
+      const originHost = new URL(origin!).hostname.toLowerCase();
+      const reqHost = request?.url ? new URL(request.url).hostname.toLowerCase() : '';
+      if (!reqHost || originHost === reqHost || (isLocalHostname(originHost) && isLocalHostname(reqHost))) {
+        baseHeaders['Access-Control-Allow-Credentials'] = 'true';
+      }
+    } catch {
+      // Omit credentials header on parse failure
+    }
   }
 
   return baseHeaders;

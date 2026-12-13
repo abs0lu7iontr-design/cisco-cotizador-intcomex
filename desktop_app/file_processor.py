@@ -48,19 +48,28 @@ class FileProcessor:
         else:
             self.base_storage_dir = base_storage_dir
 
-    @staticmethod
-    def sanitize_name(name: str, fallback: str = "General") -> str:
-        clean = re.sub(r'[\\/*?:"<>|]', "", (name or "").strip()).strip(". ")
+    WINDOWS_RESERVED_NAMES = {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    }
+
+    @classmethod
+    def sanitize_name(cls, name: str, fallback: str = "General") -> str:
+        clean = re.sub(r'[\x00-\x1f\x7f\\/*?:"<>|]', "", (name or "").strip()).strip(". ")
         if not clean or clean in (".", "..") or ".." in clean:
             return fallback
+        stem = clean.split(".", 1)[0].upper()
+        if stem in cls.WINDOWS_RESERVED_NAMES:
+            clean = f"_{clean}"
         return clean
 
     def _ensure_within_base(self, target_path: str) -> str:
-        base_abs = os.path.abspath(self.base_storage_dir)
-        target_abs = os.path.abspath(target_path)
-        if os.path.commonpath([base_abs, target_abs]) != base_abs:
+        base_real = os.path.realpath(self.base_storage_dir)
+        target_real = os.path.realpath(target_path)
+        if os.path.commonpath([base_real, target_real]) != base_real:
             raise ValueError(f"Ruta fuera del almacenamiento permitido: {target_path}")
-        return target_abs
+        return target_real
 
     @staticmethod
     def build_versioned_filename(filename: str, version_num: int) -> str:

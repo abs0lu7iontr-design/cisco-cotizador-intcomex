@@ -82,15 +82,19 @@ class AuthManager:
         clean_user = username.strip().lower()
         now = time.time()
 
-        # 1. Check if user is in security lockout
-        if clean_user in self.lockout_until and now < self.lockout_until[clean_user]:
-            remaining_sec = int(self.lockout_until[clean_user] - now)
-            mins = remaining_sec // 60
-            secs = remaining_sec % 60
-            return (
-                False,
-                f"⛔ Acceso temporalmente restringido por seguridad. Reintente en {mins:02d}:{secs:02d}."
-            )
+        # 1. Check if user is in security lockout (and reset counters once expired)
+        if clean_user in self.lockout_until:
+            if now < self.lockout_until[clean_user]:
+                remaining_sec = int(self.lockout_until[clean_user] - now)
+                mins = remaining_sec // 60
+                secs = remaining_sec % 60
+                return (
+                    False,
+                    f"⛔ Acceso temporalmente restringido por seguridad. Reintente en {mins:02d}:{secs:02d}."
+                )
+            else:
+                self.lockout_until.pop(clean_user, None)
+                self.failed_attempts[clean_user] = 0
 
         user = self.db.get_user_by_username(clean_user)
         if not user:
@@ -106,6 +110,14 @@ class AuthManager:
             return (False, "⚠️ Esta cuenta se encuentra deshabilitada o expirada. Contacte al Administrador (mskill).")
 
         if self.verify_password(password, user["password_hash"]):
+            # Auto-upgrade legacy SHA-256 hashes to PBKDF2-SHA256 (310k iterations)
+            if not str(user.get("password_hash") or "").startswith("pbkdf2$"):
+                try:
+                    upgraded_hash = self.hash_password(password)
+                    self.db.update_user_password(user["username"], upgraded_hash)
+                    user["password_hash"] = upgraded_hash
+                except Exception:
+                    pass
             # Reset security lockout counter on successful auth
             self.failed_attempts[clean_user] = 0
             self.lockout_until.pop(clean_user, None)
@@ -158,6 +170,9 @@ class AuthManager:
         if role not in ["admin", "pm", "preventa", "standard", "viewer", "user"]:
             return (False, "Rol inválido. Debe ser 'admin', 'pm', 'preventa', 'standard' o 'viewer'.")
 
+        if not password or len(password.strip()) < 6:
+            return (False, "La contraseña debe tener al menos 6 caracteres.")
+
         new_id = f"usr-{uuid.uuid4().hex[:8]}"
         pwd_hash = self.hash_password(password)
 
@@ -189,6 +204,8 @@ class AuthManager:
         """Resets a user's password (Admin privilege required)."""
         if not self.is_admin():
             return (False, "Permiso denegado: Solo el Administrador (mskill) puede resetear contraseñas.")
+        if not new_password or len(new_password.strip()) < 6:
+            return (False, "La nueva contraseña debe tener al menos 6 caracteres.")
 
         pwd_hash = self.hash_password(new_password)
         success, msg = self.db.update_user_password(target_username, pwd_hash)

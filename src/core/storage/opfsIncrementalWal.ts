@@ -64,9 +64,14 @@ export async function appendOpfsWalEntry(
       const line = `${JSON.stringify(entry)}\n`;
       // @ts-ignore - keepExistingData is standard in OPFS FileSystemFileHandle.createWritable
       const writable = await handle.createWritable({ keepExistingData: true });
-      await writable.seek(file.size);
-      await writable.write(line);
-      await writable.close();
+      try {
+        await writable.seek(file.size);
+        await writable.write(line);
+        await writable.close();
+      } catch (writeErr) {
+        await writable.abort().catch(() => {});
+        throw writeErr;
+      }
       return true;
     } catch {
       return false;
@@ -111,8 +116,13 @@ export async function compactOpfsWal(): Promise<boolean> {
       const handle = await root.getFileHandle(WAL_FILENAME, { create: true });
       // @ts-ignore
       const writable = await handle.createWritable({ keepExistingData: false });
-      await writable.write('');
-      await writable.close();
+      try {
+        await writable.write('');
+        await writable.close();
+      } catch (writeErr) {
+        await writable.abort().catch(() => {});
+        throw writeErr;
+      }
       return true;
     } catch {
       return false;
@@ -162,10 +172,10 @@ export function replayWalEntriesIntoDb(
               r.dealId || null,
               r.partnerName || null,
               r.clientFinalName || null,
-              Number(r.financialSummary?.totalNet) || 0,
-              r.isPrivate ? 1 : 0,
+              Number(r.totalNetCisco ?? r.financialSummary?.totalNet ?? r.currentAmount) || 0,
+              (r.isPrivate || r.isRestricted || r.isLocalOnly) ? 1 : 0,
               r.syncStatus || 'SYNCED',
-              Number(r.versionNum) || 1,
+              Number(r.activeVersion ?? r.versionNum) || 1,
               typeof r.creator === 'string' ? r.creator : r.creator?.username || null,
               jsonStr,
               r.createdAt || ts,

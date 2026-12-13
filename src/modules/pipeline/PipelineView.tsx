@@ -43,6 +43,7 @@ import { loadFilterPresets, FilterPreset } from '../../core/presets/filterPreset
 import { useVirtualList } from '../../hooks/useVirtualList';
 import { markRenderStart, markRenderEnd, registerVirtualTable } from '../../core/telemetry/performanceTelemetry';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
+import { canWrite, isAdminRole } from '../../utils/accessControl';
 import {
   PipelineDealRecord,
   PipelineFilterOptions,
@@ -252,6 +253,10 @@ export function PipelineView({ onOpenQuoter, onOpenBoTracking }: PipelineViewPro
 
   const handleDeleteDeal = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    if (!isAdminRole(currentUser)) {
+      setFeedback({ type: 'error', text: '🔒 Solo un Administrador puede eliminar oportunidades del Pipeline.' });
+      return;
+    }
     if (!window.confirm('¿Estás seguro de eliminar esta oportunidad del pipeline?')) {
       return;
     }
@@ -325,6 +330,10 @@ export function PipelineView({ onOpenQuoter, onOpenBoTracking }: PipelineViewPro
   };
 
   const handleResetSeeds = async () => {
+    if (!isAdminRole(currentUser)) {
+      setFeedback({ type: 'error', text: '🔒 Restablecer el catálogo maestro está restringido a Administradores.' });
+      return;
+    }
     if (!window.confirm('¿Restablecer el Pipeline al conjunto oficial inicial de 70 Deals de Intcomex?')) {
       return;
     }
@@ -335,6 +344,10 @@ export function PipelineView({ onOpenQuoter, onOpenBoTracking }: PipelineViewPro
 
   const handleAdvanceStage = async (deal: PipelineDealRecord, direction: 'forward' | 'backward', e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!canWrite(currentUser)) {
+      setFeedback({ type: 'error', text: '🔒 Tu perfil es de Solo Lectura (Viewer).' });
+      return;
+    }
     const stages = [20, 30, 50, 70, 100];
     const currentIndex = stages.indexOf(deal.porcentajeAvance);
     let nextIndex = currentIndex;

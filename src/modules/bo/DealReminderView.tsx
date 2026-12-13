@@ -57,6 +57,7 @@ import { DealReminderAlertModal } from './DealReminderAlertModal';
 import { useCiscoAutomatedStore } from '../../core/store';
 import { downloadContentSafe } from '../../utils/downloadHelper';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
+import { canWrite } from '../../utils/accessControl';
 import { useToast } from '../../context/ToastContext';
 
 interface DealReminderViewProps {
@@ -114,23 +115,27 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
     loadData();
   }, []);
 
-  // Prellenar formulario con Estimate actual si está abierto
-  const handlePreloadFromCurrentEstimate = () => {
+  // Prellenar formulario con Estimate actual si está abierto (y abrir el modal si se invoca desde el botón superior)
+  const handlePreloadFromCurrentEstimate = (openModal = false) => {
     if (!processedResult) return;
     const header = processedResult.headerInfo || ({} as any);
     setFormDealId(header.dealId || '');
-    setFormPartnerName(detectedPartner || header.customerName || '');
-    setFormEndCustomerName(header.companyName || header.endUser || '');
+    setFormPartnerName(detectedPartner || header.companyName || '');
+    setFormEndCustomerName(header.customerName || header.endUser || '');
     if (processedResult.calculatedProductTotal) {
       setFormEstimatedTotalUsd(String(processedResult.calculatedProductTotal));
+    }
+    if (openModal) {
+      setIsNewDealModalOpen(true);
     }
   };
 
   // Abrir modal de nuevo deal
   const handleOpenNewDealModal = () => {
+    if (!canWrite(currentUser)) return;
     // Si hay datos en el estimate actual, prellenar
     if (processedResult) {
-      handlePreloadFromCurrentEstimate();
+      handlePreloadFromCurrentEstimate(false);
     } else {
       setFormDealId('');
       setFormPartnerName('');
@@ -150,6 +155,7 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
   // Guardar nuevo Deal
   const handleSaveNewDeal = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWrite(currentUser)) return;
 
     const cleanDealId = formDealId.trim();
     const cleanPartner = formPartnerName.trim();
@@ -181,8 +187,14 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
       amContactName: formAmContactName.trim() || undefined,
       amContactEmail: formAmContactEmail.trim() || undefined,
       vfTicketNumber: formVfTicketNumber.trim() || undefined,
-      targetDiscountPct: formTargetDiscountPct ? Number(formTargetDiscountPct) : undefined,
-      estimatedTotalUsd: formEstimatedTotalUsd ? Number(formEstimatedTotalUsd) : undefined,
+      targetDiscountPct:
+        formTargetDiscountPct.trim() && Number.isFinite(Number(formTargetDiscountPct))
+          ? Number(formTargetDiscountPct)
+          : undefined,
+      estimatedTotalUsd:
+        formEstimatedTotalUsd.trim() && Number.isFinite(Number(formEstimatedTotalUsd))
+          ? Number(formEstimatedTotalUsd)
+          : undefined,
       estimateId: processedResult?.headerInfo?.estimateId || undefined,
       notes: formNotes.trim() || undefined,
       status: 'PENDING_APPROVAL',
@@ -304,12 +316,12 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
       // Búsqueda por texto
       const matchesSearch =
         !q ||
-        deal.dealId.toLowerCase().includes(q) ||
-        deal.partnerName.toLowerCase().includes(q) ||
-        deal.endCustomerName.toLowerCase().includes(q) ||
-        (deal.amContactName && deal.amContactName.toLowerCase().includes(q)) ||
-        (deal.vfTicketNumber && deal.vfTicketNumber.toLowerCase().includes(q)) ||
-        (deal.notes && deal.notes.toLowerCase().includes(q));
+        String(deal.dealId || '').toLowerCase().includes(q) ||
+        String(deal.partnerName || '').toLowerCase().includes(q) ||
+        String(deal.endCustomerName || '').toLowerCase().includes(q) ||
+        (deal.amContactName && String(deal.amContactName).toLowerCase().includes(q)) ||
+        (deal.vfTicketNumber && String(deal.vfTicketNumber).toLowerCase().includes(q)) ||
+        (deal.notes && String(deal.notes).toLowerCase().includes(q));
 
       // Filtro de canal
       const matchesChannel = channelFilter === 'ALL' || deal.escalationChannel === channelFilter;
@@ -429,7 +441,7 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
 
             {processedResult && (
               <button
-                onClick={handlePreloadFromCurrentEstimate}
+                onClick={() => handlePreloadFromCurrentEstimate(true)}
                 className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-2 bg-slate-800/80 hover:bg-slate-700 text-indigo-300 border border-indigo-500/30 text-xs font-medium rounded-xl transition-all cursor-pointer"
                 title="Cargar Deal, Partner y Cliente desde el Estimate activo"
               >
@@ -615,8 +627,10 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
           filteredDeals.map((deal) => {
             const aging = calculateDealAging(deal);
             const isVF = deal.escalationChannel === 'VELOCITY_HUB';
-            const channelMeta = DEAL_ESCALATION_METADATA[deal.escalationChannel];
-            const statusMeta = DEAL_STATUS_METADATA[deal.status];
+            const channelMeta =
+              DEAL_ESCALATION_METADATA[deal.escalationChannel] || DEAL_ESCALATION_METADATA.AM_CISCO;
+            const statusMeta =
+              DEAL_STATUS_METADATA[deal.status] || DEAL_STATUS_METADATA.PENDING_APPROVAL;
             const isCopied = copiedDealId === deal.id;
 
             return (

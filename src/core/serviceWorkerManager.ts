@@ -15,10 +15,17 @@ export function registerServiceWorker(): void {
     return;
   }
 
-  // Evitar registrar Service Worker en entornos PyWebView Desktop (.exe)
-  if (Boolean((window as any).pywebview?.api)) {
+  // Evitar registrar Service Worker en entornos file:// o PyWebView Desktop (.exe)
+  if (!window.location?.protocol?.startsWith('http') || Boolean((window as any).pywebview?.api)) {
     return;
   }
+
+  let refreshingOnControllerChange = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshingOnControllerChange) return;
+    refreshingOnControllerChange = true;
+    window.location.reload();
+  });
 
   const doRegister = () => {
     navigator.serviceWorker
@@ -26,7 +33,7 @@ export function registerServiceWorker(): void {
       .then((registration) => {
         console.log('[PWA] Service Worker registrado con éxito. Scope:', registration.scope);
 
-        // Detectar si hay una nueva versión del Service Worker lista
+        // Detectar si hay una nueva versión del Service Worker lista y esperar confirmación o recarga segura
         registration.addEventListener('updatefound', () => {
           const newWorker = registration.installing;
           if (newWorker) {
@@ -34,10 +41,11 @@ export function registerServiceWorker(): void {
               if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
                 console.log('[PWA] Nueva actualización de la aplicación disponible en segundo plano.');
                 triggerGlobalToast(
-                  '✨ Nueva actualización de la aplicación disponible. Puedes refrescar para cargarla.',
+                  '✨ Nueva actualización disponible. Se activará al recargar la página.',
                   'info',
                   6000
                 );
+                newWorker.postMessage({ type: 'SKIP_WAITING' });
               }
             });
           }

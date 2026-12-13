@@ -376,7 +376,9 @@ export const DsvView: React.FC = () => {
         forceIncludedLines
       );
 
-      const totalReportedNet = summary.rows.reduce((acc, r) => acc + (r.reportedNetPrice || 0), 0);
+      const totalReportedNet = Math.round(
+        summary.rows.reduce((acc, r) => acc + (r.reportedNetPrice || 0) * (r.productQuantity || 1), 0) * 100
+      ) / 100;
 
       const res = await saveDsvToCloud({
         dealId: dealVal,

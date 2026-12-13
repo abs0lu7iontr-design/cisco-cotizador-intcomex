@@ -303,7 +303,7 @@ export async function resolveOfflineConflict(
             Number(conflict.rawRemoteSnapshot?.activeVersion ?? 1),
             Number(localRec?.activeVersion ?? 1)
           ) + 1;
-        const forkTag = `v${nextVersionNum}_OFFLINE_SYNC`;
+        const forkTag = `v${nextVersionNum}`;
         const forkNote = `Versión bifurcada automáticamente tras sincronización offline (${new Date().toLocaleDateString('es-CL')})`;
         const forkedRecord = {
           ...safeLocalRec,

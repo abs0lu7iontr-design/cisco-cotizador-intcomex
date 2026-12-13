@@ -106,6 +106,7 @@ export function DownloadModal({
     processedResult,
     estimateVersionNumber,
     estimateVersionTag,
+    isClientMode,
   } = useCiscoAutomatedStore();
   const isDesktop = isDesktopApp();
 
@@ -928,18 +929,20 @@ export function DownloadModal({
                       </div>
                     )}
 
-                    {/* Commercial rates badges */}
-                    <div className="flex flex-wrap items-center gap-1.5 text-[9px] text-slate-400 pt-1">
-                      <span className="bg-slate-900 border border-slate-800 px-2 py-0.5 rounded-md font-mono">
-                        Internación: <strong className="text-white">{effectiveRates.internacionPct}%</strong>
-                      </span>
-                      <span className="bg-slate-900 border border-slate-800 px-2 py-0.5 rounded-md font-mono">
-                        Margen: <strong className="text-white">{effectiveRates.marginPct}%</strong>
-                      </span>
-                      <span className="bg-slate-900 border border-slate-800 px-2 py-0.5 rounded-md font-mono">
-                        Arancel: <strong className="text-white">{effectiveRates.arancelPct}%</strong>
-                      </span>
-                    </div>
+                    {/* Commercial rates badges (ocultas en Modo Presentación Cliente) */}
+                    {!isClientMode && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[9px] text-slate-400 pt-1">
+                        <span className="bg-slate-900 border border-slate-800 px-2 py-0.5 rounded-md font-mono">
+                          Internación: <strong className="text-white">{effectiveRates.internacionPct}%</strong>
+                        </span>
+                        <span className="bg-slate-900 border border-slate-800 px-2 py-0.5 rounded-md font-mono">
+                          Margen: <strong className="text-white">{effectiveRates.marginPct}%</strong>
+                        </span>
+                        <span className="bg-slate-900 border border-slate-800 px-2 py-0.5 rounded-md font-mono">
+                          Arancel: <strong className="text-white">{effectiveRates.arancelPct}%</strong>
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1147,8 +1150,9 @@ export function DownloadModal({
                   {/* Idea 3: Redactar Correo al Partner en Outlook */}
                   <button
                     type="button"
+                    disabled={isSaving || (isGuardrailTriggered && !guardrailConfirmed)}
                     onClick={handleEmailPartner}
-                    className="px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-indigo-300 font-bold text-[10px] border border-indigo-500/40 hover:border-indigo-500 flex items-center justify-center space-x-1.5 cursor-pointer transition-all shadow-sm"
+                    className="px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-indigo-300 font-bold text-[10px] border border-indigo-500/40 hover:border-indigo-500 flex items-center justify-center space-x-1.5 cursor-pointer transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                     title="Generar correo con tablas formateadas para Microsoft Outlook"
                   >
                     <Mail className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
@@ -1158,8 +1162,9 @@ export function DownloadModal({
                   {/* Idea 2: Descargar PDF Comercial */}
                   <button
                     type="button"
+                    disabled={isSaving || (isGuardrailTriggered && !guardrailConfirmed)}
                     onClick={handleDownloadPdf}
-                    className="px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-rose-300 font-bold text-[10px] border border-rose-500/40 hover:border-rose-500 flex items-center justify-center space-x-1.5 cursor-pointer transition-all shadow-sm"
+                    className="px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-rose-300 font-bold text-[10px] border border-rose-500/40 hover:border-rose-500 flex items-center justify-center space-x-1.5 cursor-pointer transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                     title="Exportar propuesta comercial con membrete Intcomex en PDF"
                   >
                     <Printer className="w-3.5 h-3.5 text-rose-400 shrink-0" />
@@ -1169,9 +1174,9 @@ export function DownloadModal({
                   {/* Idea 9: Plantilla ERP Intcomex */}
                   <button
                     type="button"
-                    disabled={isSaving}
+                    disabled={isSaving || (isGuardrailTriggered && !guardrailConfirmed)}
                     onClick={handleDownloadErpTemplate}
-                    className="px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-cyan-300 font-bold text-[10px] border border-cyan-500/40 hover:border-cyan-500 flex items-center justify-center space-x-1.5 cursor-pointer transition-all shadow-sm disabled:opacity-50"
+                    className="px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-cyan-300 font-bold text-[10px] border border-cyan-500/40 hover:border-cyan-500 flex items-center justify-center space-x-1.5 cursor-pointer transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                     title="Exportar archivo Excel formateado para carga masiva en ERP Intcomex"
                   >
                     <Package className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
@@ -1181,8 +1186,9 @@ export function DownloadModal({
                   {/* Idea 10: Lámina Resumen Ejecutivo */}
                   <button
                     type="button"
+                    disabled={isGuardrailTriggered && !guardrailConfirmed}
                     onClick={() => setIsSlideModalOpen(true)}
-                    className="px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-amber-300 font-bold text-[10px] border border-amber-500/40 hover:border-amber-500 flex items-center justify-center space-x-1.5 cursor-pointer transition-all shadow-sm"
+                    className="px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-amber-300 font-bold text-[10px] border border-amber-500/40 hover:border-amber-500 flex items-center justify-center space-x-1.5 cursor-pointer transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                     title="Ver lámina de presentación ejecutiva de alta resolución"
                   >
                     <Presentation className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -1192,9 +1198,9 @@ export function DownloadModal({
                   {/* Diapositivas PowerPoint (.pptx) */}
                   <button
                     type="button"
-                    disabled={isSaving}
+                    disabled={isSaving || (isGuardrailTriggered && !guardrailConfirmed)}
                     onClick={handleDownloadPptx}
-                    className="px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-orange-300 font-bold text-[10px] border border-orange-500/40 hover:border-orange-500 flex items-center justify-center space-x-1.5 cursor-pointer transition-colors shadow-sm disabled:opacity-50"
+                    className="px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-orange-300 font-bold text-[10px] border border-orange-500/40 hover:border-orange-500 flex items-center justify-center space-x-1.5 cursor-pointer transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                     title="Descargar presentación editable en PowerPoint (.pptx) de 16:9 widescreen"
                   >
                     <Presentation className="w-3.5 h-3.5 text-orange-400 shrink-0" />
@@ -1206,7 +1212,7 @@ export function DownloadModal({
                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                   <button
                     type="button"
-                    disabled={isSaving || !processedResult}
+                    disabled={isSaving || !processedResult || (isGuardrailTriggered && !guardrailConfirmed)}
                     onClick={async () => {
                       if (!processedResult) return;
                       try {
@@ -1288,9 +1294,9 @@ export function DownloadModal({
                   {isDesktop && (
                     <button
                       type="button"
-                      disabled={isSaving}
+                      disabled={isSaving || (isGuardrailTriggered && !guardrailConfirmed)}
                       onClick={handleChooseLocation}
-                      className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-300 text-[10px] font-bold border border-indigo-500/30 cursor-pointer disabled:opacity-50 transition-colors"
+                      className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-300 text-[10px] font-bold border border-indigo-500/30 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
                       Otra ubicación...
                     </button>

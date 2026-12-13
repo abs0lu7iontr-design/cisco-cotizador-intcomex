@@ -15,23 +15,54 @@ import { parseCiscoEml, parseJorgeEml } from './emlParser';
 import { ParsedCiscoEmlSchema, ParsedJorgeEmlSchema } from './schemas';
 import type { DsvEmlWorkerType } from './emlWorker';
 
+declare const __IS_SINGLE_FILE__: boolean | undefined;
+
+const EML_WORKER_TIMEOUT_MS = 20_000;
 let emlWorkerApi: Comlink.Remote<DsvEmlWorkerType> | null = null;
 let emlWorkerInstance: Worker | null = null;
+let emlWorkerDisabled = false;
+const pendingEmlRejectors = new Set<(err: Error) => void>();
+
+function rejectPendingEmlCalls(reason: string): void {
+  const err = new Error(reason);
+  for (const rej of Array.from(pendingEmlRejectors)) {
+    try { rej(err); } catch {}
+  }
+  pendingEmlRejectors.clear();
+}
+
+function canUseEmlWorker(): boolean {
+  if (emlWorkerDisabled) return false;
+  if (typeof __IS_SINGLE_FILE__ !== 'undefined' && __IS_SINGLE_FILE__) return false;
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') return false;
+  const proto = window.location?.protocol || '';
+  if (proto === 'file:' || proto === 'tauri:' || proto === 'about:') return false;
+  return true;
+}
 
 /**
  * Obtiene o inicializa la instancia remota de Comlink con el Web Worker.
  * Si el navegador o entorno no soporta Workers, retorna null para fallback síncrono.
  */
 function getWorkerApi(): Comlink.Remote<DsvEmlWorkerType> | null {
-  if (typeof window === 'undefined' || typeof Worker === 'undefined') return null;
+  if (!canUseEmlWorker()) return null;
   if (!emlWorkerApi) {
     try {
       emlWorkerInstance = new Worker(new URL('./emlWorker.ts', import.meta.url), {
         type: 'module',
       });
+      emlWorkerInstance.onerror = () => {
+        emlWorkerDisabled = true;
+        terminateEmlWorker('EML Worker runtime error');
+      };
+      emlWorkerInstance.onmessageerror = () => {
+        emlWorkerDisabled = true;
+        terminateEmlWorker('EML Worker messageerror');
+      };
       emlWorkerApi = Comlink.wrap<DsvEmlWorkerType>(emlWorkerInstance);
     } catch (e) {
       console.warn('No se pudo inicializar Web Worker, usando procesamiento síncrono fallback:', e);
+      emlWorkerDisabled = true;
       emlWorkerApi = null;
       emlWorkerInstance = null;
     }
@@ -42,7 +73,7 @@ function getWorkerApi(): Comlink.Remote<DsvEmlWorkerType> | null {
 /**
  * Termina la instancia activa del Web Worker (útil al cancelar un escaneo pesado).
  */
-export function terminateEmlWorker(): void {
+export function terminateEmlWorker(reason: string = 'EML Worker terminated'): void {
   if (emlWorkerInstance) {
     try {
       emlWorkerInstance.terminate();
@@ -50,14 +81,52 @@ export function terminateEmlWorker(): void {
     emlWorkerInstance = null;
     emlWorkerApi = null;
   }
+  rejectPendingEmlCalls(reason);
 }
 
-async function parseCiscoWithWorkerAndZod(content: string, fileName: string): Promise<any> {
+function raceWorkerCall<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('Operación cancelada'));
+      return;
+    }
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      pendingEmlRejectors.delete(onFail);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    const onFail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+    const onAbort = () => onFail(new Error('Operación cancelada'));
+    pendingEmlRejectors.add(onFail);
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => onFail(new Error('EML Worker timeout')), EML_WORKER_TIMEOUT_MS);
+
+    promise.then(
+      (val) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(val);
+      },
+      (err) => onFail(err instanceof Error ? err : new Error(String(err)))
+    );
+  });
+}
+
+async function parseCiscoWithWorkerAndZod(content: string, fileName: string, signal?: AbortSignal): Promise<any> {
+  if (signal?.aborted) throw new Error('Operación cancelada');
   const workerApi = getWorkerApi();
   if (workerApi) {
     try {
-      return await workerApi.processCiscoEmail(content, fileName);
+      return await raceWorkerCall(workerApi.processCiscoEmail(content, fileName), signal);
     } catch (workerErr) {
+      if (signal?.aborted) throw workerErr;
       console.warn('Fallo en worker para Cisco eml, usando fallback síncrono:', workerErr);
     }
   }
@@ -66,12 +135,14 @@ async function parseCiscoWithWorkerAndZod(content: string, fileName: string): Pr
   return v.success ? v.data : raw;
 }
 
-async function parseJorgeWithWorkerAndZod(content: string, fileName: string): Promise<any> {
+async function parseJorgeWithWorkerAndZod(content: string, fileName: string, signal?: AbortSignal): Promise<any> {
+  if (signal?.aborted) throw new Error('Operación cancelada');
   const workerApi = getWorkerApi();
   if (workerApi) {
     try {
-      return await workerApi.processJorgeEmail(content, fileName);
+      return await raceWorkerCall(workerApi.processJorgeEmail(content, fileName), signal);
     } catch (workerErr) {
+      if (signal?.aborted) throw workerErr;
       console.warn('Fallo en worker para Jorge eml, usando fallback síncrono:', workerErr);
     }
   }
@@ -109,8 +180,8 @@ export async function processFilesFromInputDetailed(
 
   return executeDsvIngestionPipeline(entries, {
     ...options,
-    parseCiscoEmailFn: options.parseCiscoEmailFn ?? parseCiscoWithWorkerAndZod,
-    parseJorgeEmailFn: options.parseJorgeEmailFn ?? parseJorgeWithWorkerAndZod,
+    parseCiscoEmailFn: options.parseCiscoEmailFn ?? ((c, f) => parseCiscoWithWorkerAndZod(c, f, options.signal)),
+    parseJorgeEmailFn: options.parseJorgeEmailFn ?? ((c, f) => parseJorgeWithWorkerAndZod(c, f, options.signal)),
   });
 }
 

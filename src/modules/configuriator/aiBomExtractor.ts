@@ -121,12 +121,15 @@ export const GEMINI_BOM_RESPONSE_SCHEMA = {
           deviceType: { type: 'STRING' },
           ports: { type: 'INTEGER' },
           isPoe: { type: 'BOOLEAN' },
+          poeBudget: { type: 'STRING' },
+          uplinkType: { type: 'STRING' },
           licenseTier: { type: 'STRING' },
           termYears: { type: 'INTEGER' },
           quantity: { type: 'INTEGER' },
           includeStacking: { type: 'BOOLEAN' },
           includeRedundantPsu: { type: 'BOOLEAN' },
           includeSmartNet: { type: 'BOOLEAN' },
+          smartNetLevel: { type: 'STRING' },
           unitListPriceUsd: { type: 'NUMBER' },
           unitNetPriceUsd: { type: 'NUMBER' },
           discountPct: { type: 'NUMBER' },
@@ -135,6 +138,33 @@ export const GEMINI_BOM_RESPONSE_SCHEMA = {
           competitorBrand: { type: 'STRING' },
           competitorModel: { type: 'STRING' },
           powerCordStandard: { type: 'STRING' },
+          clientRequestedPowerCord: { type: 'BOOLEAN' },
+          merakiLicenseMode: { type: 'STRING' },
+          extraTransceivers: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                sku: { type: 'STRING' },
+                qty: { type: 'INTEGER' },
+              },
+              required: ['sku', 'qty'],
+            },
+          },
+          aiSubItems: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                partNumber: { type: 'STRING' },
+                description: { type: 'STRING' },
+                qtyMultiplier: { type: 'INTEGER' },
+                category: { type: 'STRING' },
+                durationMonths: { type: 'INTEGER' },
+              },
+              required: ['partNumber'],
+            },
+          },
         },
         required: ['suggestedActiveSku', 'deviceType', 'quantity'],
       },
@@ -771,14 +801,18 @@ async function callGeminiProvider(
       );
     }
 
-    const defaultAttemptMs = modelName.includes('pro') ? 13000 : 8500;
+    const defaultAttemptMs = hasDocument
+      ? 25000
+      : modelName.includes('pro')
+        ? 15000
+        : 9500;
 
     try {
       ctx.onProgress?.(`Consultando ${modelName} con Structured Outputs + Grounding 2026...`);
       const usingEdgeProxy = cleanKey === EDGE_AI_SENTINEL;
       const url = usingEdgeProxy
         ? '/api/ai-proxy'
-        : buildGeminiGenerateContentUrl(modelName, cleanKey);
+        : buildGeminiGenerateContentUrl(modelName, cleanKey, { omitQueryKey: true });
       const buildPayload = (includeSchema: boolean) => ({
         systemInstruction: {
           parts: [{ text: SYSTEM_INSTRUCTION }],
@@ -805,7 +839,7 @@ async function callGeminiProvider(
             ...(usingEdgeProxy ? { credentials: 'same-origin' as RequestCredentials } : {}),
             headers: {
               'Content-Type': 'application/json',
-              ...(usingEdgeProxy ? getEdgeSessionHeaders() : {}),
+              ...(usingEdgeProxy ? getEdgeSessionHeaders() : { 'x-goog-api-key': cleanKey }),
             },
             body: JSON.stringify(
               usingEdgeProxy ? { provider: 'gemini', model: modelName, payload: geminiPayload } : geminiPayload
@@ -837,7 +871,12 @@ async function callGeminiProvider(
         }
 
         lastModelError = `HTTP ${res.status} (${modelName}): ${cleanMsg || errBody.slice(0, 160)}`;
-        if (res.status === 401 || res.status === 403 || errBody.includes('API_KEY_INVALID')) {
+        if (
+          res.status === 401 ||
+          res.status === 403 ||
+          res.status === 413 ||
+          errBody.includes('API_KEY_INVALID')
+        ) {
           throw new Error(lastModelError);
         }
         // Respect Retry-After on 429 if within remaining budget
@@ -943,9 +982,11 @@ async function callOpenAiCompatibleProvider(
   const url = usingEdgeProxy ? '/api/ai-proxy' : endpointMap[keyEntry.provider];
   if (!url) throw new Error(`Proveedor ${keyEntry.provider} no soportado.`);
 
-  const promptText = input.text?.trim()
+  const groundingContext = buildLocalCatalogGroundingSnippet(input.text);
+  const basePromptText = input.text?.trim()
     ? `Analiza la siguiente solicitud comercial de preventa Cisco/Meraki para el año 2026 y devuelve ÚNICAMENTE el objeto JSON con la estructura Madre-Hijo (suggestedActiveSku + aiSubItems) usando por defecto el cable Norma Chile/Italia (CAB-IT: CAB-ACA / CAB-TA-IT):\n\n${input.text.trim()}`
     : `Analiza minuciosamente esta imagen/captura de pantalla, extrae todos los equipos o SKUs Cisco/Meraki que aparecen y devuelve ÚNICAMENTE el objeto JSON con la estructura Madre-Hijo (suggestedActiveSku + aiSubItems).`;
+  const promptText = groundingContext ? `${basePromptText}\n${groundingContext}` : basePromptText;
 
   let userContent: any = promptText;
   if (input.imageBase64 && input.mimeType) {
@@ -1006,14 +1047,9 @@ async function callOpenAiCompatibleProvider(
     );
   };
 
-  let res = await executeRequest(keyEntry.apiKey);
+  const res = await executeRequest(keyEntry.apiKey);
 
-  if (!usingEdgeProxy && !res.ok && res.status === 401 && keyEntry.provider === 'openrouter') {
-    const provisionedKey = await tryAutoProvisionOpenRouterKey(keyEntry.apiKey, keyEntry.id, ctx);
-    if (provisionedKey) {
-      res = await executeRequest(provisionedKey);
-    }
-  }
+  // Seguridad: no provisionar ni rotar silenciosamente llaves OpenRouter en cuenta externa ante HTTP 401.
 
   if (!res.ok) {
     if (res.status === 429 && res.retryAfterMs !== null) {
@@ -1067,8 +1103,8 @@ export function healClientTypoString(raw: string): string {
     .replace(/\bc9200-48p\b(?![-\w])/gi, 'C9200L-48P-4G-E')
     .replace(/\b2960\s*con\s*fibra\b/gi, 'WS-C2960X-24PS-L 10G')
     .replace(/\b2960\b(?![-\w])/gi, 'WS-C2960X-24PS-L')
-    .replace(/\b3850\b(?![-\w])/gi, 'WS-C3850-24P-L')
-    .replace(/\b3650\b(?![-\w])/gi, 'WS-C3650-24PD-L');
+    .replace(/\b3850\b(?![-\w])/gi, 'WS-C3850-24P-S')
+    .replace(/\b3650\b(?![-\w])/gi, 'WS-C3650-24PS-S');
   return t;
 }
 
@@ -1100,7 +1136,8 @@ export function extractWithLocalDeterministicEngine(text: string): ExtractedRequ
     };
   }
 
-  const healedText = normalizeSpacedCiscoSkus(healClientTypoString(cleanText));
+  // Normalizar SKUs espaciados primero (ej: "C9200L 24T E" -> "C9200L-24T-4G-E") para evitar que healClientTypoString los reescriba a PoE
+  const healedText = healClientTypoString(normalizeSpacedCiscoSkus(cleanText));
   const segments = healedText
     .split(
       /\r?\n|;|(?:\s+y\s+(?=\d+\s*(?:switch|ap|access|router|firewall|servidor|server|ucs|nexus|ie-|industrial|tel[eé]fono|phone|room|webex|licencia|c9|ws-|mr|mx|ms|isr|cbs|dp-|cp-|cs-)))/i
@@ -2063,10 +2100,14 @@ export function postProcessExtractedResult(
       typeof item.unitListPriceUsd === 'number' && item.unitListPriceUsd > 0
         ? item.unitListPriceUsd
         : parsedPricing.unitListPriceUsd;
-    const discountPct =
-      typeof item.discountPct === 'number' && item.discountPct > 0
+    const rawDiscountPct =
+      typeof item.discountPct === 'number' && Number.isFinite(item.discountPct) && item.discountPct >= 0
         ? item.discountPct
         : parsedPricing.discountPct;
+    const discountPct =
+      typeof rawDiscountPct === 'number' && Number.isFinite(rawDiscountPct)
+        ? Math.min(99, Math.max(0, rawDiscountPct))
+        : undefined;
 
     // Normalizar cualquier sub-item de cable de poder o transceiver obsoleto devuelto por la IA
     const normalizedAiSubs = Array.isArray(item.aiSubItems)
@@ -2105,7 +2146,10 @@ export function postProcessExtractedResult(
       if (chassisRule) {
         finalSubs = chassisRule.defaultSubItems({
           licenseTier: tier,
-          termYears: item.termYears && item.termYears > 0 ? item.termYears : 3,
+          termYears:
+        typeof item.termYears === 'number' && Number.isFinite(item.termYears) && item.termYears >= 0
+          ? item.termYears
+          : 3,
           includeStackingKit: includeStacking,
           includeRedundantPsu: item.includeRedundantPsu,
           includeSmartNet,
@@ -2143,7 +2187,10 @@ export function postProcessExtractedResult(
       unitListPriceUsd,
       discountPct,
       licenseTier: tier,
-      termYears: item.termYears && item.termYears > 0 ? item.termYears : 3,
+      termYears:
+        typeof item.termYears === 'number' && Number.isFinite(item.termYears) && item.termYears >= 0
+          ? item.termYears
+          : 3,
       powerCordStandard,
       clientRequestedPowerCord,
       clientPowerCordLabel,
@@ -2222,7 +2269,7 @@ export async function extractBOMRequirementsFromInput(
       provider: 'gemini',
       label: 'API Key Directa',
       apiKey: opts.explicitApiKey.trim(),
-      model: 'gemini-3.7-flash',
+      model: 'gemini-2.5-flash',
       enabled: true,
     });
   }

@@ -64,6 +64,7 @@ import { downloadContentSafe } from '../../utils/downloadHelper';
 import { useTableDensityAndZoom } from '../../hooks/useTableDensityAndZoom';
 import { TableDensityZoomControls } from '../../components/TableDensityZoomControls';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
+import { canWrite } from '../../utils/accessControl';
 import { CiscoOrderTrackingSyncModal } from './CiscoOrderTrackingSyncModal';
 import { FedExApiConfigModal } from './FedExApiConfigModal';
 import {
@@ -209,6 +210,9 @@ export function BoTrackingView() {
 
   // Auto-sincronización periódica (al abrir con guías activas + cada 15 min) si FedEx API está configurada
   const autoSyncedInitialRef = React.useRef(false);
+  const handleSyncFedExRef = React.useRef(handleSyncFedEx);
+  handleSyncFedExRef.current = handleSyncFedEx;
+
   useEffect(() => {
     if (orders.length === 0 || activeFedExGuidesCount === 0) return;
     const cfg = loadFedExConfig();
@@ -218,14 +222,14 @@ export function BoTrackingView() {
       autoSyncedInitialRef.current = true;
       checkFedExEdgeStatus().then((st) => {
         if (st.configured) {
-          handleSyncFedEx({ silentIfUnconfigured: true });
+          handleSyncFedExRef.current({ silentIfUnconfigured: true });
         }
       });
     }
 
     const intervalId = setInterval(() => {
       if (loadFedExConfig().autoSyncEnabled) {
-        handleSyncFedEx({ silentIfUnconfigured: true });
+        handleSyncFedExRef.current({ silentIfUnconfigured: true });
       }
     }, 15 * 60 * 1000);
 
@@ -242,8 +246,8 @@ export function BoTrackingView() {
         estimateId: header.estimateId || header.quoteName || '',
         versionTag: processedResult.versionTag || 'v1',
         dealId: header.dealId || '',
-        partnerName: detectedPartner || header.customerName || '',
-        endCustomerName: header.companyName || header.endUser || '',
+        partnerName: detectedPartner || header.companyName || '',
+        endCustomerName: header.customerName || header.endUser || '',
         clientPoNumber: '',
         ciscoSoNumber: '',
         courier: 'FedEx',
@@ -259,18 +263,18 @@ export function BoTrackingView() {
 
   // Filtrado de órdenes
   const filteredOrders = useMemo(() => {
-    const q = searchTerm.toLowerCase().trim();
+    const q = (searchTerm || '').toLowerCase().trim();
     return orders.filter((o) => {
       // Filtro de texto
       const matchesSearch =
         !q ||
-        o.estimateId.toLowerCase().includes(q) ||
-        o.dealId.toLowerCase().includes(q) ||
-        o.partnerName.toLowerCase().includes(q) ||
-        o.endCustomerName.toLowerCase().includes(q) ||
-        o.clientPoNumber.toLowerCase().includes(q) ||
-        (o.ciscoSoNumber && o.ciscoSoNumber.toLowerCase().includes(q)) ||
-        (o.courierTrackingNumber && o.courierTrackingNumber.toLowerCase().includes(q));
+        String(o.estimateId || '').toLowerCase().includes(q) ||
+        String(o.dealId || '').toLowerCase().includes(q) ||
+        String(o.partnerName || '').toLowerCase().includes(q) ||
+        String(o.endCustomerName || '').toLowerCase().includes(q) ||
+        String(o.clientPoNumber || '').toLowerCase().includes(q) ||
+        (o.ciscoSoNumber && String(o.ciscoSoNumber).toLowerCase().includes(q)) ||
+        (o.courierTrackingNumber && String(o.courierTrackingNumber).toLowerCase().includes(q));
 
       // Filtro de etapa
       const matchesStage = stageFilter === 'ALL' || o.currentStage === stageFilter;
@@ -454,16 +458,16 @@ export function BoTrackingView() {
       sanitizeCsvCell(formatShortTrackingDate(getEffectivePoAddedDate(o))),
       sanitizeCsvCell(o.ciscoSoNumber || ''),
       sanitizeCsvCell(formatShortTrackingDate(getEffectiveSoAddedDate(o))),
-      sanitizeCsvCell(BO_STAGES_METADATA[o.currentStage].title),
-      sanitizeCsvCell(o.courier),
+      sanitizeCsvCell(BO_STAGES_METADATA[o.currentStage]?.title || o.currentStage || 'N/A'),
+      sanitizeCsvCell(o.courier || ''),
       sanitizeCsvCell(o.courierTrackingNumber || ''),
       sanitizeCsvCell(o.courierTrackingUrl || ''),
-      o.totalSaleUsd.toFixed(2),
-      o.grossProfitUsd.toFixed(2),
+      (Number(o.totalSaleUsd) || 0).toFixed(2),
+      (Number(o.grossProfitUsd) || 0).toFixed(2),
       sanitizeCsvCell(o.bodegaDestino || 'E1'),
       sanitizeCsvCell(o.estimatedShipDate || ''),
       sanitizeCsvCell(o.estimatedArrivalDate || ''),
-      sanitizeCsvCell(o.updatedAt.slice(0, 10)),
+      sanitizeCsvCell(String(o.updatedAt || '').slice(0, 10)),
     ]);
 
     const csvContent = '\uFEFF' + [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\r\n');

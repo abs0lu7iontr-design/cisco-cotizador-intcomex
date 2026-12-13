@@ -6,6 +6,8 @@ import ExcelJS from 'exceljs';
 import { RawBomItem, RawBomParsedResult, sanitizeTrim, normalizeLineNumber } from './dsvBomParser';
 import { DsvModalFormData, Dsv48LineItem, DsvTransformationSummary, SkuCategoryType } from './types';
 import { isCiscoLicenseSku, isCiscoServiceSku } from '../../core/ciscoTaxonomy';
+import { roundQuoteAmount } from '../../core/calculations';
+import { sanitizeExcelText } from '../../utils/exportSanitizers';
 import { resolveDsvRowPrices, DsvBomRowRaw } from './dsvSubscriptionResolver';
 
 /**
@@ -28,10 +30,10 @@ export function parseCellNumericId(val: any): number | string {
   if (val === null || val === undefined) return '';
   const str = String(val).trim();
   if (!str) return '';
-  // Si contiene solo dígitos numéricos, convertir a Number nativo
-  if (/^\d+$/.test(str)) {
+  // Preservar ceros iniciales (ej. "001234") y códigos > 15 dígitos para evitar pérdida de precisión IEEE 754
+  if (/^\d+$/.test(str) && !/^0\d+$/.test(str) && str.length <= 15) {
     const num = Number(str);
-    return !isNaN(num) ? num : str;
+    return Number.isSafeInteger(num) ? num : str;
   }
   return str;
 }
@@ -177,6 +179,7 @@ export function calculateDsvPrices(
     extendedListPrice?: number;
     unitNetPrice?: number;
     extendedNetPrice?: number;
+    billingModel?: string;
     skuIdentifier?: string;
     pricingTerm?: number;
     magicKey?: string;
@@ -195,14 +198,17 @@ export function calculateDsvPrices(
   const description = itemData?.description || '';
   const lineNumber = itemData?.lineNumber || '';
 
-  const isService = baseCategory === 'service' || isCiscoServiceSku(partNumber, description);
+  // Respetar estrictamente el override manual del usuario si está definido
+  const isService = overrideCategory
+    ? overrideCategory === 'service'
+    : baseCategory === 'service' || isCiscoServiceSku(partNumber, description);
 
   if (isService) {
     const years = durationMonths > 1 ? durationMonths / 12 : 1;
 
     // 1. Columna J: INTACTA
     const discount = durationMonths >= 36 ? 0.4141 : 0.37;
-    const colJ = Number((listPrice * (1 - discount)).toFixed(2));
+    const colJ = roundQuoteAmount(listPrice * (1 - discount));
 
     // 2. Opción 1: Cálculo Teórico Dinámico (distiDiscount y distiDiscountPct siempre vienen en escala 0-100%)
     const rawDiscPct = itemData?.distiDiscount ?? distiDiscountPct ?? 0;
@@ -213,16 +219,16 @@ export function calculateDsvPrices(
         ? itemData.durationListPrice
         : listPrice * years;
 
-    const option1_MathNet = Number((durationList * (1 - distiDisc)).toFixed(2));
+    const option1_MathNet = roundQuoteAmount(durationList * (1 - distiDisc));
 
     // 3. Opción 2: Dato Oficial Cisco (Columna AE)
     const hasBomDurationNet = itemData?.durationNetPrice !== undefined && itemData.durationNetPrice > 0;
     const option2_BomNet = hasBomDurationNet
-      ? Number(itemData.durationNetPrice!.toFixed(2))
+      ? roundQuoteAmount(itemData.durationNetPrice!)
       : option1_MathNet;
 
     // 4. Conciliación silenciosa (Tolerancia: $0.02 USD)
-    const diff = Number(Math.abs(option1_MathNet - option2_BomNet).toFixed(2));
+    const diff = roundQuoteAmount(Math.abs(option1_MathNet - option2_BomNet));
     let discrepancy: DsvDiscrepancy | null = null;
 
     if (hasBomDurationNet && diff > 0.02) {
@@ -261,6 +267,7 @@ export function calculateDsvPrices(
       extendedListPriceColP: itemData?.extendedListPrice,
       unitNetPriceColQ: itemData?.unitNetPrice,
       extendedNetPriceColR: itemData?.extendedNetPrice,
+      billingModelColX: itemData?.billingModel,
       skuIdentifierColY: itemData?.skuIdentifier,
       durationListPriceColAD: itemData?.durationListPrice,
       durationNetPriceColAE: itemData?.durationNetPrice,
@@ -366,6 +373,7 @@ export function transformRawBomToDsv(
         extendedListPrice: item.extendedListPrice,
         unitNetPrice: item.unitNetPrice,
         extendedNetPrice: item.extendedNetPrice,
+        billingModel: item.billingModel,
         skuIdentifier: item.skuIdentifier,
         pricingTerm: item.pricingTerm,
         magicKey: item.magicKey,
@@ -630,6 +638,9 @@ export async function generateCleanDsvWorkbook(
     dataRow.height = 20;
 
     dataRow.eachCell((cell, colNumber) => {
+      if (typeof cell.value === 'string' && cell.value.length > 0) {
+        cell.value = sanitizeExcelText(cell.value);
+      }
       cell.font = { name: 'Calibri', size: 11 };
       cell.border = {
         top: { style: 'thin', color: { argb: 'FFE0E0E0' } },
@@ -721,11 +732,18 @@ export async function generateCleanDsvWorkbook(
   }
 
   const buffer = await workbook.xlsx.writeBuffer();
+  const safeArrayBuffer: ArrayBuffer =
+    buffer instanceof ArrayBuffer
+      ? buffer
+      : (buffer as Uint8Array).buffer.slice(
+          (buffer as Uint8Array).byteOffset,
+          (buffer as Uint8Array).byteOffset + (buffer as Uint8Array).byteLength
+        ) as ArrayBuffer;
   const dateStr = getFormattedDsvDate();
   const outFileName = customFilename || `DSV_Export_${dateStr}.xlsx`;
 
   return {
-    buffer: buffer as ArrayBuffer,
+    buffer: safeArrayBuffer,
     fileName: outFileName,
   };
 }

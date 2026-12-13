@@ -24,7 +24,19 @@ import {
 const MAX_OTP_ATTEMPTS = 5;
 const otpAttemptMemoryMap = new Map<string, { fails: number; used: boolean; exp: number }>();
 
-async function readOtpGuardState(signature: string): Promise<{ fails: number; used: boolean }> {
+async function readOtpGuardState(
+  signature: string,
+  env?: EdgeEnv
+): Promise<{ fails: number; used: boolean }> {
+  if (env?.EDGE_SECURITY_KV) {
+    try {
+      const raw = await env.EDGE_SECURITY_KV.get(`otp-guard:${signature}`);
+      if (raw) {
+        const data: any = JSON.parse(raw);
+        return { fails: Number(data?.fails) || 0, used: Boolean(data?.used) };
+      }
+    } catch {}
+  }
   const mem = otpAttemptMemoryMap.get(signature);
   if (mem && Date.now() <= mem.exp) {
     return { fails: mem.fails, used: mem.used };
@@ -45,14 +57,22 @@ async function readOtpGuardState(signature: string): Promise<{ fails: number; us
 async function writeOtpGuardState(
   signature: string,
   state: { fails: number; used: boolean },
-  expiresAt: number
+  expiresAt: number,
+  env?: EdgeEnv
 ): Promise<void> {
   const expMs = Math.max(Date.now() + 60_000, expiresAt || Date.now() + 600_000);
+  const ttl = Math.max(60, Math.ceil((expMs - Date.now()) / 1000));
   otpAttemptMemoryMap.set(signature, { ...state, exp: expMs });
+  if (env?.EDGE_SECURITY_KV) {
+    try {
+      await env.EDGE_SECURITY_KV.put(`otp-guard:${signature}`, JSON.stringify(state), {
+        expirationTtl: ttl,
+      });
+    } catch {}
+  }
   const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
   if (cacheStorage) {
     try {
-      const ttl = Math.max(60, Math.ceil((expMs - Date.now()) / 1000));
       await cacheStorage.put(
         `https://otp-guard.internal/${signature}`,
         new Response(JSON.stringify(state), {
@@ -224,13 +244,16 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     const projectId = resolveFirebaseProjectId(context.env);
     const reqIp = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
+    const cfInfo = (context.request as any).cf || {};
+    const serverCountry = String(cfInfo.country || 'EXTERIOR').replace(/[\r\n]/g, '').trim().toUpperCase().slice(0, 16) || 'EXTERIOR';
+    const serverCity = String(cfInfo.city || 'Desconocida').replace(/[\r\n]/g, '').trim().slice(0, 64) || 'Desconocida';
     const twoFactorChallenge = String(body?.twoFactorChallenge || '').trim();
 
     // ACCIÓN 1: GENERAR Y ENVIAR CÓDIGO OTP AL CORREO REGISTRADO EN FIRESTORE
     if (action === 'send') {
       const username = String(body?.username || '').trim().toLowerCase();
-      const country = String(body?.country || 'EXTERIOR').toUpperCase();
-      const city = String(body?.city || 'Desconocida');
+      const country = serverCountry;
+      const city = serverCity;
       const ip = reqIp;
 
       if (!username) {
@@ -248,7 +271,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      const sendLimit = await checkEdgeRateLimit(`2fa-send:${username}:${ip}`, 5, 600);
+      const sendLimit = await checkEdgeRateLimit(`2fa-send:${username}:${ip}`, 5, 600, context.env);
       if (!sendLimit.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Límite de envíos 2FA excedido. Espera unos minutos.' }),
@@ -306,8 +329,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     // ACCIÓN 2: SOLICITAR DESBLOQUEO AL ADMINISTRADOR (mskill)
     if (action === 'request_admin_unlock') {
       const username = String(body?.username || '').trim().toLowerCase();
-      const country = String(body?.country || 'EXTERIOR').toUpperCase();
-      const city = String(body?.city || 'Desconocida');
+      const country = serverCountry;
+      const city = serverCity;
       const ip = reqIp;
 
       const challengeOk = await verifyTwoFactorChallengeToken(twoFactorChallenge, username, ip, context.env);
@@ -318,7 +341,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      const unlockLimit = await checkEdgeRateLimit(`2fa-unlock:${username}:${ip}`, 3, 900);
+      const unlockLimit = await checkEdgeRateLimit(`2fa-unlock:${username}:${ip}`, 3, 900, context.env);
       if (!unlockLimit.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Solicitud de desbloqueo ya enviada recientemente.' }),
@@ -385,12 +408,32 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      const verifyRate = await checkEdgeRateLimit(`2fa-verify:${username}:${reqIp}`, MAX_OTP_ATTEMPTS, 600);
-      const globalVerifyRate = await checkEdgeRateLimit(`2fa-verify-global:${username}`, 12, 600);
+      const challengeOk = await verifyTwoFactorChallengeToken(twoFactorChallenge, username, reqIp, context.env);
+      if (!challengeOk) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Desafío pre-auth 2FA requerido o expirado. Inicia sesión nuevamente.' }),
+          { status: 401, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+        );
+      }
+
+      const verifyRate = await checkEdgeRateLimit(`2fa-verify:${username}:${reqIp}`, MAX_OTP_ATTEMPTS, 600, context.env);
+      const globalVerifyRate = await checkEdgeRateLimit(`2fa-verify-global:${username}`, 12, 600, context.env);
       if (!verifyRate.allowed || !globalVerifyRate.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Demasiados intentos fallidos de verificación 2FA.' }),
           { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+        );
+      }
+
+      const userRecordForVerify = await fetchFirestoreUserRecord(
+        projectId,
+        username,
+        context.env.FIREBASE_SERVICE_ACCOUNT_JSON
+      );
+      if (!userRecordForVerify || userRecordForVerify.is_active !== 1) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Usuario no válido o inactivo.' }),
+          { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
         );
       }
 
@@ -400,14 +443,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
       if (timingSafeEqualStr(inputCode.toUpperCase(), expectedAdminSig)) {
         const overrideUseKey = `override-used:${username}:${dayStamp}:${inputCode.toUpperCase()}`;
-        const overrideState = await readOtpGuardState(overrideUseKey);
+        const overrideState = await readOtpGuardState(overrideUseKey, context.env);
         if (overrideState.used) {
           return new Response(
             JSON.stringify({ success: false, error: 'Este código maestro ya fue utilizado.' }),
             { status: 401, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
           );
         }
-        await writeOtpGuardState(overrideUseKey, { fails: 0, used: true }, Date.now() + 24 * 3600 * 1000);
+        await writeOtpGuardState(overrideUseKey, { fails: 0, used: true }, Date.now() + 24 * 3600 * 1000, context.env);
         const twoFactorProof = await mintTwoFactorProofToken(username, reqIp, context.env);
         return new Response(
           JSON.stringify({
@@ -434,7 +477,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      const guard = await readOtpGuardState(otpSignature);
+      const guard = await readOtpGuardState(otpSignature, context.env);
       if (guard.used) {
         return new Response(
           JSON.stringify({ success: false, error: 'Este código 2FA ya fue utilizado. Solicita uno nuevo.' }),
@@ -448,11 +491,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      const userRecord = await fetchFirestoreUserRecord(
-        projectId,
-        username,
-        context.env.FIREBASE_SERVICE_ACCOUNT_JSON
-      );
+      const userRecord = userRecordForVerify;
       if (!userRecord || userRecord.is_active !== 1 || !userRecord.email) {
         return new Response(
           JSON.stringify({ success: false, error: 'Usuario no válido o sin correo corporativo.' }),
@@ -465,14 +504,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const expectedSignature = await createHmacSignature(expectedPayload, secretKey);
 
       if (!timingSafeEqualStr(otpSignature, expectedSignature.toLowerCase())) {
-        await writeOtpGuardState(otpSignature, { fails: guard.fails + 1, used: false }, expiresAt);
+        await writeOtpGuardState(otpSignature, { fails: guard.fails + 1, used: false }, expiresAt, context.env);
         return new Response(
           JSON.stringify({ success: false, error: 'Código de verificación incorrecto. Intente nuevamente.' }),
           { status: 401, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
         );
       }
 
-      await writeOtpGuardState(otpSignature, { fails: guard.fails, used: true }, expiresAt);
+      await writeOtpGuardState(otpSignature, { fails: guard.fails, used: true }, expiresAt, context.env);
       const twoFactorProof = await mintTwoFactorProofToken(username, reqIp, context.env);
       return new Response(
         JSON.stringify({
@@ -486,7 +525,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     // ACCIÓN 4: GENERAR CÓDIGO MAESTRO DE CONTINGENCIA (SOLO ADMIN AUTENTICADO + RATE LIMIT)
     if (action === 'generate_admin_override') {
-      const genRate = await checkEdgeRateLimit(`2fa-admin-gen:${reqIp}`, 5, 900);
+      const genRate = await checkEdgeRateLimit(`2fa-admin-gen:${reqIp}`, 5, 900, context.env);
       if (!genRate.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Demasiados intentos generando códigos maestros. Intenta más tarde.' }),
@@ -503,7 +542,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         timingSafeEqualStr(bearerToken || String(body?.adminSecret || ''), configuredAdminSecret);
 
       const activeSession = await verifyEdgeSessionToken(context.request, context.env);
-      let isVerifiedAdmin = hasSecretAuth || (activeSession.valid && activeSession.role === 'admin');
+      let isVerifiedAdmin =
+        hasSecretAuth ||
+        (activeSession.valid && (activeSession.role === 'admin' || activeSession.role === 'administrador'));
       if (!isVerifiedAdmin) {
         const adminUsername = String(body?.adminUsername || '').trim().toLowerCase();
         const adminPassword = String(body?.adminPassword || '');

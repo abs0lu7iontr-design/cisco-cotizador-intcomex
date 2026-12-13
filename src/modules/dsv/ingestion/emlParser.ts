@@ -95,12 +95,11 @@ export function extractDecodedEmailBody(rawEml: string): string {
     for (const part of parts) {
       if (!part.trim() || part.trim() === '--') continue;
 
-      const sepIndex = part.indexOf('\n\n') !== -1 ? part.indexOf('\n\n') : part.indexOf('\r\n\r\n');
-      const sepLen = part.indexOf('\r\n\r\n') !== -1 ? 4 : 2;
+      const sepMatch = part.match(/\r?\n\r?\n/);
 
-      if (sepIndex !== -1) {
-        const header = part.substring(0, sepIndex);
-        const body = part.substring(sepIndex + sepLen);
+      if (sepMatch && sepMatch.index !== undefined) {
+        const header = part.substring(0, sepMatch.index);
+        const body = part.substring(sepMatch.index + sepMatch[0].length);
 
         // Soporte para multipart anidado (ej. alternative dentro de mixed)
         const nestedBoundaryMatch = header.match(/boundary=["']?([^"';\r\n]+)["']?/i);
@@ -108,10 +107,14 @@ export function extractDecodedEmailBody(rawEml: string): string {
           const nestedBoundary = nestedBoundaryMatch[1].trim();
           const nestedParts = body.split('--' + nestedBoundary);
           for (const np of nestedParts) {
-            const nSep = np.indexOf('\n\n') !== -1 ? np.indexOf('\n\n') : np.indexOf('\r\n\r\n');
-            const nLen = np.indexOf('\r\n\r\n') !== -1 ? 4 : 2;
-            if (nSep !== -1) {
-              textParts.push(decodeBodyPart(np.substring(0, nSep), np.substring(nSep + nLen)));
+            const nSepMatch = np.match(/\r?\n\r?\n/);
+            if (nSepMatch && nSepMatch.index !== undefined) {
+              textParts.push(
+                decodeBodyPart(
+                  np.substring(0, nSepMatch.index),
+                  np.substring(nSepMatch.index + nSepMatch[0].length)
+                )
+              );
             }
           }
         } else {
@@ -121,10 +124,14 @@ export function extractDecodedEmailBody(rawEml: string): string {
     }
   } else {
     // Correo de una sola parte
-    const sepIndex = rawEml.indexOf('\n\n') !== -1 ? rawEml.indexOf('\n\n') : rawEml.indexOf('\r\n\r\n');
-    const sepLen = rawEml.indexOf('\r\n\r\n') !== -1 ? 4 : 2;
-    if (sepIndex !== -1) {
-      textParts.push(decodeBodyPart(rawEml.substring(0, sepIndex), rawEml.substring(sepIndex + sepLen)));
+    const sepMatch = rawEml.match(/\r?\n\r?\n/);
+    if (sepMatch && sepMatch.index !== undefined) {
+      textParts.push(
+        decodeBodyPart(
+          rawEml.substring(0, sepMatch.index),
+          rawEml.substring(sepMatch.index + sepMatch[0].length)
+        )
+      );
     } else {
       textParts.push(rawEml);
     }

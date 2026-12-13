@@ -241,13 +241,14 @@ console.log(`  ✅ Goal Seek: Para alcanzar $${targetPrice.toLocaleString()} USD
 // ----------------------------------------------------------------------------
 console.log('\n▶ Test 6: Verificación de Formato en Español, Cabecera Compacta, Plomo y Sin Plazo de Entrega');
 
-assert.strictEqual(CCWR_EXPORT_COLUMNS.length, 13, 'Deben haber exactamente 13 columnas de exportación');
+assert.strictEqual(CCWR_EXPORT_COLUMNS.length, 14, 'Deben haber exactamente 14 columnas de exportación (13 oficiales + Total Extendido)');
 assert.strictEqual(CCWR_EXPORT_COLUMNS[0].header, 'Número de Producto');
 assert.strictEqual(CCWR_EXPORT_COLUMNS[2].header, 'Número de Serie / PAK');
 assert.strictEqual(CCWR_EXPORT_COLUMNS[3].header, 'Nivel de Servicio');
 assert.strictEqual(CCWR_EXPORT_COLUMNS[5].header, 'SKU del Servicio');
 assert.strictEqual(CCWR_EXPORT_COLUMNS[9].header, 'Precio Unitario (USD)');
-assert.strictEqual(CCWR_EXPORT_COLUMNS[11].header, 'Nombre Cliente Final');
+assert.strictEqual(CCWR_EXPORT_COLUMNS[10].header, 'Total Extendido (USD)');
+assert.strictEqual(CCWR_EXPORT_COLUMNS[12].header, 'Nombre Cliente Final');
 
 // Test de cálculo de meses de vigencia del servicio
 const durationMonths = calculateContractDurationMonths(items);
@@ -291,8 +292,8 @@ assert.ok(fillObj && fillObj.fgColor && (fillObj.fgColor.argb === 'FFD9D9D9' || 
 const col4Width = generatedWs.getColumn(4).width || 0;
 const col5Width = generatedWs.getColumn(5).width || 0;
 const col10Width = generatedWs.getColumn(10).width || 0;
-const col12Width = generatedWs.getColumn(12).width || 0;
-const col13Width = generatedWs.getColumn(13).width || 0;
+const col12Width = generatedWs.getColumn(13).width || 0;
+const col13Width = generatedWs.getColumn(14).width || 0;
 
 assert.ok(col4Width <= 12, `Columna 4 (Nivel de Servicio) debe ser compacta (<= 12), actual: ${col4Width}`);
 assert.ok(col5Width <= 18, `Columna 5 (Descripción del Servicio) debe ser compacta (<= 18), actual: ${col5Width}`);
@@ -305,9 +306,9 @@ const dataRow9 = generatedWs.getRow(9);
 assert.strictEqual(dataRow9.getCell(1).alignment?.horizontal, 'left');
 assert.strictEqual(dataRow9.getCell(3).alignment?.horizontal, 'center');
 assert.strictEqual(dataRow9.getCell(10).alignment?.horizontal, 'right');
-assert.strictEqual(dataRow9.getCell(12).alignment?.horizontal, 'left');
 assert.strictEqual(dataRow9.getCell(13).alignment?.horizontal, 'left');
-assert.strictEqual(dataRow9.getCell(13).alignment?.wrapText, true, 'Dirección debe tener wrapText para no salirse del recuadro');
+assert.strictEqual(dataRow9.getCell(14).alignment?.horizontal, 'left');
+assert.strictEqual(dataRow9.getCell(14).alignment?.wrapText, true, 'Dirección debe tener wrapText para no salirse del recuadro');
 
 // Verificar existencia de las leyendas legales (Plazo de entrega debe estar ELIMINADO)
 let foundValidez = false;

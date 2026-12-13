@@ -538,11 +538,15 @@ export async function exportPipelineToExcel(deals: PipelineDealRecord[], filenam
 
   // Soporte nativo para pywebview Desktop Bridge y Navegador
   const pyApi = (window as any).pywebview?.api;
-  if (pyApi?.save_file) {
+  if (pyApi?.save_binary_file || pyApi?.save_file) {
     const reader = new FileReader();
     reader.onload = async () => {
       const base64 = (reader.result as string).split(',')[1];
-      await pyApi.save_file(filename, base64);
+      if (typeof pyApi.save_binary_file === 'function') {
+        await pyApi.save_binary_file(filename, base64, 'Pipeline Excel');
+      } else {
+        await pyApi.save_file(filename, base64);
+      }
     };
     reader.readAsDataURL(blob);
   } else {

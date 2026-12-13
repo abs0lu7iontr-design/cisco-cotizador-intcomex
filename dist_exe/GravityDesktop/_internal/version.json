@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.37.2",
-  "git_commit": "a45dad8",
+  "version": "2.37.3",
+  "git_commit": "74edd6d",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-13T06:46:22.485Z",
-  "release_notes": "fix(v2.37.1): descuentos reales Fast Track en Preventa IA, respeto estricto de modelos Data (T) y transparencia IA Cloud",
+  "build_timestamp": "2026-12-13T18:14:04.713Z",
+  "release_notes": "fix(v2.37.2): resolver los 25 hallazgos criticos, altos y medios de auditoria QA (seguridad Edge, Passkeys, 2FA, BI, PDF/PPTX, Worker, WAL/SQLite, Preventa IA, Presencia y Desktop)",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "05de94bf2b7a4c7af8b0c6fecbeecfad78ff90a6ae94230bf44869b195cf3d1c",
+  "desktop_bundle_sha256": "416382a892a44dd2c51d71958141dea7761c75cea741ff993bcc691eb6db4051",
   "release_channel": "develop"
 }

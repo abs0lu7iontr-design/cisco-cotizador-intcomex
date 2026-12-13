@@ -216,7 +216,9 @@ export function parseCcwrWorkbook(
     // Omitir filas en blanco al final de la hoja
     if (!pn && !serial && !sku && extNet === 0) continue;
 
-    const qty = safeParseFloat(row[idxQty]) || 1;
+    const rawQty = row[idxQty];
+    const parsedQty = rawQty !== '' && rawQty !== null && rawQty !== undefined ? safeParseFloat(rawQty) : 1;
+    const qty = Number.isFinite(parsedQty) && parsedQty >= 0 ? parsedQty : 1;
     const unitNet = qty > 0 ? extNet / qty : extNet;
     const custId = cleanStr(row[idxCustId]);
     const custName = cleanStr(row[idxCustName]);
@@ -257,15 +259,15 @@ export function parseCcwrWorkbook(
       proratedListPrice: safeParseFloat(row[idxProrated]),
       totalDiscounts: safeParseFloat(row[idxDiscounts]),
       extendedNetPrice: roundFinancial(extNet), // Col Z directa
-      unitNetPrice: roundFinancial(unitNet),
+      unitNetPrice: unitNet,
       endCustomerId: custId,
       endCustomerName: custName,
       endCustomerAddress: fullAddr,
       isServiceOrLicense,
-      costoNetoUnitario: roundFinancial(unitNet),
+      costoNetoUnitario: unitNet,
       costoArancel: 0,
       costoInternacion: 0,
-      costoTotalUnitario: roundFinancial(unitNet),
+      costoTotalUnitario: unitNet,
       precioVentaUnitario: 0,
       precioVentaExtendido: 0,
     };

@@ -197,10 +197,12 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
     ? (netProfit / data.calculatedProductTotal) * 100
     : 0;
 
-  const totalItemsCount = data.items.reduce((acc, i) => acc + (i.isInfoRow ? 0 : i.qty), 0);
-  const intangiblesCount = data.items.filter((i) => !i.isInfoRow && i.isIntangible).length;
-  const arancelCount = data.items.filter((i) => !i.isInfoRow && i.llevaArancel).length;
-  const ftCount = data.items.filter((i) => !i.isInfoRow && i.isFastTrackPromo).length;
+  const nonInfoItems = data.items.filter((i) => !i.isInfoRow);
+  const totalItemsCount = nonInfoItems.reduce((acc, i) => acc + i.qty, 0);
+  const intangiblesCount = nonInfoItems.filter((i) => i.isIntangible).length;
+  const arancelCount = nonInfoItems.filter((i) => !i.isIntangible && i.llevaArancel).length;
+  const hardwareCount = nonInfoItems.length - intangiblesCount - arancelCount;
+  const ftCount = nonInfoItems.filter((i) => i.isFastTrackPromo).length;
   const totalFastTrackSavings = data.items.reduce(
     (acc, i) => acc + (!i.isInfoRow && i.isFastTrackPromo ? i.fastTrackSavings || 0 : 0),
     0
@@ -489,7 +491,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
           <div className="flex items-center space-x-2 text-xs font-bold">
             <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 inline-flex items-center">
               {isAesthetic && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block mr-1.5 animate-pulse" />}
-              {data.items.length - intangiblesCount - arancelCount} Hardware
+              {hardwareCount} Hardware
             </span>
             {intangiblesCount > 0 && (
               <span className="px-2 py-0.5 rounded-md bg-amber-950/70 text-amber-400 border border-amber-800/40 inline-flex items-center">

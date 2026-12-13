@@ -4,7 +4,13 @@
 // (EOL vs Vigente 2026) y reglas de ensamblaje secuencial para Cisco CCW.
 // ============================================================================
 
-import { getFastTrackItem, getAllFastTrackItems, ensureFastTrackHydrated } from '../fasttrack/fastTrackDb';
+import {
+  getFastTrackItem,
+  getAllFastTrackItems,
+  ensureFastTrackHydrated,
+  isFastTrackAuditEnabled,
+  getFastTrackExpirationStatus,
+} from '../fasttrack/fastTrackDb';
 import { FastTrackProduct } from '../fasttrack/types';
 import { findGoldenTemplate, goldenTemplateToChassisRule } from './goldenTemplates';
 import { sanitizeSafeHttpUrl } from '../../utils/exportSanitizers';
@@ -1160,11 +1166,11 @@ export const EOL_CANONICAL_MAPPING: Record<string, EolAlternative[]> = {
 // Patrones oficiales estrictos de familias reales en Cisco Commerce Workspace (CCW)
 const OFFICIAL_CISCO_SKU_PATTERNS: RegExp[] = [
   // Catalyst 9200 / 9200L / 9200CX
-  /^C9200L-(?:24|48)(?:T|P|FP|PXG)-(?:4G|4X|2Y|8X|12X)(?:-(?:E|A))?$/i,
+  /^C9200L-(?:24|48)(?:T|P|FP|PL|PXG)-(?:4G|4X|2Y|8X|12X)(?:-(?:E|A))?$/i,
   /^C9200-(?:24|48)(?:T|P|PB|PXG)(?:-(?:E|A))?$/i,
-  /^C9200CX-(?:8|12)(?:P|T|UXG)-(?:2X|2G2X)(?:-(?:E|A))?$/i,
+  /^C9200CX-(?:8|12)(?:P|T|UXG)-(?:2X|2G2X|2X2G)(?:-(?:E|A))?$/i,
   // Catalyst 9300 / 9300L / 9300X / 9300LM
-  /^C9300-(?:24|48)(?:T|P|U|UXM|S|H|B)(?:-(?:E|A))?$/i,
+  /^C9300-(?:24|48)(?:T|P|U|UX|UXM|S|H|B)(?:-(?:E|A))?$/i,
   /^C9300L-(?:24|48)(?:T|P|PF|UXG)-(?:4G|4X)(?:-(?:E|A))?$/i,
   /^C9300X-(?:12|24|48)(?:Y|HX|TX)(?:-(?:E|A))?$/i,
   /^C9300LM-(?:24|48)(?:U|UX|T)-4Y(?:-(?:E|A))?$/i,
@@ -1172,6 +1178,11 @@ const OFFICIAL_CISCO_SKU_PATTERNS: RegExp[] = [
   /^C94(?:04|07|10)R$/i,
   /^C9500-(?:12Q|16X|24Q|24Y4C|32C|32QC|40X|48Y4C)(?:-(?:E|A))?$/i,
   /^C9606R$/i,
+  // MDS SAN / Catalyst Center / Industrial Router / Meraki Sensors
+  /^DS-C91(?:24|48)[A-Z0-9-]*$/i,
+  /^IR11(?:01|00)[A-Z0-9-]*$/i,
+  /^DN2-HW-APL(?:-[A-Z0-9]+)?$/i,
+  /^MT(?:10|11|12|14|15|20|30|40)(?:-HW)?$/i,
   // Catalyst 1000 / 1200 / 1300 SMB
   /^C1000-(?:8|16|24|48)(?:T|P|FP)-(?:2G|4G|4X)-L$/i,
   /^C1[23]00-(?:8|16|24|48)(?:T|P|FP|MGP|X)-(?:2G|4G|4X)$/i,
@@ -1217,8 +1228,8 @@ const OFFICIAL_CISCO_SKU_PATTERNS: RegExp[] = [
   /^(?:EA-ENT-AGMT|E3-ENT-AGMT|E3-A-(?:COLLAB|SEC|NET|OBS)|EA-[A-Z0-9-]+)$/i,
   // Ciberseguridad & SASE (Umbrella, Duo, Secure Endpoint, Secure Client AnyConnect, ISE)
   /^(?:UMB-[A-Z0-9-]+|DUO-[A-Z0-9-]+|SEC-[A-Z0-9-]+|CMD-[A-Z0-9-]+|AMP-[A-Z0-9-]+|AC-[A-Z0-9-]+|L-AC-[A-Z0-9-=]+|ISE-[A-Z0-9-]+|L-ISE-[A-Z0-9-]+)$/i,
-  // Transceivers / Fuentes / Cables / Licencias oficiales
-  /^(?:SFP-10G-SR-S|SFP-10G-LR-S|SFP-10G-SR|SFP-10G-LR|SFP-H10GB-CU[135]M|GLC-SX-MMD|GLC-LH-SMD|GLC-TE|GLC-SX-MM|GLC-LH-SM|GLC-T|MA-SFP-10GB-SR|MA-SFP-1GB-SX)$/i,
+  // Transceivers / DAC / AOC / Fuentes / Cables / Licencias oficiales
+  /^(?:SFP-10G-(?:SR|LR|ER|ZR|BX[A-Z0-9]*|AOC[12357]M)(?:-S)?|SFP-25G-(?:SR|LR|AOC[1235]M)(?:-S)?|SFP-H10GB-(?:CU[1235]M|ACU[0-9]+M)|SFP-H25G-CU[1235]M|QSFP-H40G-(?:CU[1235]M|ACU[0-9]+M)|QSFP-4SFP10G-CU[1235]M|QSFP-100G-(?:CU[1235]M|AOC[1235]M|SR4-S|LR4-S)|QSFP-4SFP25G-CU[1235]M|GLC-(?:SX-MMD|LH-SMD|TE|SX-MM|LH-SM|T|EX-SMD|ZX-SMD|BX-[UD])|MA-SFP-(?:10GB-SR|10GB-LR|1GB-SX|1GB-LX10|1GB-TX)|MA-CBL-TA-[13]M)$/i,
   /^(?:CAB-ACA|CAB-ACE|CAB-TA-IT|CAB-TA-EU|CAB-TA-NA|CAB-TA-AR|CAB-C13-IT|CAB-C13-CE|CAB-C13-CBN|CAB-C13-C14-2M|CAB-C15-CBN|CAB-AC|CAB-ACR|MA-PWR-CORD-IT|MA-PWR-CORD-EU|MA-PWR-CORD-US|MA-PWR-CORD-AR)$/i,
   /^(?:PWR-C[156]-[A-Z0-9/-]+|PWR-IE[A-Z0-9=-]+|SD-IE-[A-Z0-9=-]+|C9[23]00L?-STACK-KIT|STACK-T[14]-[A-Z0-9]+|C9[23]00-NM-[A-Z0-9]+|CP-PWR-CUBE-[34])$/i,
   // Renovaciones de Servicios y Licencias Autónomas (SmartNet SNTC, Meraki LIC, Cisco DNA)
@@ -1623,9 +1634,23 @@ export function validateOfficialCiscoSku(
     };
   }
 
-  // 3. Verificar si calza con los patrones oficiales reales de Cisco CCW
-  const matchesOfficialPattern = OFFICIAL_CISCO_SKU_PATTERNS.some((rx) => rx.test(clean));
+  // 3. Verificar si calza con los patrones oficiales reales de Cisco CCW o catálogo DAC/AOC
+  const matchesOfficialPattern =
+    OFFICIAL_CISCO_SKU_PATTERNS.some((rx) => rx.test(clean)) ||
+    CISCO_DAC_AOC_CATALOG.some((c) => c.partNumber.toUpperCase() === clean);
   if (matchesOfficialPattern) {
+    return {
+      isValidOfficialSku: true,
+      isNonExistentSku: false,
+      isKnownEolSku: false,
+      cleanSku: clean,
+      recommendedValidSku: clean,
+      alternatives: [],
+    };
+  }
+
+  // Nunca reemplazar un transceiver óptico o cable DAC/AOC desconocido por un switch Catalyst
+  if (/^(?:SFP|QSFP|GLC|MA-SFP|MA-CBL|CAB|PWR|STACK|FAN|C9[2345]00-NM)-/i.test(clean)) {
     return {
       isValidOfficialSku: true,
       isNonExistentSku: false,
@@ -2236,12 +2261,18 @@ export function saveLearnedCiscoSku(record: LearnedCiscoSkuRecord): void {
 /**
  * Normaliza el plazo en años para SKUs DNA de Cisco (3Y, 5Y, 7Y)
  */
-export function normalizeCiscoDnaTermYears(years?: number): {
+export function normalizeCiscoDnaTermYears(
+  years?: number,
+  options?: { allowOneYear?: boolean }
+): {
   skuSuffixYear: number;
   months: number;
 } {
   const y = Number(years) || 3;
   if (y <= 1) {
+    if (options?.allowOneYear) {
+      return { skuSuffixYear: 1, months: 12 };
+    }
     return { skuSuffixYear: 3, months: 36 };
   }
   if (y >= 7) return { skuSuffixYear: 7, months: 84 };
@@ -3597,12 +3628,6 @@ export const CHASSIS_RULES: Record<string, ChassisConfigRule> = {
 export function resolveChassisRule(sku: string): ChassisConfigRule | null {
   const cleanSku = sku.trim().toUpperCase();
 
-  // 0. Búsqueda prioritaria en la Biblioteca de Golden Templates Oficiales (Cisco CCW & Netformx)
-  const golden = findGoldenTemplate(cleanSku);
-  if (golden) {
-    return goldenTemplateToChassisRule(golden);
-  }
-
   // 1. Contenedor compuesto Meraki MS130 ("MS130-SWITCHES:MS130-48P" o similar)
   if (cleanSku.startsWith('MS130-SWITCHES:')) {
     const subModel = cleanSku.split(':')[1]?.trim().replace(/-HW$/i, '') || 'MS130-24P';
@@ -3615,9 +3640,19 @@ export function resolveChassisRule(sku: string): ChassisConfigRule | null {
     return buildMerakiMs130Rule(directMs130[1].toUpperCase());
   }
 
-  // 3. Regla exacta en CHASSIS_RULES
+  // 3. Regla exacta en CHASSIS_RULES tiene prioridad sobre alias aproximados de Golden Templates
+  // (evita que C9300-24P-E o IE-3300 sean sobrescritos por plantillas de otro SKU como C9300-24P-A o IE-3400)
+  const goldenExact = findGoldenTemplate(cleanSku);
+  if (goldenExact && goldenExact.parentSku.toUpperCase() === cleanSku) {
+    return goldenTemplateToChassisRule(goldenExact);
+  }
+
   if (CHASSIS_RULES[cleanSku]) {
     return CHASSIS_RULES[cleanSku];
+  }
+
+  if (goldenExact) {
+    return goldenTemplateToChassisRule(goldenExact);
   }
 
   // 4. Detección dinámica Meraki MS225 / MS250 / MS350 / MS355 (con o sin -HW)
@@ -3888,7 +3923,9 @@ export function estimateReferencePriceUsd(partNumber: string, isParent: boolean)
     'C9200L-48P-4X-E': 6250,
     'C9200L-48FP-4X-E': 6980,
     'C9300-24P-E': 5850,
+    'C9300-24P-A': 7150,
     'C9300-48P-E': 9450,
+    'C9300-48P-A': 11450,
     'C9300L-24P-4X-E': 4950,
     'C9300L-48P-4X-E': 7950,
     'C9300-NM-8X': 2850,
@@ -4035,6 +4072,8 @@ export function estimateReferencePriceUsd(partNumber: string, isParent: boolean)
  */
 export async function checkSkuInFastTrackDb(sku: string): Promise<FastTrackProduct | null> {
   if (!sku) return null;
+  if (!isFastTrackAuditEnabled()) return null;
+  if (getFastTrackExpirationStatus().isExpired) return null;
   await ensureFastTrackHydrated().catch(() => {});
   const rawClean = sku.trim().toUpperCase();
   const clean = rawClean.includes(':') ? rawClean.split(':')[1] : rawClean;

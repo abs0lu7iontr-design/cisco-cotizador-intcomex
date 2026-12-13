@@ -13,7 +13,7 @@ import {
   CcwrFinancialSummary,
 } from './ccwrTypes';
 import { INTCOMEX_LOGO_RAW_BASE64 } from '../../lib/intcomexLogoBase64';
-import { escapeHtml } from '../../utils/exportSanitizers';
+import { escapeHtml, sanitizeExcelText } from '../../utils/exportSanitizers';
 
 export const CCWR_EXPORT_COLUMNS = [
   { header: 'Número de Producto', key: 'productNumber', minWidth: 15, maxWidth: 22 },
@@ -26,6 +26,7 @@ export const CCWR_EXPORT_COLUMNS = [
   { header: 'Fecha de Término', key: 'endDate', minWidth: 11, maxWidth: 13 },
   { header: 'Cantidad', key: 'quantity', minWidth: 7, maxWidth: 9 },
   { header: 'Precio Unitario (USD)', key: 'unitSalePrice', minWidth: 14, maxWidth: 17 },
+  { header: 'Total Extendido (USD)', key: 'extendedSalePrice', minWidth: 15, maxWidth: 18 },
   { header: 'ID Cliente Final', key: 'endCustomerId', minWidth: 11, maxWidth: 14 },
   { header: 'Nombre Cliente Final', key: 'endCustomerName', minWidth: 20, maxWidth: 50 },
   { header: 'Dirección Cliente Final', key: 'endCustomerAddress', minWidth: 20, maxWidth: 52 },
@@ -92,7 +93,11 @@ export async function generateCcwrQuoteExcel(
   workbook.creator = 'Intcomex Chile - Cisco Automated';
   workbook.created = new Date();
 
-  const sheetName = (headerInfo.quoteNumber || 'Cotizacion').slice(0, 31);
+  const rawSheetName = String(headerInfo.quoteNumber || 'Cotizacion')
+    .replace(/[*?:\\/\[\]]/g, '-')
+    .replace(/^'+|'+$/g, '')
+    .trim();
+  const sheetName = (rawSheetName || 'Cotizacion').slice(0, 31);
   const worksheet = workbook.addWorksheet(sheetName, {
     views: [{ showGridLines: false }], // Sin líneas de cuadrícula grises fuera de la cotización
   });
@@ -167,7 +172,10 @@ export async function generateCcwrQuoteExcel(
   };
 
   // 2. Cabecera Ejecutiva Corporativa (Filas 3 a 7) - Compacta y sin espacios muertos
-  const durationMonths = calculateContractDurationMonths(items);
+  const exportItems = onlyServicesWithCost
+    ? items.filter((it) => it.isServiceOrLicense && it.extendedNetPrice > 0)
+    : items;
+  const durationMonths = calculateContractDurationMonths(exportItems.length > 0 ? exportItems : items);
 
   // Fila 3: Product Manager (Izquierda) | Vigencia del Servicio (Derecha con diseño integral)
   const row3 = worksheet.getRow(3);
@@ -301,11 +309,8 @@ export async function generateCcwrQuoteExcel(
   });
 
   // 4. Filas 9+: Detalle de Ítems con Alternancia (Zebra Striping)
-  const exportItems = onlyServicesWithCost
-    ? items.filter((it) => it.isServiceOrLicense && it.extendedNetPrice > 0)
-    : items;
-
   let currentExcelRow = 9;
+  const firstDataRow = currentExcelRow;
 
   for (let i = 0; i < exportItems.length; i++) {
     const it = exportItems[i];
@@ -315,22 +320,26 @@ export async function generateCcwrQuoteExcel(
     // Alternar colores claro / oscuro para lectura ergonómica
     const rowFill = i % 2 === 0 ? zebraLightFill : zebraDarkFill;
 
-    row.getCell(1).value = it.productNumber;
-    row.getCell(2).value = it.productDescription;
-    row.getCell(3).value = it.serialNumber || '-';
-    row.getCell(4).value = it.serviceLevel || 'SNT';
-    row.getCell(5).value = it.serviceLevelDescription || 'BAS 8X5XNBD';
-    row.getCell(6).value = it.serviceSku;
-    row.getCell(7).value = it.startDate;
-    row.getCell(8).value = it.endDate;
+    row.getCell(1).value = sanitizeExcelText(it.productNumber);
+    row.getCell(2).value = sanitizeExcelText(it.productDescription);
+    row.getCell(3).value = sanitizeExcelText(it.serialNumber || '-');
+    row.getCell(4).value = sanitizeExcelText(it.serviceLevel || 'SNT');
+    row.getCell(5).value = sanitizeExcelText(it.serviceLevelDescription || 'BAS 8X5XNBD');
+    row.getCell(6).value = sanitizeExcelText(it.serviceSku);
+    row.getCell(7).value = sanitizeExcelText(it.startDate);
+    row.getCell(8).value = sanitizeExcelText(it.endDate);
     row.getCell(9).value = it.quantity;
     row.getCell(10).value = it.precioVentaUnitario;
-    row.getCell(11).value = it.endCustomerId || headerInfo.endCustomerId || '-';
-    row.getCell(12).value = it.endCustomerName || headerInfo.endCustomerName || '-';
-    row.getCell(13).value = it.endCustomerAddress || headerInfo.endCustomerAddressLine1 || '-';
+    row.getCell(11).value = {
+      formula: `ROUND(I${currentExcelRow}*J${currentExcelRow},2)`,
+      result: it.precioVentaExtendido,
+    };
+    row.getCell(12).value = sanitizeExcelText(it.endCustomerId || headerInfo.endCustomerId || '-');
+    row.getCell(13).value = sanitizeExcelText(it.endCustomerName || headerInfo.endCustomerName || '-');
+    row.getCell(14).value = sanitizeExcelText(it.endCustomerAddress || headerInfo.endCustomerAddressLine1 || '-');
 
     // Tipografía, bordes y fondo zebra
-    for (let c = 1; c <= 13; c++) {
+    for (let c = 1; c <= 14; c++) {
       const cell = row.getCell(c);
       cell.font = regularFont;
       cell.border = executiveBorder;
@@ -343,7 +352,7 @@ export async function generateCcwrQuoteExcel(
       ...executiveBorder,
       left: { style: 'medium', color: { argb: 'FF334155' } },
     };
-    row.getCell(13).border = {
+    row.getCell(14).border = {
       ...executiveBorder,
       right: { style: 'medium', color: { argb: 'FF334155' } },
     };
@@ -360,14 +369,18 @@ export async function generateCcwrQuoteExcel(
     row.getCell(9).alignment = { vertical: 'middle', horizontal: 'center' };
     row.getCell(10).alignment = { vertical: 'middle', horizontal: 'right' };
     row.getCell(10).numFmt = '"$ " #,##0.00';
-    row.getCell(11).alignment = { vertical: 'middle', horizontal: 'center' };
-    row.getCell(12).alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+    row.getCell(11).alignment = { vertical: 'middle', horizontal: 'right' };
+    row.getCell(11).numFmt = '"$ " #,##0.00';
+    row.getCell(11).font = { ...regularFont, bold: true };
+    row.getCell(12).alignment = { vertical: 'middle', horizontal: 'center' };
     row.getCell(13).alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+    row.getCell(14).alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
 
     currentExcelRow++;
   }
 
-  // 5. Fila de Totales al final
+  // 5. Fila de Totales al final (con fórmulas Excel dinámicas =SUM)
+  const lastDataRow = currentExcelRow - 1;
   const totalRow = worksheet.getRow(currentExcelRow);
   totalRow.height = 24;
 
@@ -379,16 +392,25 @@ export async function generateCcwrQuoteExcel(
   totalLabelCell.border = tableHeaderBorder;
   worksheet.getCell(`H${currentExcelRow}`).border = tableHeaderBorder;
 
-  totalRow.getCell(9).value = summary.totalQuantity;
+  totalRow.getCell(9).value =
+    lastDataRow >= firstDataRow
+      ? { formula: `SUM(I${firstDataRow}:I${lastDataRow})`, result: summary.totalQuantity }
+      : summary.totalQuantity;
   totalRow.getCell(9).font = boldFont;
   totalRow.getCell(9).alignment = { vertical: 'middle', horizontal: 'center' };
   totalRow.getCell(9).border = tableHeaderBorder;
 
-  totalRow.getCell(10).value = summary.totalPrecioVenta;
-  totalRow.getCell(10).numFmt = '"$ " #,##0.00';
-  totalRow.getCell(10).font = { ...boldFont, color: { argb: 'FF006100' }, size: 10.5 };
-  totalRow.getCell(10).alignment = { vertical: 'middle', horizontal: 'right' };
+  totalRow.getCell(10).value = '';
   totalRow.getCell(10).border = tableHeaderBorder;
+
+  totalRow.getCell(11).value =
+    lastDataRow >= firstDataRow
+      ? { formula: `SUM(K${firstDataRow}:K${lastDataRow})`, result: summary.totalPrecioVenta }
+      : summary.totalPrecioVenta;
+  totalRow.getCell(11).numFmt = '"$ " #,##0.00';
+  totalRow.getCell(11).font = { ...boldFont, color: { argb: 'FF006100' }, size: 10.5 };
+  totalRow.getCell(11).alignment = { vertical: 'middle', horizontal: 'right' };
+  totalRow.getCell(11).border = tableHeaderBorder;
 
   // Bordear celdas vacías del total para cerrar el recuadro inferior de la tabla
   for (let c = 1; c <= 6; c++) {
@@ -399,12 +421,12 @@ export async function generateCcwrQuoteExcel(
       right: { style: 'thin', color: { argb: 'FF94A3B8' } },
     };
   }
-  for (let c = 11; c <= 13; c++) {
+  for (let c = 12; c <= 14; c++) {
     totalRow.getCell(c).border = {
       top: { style: 'medium', color: { argb: 'FF334155' } },
       bottom: { style: 'medium', color: { argb: 'FF334155' } },
       left: { style: 'thin', color: { argb: 'FF94A3B8' } },
-      right: c === 13 ? { style: 'medium', color: { argb: 'FF334155' } } : { style: 'thin', color: { argb: 'FF94A3B8' } },
+      right: c === 14 ? { style: 'medium', color: { argb: 'FF334155' } } : { style: 'thin', color: { argb: 'FF94A3B8' } },
     };
   }
 
@@ -413,7 +435,7 @@ export async function generateCcwrQuoteExcel(
   const footerRowStart = currentExcelRow + 2;
 
   // Leyenda 1: Validez de la Oferta (14 días corridos destacado en negrita y rojo)
-  worksheet.mergeCells(`A${footerRowStart}:M${footerRowStart}`);
+  worksheet.mergeCells(`A${footerRowStart}:N${footerRowStart}`);
   const footer1 = worksheet.getCell(`A${footerRowStart}`);
   worksheet.getRow(footerRowStart).height = 18;
   footer1.value = {
@@ -428,7 +450,7 @@ export async function generateCcwrQuoteExcel(
 
   // Leyenda 2: Validación Técnica y Responsabilidad
   const footerRow2 = footerRowStart + 1;
-  worksheet.mergeCells(`A${footerRow2}:M${footerRow2}`);
+  worksheet.mergeCells(`A${footerRow2}:N${footerRow2}`);
   const footer2 = worksheet.getCell(`A${footerRow2}`);
   worksheet.getRow(footerRow2).height = 36;
   footer2.value = {
@@ -476,6 +498,9 @@ export async function generateCcwrQuoteExcel(
           break;
         case 'unitSalePrice':
           valStr = `$ ${it.precioVentaUnitario.toFixed(2)}`;
+          break;
+        case 'extendedSalePrice':
+          valStr = `$ ${it.precioVentaExtendido.toFixed(2)}`;
           break;
         case 'endCustomerId':
           valStr = it.endCustomerId || headerInfo.endCustomerId || '';
@@ -536,7 +561,9 @@ export async function generateCcwrQuoteExcel(
   });
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return buffer as ArrayBuffer;
+  if (buffer instanceof ArrayBuffer) return buffer;
+  const view = buffer as Uint8Array;
+  return view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer;
 }
 
 /**

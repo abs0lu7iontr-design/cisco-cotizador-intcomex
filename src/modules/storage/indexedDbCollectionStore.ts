@@ -90,6 +90,19 @@ function getBroadcastChannel(): BroadcastChannel | null {
   if (!broadcastChannelInstance) {
     try {
       broadcastChannelInstance = new BroadcastChannel('cisco_collections_sync_v1');
+      broadcastChannelInstance.onmessage = (event) => {
+        const msg = event?.data;
+        if (!msg || typeof msg !== 'object') return;
+        const scope = typeof msg.projectScope === 'string' ? msg.projectScope : '';
+        const col = typeof msg.collection === 'string' ? msg.collection : '';
+        if (scope && col) {
+          memoryCollections.delete(`${scope}::${col}`);
+        } else if (col) {
+          for (const key of Array.from(memoryCollections.keys())) {
+            if (key.endsWith(`::${col}`)) memoryCollections.delete(key);
+          }
+        }
+      };
     } catch {
       broadcastChannelInstance = null;
     }

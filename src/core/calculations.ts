@@ -27,10 +27,11 @@ export {
 };
 
 /**
- * Redondeo financiero estricto. Previene el error IEEE 754 de Javascript.
+ * Redondeo financiero estricto Half-Up (2 decimales USD).
+ * Delega en `roundQuoteAmount` para garantizar coherencia exacta en todos los módulos.
  */
 export function roundFinancial(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
+  return roundQuoteAmount(value, 'USD');
 }
 
 export const MAX_COMMERCIAL_MARGIN_PCT = 99;
@@ -216,7 +217,12 @@ export function checkIsIntangible(sku: string, description: string): boolean {
   ];
 
   // Tier 1: Hardware Pre-Filter (Highest Priority: Force Tangible/Equipo)
-  // Cables, accessories, C1 switches/routers, and physical hardware are strictly tangible
+  // Physical main chassis (switches/routers/APs/firewalls), cables, accessories, and C1 hardware are strictly tangible
+  const isMainChassis = !isPureStandaloneLicenseSku && isMainHardwareChassisSku(upperSku);
+  if (isMainChassis) {
+    return false;
+  }
+
   if (isPhysicalAccessoryOrCable || isC1Hardware || !isPureStandaloneLicenseSku) {
     if (
       isPhysicalAccessoryOrCable ||
@@ -713,8 +719,13 @@ export function solveGoalSeekParameters(
           }
         : p;
 
+      const cleanSkuKey = (item.partNumber || '').trim().toUpperCase();
+      const rowOverride = overrides
+        ? (item.rowIdx !== undefined ? overrides[item.rowIdx] : undefined) ??
+          (cleanSkuKey ? (overrides as any)[cleanSkuKey] : undefined)
+        : undefined;
+
       if (item.precioVentaMensual !== undefined && item.unitListPrice !== undefined && item.discPct !== undefined && item.months !== undefined) {
-        const rowOverride = overrides && item.rowIdx ? overrides[item.rowIdx] : undefined;
         const res = calculateMerakiLicenseCosts(
           item.unitListPrice,
           item.discPct,
@@ -726,7 +737,6 @@ export function solveGoalSeekParameters(
         );
         sum += res.precioVentaExtendido;
       } else {
-        const rowOverride = overrides && item.rowIdx ? overrides[item.rowIdx] : undefined;
         const res = calculateLineItemCosts(
           item.netCiscoUnit,
           item.qty,
@@ -755,7 +765,23 @@ export function solveGoalSeekParameters(
     requestedDiscount = Math.max(0, roundFinancial(currentTotal - targetTotal));
   }
 
-  // If no discount or target is same/greater, return current params
+  // Reject target_price explicitly higher than currentTotal instead of claiming false success
+  if (mode === 'target_price' && targetTotal > currentTotal + 0.01) {
+    return {
+      success: false,
+      currentTotal,
+      targetTotal,
+      achievedTotal: currentTotal,
+      difference: roundFinancial(targetTotal - currentTotal),
+      discountAmount: 0,
+      newInternacionPct: currentParams.internacionPct,
+      newArancelPct: fixedArancel,
+      newMargenPct: currentParams.margenPct,
+      error: `El precio objetivo ($${targetTotal.toFixed(2)} USD) supera el total actual ($${currentTotal.toFixed(2)} USD). Goal Seek está diseñado para ajustar descuentos hacia abajo.`,
+    };
+  }
+
+  // If no discount or target matches current total within 1 cent, return current params
   if (requestedDiscount <= 0.01 && targetTotal >= currentTotal - 0.01) {
     return {
       success: true,
@@ -1046,8 +1072,8 @@ export function recalculateEstimateResult(
       margenPct: effectiveMargenPct,
     };
 
-    if (item.realUnitCost === 0 && (item.unitListPrice === 0 || item.netCiscoUnit === 0)) {
-      // Sub-línea a costo $0.00 (ej. cables incluidos CAB-ACI, fuentes PWR-*, o sub-licencias LIC-MT-E-INCL)
+    if (item.realUnitCost === 0 && (item.unitListPrice === 0 || netCiscoUnit === 0)) {
+      // Sub-línea a costo $0.00 (ej. cables incluidos CAB-ACI, fuentes PWR-*, sub-licencias LIC-MT-E-INCL)
       const normRule = normalizeOverrideRule(override);
       const defaultIsIntangible = checkIsIntangible(item.partNumber, item.description);
       const defaultLlevaArancel = checkLlevaArancel(item.partNumber, item.description, normalizedLineNumber);
@@ -1079,15 +1105,19 @@ export function recalculateEstimateResult(
         isCustomParamApplied: hasCustomLineParams,
         inheritedFromMotherLine: motherKey,
       };
-    } else if (isPeriodic && durationMonths > 1 && item.unitListPrice > 0) {
+    } else if (isPeriodic && durationMonths > 1 && (item.unitListPrice > 0 || netCiscoUnit > 0)) {
       const effectiveUnitNetForDisc = hasPromo
         ? netCiscoUnit
         : (item.isFastTrackPromo && item.originalNetCiscoUnit !== undefined
             ? item.originalNetCiscoUnit / durationMonths
             : undefined);
-      const effectiveDisc = effectiveUnitNetForDisc !== undefined && item.unitListPrice > 0
-        ? Number((((item.unitListPrice - effectiveUnitNetForDisc) / item.unitListPrice) * 100).toFixed(2))
-        : item.discPct;
+      const effectiveDisc =
+        (hasPromo || item.isFastTrackPromo) && effectiveUnitNetForDisc !== undefined && item.unitListPrice > 0
+          ? Number((((item.unitListPrice - effectiveUnitNetForDisc) / item.unitListPrice) * 100).toFixed(4))
+          : item.discPct;
+      const fallbackContractNet = hasPromo
+        ? netCiscoUnit * durationMonths
+        : baseNetCiscoUnit;
 
       const meraki = calculateMerakiLicenseCosts(
         item.unitListPrice,
@@ -1095,7 +1125,8 @@ export function recalculateEstimateResult(
         item.qty,
         durationMonths,
         effectiveParams,
-        override
+        override,
+        fallbackContractNet
       );
 
       originalProductTotal += meraki.netCiscoUnitCalculated * item.qty;

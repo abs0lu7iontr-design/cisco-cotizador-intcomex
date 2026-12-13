@@ -73,13 +73,13 @@ export function auditCustomerIntentDiscrepancies(
     const childRows = assembledRows.filter((r) => r.parentIndex === idx && !r.isParent);
     const activeSku = (parentRow?.partNumber || item.suggestedActiveSku || '').toUpperCase();
 
-    // Contexto unificado: combina el texto ingresado por el usuario + notas extraídas de imágenes/OCR por Gemini
-    const itemContext = [
-      rawInputText,
-      item.notes,
-      item.rawMentionedSku,
-      item.coherentCorrectionNote,
-    ]
+    // Contexto por ítem: si hay múltiples ítems en el BOM, evitar cruzar especificaciones de otros ítems
+    const isMultiItemPrompt = extractionResult.items.length > 1;
+    const itemContext = (
+      isMultiItemPrompt
+        ? [item.notes, item.rawMentionedSku, item.coherentCorrectionNote]
+        : [rawInputText, item.notes, item.rawMentionedSku, item.coherentCorrectionNote]
+    )
       .filter(Boolean)
       .join(' ')
       .toLowerCase();
@@ -148,7 +148,7 @@ export function auditCustomerIntentDiscrepancies(
     const has48InSku = activeSku.includes('-48') || activeSku.includes('48P') || activeSku.includes('48T');
     const has24InSku = activeSku.includes('-24') || activeSku.includes('24P') || activeSku.includes('24T');
 
-    if (wants48 && !has48InSku) {
+    if (wants48 && !wants24 && !has48InSku) {
       discrepancies.push({
         id: `port-mismatch-48-${idx}`,
         itemIndex: idx,
@@ -164,7 +164,7 @@ export function auditCustomerIntentDiscrepancies(
           suggestedActiveSku: activeSku.replace(/24/g, '48'),
         },
       });
-    } else if (wants24 && !has24InSku && has48InSku) {
+    } else if (wants24 && !wants48 && !has24InSku && has48InSku) {
       discrepancies.push({
         id: `port-mismatch-24-${idx}`,
         itemIndex: idx,

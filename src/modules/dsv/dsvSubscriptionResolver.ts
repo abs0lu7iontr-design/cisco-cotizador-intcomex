@@ -2,6 +2,8 @@
 // CISCO AUTOMATED - DSV SUBSCRIPTION & MULTI-TERM RESOLVER ENGINE
 // ============================================================================
 
+import { roundQuoteAmount } from '../../core/calculations';
+
 /**
  * Patrones de P/N que componen el catálogo oficial de suscripciones periódicas Meraki
  * (Incluye Wireless, Switching, Security, SD-WAN, IoT, Smart Cameras, Systems Manager, etc.)
@@ -38,6 +40,7 @@ export interface DsvBomRowRaw {
   extendedListPriceColP?: number;  // Columna P del BOM: EXTENDED LIST PRICE
   unitNetPriceColQ?: number;       // Columna Q del BOM: UNIT NET PRICE
   extendedNetPriceColR?: number;   // Columna R del BOM: EXTENDED NET PRICE
+  billingModelColX?: string;       // Columna X del BOM: BILLING MODEL (ej: 'Prepaid Term')
   skuIdentifierColY?: string;      // Columna Y del BOM: SKU IDENTIFIER (ej: 'XAAS')
   durationListPriceColAD?: number; // Columna AD del BOM: DURATION LIST PRICE
   durationNetPriceColAE?: number;  // Columna AE del BOM: DURATION NET PRICE
@@ -89,6 +92,7 @@ export function isPeriodicSubscriptionLine(row: DsvBomRowRaw): boolean {
   // BARRERA DE SEGURIDAD 0: Suscripciones Prepago (Prepaid Term) y Licencias Lump-Sum
   const upperSku = (row.ciscoSku || '').trim().toUpperCase();
   const normDesc = String(row.description || '').toUpperCase();
+  const normBilling = String(row.billingModelColX || '').toUpperCase();
   const isPrepaidTerm =
     normDesc.includes('PREPAID') ||
     ((upperSku.startsWith('C1-') || /^C1[AFP]/.test(upperSku)) && !/^C1\d{3}/.test(upperSku)) ||
@@ -184,9 +188,9 @@ export function resolveDsvRowPrices(row: DsvBomRowRaw): DsvResolvedRowValues {
     const colJ = fullUnitList * (1 - partnerRate);
 
     return {
-      unitListPriceFullTerm: Number(fullUnitList.toFixed(2)),
-      colJRepUnitPrice: Number(colJ.toFixed(2)),
-      colKNetPrice: Number(fullUnitNet.toFixed(2)),
+      unitListPriceFullTerm: roundQuoteAmount(fullUnitList),
+      colJRepUnitPrice: roundQuoteAmount(colJ),
+      colKNetPrice: roundQuoteAmount(fullUnitNet),
       durationDisplay: `${months}m`,
       isPeriodicSubscription: true,
     };
@@ -203,10 +207,10 @@ export function resolveDsvRowPrices(row: DsvBomRowRaw): DsvResolvedRowValues {
       typeof row.dealDiscountRate === 'number' && !Number.isNaN(row.dealDiscountRate) && row.dealDiscountRate >= 0
         ? row.dealDiscountRate
         : partnerRate;
-    standardNet = Number((standardList * (1 - dealRate)).toFixed(2));
+    standardNet = roundQuoteAmount(standardList * (1 - dealRate));
   }
 
-  const standardColJ = Number((standardList * (1 - partnerRate)).toFixed(2));
+  const standardColJ = roundQuoteAmount(standardList * (1 - partnerRate));
 
   return {
     unitListPriceFullTerm: standardList,

@@ -172,9 +172,18 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const publicKeySpkiB64 = String(body?.publicKeySpki || '').trim();
       const challengeToken = String(body?.challengeToken || '').trim();
       const clientDataJSONB64 = String(body?.clientDataJSON || '').trim();
-      if (!credentialId || !publicKeySpkiB64 || !challengeToken || !clientDataJSONB64) {
+      const attestationObjectB64 = String(body?.attestationObject || '').trim();
+      if (
+        !credentialId ||
+        credentialId.length > 180 ||
+        !/^[A-Za-z0-9_-]+$/.test(credentialId) ||
+        !publicKeySpkiB64 ||
+        !challengeToken ||
+        !clientDataJSONB64 ||
+        !attestationObjectB64
+      ) {
         return Response.json(
-          { success: false, error: 'Faltan parámetros de registro WebAuthn (challenge/clientData/publicKey).' },
+          { success: false, error: 'Faltan parámetros de registro WebAuthn (challenge/clientData/attestationObject/publicKey).' },
           { status: 400, headers: corsHeaders }
         );
       }
@@ -188,7 +197,18 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       if (!timingSafeEqualStr(chSig.toLowerCase(), expectedChSig.toLowerCase())) {
         return Response.json({ success: false, error: 'Firma de desafío inválida.' }, { status: 403, headers: corsHeaders });
       }
-      const chObj = JSON.parse(new TextDecoder().decode(fromBase64UrlBytes(chEncoded)));
+      let chObj: any;
+      let clientData: any;
+      let attestationBytes: Uint8Array;
+      let spkiBytes: Uint8Array;
+      try {
+        chObj = JSON.parse(new TextDecoder().decode(fromBase64UrlBytes(chEncoded)));
+        clientData = JSON.parse(new TextDecoder().decode(fromBase64UrlBytes(clientDataJSONB64)));
+        attestationBytes = fromBase64UrlBytes(attestationObjectB64);
+        spkiBytes = fromBase64UrlBytes(publicKeySpkiB64);
+      } catch {
+        return Response.json({ success: false, error: 'Carga WebAuthn malformada.' }, { status: 400, headers: corsHeaders });
+      }
       const nowSec = Math.floor(Date.now() / 1000);
       if (chObj.u !== session.username || Number(chObj.exp) <= nowSec) {
         return Response.json({ success: false, error: 'Desafío de registro expirado.' }, { status: 403, headers: corsHeaders });
@@ -199,7 +219,6 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
       await revokeEdgeSessionJti(replayKey, Number(chObj.exp), env);
 
-      const clientData = JSON.parse(new TextDecoder().decode(fromBase64UrlBytes(clientDataJSONB64)));
       if (
         clientData?.type !== 'webauthn.create' ||
         clientData?.challenge !== chObj.c ||
@@ -211,15 +230,77 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      // Validate SPKI key imports cleanly as ECDSA P-256
-      const spkiBytes = fromBase64UrlBytes(publicKeySpkiB64);
-      await crypto.subtle.importKey(
-        'spki',
-        spkiBytes.buffer as ArrayBuffer,
-        { name: 'ECDSA', namedCurve: 'P-256' },
-        false,
-        ['verify']
+      // Extract authData byte string from CBOR attestationObject and verify rpIdHash, UP, UV, AT and credentialId
+      const authDataKey = new TextEncoder().encode('authData');
+      let authDataBytes: Uint8Array | null = null;
+      for (let i = 0; i <= attestationBytes.length - authDataKey.length - 3; i++) {
+        if (attestationBytes[i] === 0x68) { // CBOR text string length 8
+          let match = true;
+          for (let j = 0; j < 8; j++) {
+            if (attestationBytes[i + 1 + j] !== authDataKey[j]) { match = false; break; }
+          }
+          if (match) {
+            const p = i + 9;
+            const hdr = attestationBytes[p];
+            if ((hdr & 0xe0) === 0x40) { // CBOR byte string
+              const ai = hdr & 0x1f;
+              let len = 0;
+              let start = p + 1;
+              if (ai < 24) {
+                len = ai;
+              } else if (ai === 24 && p + 1 < attestationBytes.length) {
+                len = attestationBytes[p + 1];
+                start = p + 2;
+              } else if (ai === 25 && p + 2 < attestationBytes.length) {
+                len = (attestationBytes[p + 1] << 8) | attestationBytes[p + 2];
+                start = p + 3;
+              }
+              if (len >= 55 && start + len <= attestationBytes.length) {
+                authDataBytes = attestationBytes.subarray(start, start + len);
+              }
+            }
+            break;
+          }
+        }
+      }
+      if (!authDataBytes || authDataBytes.length < 55) {
+        return Response.json({ success: false, error: 'attestationObject WebAuthn inválido o sin authData.' }, { status: 403, headers: corsHeaders });
+      }
+      const expectedRegRpIdHash = new Uint8Array(
+        await crypto.subtle.digest('SHA-256', new TextEncoder().encode(expectedRpId))
       );
+      if (!bytesEqualConstantTime(authDataBytes.subarray(0, 32), expectedRegRpIdHash)) {
+        return Response.json({ success: false, error: 'rpIdHash de registro no coincide con este dominio.' }, { status: 403, headers: corsHeaders });
+      }
+      const regFlags = authDataBytes[32];
+      const regUP = (regFlags & 0x01) !== 0;
+      const regUV = (regFlags & 0x04) !== 0;
+      const regAT = (regFlags & 0x40) !== 0;
+      if (!regUP || !regUV || !regAT) {
+        return Response.json({ success: false, error: 'El autenticador debe confirmar presencia (UP), biometría/PIN (UV) y credencial atestiguada (AT).' }, { status: 403, headers: corsHeaders });
+      }
+      const credIdLen = (authDataBytes[53] << 8) | authDataBytes[54];
+      if (credIdLen <= 0 || 55 + credIdLen > authDataBytes.length) {
+        return Response.json({ success: false, error: 'Longitud de credentialId en attestedCredentialData inválida.' }, { status: 403, headers: corsHeaders });
+      }
+      const attestedCredIdBytes = authDataBytes.subarray(55, 55 + credIdLen);
+      const providedCredIdBytes = fromBase64UrlBytes(credentialId);
+      if (!bytesEqualConstantTime(attestedCredIdBytes, providedCredIdBytes)) {
+        return Response.json({ success: false, error: 'credentialId no coincide con attestationObject.' }, { status: 403, headers: corsHeaders });
+      }
+
+      // Validate SPKI key imports cleanly as ECDSA P-256
+      try {
+        await crypto.subtle.importKey(
+          'spki',
+          spkiBytes.buffer as ArrayBuffer,
+          { name: 'ECDSA', namedCurve: 'P-256' },
+          false,
+          ['verify']
+        );
+      } catch {
+        return Response.json({ success: false, error: 'Llave pública SPKI ECDSA P-256 inválida.' }, { status: 400, headers: corsHeaders });
+      }
 
       await env.EDGE_SECURITY_KV.put(
         `passkey:${session.username}:${credentialId}`,
@@ -272,6 +353,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const authenticatorDataB64 = String(body?.authenticatorData || '').trim();
       const signatureB64 = String(body?.signature || '').trim();
 
+      if (!credentialId || credentialId.length > 180 || !/^[A-Za-z0-9_-]+$/.test(credentialId)) {
+        return Response.json({ success: false, error: 'credentialId inválido.' }, { status: 400, headers: corsHeaders });
+      }
       const parts = challengeToken.split('.');
       if (parts.length !== 3 || parts[0] !== 'pkc1') {
         return Response.json({ success: false, error: 'Desafío Passkey inválido.' }, { status: 400, headers: corsHeaders });
@@ -281,7 +365,20 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       if (!timingSafeEqualStr(sigHex.toLowerCase(), expectedSig.toLowerCase())) {
         return Response.json({ success: false, error: 'Firma de desafío Passkey inválida.' }, { status: 403, headers: corsHeaders });
       }
-      const challengeObj = JSON.parse(new TextDecoder().decode(fromBase64UrlBytes(encodedPayload)));
+      let challengeObj: any;
+      let clientDataBytes: Uint8Array;
+      let clientData: any;
+      let authDataBytes: Uint8Array;
+      let rawDerSig: Uint8Array;
+      try {
+        challengeObj = JSON.parse(new TextDecoder().decode(fromBase64UrlBytes(encodedPayload)));
+        clientDataBytes = fromBase64UrlBytes(clientDataJSONB64);
+        clientData = JSON.parse(new TextDecoder().decode(clientDataBytes));
+        authDataBytes = fromBase64UrlBytes(authenticatorDataB64);
+        rawDerSig = fromBase64UrlBytes(signatureB64);
+      } catch {
+        return Response.json({ success: false, error: 'Aserción WebAuthn malformada.' }, { status: 400, headers: corsHeaders });
+      }
       const nowSec = Math.floor(Date.now() / 1000);
       if (challengeObj.u !== username || Number(challengeObj.exp) <= nowSec) {
         return Response.json({ success: false, error: 'Desafío Passkey expirado.' }, { status: 403, headers: corsHeaders });
@@ -294,8 +391,6 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       await revokeEdgeSessionJti(replayKey, Number(challengeObj.exp), env);
 
       // Verify clientDataJSON matches type, challenge AND exact origin (anti-phishing)
-      const clientDataBytes = fromBase64UrlBytes(clientDataJSONB64);
-      const clientData = JSON.parse(new TextDecoder().decode(clientDataBytes));
       if (
         clientData?.type !== 'webauthn.get' ||
         clientData?.challenge !== challengeObj.c ||
@@ -325,8 +420,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      // Validate authenticatorData: min 37 bytes, rpIdHash === SHA-256(expectedRpId), UP flag (bit 0)
-      const authDataBytes = fromBase64UrlBytes(authenticatorDataB64);
+      // Validate authenticatorData: min 37 bytes, rpIdHash === SHA-256(expectedRpId), UP (bit 0) AND UV (bit 2)
       if (authDataBytes.length < 37) {
         return Response.json({ success: false, error: 'authenticatorData WebAuthn incompleto.' }, { status: 403, headers: corsHeaders });
       }
@@ -338,8 +432,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
       const flags = authDataBytes[32];
       const userPresent = (flags & 0x01) !== 0;
-      if (!userPresent) {
-        return Response.json({ success: false, error: 'Presencia de usuario (UP) no verificada en Passkey.' }, { status: 403, headers: corsHeaders });
+      const userVerified = (flags & 0x04) !== 0;
+      if (!userPresent || !userVerified) {
+        return Response.json({ success: false, error: 'Passkey requiere verificación biométrica/PIN del usuario (UP+UV).' }, { status: 403, headers: corsHeaders });
       }
       const newSignCount =
         ((authDataBytes[33] << 24) |
@@ -348,7 +443,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           authDataBytes[36]) >>>
         0;
       const prevSignCount = Number(storedRecord?.signCount) || 0;
-      if (prevSignCount > 0 && newSignCount > 0 && newSignCount <= prevSignCount) {
+      // WebAuthn L2 §7.2 step 21: reject non-increasing signCount whenever either counter is > 0
+      if ((prevSignCount > 0 || newSignCount > 0) && newSignCount <= prevSignCount) {
         return Response.json(
           { success: false, error: 'Alerta de clonación Passkey (signCount no monotónico).' },
           { status: 403, headers: corsHeaders }
@@ -360,10 +456,21 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       signedData.set(authDataBytes, 0);
       signedData.set(clientDataHash, authDataBytes.length);
 
-      const rawDerSig = fromBase64UrlBytes(signatureB64);
       const p1363Sig = derToP1363(rawDerSig);
       if (!p1363Sig) {
         return Response.json({ success: false, error: 'Firma WebAuthn ECDSA inválida.' }, { status: 403, headers: corsHeaders });
+      }
+
+      // Enforce domestic geo-fence (non-Chile logins must authenticate via password + 2FA)
+      const cf = (context.request as any).cf || {};
+      const hasCfCountry = Boolean(cf && cf.country && String(cf.country).trim().length > 0);
+      const isLocalHost = expectedRpId === 'localhost' || expectedRpId === '127.0.0.1';
+      const country = hasCfCountry ? String(cf.country).toUpperCase().trim() : isLocalHost ? 'CL' : 'UNKNOWN';
+      if (country !== 'CL') {
+        return Response.json(
+          { success: false, error: 'Acceso internacional detectado: inicia sesión con contraseña y verificación 2FA.' },
+          { status: 403, headers: corsHeaders }
+        );
       }
 
       const pubKey = await crypto.subtle.importKey(
@@ -440,9 +547,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     return Response.json({ success: false, error: 'Acción Passkey no soportada.' }, { status: 400, headers: corsHeaders });
-  } catch (err: any) {
+  } catch {
     return Response.json(
-      { success: false, error: `Error Passkey: ${err?.message || 'Error interno'}` },
+      { success: false, error: 'Error interno al procesar solicitud Passkey.' },
       { status: 500, headers: corsHeaders }
     );
   }

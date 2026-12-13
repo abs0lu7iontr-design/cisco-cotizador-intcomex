@@ -11,6 +11,17 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+export function sanitizeExcelText(value: unknown): string {
+  const text = String(value ?? '');
+  if (!text) return '';
+  const trimmedStart = text.trimStart();
+  const isPlainNegativeNumber = /^-\d+(\.\d+)?$/.test(trimmedStart);
+  if (!isPlainNegativeNumber && (/^[\t\r]/.test(text) || /^[=+\-@]/.test(trimmedStart))) {
+    return `'${text}`;
+  }
+  return text;
+}
+
 /**
  * Neutraliza fórmulas peligrosas (CSV Formula Injection: =, +, -, @, TAB, CR)
  * excepto números negativos puros (ej. -123.45), escapa comillas y entrecomilla.
@@ -22,7 +33,7 @@ export function sanitizeCsvCell(value: unknown): string {
   let text = String(value ?? '');
   const trimmedStart = text.trimStart();
   const isPlainNegativeNumber = /^-\d+(\.\d+)?$/.test(trimmedStart);
-  if (!isPlainNegativeNumber && /^[=+\-@\t\r]/.test(trimmedStart)) {
+  if (!isPlainNegativeNumber && (/^[\t\r]/.test(text) || /^[=+\-@]/.test(trimmedStart))) {
     text = `'${text}`;
   }
   return `"${text.replace(/"/g, '""')}"`;
@@ -121,13 +132,36 @@ export function sanitizeSafeHttpUrl(
 export function sanitizeSafeMailtoUrl(rawUrl?: string | null): string {
   const trimmed = String(rawUrl ?? '').trim();
   if (!trimmed || !trimmed.toLowerCase().startsWith('mailto:')) return '#';
-  if (/[\r\n]/.test(trimmed)) return '#';
+  if (/[\r\n]|%0[ad]/i.test(trimmed)) return '#';
   const afterScheme = trimmed.slice(7);
   const qIdx = afterScheme.indexOf('?');
   const recipient = (qIdx >= 0 ? afterScheme.slice(0, qIdx) : afterScheme).trim();
   if (recipient) {
-    const recipients = recipient.split(',').map((r) => decodeURIComponent(r.trim())).filter(Boolean);
+    let recipients: string[] = [];
+    try {
+      recipients = recipient.split(',').map((r) => decodeURIComponent(r.trim())).filter(Boolean);
+    } catch {
+      return '#';
+    }
     if (recipients.some((r) => !isValidSimpleEmail(r))) {
+      return '#';
+    }
+  }
+  if (qIdx >= 0) {
+    const queryStr = afterScheme.slice(qIdx + 1);
+    const allowedParams = new Set(['subject', 'body', 'cc', 'bcc']);
+    try {
+      const sp = new URLSearchParams(queryStr);
+      for (const [k, v] of sp.entries()) {
+        const lowerKey = k.toLowerCase();
+        if (!allowedParams.has(lowerKey)) return '#';
+        if (/[\r\n]/.test(v)) return '#';
+        if ((lowerKey === 'cc' || lowerKey === 'bcc') && v.trim()) {
+          const addrs = v.split(',').map((a) => a.trim()).filter(Boolean);
+          if (addrs.some((a) => !isValidSimpleEmail(a))) return '#';
+        }
+      }
+    } catch {
       return '#';
     }
   }

@@ -141,7 +141,7 @@ export async function generateExecutivePresentationPptx(
           </a:p>
           <a:p><a:endParaRPr sz="600"/></a:p>
           <a:p>
-            <a:r><a:rPr lang="es-CL" sz="1100"><a:solidFill><a:srgbClr val="94A3B8"/></a:solidFill></a:rPr><a:t>Distribuidor Mayorista: Intcomex Chile &#8226; Av. El Retiro 1255, Renca</a:t></a:r>
+            <a:r><a:rPr lang="es-CL" sz="1100"><a:solidFill><a:srgbClr val="94A3B8"/></a:solidFill></a:rPr><a:t>Distribuidor Mayorista: Intcomex Chile &#8226; Rosario Norte 615, Piso 6, Santiago</a:t></a:r>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -173,7 +173,7 @@ export async function generateExecutivePresentationPptx(
             <a:r><a:rPr lang="es-CL" sz="1200"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:rPr><a:t>&#8226; Incluye costos de internación y arancel aduanero chileno.</a:t></a:r>
           </a:p>
           <a:p>
-            <a:r><a:rPr lang="es-CL" sz="1200"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:rPr><a:t>&#8226; Validez comercial de 30 días calendario.</a:t></a:r>
+            <a:r><a:rPr lang="es-CL" sz="1200"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:rPr><a:t>&#8226; Validez comercial de 14 días corridos.</a:t></a:r>
           </a:p>
           <a:p>
             <a:r><a:rPr lang="es-CL" sz="1200"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:rPr><a:t>&#8226; No incluye Impuesto al Valor Agregado (IVA 19%).</a:t></a:r>

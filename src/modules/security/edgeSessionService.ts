@@ -64,10 +64,20 @@ export function clearEdgeSessionToken(): void {
 }
 
 export async function logoutEdgeSession(): Promise<void> {
+  const token = getEdgeSessionToken();
   const headers = getEdgeSessionHeaders();
   clearEdgeSessionToken();
   await signOutFirebaseAuth();
-  if (typeof window === 'undefined' || !window.location?.protocol?.startsWith('http')) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  if (!window.location?.protocol?.startsWith('http')) {
+    const pyApi = (window as any).pywebview?.api;
+    if (pyApi && typeof pyApi.edge_logout === 'function' && token) {
+      try {
+        await pyApi.edge_logout(token);
+      } catch {}
+    }
     return;
   }
   try {

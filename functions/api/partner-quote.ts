@@ -161,7 +161,12 @@ export async function verifyPartnerQuoteToken(
     if (!raw) {
       return { valid: false, error: 'Esta cotización compartida expiró o fue revocada.' };
     }
-    const payload = JSON.parse(raw) as PartnerQuoteSharePayload;
+    let payload: PartnerQuoteSharePayload;
+    try {
+      payload = JSON.parse(raw) as PartnerQuoteSharePayload;
+    } catch {
+      return { valid: false, error: 'Registro de cotización corrupto.' };
+    }
     const nowSec = Math.floor(Date.now() / 1000);
     if (!payload || payload.v !== 1 || Number(payload.expiresAt) <= nowSec) {
       return { valid: false, error: 'Esta cotización compartida ha expirado.' };
@@ -187,7 +192,7 @@ export async function verifyPartnerQuoteToken(
     }
     // Check if confirmation receipt was stored in KV for stateless token
     if (env?.EDGE_SECURITY_KV) {
-      const receiptRaw = await env.EDGE_SECURITY_KV.get(`pquote-confirm:${sig.slice(0, 24)}`);
+      const receiptRaw = await env.EDGE_SECURITY_KV.get(`pquote-confirm:${sig.toLowerCase().slice(0, 24)}`);
       if (receiptRaw) {
         const receipt = JSON.parse(receiptRaw);
         payload.confirmedAt = receipt.confirmedAt;
@@ -264,6 +269,20 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: verified.error || 'Enlace inválido.' }, { status: 403, headers: corsHeaders });
       }
 
+      // Idempotent confirmation: never overwrite an already persisted receipt
+      if (verified.payload.confirmedAt && verified.payload.confirmationReceiptId) {
+        return Response.json(
+          {
+            success: true,
+            alreadyConfirmed: true,
+            confirmedAt: verified.payload.confirmedAt,
+            confirmationReceiptId: verified.payload.confirmationReceiptId,
+            persistedInServer: true,
+          },
+          { status: 200, headers: corsHeaders }
+        );
+      }
+
       const confirmedAt = new Date().toISOString();
       const receiptPayload = `${verified.payload.estimateId}:${confirmedAt}:${confirmedByEmail}`;
       const receiptSig = (await createHmacSignature(receiptPayload, secret)).slice(0, 16).toUpperCase();
@@ -285,7 +304,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           );
           persisted = true;
         } else {
-          const sigKey = token.split('.')[2]?.slice(0, 24) || receiptSig;
+          const sigKey = (token.split('.')[2] || receiptSig).toLowerCase().slice(0, 24);
           await env.EDGE_SECURITY_KV.put(
             `pquote-confirm:${sigKey}`,
             JSON.stringify({ confirmedAt, confirmationReceiptId, confirmedByEmail }),

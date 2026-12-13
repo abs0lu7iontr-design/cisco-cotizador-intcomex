@@ -173,14 +173,14 @@ export function Sidebar({
             icon: ShieldAlert,
             section: 'admin',
           },
+          {
+            id: 'health' as NavViewId,
+            label: 'Salud del Sistema',
+            icon: Activity,
+            section: 'system',
+          },
         ]
       : []),
-    {
-      id: 'health' as NavViewId,
-      label: 'Salud del Sistema',
-      icon: Activity,
-      section: 'system',
-    },
     {
       id: 'settings' as NavViewId,
       label: 'Sistema & Configuración',
@@ -195,6 +195,9 @@ export function Sidebar({
     }
     if (role === 'pm') {
       return { label: 'PM', bg: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/40' };
+    }
+    if (role === 'viewer') {
+      return { label: 'LECTURA', bg: 'bg-slate-800/80 text-slate-300 border-slate-600/50' };
     }
     return { label: 'PREVENTA', bg: 'bg-indigo-950/70 text-indigo-300 border-indigo-700/40' };
   };

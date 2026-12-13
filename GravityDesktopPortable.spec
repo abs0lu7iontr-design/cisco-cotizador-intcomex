@@ -52,6 +52,8 @@ a = Analysis(
         'urllib.error',
         'clr',
         'pythonnet',
+        'cryptography',
+        'cryptography.hazmat.primitives.serialization',
     ],
     hookspath=[],
     hooksconfig={},

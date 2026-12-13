@@ -391,7 +391,6 @@ export const CISCO_GOLDEN_TEMPLATES: Record<string, CiscoGoldenTemplate> = {
       'WS-C3850-24P-E',
       'WS-C3850-24P-S',
       'WS-C3650-24PS-E',
-      'C9300-24P-E',
       'C9300-24P',
     ],
     notes:
@@ -470,7 +469,6 @@ export const CISCO_GOLDEN_TEMPLATES: Record<string, CiscoGoldenTemplate> = {
       'IE-3000-8P',
       'IE-2000-8P',
       'IE-3400-8P2S',
-      'IE-3300-8P2S-E',
     ],
     notes:
       'Para minería, utilities e industria pesada en Chile. Reemplazo oficial 100% homologado de la serie IE-4000 EOL.',

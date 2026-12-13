@@ -165,8 +165,9 @@ export const InteractiveBiCharts: React.FC<InteractiveBiChartsProps> = ({
       .slice(0, 7);
   }, [estimates]);
 
-  // 3. Commercial Conversion Funnel (100% real data, zero fabricated floors)
+  // 3. Commercial Conversion Funnel (coherente con los cross-filters activos: partner/mes/búsqueda)
   const funnelData = useMemo(() => {
+    const isCrossFiltered = estimates.length < allEstimates.length;
     const totalQuoted = estimates.reduce((s, e) => s + resolveEstimateQuotedUsd(e), 0);
     const withDealId = estimates.filter((e) => {
       const d = (e.dealId || '').trim().toUpperCase();
@@ -174,8 +175,18 @@ export const InteractiveBiCharts: React.FC<InteractiveBiChartsProps> = ({
     });
     const qualifiedCount = withDealId.length;
     const qualifiedUsd = withDealId.reduce((s, e) => s + resolveEstimateQuotedUsd(e), 0);
-    const soldUsd = Math.max(0, Number(demandSoldUsd) || 0);
-    const baseQuoted = Math.max(totalQuoted, Number(demandQuotedUsd) || 0);
+    const globalQuoted = Math.max(
+      allEstimates.reduce((s, e) => s + resolveEstimateQuotedUsd(e), 0),
+      Number(demandQuotedUsd) || 0
+    );
+    const baseQuoted = isCrossFiltered ? totalQuoted : Math.max(totalQuoted, Number(demandQuotedUsd) || 0);
+    const rawSoldUsd = Math.max(0, Number(demandSoldUsd) || 0);
+    // Si hay cross-filter activo, estimar proporcionalmente o limitar al universo filtrado
+    const soldUsd = isCrossFiltered
+      ? globalQuoted > 0
+        ? Math.min(baseQuoted, rawSoldUsd * (totalQuoted / globalQuoted))
+        : 0
+      : rawSoldUsd;
     const winRatePct = baseQuoted > 0 ? Math.min(100, (soldUsd / baseQuoted) * 100) : 0;
 
     return {
@@ -186,7 +197,7 @@ export const InteractiveBiCharts: React.FC<InteractiveBiChartsProps> = ({
         { name: 'Ventas Cerradas (BO)', value: Math.round(soldUsd) },
       ],
     };
-  }, [estimates, demandSoldUsd, demandQuotedUsd]);
+  }, [estimates, allEstimates, demandSoldUsd, demandQuotedUsd]);
 
   const monthlyOption = useMemo<echarts.EChartsCoreOption>(() => ({
     backgroundColor: 'transparent',

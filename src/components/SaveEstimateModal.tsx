@@ -19,6 +19,7 @@ import { getLocalEstimatesCache } from '../modules/cloud/firestoreService';
 import { useOfflineMode } from '../core/storage/offlineModeManager';
 import { useAccessibleModal } from '../utils/useAccessibleModal';
 import { estimateSaveFeedback } from '../modules/cloud/estimateSaveFeedback';
+import { canUserAccessEstimate, canWrite } from '../utils/accessControl';
 
 interface SaveEstimateModalProps {
   isOpen: boolean;
@@ -45,6 +46,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
     currentFileName,
     saveCurrentEstimateToCloud,
     estimateVersionNumber,
+    currentUser,
   } = useCiscoAutomatedStore();
 
   const { isOffline } = useOfflineMode();
@@ -66,7 +68,9 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
     if (!estimateId || estimateId === 'NA') {
       return { existingRecord: null, detectedNextVersion: 1 };
     }
-    const localCache = getLocalEstimatesCache();
+    const localCache = getLocalEstimatesCache().filter((e) =>
+      canUserAccessEstimate(e, currentUser)
+    );
     const found = localCache.find(
       (e) => e.estimateId && e.estimateId !== 'NA' && e.estimateId.trim() === estimateId.trim()
     );
@@ -76,7 +80,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
     const existingVersions = (found.versionsSummary || []).map((v) => v.versionNumber);
     const maxVer = Math.max(found.activeVersion ?? 0, ...existingVersions, 0);
     return { existingRecord: found, detectedNextVersion: maxVer <= 0 ? 1 : maxVer + 1 };
-  }, [estimateId, isOpen]);
+  }, [estimateId, isOpen, currentUser]);
 
   useEffect(() => {
     if (isOpen) {
@@ -101,6 +105,10 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
   if (!isOpen || !processedResult) return null;
 
   const handleConfirmSave = async () => {
+    if (!canWrite(currentUser)) {
+      setErrorMessage('🔒 Tu perfil tiene permisos de Solo Lectura (Viewer).');
+      return;
+    }
     setIsSaving(true);
     setErrorMessage(null);
 

@@ -4,7 +4,7 @@
 // (por botón manual OFFLINE o caída de red) y permite subirlas bajo confirmación.
 // ============================================================================
 
-import { idbSet, idbGetAll, idbDelete, STORES } from './indexedDbStorage';
+import { idbSet, idbGet, idbGetAll, idbDelete, STORES } from './indexedDbStorage';
 import {
   isAppOffline,
   isManualOfflineMode,
@@ -152,48 +152,77 @@ function itemBelongsToProjectScope(item: OfflineQueueItem, targetScopeKey: strin
   return isDefaultFirebaseProject(targetScopeKey);
 }
 
+let enqueueChain: Promise<unknown> = Promise.resolve();
+
+function mergeBulkPayload(action: OfflineActionType, prevPayload: any, nextPayload: any): any {
+  const isPipeline = action === 'bulk_save_pipeline';
+  const listKey = isPipeline ? 'deals' : 'records';
+  const prevArr = Array.isArray(prevPayload) ? prevPayload : Array.isArray(prevPayload?.[listKey]) ? prevPayload[listKey] : [];
+  const nextArr = Array.isArray(nextPayload) ? nextPayload : Array.isArray(nextPayload?.[listKey]) ? nextPayload[listKey] : [];
+  const merged = new Map<string, any>();
+  for (const row of prevArr) {
+    const id = String(row?.id || '').trim();
+    if (id) merged.set(id, row);
+  }
+  for (const row of nextArr) {
+    const id = String(row?.id || '').trim();
+    if (id) merged.set(id, row);
+  }
+  const combined = Array.from(merged.values());
+  if (Array.isArray(nextPayload)) return combined;
+  return { ...(prevPayload && typeof prevPayload === 'object' ? prevPayload : {}), ...(nextPayload && typeof nextPayload === 'object' ? nextPayload : {}), [listKey]: combined };
+}
+
 /**
  * Encola una acción de sincronización con la nube en el almacenamiento local del PC (IndexedDB),
  * aislada estrictamente por proyecto Firebase activo.
- * Consolida automáticamente múltiples ediciones del mismo `entityKey` dentro del mismo proyecto.
+ * Serializa escrituras concurrentes y consolida ediciones del mismo `entityKey` (fusionando lotes bulk).
  */
 export async function enqueueOfflineAction(
   action: OfflineActionType,
   payload: any,
   meta?: OfflineActionMetadata
 ): Promise<string> {
-  const activeScopeKey = getActiveProjectScopeKey();
-  const activeProjectId = getActiveFirebaseConfig().projectId || 'default_local';
-  const existingItems = await getPendingOfflineActions();
-  const entityKey = meta?.entityKey;
+  const work = async (): Promise<string> => {
+    const activeScopeKey = getActiveProjectScopeKey();
+    const activeProjectId = getActiveFirebaseConfig().projectId || 'default_local';
+    const existingItems = await getPendingOfflineActions();
+    const entityKey = meta?.entityKey;
+    let effectivePayload = payload;
 
-  if (entityKey) {
-    // Si ya existen elementos previos para la misma entidad en el mismo proyecto, consolidar en el más reciente
-    const matching = existingItems.filter((item) => item.entityKey === entityKey);
-    for (const prev of matching) {
-      await idbDelete(STORES.OFFLINE_QUEUE, prev.id);
+    if (entityKey) {
+      const matching = existingItems.filter((item) => item.entityKey === entityKey);
+      for (const prev of matching) {
+        if ((action === 'bulk_save_pipeline' || action === 'bulk_save_forecast') && prev.action === action) {
+          effectivePayload = mergeBulkPayload(action, prev.payload, effectivePayload);
+        }
+        await idbDelete(STORES.OFFLINE_QUEUE, prev.id);
+      }
     }
-  }
 
-  const id = `sync_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-  const item: OfflineQueueItem = {
-    id,
-    action,
-    projectScopeKey: activeScopeKey,
-    projectId: activeProjectId,
-    entityKey,
-    moduleLabel: meta?.moduleLabel || getOfflineModuleLabel(action),
-    summary: meta?.summary || buildDefaultSummary(action, payload),
-    payload,
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    retryCount: 0,
+    const id = `sync_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const item: OfflineQueueItem = {
+      id,
+      action,
+      projectScopeKey: activeScopeKey,
+      projectId: activeProjectId,
+      entityKey,
+      moduleLabel: meta?.moduleLabel || getOfflineModuleLabel(action),
+      summary: meta?.summary || buildDefaultSummary(action, effectivePayload),
+      payload: effectivePayload,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      retryCount: 0,
+    };
+
+    await idbSet(STORES.OFFLINE_QUEUE, id, item);
+    notifyOfflineQueueChanged();
+    console.log(`[OfflineQueue] Acción guardada en PC (${action} @ ${activeScopeKey}):`, id);
+    return id;
   };
-
-  await idbSet(STORES.OFFLINE_QUEUE, id, item);
-  notifyOfflineQueueChanged();
-  console.log(`[OfflineQueue] Acción guardada en PC (${action} @ ${activeScopeKey}):`, id);
-  return id;
+  const next = enqueueChain.then(work, work);
+  enqueueChain = next.catch(() => {});
+  return next;
 }
 
 /**
@@ -513,52 +542,76 @@ export async function flushOfflineQueue(options?: {
     let failedCount = 0;
     const errors: string[] = [];
 
-    setFlushingOfflineQueueNow(true);
-    try {
-      for (let idx = 0; idx < items.length; idx++) {
-        if (!isProjectContextCurrent(flushProjectCtx)) {
-          errors.push('Cambio de proyecto Firebase detectado durante la sincronización: envío detenido para evitar cruce de datos.');
-          break;
-        }
-        const item = items[idx];
-        options?.onProgress?.(idx, items.length, item);
-        if (options?.resetRetries) {
-          item.retryCount = 0;
-        }
-        if (!options?.resetRetries && (item.retryCount || 0) >= MAX_OFFLINE_RETRIES) {
-          failedCount++;
-          errors.push(
-            `${item.summary || item.action}: Máximo de reintentos (${MAX_OFFLINE_RETRIES}) alcanzado (${item.lastError || 'error persistente'}).`
-          );
-          options?.onProgress?.(idx + 1, items.length, item);
-          continue;
-        }
-        try {
-          const res = await executeQueuedItem(item);
-          if (res.ok) {
-            await idbDelete(STORES.OFFLINE_QUEUE, item.id);
-            successCount++;
-          } else {
-            item.retryCount++;
-            item.lastError = res.error || 'Fallo desconocido al subir cambio offline';
+    const runLockedFlush = async () => {
+      // Asegurar sesión Firebase Auth fresca antes de iniciar el envío del lote
+      try {
+        const { ensureFirebaseAuthSession } = await import('../../modules/cloud/firebaseConfig');
+        await ensureFirebaseAuthSession({ forceRefresh: true }).catch(() => false);
+      } catch {}
+
+      setFlushingOfflineQueueNow(true);
+      try {
+        for (let idx = 0; idx < items.length; idx++) {
+          if (!isProjectContextCurrent(flushProjectCtx)) {
+            errors.push('Cambio de proyecto Firebase detectado durante la sincronización: envío detenido para evitar cruce de datos.');
+            break;
+          }
+          const item = items[idx];
+          const itemVersionTs = item.updatedAt || item.createdAt || 0;
+          options?.onProgress?.(idx, items.length, item);
+          if (options?.resetRetries) {
+            item.retryCount = 0;
+          }
+          if (!options?.resetRetries && (item.retryCount || 0) >= MAX_OFFLINE_RETRIES) {
+            failedCount++;
+            errors.push(
+              `${item.summary || item.action}: Máximo de reintentos (${MAX_OFFLINE_RETRIES}) alcanzado (${item.lastError || 'error persistente'}).`
+            );
+            options?.onProgress?.(idx + 1, items.length, item);
+            continue;
+          }
+          try {
+            const res = await executeQueuedItem(item);
+            if (res.ok) {
+              // Verificar si la entidad recibió una edición concurrente mientras se subía
+              const latestQueued = await idbGet<OfflineQueueItem>(STORES.OFFLINE_QUEUE, item.id).catch(() => null);
+              if (!latestQueued || (latestQueued.updatedAt || latestQueued.createdAt || 0) <= itemVersionTs) {
+                await idbDelete(STORES.OFFLINE_QUEUE, item.id);
+              }
+              successCount++;
+            } else {
+              const errMsg = res.error || 'Fallo desconocido al subir cambio offline';
+              const isNonRetryableAuth = /permission-denied|permisos insuficientes|missing or insufficient permissions/i.test(errMsg);
+              item.retryCount = isNonRetryableAuth ? MAX_OFFLINE_RETRIES : item.retryCount + 1;
+              item.lastError = errMsg;
+              item.updatedAt = Date.now();
+              await idbSet(STORES.OFFLINE_QUEUE, item.id, item);
+              failedCount++;
+              errors.push(`${item.summary || item.action}: ${errMsg}`);
+            }
+          } catch (err: any) {
+            const errMsg = err?.message || String(err);
+            const isNonRetryableAuth = /permission-denied|permisos insuficientes|missing or insufficient permissions/i.test(errMsg);
+            item.retryCount = isNonRetryableAuth ? MAX_OFFLINE_RETRIES : item.retryCount + 1;
+            item.lastError = errMsg;
             item.updatedAt = Date.now();
             await idbSet(STORES.OFFLINE_QUEUE, item.id, item);
             failedCount++;
-            if (item.lastError) errors.push(`${item.summary || item.action}: ${item.lastError}`);
+            errors.push(`${item.summary || item.action}: ${errMsg}`);
           }
-        } catch (err: any) {
-          item.retryCount++;
-          item.lastError = err?.message || String(err);
-          item.updatedAt = Date.now();
-          await idbSet(STORES.OFFLINE_QUEUE, item.id, item);
-          failedCount++;
-          if (item.lastError) errors.push(`${item.summary || item.action}: ${item.lastError}`);
+          options?.onProgress?.(idx + 1, items.length, item);
         }
-        options?.onProgress?.(idx + 1, items.length, item);
+      } finally {
+        setFlushingOfflineQueueNow(false);
+        notifyOfflineQueueChanged();
       }
-    } finally {
-      setFlushingOfflineQueueNow(false);
-      notifyOfflineQueueChanged();
+    };
+
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+    if (locks && typeof locks.request === 'function') {
+      await locks.request(`cisco-offline-flush:${flushProjectCtx.projectScopeKey}`, { mode: 'exclusive' }, runLockedFlush);
+    } else {
+      await runLockedFlush();
     }
 
     const remaining = (await getPendingOfflineActions()).length;

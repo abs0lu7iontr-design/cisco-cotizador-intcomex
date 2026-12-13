@@ -42,7 +42,7 @@ rules_version = '2';
 //     - headerInfo: map (<= 60, optional/nullable)
 //     - v0_RAW / v0 versions are strictly immutable on update/delete; only admin/owner may create initial v0_RAW/v0;
 //       non-viewer collaborators on readable/allowed estimates may create/update non-v0 versions (versionNumber > 0);
-//       orphaned versions without parent are blocked.
+//       orphaned versions without parent are blocked for non-admins.
 //
 //   Subcollection 1.2: estimates/{estimateId}/access_requests/{requesterId}
 //     - requester_username / username, requester_name / fullName, requested_at / requestedAt, status: string
@@ -61,7 +61,7 @@ rules_version = '2';
 //
 // Collection 2: dsv_records/{dsvId}
 //   - id, dealId, soNumber, poNumber, partnerId, resellerName, endCustomerName, endCustomerAddress, originalFileName, createdAt: string
-//   - creator, financialSummary: map
+//   - creator (immutable on update; must match caller on create unless admin), financialSummary: map
 //   - items: list (<= 2500)
 //   - overrides: map (<= 2500)
 //
@@ -70,7 +70,7 @@ rules_version = '2';
 //   - username: string (required, 1-100 chars, lowercase matches userId, immutable on update)
 //   - full_name: string (optional, <= 200 chars)
 //   - email: string (optional, <= 200 chars, valid email format on create/change)
-//   - role: string (required, 'admin' | 'pm' | 'user' | 'viewer' | 'preventa' | 'standard')
+//   - role: string (required, 'admin' | 'administrador' | 'pm' | 'user' | 'viewer' | 'preventa' | 'standard')
 //   - password_hash: string (required, 64-hex SHA-256 salted hash)
 //   - is_active: int (required, 0 | 1)
 //   - created_at: string (optional, <= 100 chars, immutable once set)
@@ -89,9 +89,9 @@ rules_version = '2';
 //
 // Collection 5: partner_custom_params/{paramId}
 //   - id, partnerName, createdAt, updatedAt, updatedBy: string
-//   - scope: 'partner' | 'global'
+//   - scope: 'partner' | 'global' (global profile & '__GLOBAL_PARAMS__' write-restricted strictly to isAdmin())
 //   - durationType: 'permanent' | '15_days' | '30_days' | 'end_of_month'
-//   - params: map (required; internacionPct, arancelPct, margenPct numbers)
+//   - params: map (required; internacionPct 0..100, arancelPct 0..100, margenPct >= 0 && < 100)
 //   - expiresAt: number or null
 //
 // Collection 6: partners_xcl/{partnerId}
@@ -114,6 +114,7 @@ rules_version = '2';
 //
 // Collection 9: cisco_fast_track_catalog/{docId}
 //   - Manifest / _metadata / chunk documents with bounded fields and list sizes (items <= 500)
+//   - Create/update restricted to Admin or PM; delete restricted strictly to isAdmin()
 //
 // Collection 10: deal_reminders/{reminderId}
 //   - id, dealId, partnerName, endCustomerName, escalationChannel, amContactName, amContactEmail,
@@ -127,9 +128,11 @@ rules_version = '2';
 // Collection 11: app_feedback_tickets/{ticketId}
 //   - id, title, description, type, priority, status, module, dueAt, resolvedAt, createdAt, updatedAt
 //   - targetHours, timeToResolutionMinutes: number
-//   - author, assignedTo, technicalContext, aiDiagnosis: map
+//   - author (must match caller on create unless admin), assignedTo, technicalContext, aiDiagnosis: map
 //   - attachments: list (<= 10), responses: list (<= 200)
 //   - readByAuthor, readBySupport: bool
+//   - Non-admin authors may only update ['responses', 'readByAuthor', 'readBySupport', 'updatedAt'] on their own tickets;
+//     status/priority/aiDiagnosis/assignedTo mutations restricted strictly to isAdmin().
 //
 // Collection 12: cisco_pipeline_deals/{dealId}
 //   - id (matches dealId), partner, endUser, usd, porcentajeAvance, and optional commercial fields
@@ -161,8 +164,33 @@ service cloud.firestore {
     }
 
     function isNotViewer() {
-      return !('role' in request.auth.token) ||
-        !(request.auth.token.role is string && request.auth.token.role.lower() == 'viewer');
+      return isAuthenticated() &&
+        'role' in request.auth.token &&
+        request.auth.token.role is string &&
+        request.auth.token.role.lower() in ['admin', 'administrador', 'pm', 'user', 'preventa', 'standard'];
+    }
+
+    function isAdminOrPm() {
+      return isAdmin() || (
+        isAuthenticated() &&
+        'role' in request.auth.token &&
+        request.auth.token.role is string &&
+        request.auth.token.role.lower() == 'pm'
+      );
+    }
+
+    function isFeedbackTicketAuthor(ticketData) {
+      return isAuthenticated() &&
+        ticketData is map &&
+        'author' in ticketData &&
+        ticketData.author is map &&
+        'username' in ticketData.author &&
+        isCallerUsername(ticketData.author.username);
+    }
+
+    function isGlobalPartnerParam(paramId, data) {
+      return paramId == '__GLOBAL_PARAMS__' ||
+        (data is map && 'scope' in data && data.scope == 'global');
     }
 
     function isOwner(userId) {
@@ -630,7 +658,7 @@ service cloud.firestore {
         data.username.lower() == userId &&
         'role' in data &&
         data.role is string &&
-        data.role in ['admin', 'pm', 'user', 'viewer', 'preventa', 'standard'] &&
+        data.role.lower() in ['admin', 'administrador', 'pm', 'user', 'viewer', 'preventa', 'standard'] &&
         'is_active' in data &&
         data.is_active is int &&
         data.is_active in [0, 1] &&
@@ -648,7 +676,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'created_at', 0, 100) &&
         isValidOptionalString(data, 'updated_at', 0, 100) &&
         isValidOptionalString(data, 'last_login', 0, 100) &&
-        (!(userId in ['admin', 'mskill']) || (data.role == 'admin' && data.is_active == 1));
+        (!(userId in ['admin', 'mskill']) || (data.role.lower() in ['admin', 'administrador'] && data.is_active == 1));
     }
 
     function isUserImmutableFieldsUnchanged() {
@@ -691,6 +719,18 @@ service cloud.firestore {
         'params' in data &&
         data.params is map &&
         data.params.size() <= 15 &&
+        'internacionPct' in data.params &&
+        data.params.internacionPct is number &&
+        data.params.internacionPct >= 0 &&
+        data.params.internacionPct <= 100 &&
+        'arancelPct' in data.params &&
+        data.params.arancelPct is number &&
+        data.params.arancelPct >= 0 &&
+        data.params.arancelPct <= 100 &&
+        'margenPct' in data.params &&
+        data.params.margenPct is number &&
+        data.params.margenPct >= 0 &&
+        data.params.margenPct < 100 &&
         isValidOptionalString(data, 'id', 0, 300) &&
         (!('scope' in data) || (data.scope is string && data.scope in ['partner', 'global'])) &&
         isValidOptionalString(data, 'partnerName', 0, 300) &&
@@ -1031,14 +1071,16 @@ service cloud.firestore {
       let protectedFields = ['detailManifest', 'detailStaging', 'lastOperationId', 'activeVersionTag',
         'activeVersion', 'itemsCount', 'items', 'customOverrideMap', 'fastTrackPromoMap',
         'financialSummary', 'headerInfo', 'baselineV0Amount', 'currentAmount', 'versionsCount', 'versionsSummary'];
-      return (
-        !changed.hasAny(['detailManifest', 'detailStaging']) &&
-        (!('detailManifest' in previous) && !previousStaging || !changed.hasAny(protectedFields))
-      ) || (
-        changed.hasAny(['detailManifest']) &&
-        data.detailStaging == false && validDetailManifest(data) &&
-        getAfter(/databases/$(database)/documents/estimates/$(estimateId)/versions/$(data.activeVersionTag)).data.detailManifest == data.detailManifest &&
-        getAfter(/databases/$(database)/documents/estimates/$(estimateId)/versions/$(data.activeVersionTag)).data.detailOperationId == data.lastOperationId
+      return (!previousStaging || isAdmin() || isDocOwner(previous)) && (
+        (
+          !changed.hasAny(['detailManifest', 'detailStaging']) &&
+          (!('detailManifest' in previous) && !previousStaging || !changed.hasAny(protectedFields))
+        ) || (
+          changed.hasAny(['detailManifest']) &&
+          data.detailStaging == false && validDetailManifest(data) &&
+          getAfter(/databases/$(database)/documents/estimates/$(estimateId)/versions/$(data.activeVersionTag)).data.detailManifest == data.detailManifest &&
+          getAfter(/databases/$(database)/documents/estimates/$(estimateId)/versions/$(data.activeVersionTag)).data.detailOperationId == data.lastOperationId
+        )
       );
     }
 
@@ -1078,8 +1120,10 @@ service cloud.firestore {
       // Subcolección: versions (Historial y versiones de la cotización)
       match /versions/{versionId} {
         allow read: if isAuthenticated() && (
-          !exists(/databases/$(database)/documents/estimates/$(estimateId)) ||
-          canReadEstimate(get(/databases/$(database)/documents/estimates/$(estimateId)).data)
+          isAdmin() ||
+          (isNotViewer() && resource == null) ||
+          (exists(/databases/$(database)/documents/estimates/$(estimateId)) &&
+            canReadEstimate(get(/databases/$(database)/documents/estimates/$(estimateId)).data))
         );
         allow create: if isAuthenticated() &&
           isNotViewer() &&
@@ -1152,22 +1196,32 @@ service cloud.firestore {
       }
 
       match /detail_blocks/{blockId} {
+        function estimateExists() {
+          return exists(/databases/$(database)/documents/estimates/$(estimateId));
+        }
         function estimateRoot() {
           return get(/databases/$(database)/documents/estimates/$(estimateId)).data;
         }
         function originalTag(tag) { return tag == 'v0_RAW' || tag == 'v0'; }
+        function canStageDetailBlock(versionTag) {
+          let root = estimateRoot();
+          let isStaged = 'detailStaging' in root && root.detailStaging == true;
+          return (!isStaged || isAdmin() || isDocOwner(root)) && (
+            (originalTag(versionTag) && (isAdmin() || isDocOwner(root))) ||
+            (!originalTag(versionTag) && canCollaborateOnEstimate(root))
+          );
+        }
 
-        allow read: if isAuthenticated() && canReadEstimate(estimateRoot());
-        allow create: if isAuthenticated() && isNotViewer() &&
+        allow read: if isAuthenticated() && estimateExists() && canReadEstimate(estimateRoot());
+        allow create: if isAuthenticated() && isNotViewer() && estimateExists() &&
           request.resource.data.keys().hasOnly(['versionTag', 'generation', 'index', 'payload']) &&
           request.resource.data.versionTag is string && request.resource.data.versionTag.matches('v[0-9]+(_RAW)?') &&
           request.resource.data.generation is string && request.resource.data.generation.matches('[a-f0-9]{64}') &&
           request.resource.data.index is int && request.resource.data.index >= 0 && request.resource.data.index < 160 &&
-          blockId.matches(request.resource.data.generation + '_[0-9]{1,3}') &&
+          blockId == request.resource.data.generation + '_' + string(request.resource.data.index) &&
           request.resource.data.payload is bytes && request.resource.data.payload.size() <= 614400 &&
-          ((originalTag(request.resource.data.versionTag) && (isAdmin() || isDocOwner(estimateRoot()))) ||
-            (!originalTag(request.resource.data.versionTag) && canCollaborateOnEstimate(estimateRoot())));
-        allow delete: if isAuthenticated() && isNotViewer() &&
+          canStageDetailBlock(request.resource.data.versionTag);
+        allow delete: if isAuthenticated() && isNotViewer() && estimateExists() &&
           !exists(/databases/$(database)/documents/estimates/$(estimateId)/versions/$(resource.data.versionTag)) &&
           (!originalTag(resource.data.versionTag) ||
             (!exists(/databases/$(database)/documents/estimates/$(estimateId)/versions/v0_RAW) &&
@@ -1242,13 +1296,15 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() &&
         isNotViewer() &&
+        (isAdmin() || isDocOwner(request.resource.data)) &&
         hasOnlyAllowedFields(allowedDsvFields()) &&
         isValidDsvRecord(request.resource.data);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
         affectedKeysOnlyAllowed(allowedDsvFields()) &&
         isValidDsvRecord(request.resource.data) &&
-        (isAdmin() || isDocOwner(resource.data));
+        (isAdmin() || isDocOwner(resource.data)) &&
+        areImmutableFieldsUnchanged(['creator']);
       allow delete: if isAuthenticated() &&
         isNotViewer() &&
         (isAdmin() || isDocOwner(resource.data));
@@ -1296,10 +1352,12 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() &&
         isNotViewer() &&
+        (!isGlobalPartnerParam(paramId, request.resource.data) || isAdmin()) &&
         hasOnlyAllowedFields(allowedPartnerParamFields()) &&
         isValidPartnerCustomParam(request.resource.data);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
+        (!(isGlobalPartnerParam(paramId, resource.data) || isGlobalPartnerParam(paramId, request.resource.data)) || isAdmin()) &&
         affectedKeysOnlyAllowed(allowedPartnerParamFields()) &&
         isValidPartnerCustomParam(request.resource.data);
       allow delete: if isAdmin() && isNotViewer();
@@ -1359,11 +1417,11 @@ service cloud.firestore {
     match /cisco_fast_track_catalog/{docId} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() &&
-        isNotViewer() &&
+        isAdminOrPm() &&
         hasOnlyAllowedFields(allowedFastTrackFields()) &&
         isValidFastTrackCatalog(request.resource.data);
       allow update: if isAuthenticated() &&
-        isNotViewer() &&
+        isAdminOrPm() &&
         affectedKeysOnlyAllowed(allowedFastTrackFields()) &&
         isValidFastTrackCatalog(request.resource.data);
       allow delete: if isAdmin() && isNotViewer();
@@ -1392,12 +1450,20 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() &&
         isNotViewer() &&
+        (isAdmin() || isFeedbackTicketAuthor(request.resource.data)) &&
         hasOnlyAllowedFields(allowedFeedbackTicketFields()) &&
         isValidFeedbackTicket(request.resource.data);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
         affectedKeysOnlyAllowed(allowedFeedbackTicketFields()) &&
-        isValidFeedbackTicket(request.resource.data);
+        isValidFeedbackTicket(request.resource.data) &&
+        (
+          isAdmin() ||
+          (
+            (isFeedbackTicketAuthor(resource.data) || isDocOwner(resource.data)) &&
+            affectedKeysOnlyAllowed(['responses', 'readByAuthor', 'readBySupport', 'updatedAt'])
+          )
+        );
       allow delete: if isAdmin() && isNotViewer();
     }
 

@@ -5,6 +5,7 @@
 import React, { useState, useMemo } from 'react';
 import { ProcessedEstimateResult, EstimateLineItem, OverrideRuleType } from '../../../core/types';
 import { roundFinancial } from '../../../core/calculations';
+import { sanitizeCsvCell } from '../../../utils/exportSanitizers';
 import {
   X,
   GitCompare,
@@ -130,7 +131,7 @@ export const EstimateDiffModal: React.FC<EstimateDiffModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleCopyDiff = () => {
+  const handleCopyDiff = async () => {
     const headers = ['Part Number', 'Qty', 'Base Unit', 'Actual Unit', 'Base Ext', 'Actual Ext', 'Delta ($)', 'Delta (%)', 'Regla Base', 'Regla Actual'];
     const lines = filteredRows.map((r) => [
       r.partNumber,
@@ -146,16 +147,32 @@ export const EstimateDiffModal: React.FC<EstimateDiffModalProps> = ({
     ].join('\t'));
 
     const tsv = [headers.join('\t'), ...lines].join('\n');
-    navigator.clipboard.writeText(tsv);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 3000);
+    try {
+      await navigator.clipboard.writeText(tsv);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 3000);
+    } catch {
+      // Clipboard API unavailable
+    }
   };
 
   const handleExportCsv = () => {
     const headers = 'Part Number,Description,Qty,Base Unit,Actual Unit,Base Ext,Actual Ext,Delta Ext,Delta Pct,Base Rule,Current Rule\n';
     const rows = filteredRows
       .map((r) =>
-        `"${r.partNumber}","${r.description.replace(/"/g, '""')}",${r.qty},${r.baseUnit},${r.currentUnit},${r.baseExt},${r.currentExt},${r.deltaExt},${r.deltaPct}%,"${r.baseRule}","${r.currentRule}"`
+        [
+          sanitizeCsvCell(r.partNumber),
+          sanitizeCsvCell(r.description),
+          sanitizeCsvCell(r.qty),
+          sanitizeCsvCell(r.baseUnit),
+          sanitizeCsvCell(r.currentUnit),
+          sanitizeCsvCell(r.baseExt),
+          sanitizeCsvCell(r.currentExt),
+          sanitizeCsvCell(r.deltaExt),
+          sanitizeCsvCell(`${r.deltaPct}%`),
+          sanitizeCsvCell(r.baseRule),
+          sanitizeCsvCell(r.currentRule),
+        ].join(',')
       )
       .join('\n');
     const blob = new Blob(['\uFEFF' + headers + rows], { type: 'text/csv;charset=utf-8;' });

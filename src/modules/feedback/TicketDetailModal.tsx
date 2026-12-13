@@ -49,6 +49,7 @@ import {
   saveTicketAiDiagnosis,
 } from './feedbackService';
 import { analyzeTicketWithAi, AiTicketDiagnosis } from './aiFeedbackAdvisor';
+import { canWrite, isAdminRole } from '../../utils/accessControl';
 
 interface TicketDetailModalProps {
   ticket: FeedbackTicket | null;
@@ -105,17 +106,19 @@ export function TicketDetailModal({
   const [isAnalyzingAi, setIsAnalyzingAi] = useState(false);
   const [copiedAiAnalysis, setCopiedAiAnalysis] = useState(false);
 
-  const isSupportTeam = currentUser.role === 'admin' || currentUser.role === 'pm';
+  const isSupportTeam =
+    (isAdminRole(currentUser) || currentUser.role === 'pm') && canWrite(currentUser);
   const isAuthor = ticket ? ticket.author.username === currentUser.username : false;
+  const userCanWrite = canWrite(currentUser);
 
   useEffect(() => {
-    if (isOpen && ticket) {
+    if (isOpen && ticket && userCanWrite && (isAuthor || isSupportTeam)) {
       markTicketAsRead(ticket.id, isAuthor);
     }
-  }, [isOpen, ticket, isAuthor]);
+  }, [isOpen, ticket, isAuthor, isSupportTeam, userCanWrite]);
 
   const handleRunAiAnalysis = async () => {
-    if (!ticket) return;
+    if (!ticket || !isSupportTeam) return;
     setIsAnalyzingAi(true);
     try {
       const diag = await analyzeTicketWithAi(ticket);
@@ -163,9 +166,9 @@ export function TicketDetailModal({
   const statusInfo = STATUS_LABELS[ticket.status] || STATUS_LABELS.OPEN;
 
   const handleSendReply = async () => {
-    if (!replyMessage.trim()) return;
+    if (!replyMessage.trim() || !userCanWrite) return;
     setIsSubmitting(true);
-    const newStatus = targetStatus ? (targetStatus as TicketStatus) : undefined;
+    const newStatus = isSupportTeam && targetStatus ? (targetStatus as TicketStatus) : undefined;
     const res = await addFeedbackResponse(ticket.id, replyMessage, currentUser, newStatus);
     setIsSubmitting(false);
 
@@ -177,6 +180,7 @@ export function TicketDetailModal({
   };
 
   const handleQuickStatusChange = async (newStatus: TicketStatus) => {
+    if (!isSupportTeam) return;
     setIsSubmitting(true);
     const res = await updateFeedbackTicketStatus(
       ticket.id,
@@ -191,6 +195,7 @@ export function TicketDetailModal({
   };
 
   const handleDelete = async () => {
+    if (!isAdminRole(currentUser) && !isAuthor) return;
     if (!window.confirm(`¿Estás seguro de eliminar permanentemente el ticket ${ticket.id}?`)) {
       return;
     }
@@ -201,7 +206,7 @@ export function TicketDetailModal({
     }
   };
 
-  const handleCopyFormatted = () => {
+  const handleCopyFormatted = async () => {
     const text = [
       `[${ticket.id}] ${ticket.title}`,
       `Estado: ${ticket.status} | Prioridad: ${ticket.priority} | Módulo: ${ticket.module}`,
@@ -212,9 +217,11 @@ export function TicketDetailModal({
       replyMessage ? `\nRespuesta Actual:\n${replyMessage}` : '',
     ].join('\n');
 
-    navigator.clipboard.writeText(text);
-    setCopiedResponse(true);
-    setTimeout(() => setCopiedResponse(false), 3000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedResponse(true);
+      setTimeout(() => setCopiedResponse(false), 3000);
+    } catch {}
   };
 
   return (
@@ -459,17 +466,19 @@ export function TicketDetailModal({
                   </div>
                 </div>
 
-                <div className="flex items-center space-x-2">
-                  <button
-                    type="button"
-                    onClick={handleRunAiAnalysis}
-                    disabled={isAnalyzingAi}
-                    className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md shadow-indigo-600/30 transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <Sparkles className={`w-3.5 h-3.5 ${isAnalyzingAi ? 'animate-spin' : ''}`} />
-                    <span>{isAnalyzingAi ? 'Analizando con IA...' : ticket.aiDiagnosis ? 'Re-analizar con IA' : 'Analizar con IA'}</span>
-                  </button>
-                </div>
+                {isSupportTeam && (
+                  <div className="flex items-center space-x-2">
+                    <button
+                      type="button"
+                      onClick={handleRunAiAnalysis}
+                      disabled={isAnalyzingAi}
+                      className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md shadow-indigo-600/30 transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Sparkles className={`w-3.5 h-3.5 ${isAnalyzingAi ? 'animate-spin' : ''}`} />
+                      <span>{isAnalyzingAi ? 'Analizando con IA...' : ticket.aiDiagnosis ? 'Re-analizar con IA' : 'Analizar con IA'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {ticket.aiDiagnosis ? (

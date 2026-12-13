@@ -286,7 +286,9 @@ export const DsvModal: React.FC<DsvModalProps> = ({
           formData.endCustomerName
         );
 
-      const totalReportedNet = rows.reduce((acc, r) => acc + (r.reportedNetPrice || 0), 0);
+      const totalReportedNet = Math.round(
+        rows.reduce((acc, r) => acc + (r.reportedNetPrice || 0) * (r.productQuantity || 1), 0) * 100
+      ) / 100;
       const validDsvItems = rows.length;
       const resolvedBodega = detectBodegaFromDsvRows(rows) || 'E1';
 
@@ -295,11 +297,11 @@ export const DsvModal: React.FC<DsvModalProps> = ({
         dealId: formData.dealId || originalBomName,
         soNumber: formData.so || formData.dealId || 'SO-PENDING',
         poNumber: formData.po || 'PO-PENDING',
-        partnerId: formData.partnerName,
+        partnerId: formData.partnerId.trim().toUpperCase() || formData.partnerName,
         resellerName: formData.partnerName,
         endCustomerName: formData.endCustomerName,
         endCustomerAddress: formData.endCustomerAddress || 'Chile',
-        originalFileName: originalBomName,
+        originalFileName: rawBom.fileName || originalBomName,
         createdAt: new Date().toISOString(),
         creator: {
           username: currentUser?.username || 'pm_cisco',

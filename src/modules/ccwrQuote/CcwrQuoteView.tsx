@@ -279,7 +279,24 @@ export function CcwrQuoteView() {
 
   // Ejecutar Buscador de Objetivo (Goal Seek)
   const handleGoalSeek = () => {
-    const target = parseFloat(goalSeekTarget.replace(/[^0-9.]/g, ''));
+    const cleanTarget = goalSeekTarget.trim();
+    const target = Number.isFinite(Number(cleanTarget))
+      ? Number(cleanTarget)
+      : (() => {
+          const normalized = cleanTarget.replace(/[$%\s]/g, '');
+          if (normalized.includes(',') && normalized.includes('.')) {
+            return normalized.lastIndexOf(',') > normalized.lastIndexOf('.')
+              ? parseFloat(normalized.replace(/\./g, '').replace(',', '.'))
+              : parseFloat(normalized.replace(/,/g, ''));
+          }
+          if (normalized.includes(',')) {
+            const parts = normalized.split(',');
+            return parts.length === 2 && parts[1].length <= 2
+              ? parseFloat(normalized.replace(',', '.'))
+              : parseFloat(normalized.replace(/,/g, ''));
+          }
+          return parseFloat(normalized);
+        })();
     if (isNaN(target) || target <= 0) {
       alert('Ingresa un monto objetivo válido mayor a cero.');
       return;
@@ -294,8 +311,8 @@ export function CcwrQuoteView() {
       });
     } else {
       setFeedbackMessage({
-        type: 'info',
-        text: `Monto ajustado al piso mínimo posible ($${res.achievedTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD a 0% de margen).`,
+        type: 'error',
+        text: `Objetivo inalcanzable: el piso mínimo a 0% de margen es $${res.achievedTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD (tus parámetros actuales no fueron modificados).`,
       });
     }
     setTimeout(() => setFeedbackMessage(null), 5000);

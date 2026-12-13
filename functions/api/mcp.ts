@@ -21,6 +21,7 @@ import {
   type CurrencyCode,
 } from '../../src/core/calculations';
 import { EOL_CATALOG_2026 } from '../../src/modules/configuriator/catalogRules';
+import { APP_VERSION } from '../../src/core/appVersion';
 
 const DEFAULT_COMMERCIAL_PARAMS = {
   internacionPct: 7,
@@ -148,10 +149,25 @@ export function executeMcpTool(name: string, args: Record<string, any> = {}): {
     );
     const currency: CurrencyCode =
       args.currency === 'CLP' || args.currency === 'UF' ? args.currency : 'USD';
+    const rawUsdToClp = args.usdToClp !== undefined ? Number(args.usdToClp) : DEFAULT_CURRENCY_RATES.CLP;
+    const rawUfToClp = args.ufToClp !== undefined ? Number(args.ufToClp) : DEFAULT_CURRENCY_RATES.UF;
+    if (
+      !Number.isFinite(rawUsdToClp) ||
+      rawUsdToClp <= 0 ||
+      rawUsdToClp > 1e7 ||
+      !Number.isFinite(rawUfToClp) ||
+      rawUfToClp <= 0 ||
+      rawUfToClp > 1e7
+    ) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Tasas usdToClp/ufToClp inválidas (deben ser números finitos > 0).' }],
+      };
+    }
     const rates = {
       USD: 1,
-      CLP: Number(args.usdToClp) > 0 ? Number(args.usdToClp) : DEFAULT_CURRENCY_RATES.CLP,
-      UF: Number(args.ufToClp) > 0 ? Number(args.ufToClp) : DEFAULT_CURRENCY_RATES.UF,
+      CLP: rawUsdToClp,
+      UF: rawUfToClp,
     };
     const unitConverted = convertUsdToCurrency(priced.precioVentaUnitario, currency, rates);
     const extConverted = convertQuoteLineTotal(
@@ -303,6 +319,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 401, headers: corsHeaders }
         );
       }
+      if (session.role === 'viewer') {
+        return Response.json(
+          { jsonrpc: '2.0', id: null, error: { code: -32003, message: 'Forbidden: el rol viewer no puede invocar herramientas MCP.' } },
+          { status: 403, headers: corsHeaders }
+        );
+      }
       rateBucket = `mcp:user:${session.username}`;
     }
 
@@ -342,7 +364,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           result: {
             protocolVersion: '2025-03-26',
             capabilities: { tools: {} },
-            serverInfo: { name: 'cisco-automated-mcp', version: '2.37.2' },
+            serverInfo: { name: 'cisco-automated-mcp', version: APP_VERSION },
           },
         },
         { status: 200, headers: corsHeaders }

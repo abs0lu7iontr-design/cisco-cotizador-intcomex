@@ -29,6 +29,12 @@ export type StoreName = (typeof STORES)[keyof typeof STORES];
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 const inMemoryFallback = new Map<string, any>();
+const deletedInSqliteKeys = new Set<string>();
+const clearedInSqliteStores = new Set<StoreName>();
+
+function deletedKeyToken(storeName: StoreName, key: string): string {
+  return `${storeName}::${key}`;
+}
 
 function isIndexedDbSupported(): boolean {
   return typeof window !== 'undefined' && typeof window.indexedDB !== 'undefined';
@@ -67,20 +73,29 @@ export function getIndexedDb(): Promise<IDBDatabase | null> {
       };
 
       request.onsuccess = () => {
-        resolve(request.result);
+        const db = request.result;
+        db.onclose = () => { dbPromise = null; };
+        db.onversionchange = () => {
+          try { db.close(); } catch {}
+          dbPromise = null;
+        };
+        resolve(db);
       };
 
       request.onerror = (e) => {
         console.warn('[IndexedDB] Error al abrir base de datos, usando fallback:', e);
+        dbPromise = null;
         resolve(null);
       };
 
       request.onblocked = () => {
         console.warn('[IndexedDB] Base de datos bloqueada por otra pestaña.');
+        dbPromise = null;
         resolve(null);
       };
     } catch (err) {
       console.warn('[IndexedDB] Excepción abriendo IndexedDB:', err);
+      dbPromise = null;
       resolve(null);
     }
   });
@@ -135,6 +150,9 @@ export async function readIndexedDbBackup<T>(key: string): Promise<T | null> {
  * Tier 2: Respaldo secundario en IndexedDB / Memoria.
  */
 export async function idbSet<T>(storeName: StoreName, key: string, value: T): Promise<boolean> {
+  deletedInSqliteKeys.delete(deletedKeyToken(storeName, key));
+  clearedInSqliteStores.delete(storeName);
+
   // 1. Guardar primero en el motor relacional SQLite WASM
   try {
     const sqliteOk = await sqliteSet(storeName, key, value);
@@ -152,19 +170,29 @@ export async function idbSet<T>(storeName: StoreName, key: string, value: T): Pr
   const db = await getIndexedDb();
   if (db) {
     return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        resolve(ok);
+      };
       try {
         const tx = db.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
-        const req = store.put(value, store.keyPath ? undefined : key);
+        store.put(value, store.keyPath ? undefined : key);
 
-        req.onsuccess = () => resolve(true);
-        req.onerror = () => {
+        tx.oncomplete = () => done(true);
+        tx.onerror = () => {
           fallbackLocalStorageSet(storeName, key, value);
-          resolve(true);
+          done(true);
         };
-      } catch (err) {
+        tx.onabort = () => {
+          fallbackLocalStorageSet(storeName, key, value);
+          done(true);
+        };
+      } catch {
         fallbackLocalStorageSet(storeName, key, value);
-        resolve(true);
+        done(true);
       }
     });
   }
@@ -177,16 +205,21 @@ async function saveToSecondaryIdb<T>(storeName: StoreName, key: string, value: T
   const db = await getIndexedDb();
   if (!db) return;
   await new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
     try {
       const tx = db.transaction(storeName, 'readwrite');
       const store = tx.objectStore(storeName);
-      const req = store.put(value, store.keyPath ? undefined : key);
-      req.onsuccess = () => resolve();
-      req.onerror = () => resolve();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      store.put(value, store.keyPath ? undefined : key);
+      tx.oncomplete = () => done();
+      tx.onerror = () => done();
+      tx.onabort = () => done();
     } catch {
-      resolve();
+      done();
     }
   });
 }
@@ -194,7 +227,7 @@ async function saveToSecondaryIdb<T>(storeName: StoreName, key: string, value: T
 /**
  * Recupera un valor del store especificado.
  * Tier 1: Consulta de microsegundos en SQLite WASM.
- * Tier 2: Consulta en IndexedDB con auto-migración a SQLite si existe.
+ * Tier 2: Consulta en IndexedDB con auto-migración controlada a SQLite si existe.
  */
 export async function idbGet<T>(storeName: StoreName, key: string): Promise<T | null> {
   // 1. Intentar primero en SQLite
@@ -204,6 +237,11 @@ export async function idbGet<T>(storeName: StoreName, key: string): Promise<T | 
       return sqliteVal;
     }
   } catch {}
+
+  // Si la clave/store fue eliminada explícitamente en esta sesión, nunca resucitarla desde el espejo secundario IDB
+  if (clearedInSqliteStores.has(storeName) || deletedInSqliteKeys.has(deletedKeyToken(storeName, key))) {
+    return null;
+  }
 
   // 2. Si no está en SQLite, buscar en IndexedDB heredado
   const db = await getIndexedDb();
@@ -244,6 +282,7 @@ export async function idbGet<T>(storeName: StoreName, key: string): Promise<T | 
  * Elimina una clave del store en SQLite e IndexedDB.
  */
 export async function idbDelete(storeName: StoreName, key: string): Promise<boolean> {
+  deletedInSqliteKeys.add(deletedKeyToken(storeName, key));
   try {
     await sqliteDelete(storeName, key);
   } catch (error) {
@@ -253,22 +292,23 @@ export async function idbDelete(storeName: StoreName, key: string): Promise<bool
   const db = await getIndexedDb();
   if (db) {
     return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        fallbackLocalStorageDelete(storeName, key);
+        resolve(true);
+      };
       try {
         const tx = db.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
-        const req = store.delete(key);
+        store.delete(key);
 
-        req.onsuccess = () => {
-          fallbackLocalStorageDelete(storeName, key);
-          resolve(true);
-        };
-        req.onerror = () => {
-          fallbackLocalStorageDelete(storeName, key);
-          resolve(true);
-        };
+        tx.oncomplete = () => done();
+        tx.onerror = () => done();
+        tx.onabort = () => done();
       } catch {
-        fallbackLocalStorageDelete(storeName, key);
-        resolve(true);
+        done();
       }
     });
   }
@@ -288,6 +328,10 @@ export async function idbGetAll<T>(storeName: StoreName): Promise<T[]> {
     }
   } catch {}
 
+  if (clearedInSqliteStores.has(storeName)) {
+    return [];
+  }
+
   const db = await getIndexedDb();
   if (db) {
     const legacyRecords = await new Promise<T[]>((resolve) => {
@@ -304,14 +348,20 @@ export async function idbGetAll<T>(storeName: StoreName): Promise<T[]> {
     });
 
     if (legacyRecords.length > 0) {
-      // Migrar en bloque a SQLite
-      Promise.all(
-        legacyRecords.map((rec: any, idx: number) => {
-          const k = rec?.id || String(idx);
-          return sqliteSet(storeName, k, rec);
-        })
-      ).catch(() => {});
-      return legacyRecords;
+      // Filtrar posibles claves eliminadas en sesión antes de migrar
+      const filtered = legacyRecords.filter((rec: any) => {
+        const k = rec?.id ? String(rec.id) : '';
+        return !k || !deletedInSqliteKeys.has(deletedKeyToken(storeName, k));
+      });
+      if (filtered.length > 0) {
+        Promise.all(
+          filtered.map((rec: any, idx: number) => {
+            const k = rec?.id || String(idx);
+            return sqliteSet(storeName, k, rec);
+          })
+        ).catch(() => {});
+      }
+      return filtered;
     }
   }
 
@@ -322,6 +372,7 @@ export async function idbGetAll<T>(storeName: StoreName): Promise<T[]> {
  * Limpia por completo un store en SQLite e IndexedDB.
  */
 export async function idbClear(storeName: StoreName): Promise<boolean> {
+  clearedInSqliteStores.add(storeName);
   try {
     await sqliteClear(storeName);
   } catch (error) {
@@ -331,15 +382,22 @@ export async function idbClear(storeName: StoreName): Promise<boolean> {
   const db = await getIndexedDb();
   if (db) {
     return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        resolve(ok);
+      };
       try {
         const tx = db.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
-        const req = store.clear();
+        store.clear();
 
-        req.onsuccess = () => resolve(true);
-        req.onerror = () => resolve(false);
+        tx.oncomplete = () => done(true);
+        tx.onerror = () => done(false);
+        tx.onabort = () => done(false);
       } catch {
-        resolve(false);
+        done(false);
       }
     });
   }

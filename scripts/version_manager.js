@@ -170,6 +170,33 @@ export function isNewerVersion(remoteVersion: string, currentVersion: string = A
     }
   }
 
+  // 5. src-tauri/tauri.conf.json & src-tauri/Cargo.toml
+  const tauriConfPath = path.join(rootDir, 'src-tauri', 'tauri.conf.json');
+  if (fs.existsSync(tauriConfPath)) {
+    try {
+      const tauriConf = JSON.parse(fs.readFileSync(tauriConfPath, 'utf8'));
+      tauriConf.version = version;
+      if (tauriConf.app && Array.isArray(tauriConf.app.windows) && tauriConf.app.windows[0]) {
+        tauriConf.app.windows[0].title = `Cisco Automated v${version} - Intcomex Chile`;
+      }
+      fs.writeFileSync(tauriConfPath, JSON.stringify(tauriConf, null, 2) + '\n', 'utf8');
+      console.log(`  ✓ src-tauri/tauri.conf.json actualizado a ${version}`);
+    } catch (err) {
+      console.warn(`  ⚠️ No se pudo actualizar tauri.conf.json:`, err.message);
+    }
+  }
+  const cargoTomlPath = path.join(rootDir, 'src-tauri', 'Cargo.toml');
+  if (fs.existsSync(cargoTomlPath)) {
+    try {
+      let cargoRaw = fs.readFileSync(cargoTomlPath, 'utf8');
+      cargoRaw = cargoRaw.replace(/^version\s*=\s*"[^"]+"/m, `version = "${version}"`);
+      fs.writeFileSync(cargoTomlPath, cargoRaw, 'utf8');
+      console.log(`  ✓ src-tauri/Cargo.toml actualizado a ${version}`);
+    } catch (err) {
+      console.warn(`  ⚠️ No se pudo actualizar Cargo.toml:`, err.message);
+    }
+  }
+
   return version;
 }
 

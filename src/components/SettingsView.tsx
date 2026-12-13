@@ -42,6 +42,7 @@ import {
 } from '../modules/security/passkeyService';
 import { APP_THEMES, getSavedThemeId, useUiExperience } from '../core/themeEngine';
 import { useAppTheme } from '../context/ThemeContext';
+import { isAdminRole, canWrite } from '../utils/accessControl';
 import {
   useLocalPlatformConfig,
   resetLocalPlatformConfig,
@@ -88,7 +89,16 @@ export function SettingsView({
   const localConfig = useLocalPlatformConfig();
   const { isOffline, isManualOffline, isNavigatorOffline } = useOfflineMode();
   const { params, setParams, currentUser } = useCiscoAutomatedStore();
-  const [passkeys, setPasskeys] = useState<StoredPasskeyMeta[]>(() => getRegisteredPasskeys());
+  const isAdmin = isAdminRole(currentUser);
+  const canUserWrite = canWrite(currentUser);
+  const filterOwnPasskeys = (list: StoredPasskeyMeta[]) => {
+    if (isAdmin) return list;
+    const uname = String(currentUser?.username || '').trim().toLowerCase();
+    return uname ? list.filter((pk) => String(pk.username || '').trim().toLowerCase() === uname) : [];
+  };
+  const [passkeys, setPasskeys] = useState<StoredPasskeyMeta[]>(() =>
+    filterOwnPasskeys(getRegisteredPasskeys())
+  );
   const [passkeyStatus, setPasskeyStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [isRegisteringPasskey, setIsRegisteringPasskey] = useState(false);
   const [localFeedbackMsg, setLocalFeedbackMsg] = useState<string | null>(null);
@@ -577,7 +587,7 @@ export function SettingsView({
                 Gestión centralizada de reglas de reclasificación de SKUs (Hardware a Software, Licencias Cloud, Exclusiones de Arancel).
               </p>
             </div>
-            {onOpenSharedSku && (
+            {onOpenSharedSku && isAdmin && (
               <button
                 type="button"
                 onClick={onOpenSharedSku}
@@ -605,7 +615,7 @@ export function SettingsView({
                 Catálogo de descuentos promocionales Fast Track autorizados por Cisco con verificación de ahorros y auditoría de deals.
               </p>
             </div>
-            {onOpenFastTrack && (
+            {onOpenFastTrack && isAdmin && (
               <button
                 type="button"
                 onClick={onOpenFastTrack}
@@ -1031,7 +1041,7 @@ export function SettingsView({
                   currentUser.full_name || currentUser.username
                 );
                 setPasskeyStatus({ ok: res.success, text: res.message });
-                setPasskeys(getRegisteredPasskeys());
+                setPasskeys(filterOwnPasskeys(getRegisteredPasskeys()));
               } finally {
                 setIsRegisteringPasskey(false);
               }
@@ -1066,9 +1076,13 @@ export function SettingsView({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    removeRegisteredPasskey(pk.credentialId);
-                    setPasskeys(getRegisteredPasskeys());
+                  onClick={async () => {
+                    const res = await removeRegisteredPasskey(pk.credentialId);
+                    setPasskeyStatus({
+                      ok: res.success,
+                      text: res.success ? 'Passkey eliminada.' : res.error || 'No se pudo revocar la Passkey en el servidor.',
+                    });
+                    setPasskeys(filterOwnPasskeys(getRegisteredPasskeys()));
                   }}
                   className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-300 cursor-pointer"
                   title="Eliminar Passkey local"

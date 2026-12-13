@@ -159,10 +159,10 @@ export const switchingCampusEolEntries: Record<string, EolMappingEntry> = {
   },
   'MS120-48FP': {
     legacySku: 'MS120-48FP',
-    replacementSku: 'MS130-SWITCHES:MS130-48P',
+    replacementSku: 'MS225-48FP-HW',
     status: 'eos_eol_active',
     eosYear: 2024,
-    eolNote: 'Meraki MS120-48FP End-of-Sale. Reemplazo: MS130-48P.',
+    eolNote: 'Meraki MS120-48FP (740W PoE+) End-of-Sale. Reemplazo equivalente 740W: MS225-48FP-HW (MS130 llega a 370W).',
     canKeepOriginal: false,
   },
 };

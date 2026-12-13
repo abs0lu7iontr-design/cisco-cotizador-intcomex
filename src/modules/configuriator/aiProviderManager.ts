@@ -5,7 +5,7 @@
 // cuando se ingresa una Provisioning Key de OpenRouter.
 // ============================================================================
 
-import { idbGet, idbSet, STORES } from '../../core/storage/indexedDbStorage';
+import { idbGet, idbSet, idbDelete, STORES } from '../../core/storage/indexedDbStorage';
 import { flushSqlitePersist } from '../../core/storage/sqliteStorageEngine';
 import { getActiveProjectScopeKey } from '../cloud/firebaseConfig';
 
@@ -52,14 +52,21 @@ export function isVertexExpressGeminiKey(key: string): boolean {
   return (key || '').trim().startsWith('AQ.');
 }
 
-export function buildGeminiGenerateContentUrl(modelName: string, apiKey: string): string {
+export function buildGeminiGenerateContentUrl(
+  modelName: string,
+  apiKey: string,
+  options?: { omitQueryKey?: boolean }
+): string {
   const cleanKey = (apiKey || '').trim();
   const encodedModel = encodeURIComponent(modelName);
-  const encodedKey = encodeURIComponent(cleanKey);
-  if (isVertexExpressGeminiKey(cleanKey)) {
-    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent?key=${encodedKey}`;
+  const baseUrl = isVertexExpressGeminiKey(cleanKey)
+    ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent`
+    : `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`;
+  if (options?.omitQueryKey) {
+    return baseUrl;
   }
-  return `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent?key=${encodedKey}`;
+  const encodedKey = encodeURIComponent(cleanKey);
+  return `${baseUrl}?key=${encodedKey}`;
 }
 
 function getScopedAiIdbKey(): string {
@@ -83,20 +90,16 @@ export const PROVIDER_META: Record<
 > = {
   gemini: {
     name: 'Google Gemini (Oficial Multimodal + Cisco.com)',
-    badge: 'Prioridad #1 (2.5 Flash / 3.6 Flash Multimodal)',
+    badge: 'Prioridad #1 (2.5 Flash / 2.5 Pro Multimodal)',
     defaultModel: 'gemini-2.5-flash',
     models: [
       { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Recomendado • Estable Visión + Texto)', supportsVision: true },
       { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite (Ultra Rápido • Alta Cuota)', supportsVision: true },
       { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Razonamiento Lógico Profundo • 1M Contexto)', supportsVision: true },
-      { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Multimodal Visión + Texto)', supportsVision: true },
-      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (Ultra Rápido • Máxima Resiliencia)', supportsVision: true },
-      { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash (Equilibrado)', supportsVision: true },
-      { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite (Rápido)', supportsVision: true },
-      { id: 'gemini-flash-lite-latest', label: 'Gemini Flash Lite Latest (Fallback)', supportsVision: true },
-      { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash (Lenguaje Natural)', supportsVision: false },
-      { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Última Generación)', supportsVision: true },
       { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro (Razonamiento Complejo Preventa)', supportsVision: true },
+      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Estable Multimodal)', supportsVision: true },
+      { id: 'gemini-flash-latest', label: 'Gemini Flash Latest (Auto-actualizable)', supportsVision: true },
+      { id: 'gemini-flash-lite-latest', label: 'Gemini Flash Lite Latest (Fallback)', supportsVision: true },
     ],
     getKeyUrl: 'https://aistudio.google.com/app/apikey',
     placeholder: 'AQ.... o AIzaSy...',
@@ -166,7 +169,10 @@ export function sanitizeAndMigrateSettings(rawSettings: AiConfigSettings): AiCon
     let model = k.model;
     if (
       k.provider === 'gemini' &&
-      (!model || model.startsWith('gemini-1.5-') || model === 'gemini-1.0-pro')
+      (!model ||
+        model.startsWith('gemini-1.5-') ||
+        model === 'gemini-1.0-pro' ||
+        /^gemini-3\.[5-9]/i.test(model))
     ) {
       model = 'gemini-2.5-flash';
     }
@@ -245,17 +251,16 @@ export function saveAiSettings(settings: AiConfigSettings): void {
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.setItem(AI_CONFIG_STORAGE_KEY, raw);
     }
-    // Persistir también en IndexedDB/SQLite (scope actual + respaldo global del perfil) para sobrevivir recargas y cambios de scope
+    // Persistir en IndexedDB/SQLite (scope actual + respaldo global) para sobrevivir recargas (requisito del usuario);
+    // el logout explícito purga estas copias mediante clearSessionAiKeys().
     if (typeof indexedDB !== 'undefined') {
-      const writes: Promise<any>[] = [
+      Promise.all([
         idbSet(STORES.KEYVAL, getScopedAiIdbKey(), settings).catch(() => {}),
         idbSet(STORES.KEYVAL, AI_CONFIG_STORAGE_KEY, settings).catch(() => {}),
-      ];
-      Promise.all(writes)
+      ])
         .then(() => flushSqlitePersist().catch(() => {}))
         .catch(() => {});
     }
-    // Limpiar claves BYOK heredadas de localStorage para no dejar API keys persistentes en claro
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(AI_CONFIG_STORAGE_KEY);
       localStorage.removeItem(LEGACY_STORAGE_KEY_V1);
@@ -273,6 +278,28 @@ export function saveAiSettings(settings: AiConfigSettings): void {
   } catch (err) {
     console.warn('[AiProviderManager] Error guardando configuración IA:', err);
   }
+}
+
+export function clearSessionAiKeys(): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(AI_CONFIG_STORAGE_KEY);
+    }
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(AI_CONFIG_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_STORAGE_KEY_V1);
+      localStorage.removeItem(LEGACY_GEMINI_KEY);
+    }
+    if (typeof indexedDB !== 'undefined') {
+      idbDelete(STORES.KEYVAL, getScopedAiIdbKey()).catch(() => {});
+      idbDelete(STORES.KEYVAL, AI_CONFIG_STORAGE_KEY).catch(() => {});
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent('cisco-ai-settings-changed', { detail: getDefaultAiSettings() })
+      );
+    }
+  } catch {}
 }
 
 function mergeKeyLists(target: ApiKeyEntry[], incoming: ApiKeyEntry[]): boolean {
@@ -295,27 +322,23 @@ export async function syncAiSettingsFromDesktopBridge(): Promise<AiConfigSetting
   const persistedConfigs: AiConfigSettings[] = [];
 
   try {
-    if (typeof indexedDB !== 'undefined') {
-      const [scopedCfg, globalCfg] = await Promise.all([
-        idbGet<AiConfigSettings>(STORES.KEYVAL, getScopedAiIdbKey()).catch(() => null),
-        idbGet<AiConfigSettings>(STORES.KEYVAL, AI_CONFIG_STORAGE_KEY).catch(() => null),
-      ]);
-      if (scopedCfg && Array.isArray(scopedCfg.keys)) {
-        persistedConfigs.push(scopedCfg);
-      }
-      if (globalCfg && Array.isArray(globalCfg.keys)) {
-        persistedConfigs.push(globalCfg);
-      }
-    }
-  } catch (_) {}
-
-  try {
     const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
     if (pyApi && typeof pyApi.get_ai_config === 'function') {
       const res = await pyApi.get_ai_config();
       if (res && res.success && res.config && Array.isArray(res.config.keys)) {
         persistedConfigs.push(res.config as AiConfigSettings);
       }
+    }
+  } catch (_) {}
+
+  try {
+    if (typeof indexedDB !== 'undefined') {
+      const [scopedCfg, globalCfg] = await Promise.all([
+        idbGet<AiConfigSettings>(STORES.KEYVAL, getScopedAiIdbKey()).catch(() => null),
+        idbGet<AiConfigSettings>(STORES.KEYVAL, AI_CONFIG_STORAGE_KEY).catch(() => null),
+      ]);
+      if (scopedCfg && Array.isArray(scopedCfg.keys)) persistedConfigs.push(scopedCfg);
+      if (globalCfg && Array.isArray(globalCfg.keys)) persistedConfigs.push(globalCfg);
     }
   } catch (_) {}
 

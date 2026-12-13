@@ -153,6 +153,7 @@ function openFallbackIdb(): Promise<IDBDatabase | null> {
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
     } catch {
       resolve(null);
     }
@@ -163,9 +164,17 @@ async function readSnapshotFallback(): Promise<Uint8Array | null> {
   const db = await openFallbackIdb();
   if (!db) return null;
   return new Promise((resolve) => {
-    const finish = (value: Uint8Array | null) => { db.close(); resolve(value); };
+    let settled = false;
+    const finish = (value: Uint8Array | null) => {
+      if (settled) return;
+      settled = true;
+      try { db.close(); } catch {}
+      resolve(value);
+    };
     try {
       const tx = db.transaction(FALLBACK_IDB_STORE, 'readonly');
+      tx.onerror = () => finish(null);
+      tx.onabort = () => finish(null);
       const store = tx.objectStore(FALLBACK_IDB_STORE);
       const req = store.get(FALLBACK_IDB_KEY);
       req.onsuccess = () => {
@@ -188,15 +197,22 @@ async function writeSnapshotFallback(bytes: Uint8Array): Promise<boolean> {
   const db = await openFallbackIdb();
   if (!db) return false;
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      try { db.close(); } catch {}
+      resolve(ok);
+    };
     try {
       const tx = db.transaction(FALLBACK_IDB_STORE, 'readwrite');
       const store = tx.objectStore(FALLBACK_IDB_STORE);
       store.put(bytes, FALLBACK_IDB_KEY);
-      tx.oncomplete = () => { db.close(); resolve(true); };
-      tx.onabort = () => { db.close(); resolve(false); };
+      tx.oncomplete = () => finish(true);
+      tx.onabort = () => finish(false);
+      tx.onerror = () => finish(false);
     } catch {
-      db.close();
-      resolve(false);
+      finish(false);
     }
   });
 }
@@ -205,15 +221,22 @@ async function deleteSnapshotFallback(): Promise<void> {
   const db = await openFallbackIdb();
   if (!db) return;
   await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      try { db.close(); } catch {}
+      resolve();
+    };
     try {
       const tx = db.transaction(FALLBACK_IDB_STORE, 'readwrite');
       const store = tx.objectStore(FALLBACK_IDB_STORE);
       store.delete(FALLBACK_IDB_KEY);
-      tx.oncomplete = () => { db.close(); resolve(); };
-      tx.onabort = () => { db.close(); resolve(); };
+      tx.oncomplete = () => finish();
+      tx.onabort = () => finish();
+      tx.onerror = () => finish();
     } catch {
-      db.close();
-      resolve();
+      finish();
     }
   });
 }
@@ -386,6 +409,20 @@ let lastWriteConfirmed = true;
 const observedKeys = new Map<string, string | null>();
 const entityKey = (store: string, key: string) => JSON.stringify([store, key]);
 
+function fingerprintEntityValue(value: string | null): string | null {
+  if (value === null) return null;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${value.length}:${(h1 >>> 0).toString(16)}:${(h2 >>> 0).toString(16)}`;
+}
+
 export class SqliteWriteConflict extends Error {
   constructor() {
     super('El registro SQLite cambió en otra pestaña. Vuelve a cargarlo antes de editar.');
@@ -478,6 +515,7 @@ function entityValue(database: Database, store: string, key: string): string | n
 async function mutateSqlite(
   mutation: (database: Database) => Database | void,
   entity?: { store: string; key: string },
+  walOp?: { op: 'put' | 'delete'; store: string; key: string; payload?: unknown },
 ): Promise<void> {
   const persistent = browserHasPersistence();
   const locks = sqliteLocks();
@@ -506,8 +544,12 @@ async function mutateSqlite(
     try {
       const revision = Number(database.exec('SELECT revision FROM cisco_storage_revision')[0].values[0][0]);
       if (entity && identity && observedKeys.has(identity) &&
-        observedKeys.get(identity) !== entityValue(database, entity.store, entity.key)) {
+        observedKeys.get(identity) !== fingerprintEntityValue(entityValue(database, entity.store, entity.key))) {
         throw new SqliteWriteConflict();
+      }
+      // Write-Ahead Log ONLY inside exclusive lock AFTER conflict check passes, BEFORE snapshot persist
+      if (walOp) {
+        await appendOpfsWalEntry(walOp.op, walOp.store, walOp.key, walOp.payload).catch(() => false);
       }
       const replacement = mutation(database);
       if (replacement) target = replacement;
@@ -517,7 +559,9 @@ async function mutateSqlite(
         if (revision > 0 || fromOpfs) throw new SqlitePersistenceError(lastPersistWarning);
         throw new Error(lastPersistWarning);
       }
-      if (entity && identity) observedKeys.set(identity, entityValue(target, entity.store, entity.key));
+      if (entity && identity) {
+        observedKeys.set(identity, fingerprintEntityValue(entityValue(target, entity.store, entity.key)));
+      }
       setActiveDatabase(target);
       lastWriteConfirmed = true;
     } finally {
@@ -548,8 +592,6 @@ async function readSqlite<T>(query: (database: Database) => T): Promise<T | unde
 export async function sqliteSet<T>(storeName: string, key: string, value: T): Promise<boolean> {
   try {
     const updatedAt = new Date().toISOString();
-    // Write-Ahead Log BEFORE snapshot mutation so abrupt crashes before OPFS commit can be replayed
-    await appendOpfsWalEntry('put', storeName, key, { value, updatedAt }).catch(() => false);
     await mutateSqlite((db) => {
       const jsonStr = JSON.stringify(value);
       const now = updatedAt;
@@ -571,10 +613,10 @@ export async function sqliteSet<T>(storeName: string, key: string, value: T): Pr
             r.dealId || null,
             r.partnerName || null,
             r.clientFinalName || null,
-            Number(r.financialSummary?.totalNet) || 0,
-            r.isPrivate ? 1 : 0,
+            Number(r.totalNetCisco ?? r.financialSummary?.totalNet ?? r.currentAmount) || 0,
+            (r.isPrivate || r.isRestricted || r.isLocalOnly) ? 1 : 0,
             r.syncStatus || 'SYNCED',
-            Number(r.versionNum) || 1,
+            Number(r.activeVersion ?? r.versionNum) || 1,
             typeof r.creator === 'string' ? r.creator : r.creator?.username || null,
             jsonStr,
             r.createdAt || now,
@@ -596,7 +638,7 @@ export async function sqliteSet<T>(storeName: string, key: string, value: T): Pr
           ]
         );
       }
-    }, { store: storeName, key });
+    }, { store: storeName, key }, { op: 'put', store: storeName, key, payload: { value, updatedAt } });
     return true;
   } catch (err) {
     if (err instanceof SqliteWriteConflict || err instanceof SqlitePersistenceError) throw err;
@@ -612,7 +654,7 @@ export async function sqliteGet<T>(storeName: string, key: string): Promise<T | 
   try {
     return await readSqlite((db) => {
       const value = entityValue(db, storeName, key);
-      observedKeys.set(entityKey(storeName, key), value);
+      observedKeys.set(entityKey(storeName, key), fingerprintEntityValue(value));
       return value === null ? null : JSON.parse(value) as T;
     }) ?? null;
   } catch (err) {
@@ -626,7 +668,6 @@ export async function sqliteGet<T>(storeName: string, key: string): Promise<T | 
  */
 export async function sqliteDelete(storeName: string, key: string): Promise<boolean> {
   try {
-    await appendOpfsWalEntry('delete', storeName, key).catch(() => false);
     await mutateSqlite((db) => {
       db.run(`DELETE FROM cisco_kv_store WHERE store_name = ? AND key = ?`, [storeName, key]);
       if (storeName === 'estimates') {
@@ -634,7 +675,7 @@ export async function sqliteDelete(storeName: string, key: string): Promise<bool
       } else if (storeName === 'offline_queue') {
         db.run(`DELETE FROM cisco_offline_queue WHERE id = ?`, [key]);
       }
-    }, { store: storeName, key });
+    }, { store: storeName, key }, { op: 'delete', store: storeName, key });
     return true;
   } catch (err) {
     if (err instanceof SqliteWriteConflict || err instanceof SqlitePersistenceError) throw err;
@@ -651,21 +692,25 @@ export async function sqliteGetAll<T>(storeName: string): Promise<T[]> {
     return await readSqlite((db) => {
       const results: T[] = [];
       const stmt = db.prepare(`SELECT key, value_json FROM cisco_kv_store WHERE store_name = ?`);
-      for (const key of observedKeys.keys()) {
-        if (key.startsWith(`[${JSON.stringify(storeName)},`)) observedKeys.delete(key);
-      }
-      stmt.bind([storeName]);
-
-      while (stmt.step()) {
-        const row = stmt.getAsObject();
-        if (row.value_json) {
-          try {
-            results.push(JSON.parse(row.value_json as string));
-            observedKeys.set(entityKey(storeName, String(row.key)), String(row.value_json));
-          } catch {}
+      try {
+        for (const key of observedKeys.keys()) {
+          if (key.startsWith(`[${JSON.stringify(storeName)},`)) observedKeys.delete(key);
         }
+        stmt.bind([storeName]);
+
+        while (stmt.step()) {
+          const row = stmt.getAsObject();
+          if (row.value_json) {
+            try {
+              const rawJson = String(row.value_json);
+              results.push(JSON.parse(rawJson));
+              observedKeys.set(entityKey(storeName, String(row.key)), fingerprintEntityValue(rawJson));
+            } catch {}
+          }
+        }
+      } finally {
+        stmt.free();
       }
-      stmt.free();
       return results;
     }) ?? [];
   } catch (err) {
@@ -687,6 +732,9 @@ export async function sqliteClear(storeName: string): Promise<boolean> {
         db.run(`DELETE FROM cisco_offline_queue`);
       }
     });
+    for (const key of observedKeys.keys()) {
+      if (key.startsWith(`[${JSON.stringify(storeName)},`)) observedKeys.delete(key);
+    }
     return true;
   } catch (err) {
     if (err instanceof SqlitePersistenceError) throw err;
@@ -716,11 +764,14 @@ export async function sqliteQuery<T = any>(sql: string, params: any[] = []): Pro
   try {
     return await readSqlite((db) => {
       const stmt = db.prepare(sql);
-      stmt.bind(params);
-      while (stmt.step()) {
-        rows.push(stmt.getAsObject() as unknown as T);
+      try {
+        stmt.bind(params);
+        while (stmt.step()) {
+          rows.push(stmt.getAsObject() as unknown as T);
+        }
+      } finally {
+        stmt.free();
       }
-      stmt.free();
       return rows;
     }) ?? [];
   } catch (err) {
@@ -814,6 +865,7 @@ export async function importSqliteDatabase(bytes: Uint8Array): Promise<boolean> 
         throw error;
       }
     });
+    observedKeys.clear();
     return true;
   } catch (err) {
     console.warn('[SQLite] Error importando archivo SQLite:', err);

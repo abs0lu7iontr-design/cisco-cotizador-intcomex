@@ -29,7 +29,7 @@ async function isAuthorizedCronOrSession(request: Request, env: EdgeEnv, allowSe
   }
   if (!allowSession) return false;
   const session = await verifyEdgeSessionToken(request, env);
-  return session.valid && (session.role === 'admin' || session.role === 'pm');
+  return session.valid && (session.role === 'admin' || session.role === 'administrador' || session.role === 'pm');
 }
 
 export const onRequestOptions: PagesFunction<EdgeEnv> = async (context) => {
@@ -185,7 +185,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     const reqIp = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
-    const rl = await checkEdgeRateLimit(`deal-reminder:${reqIp}`, 15, 300);
+    const rl = await checkEdgeRateLimit(`deal-reminder:${reqIp}`, 15, 300, context.env);
     if (!rl.allowed) {
       return new Response(
         JSON.stringify({ success: false, error: 'Límite de envíos de recordatorios alcanzado. Intenta más tarde.' }),

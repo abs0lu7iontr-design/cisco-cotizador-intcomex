@@ -204,7 +204,7 @@ export function getCourierTrackingUrl(courier: CourierProvider, trackingNumber?:
     case 'DHL':
       return `https://www.dhl.com/en/express/tracking.html?AWB=${encodeURIComponent(trk)}&brand=DHL`;
     default:
-      return trk.startsWith('http') ? trk : `https://www.google.com/search?q=${encodeURIComponent(trk + ' tracking')}`;
+      return /^https?:\/\//i.test(trk) ? trk : `https://www.google.com/search?q=${encodeURIComponent(trk + ' tracking')}`;
   }
 }
 

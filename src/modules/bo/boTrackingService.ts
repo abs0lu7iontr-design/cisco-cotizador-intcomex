@@ -1033,8 +1033,8 @@ export function createBoTrackingRecordFromEstimate(
   author: string = 'Usuario'
 ): BoOrderTrackingRecord {
   const header = estimate.headerInfo || ({} as any);
-  const partner = detectedPartner || header.customerName || 'Partner Intcomex';
-  const client = header.companyName || header.endUser || 'Cliente Final';
+  const partner = detectedPartner || header.companyName || 'Partner Intcomex';
+  const client = header.customerName || header.endUser || 'Cliente Final';
   const estimateId = header.estimateId || header.quoteName || 'OE-SIN-ID';
   const dealId = header.dealId || 'DEAL-N/A';
   const versionTag = estimate.versionTag || 'v1';
@@ -1115,8 +1115,8 @@ export async function syncBoOrderFromEstimateModal(
     } = params;
 
     const header = estimate?.headerInfo || ({} as any);
-    const resolvedPartner = partnerName || header.customerName || 'Partner Intcomex';
-    const resolvedClient = (clientName || header.companyName || header.endUser || 'Cliente Final').trim();
+    const resolvedPartner = partnerName || header.companyName || 'Partner Intcomex';
+    const resolvedClient = (clientName || header.customerName || header.endUser || 'Cliente Final').trim();
     const estimateId = header.estimateId || header.quoteName || `EST-${Date.now().toString(36).toUpperCase()}`;
     const dealId = header.dealId || '';
     const versionTag = estimate?.versionTag || 'v1';

@@ -152,36 +152,41 @@ export async function parseRawDealBom(
   let colQty = 9;         // Col J (9) - QUANTITY
   let colDuration = 10;   // Col K (10) - DURATION(Months)
   let colListPrice = 14;  // Col O (14) - LIST_PRICE
-  let colExtList = 15;    // Col P (15) - EXTENDED LIST PRICE
-  let colUnitNet = 16;    // Col Q (16) - UNIT NET PRICE
-  let colExtNet = 17;     // Col R (17) - EXTENDED NET PRICE
+  let colExtList = -1;
+  let colUnitNet = -1;
+  let colExtNet = -1;
   let colDiscount = 18;   // Col S (18) - DISTI DISCOUNT
-  let colBillingModel = 23; // Col X (23) - BILLING MODEL
-  let colSkuIdentifier = 24; // Col Y (24) - SKU IDENTIFIER (ej: 'XAAS')
-  let colDurationListPrice = 29; // Col AD (29) - DURATION LIST PRICE
-  let colDurationNetPrice = 30;  // Col AE (30) - DURATION NET PRICE
-  let colPricingTerm = 31; // Col AF (31) - PRICING TERM
+  let colBillingModel = -1;
+  let colSkuIdentifier = -1;
+  let colDurationListPrice = -1;
+  let colDurationNetPrice = -1;
+  let colPricingTerm = -1;
   let colDesc = -1;
 
   if (maxScore >= 4) {
+    const matched = new Set<string>();
     const headerRow = rawRows[bestHeaderRowIndex] || [];
     headerRow.forEach((cellVal, colIdx) => {
       const text = sanitizeTrim(cellVal).toUpperCase();
       if (!text) return;
 
-      if (text === 'AUTHORIZATION NUMBER' || (text.includes('AUTHORIZATION') && !text.includes('DISTRIBUTOR'))) {
+      if (!matched.has('auth') && (text === 'AUTHORIZATION NUMBER' || (text.includes('AUTHORIZATION') && !text.includes('DISTRIBUTOR')))) {
         colAuth = colIdx;
+        matched.add('auth');
       } else if (
+        !matched.has('reseller') && (
         text === 'RESELLER NAME' ||
         text === 'PARTNER NAME' ||
         text === 'RESELLER' ||
         text === 'PARTNER' ||
         text === 'CANAL' ||
         (text.includes('RESELLER') && text.includes('NAME')) ||
-        (text.includes('PARTNER') && text.includes('NAME'))
+        (text.includes('PARTNER') && text.includes('NAME')))
       ) {
         colReseller = colIdx;
+        matched.add('reseller');
       } else if (
+        !matched.has('endUser') && (
         text === 'ENDUSER NAME' ||
         text === 'END USER NAME' ||
         text === 'END CUSTOMER NAME' ||
@@ -193,55 +198,82 @@ export async function parseRawDealBom(
         text === 'CLIENTE' ||
         text === 'CLIENTE FINAL' ||
         (text.includes('ENDUSER') && text.includes('NAME')) ||
-        (text.includes('CUSTOMER') && text.includes('NAME'))
+        (text.includes('CUSTOMER') && text.includes('NAME')))
       ) {
         colEndUser = colIdx;
-      } else if (text === 'LINE#' || text === 'LINE #' || text === 'LINE NUMBER') {
+        matched.add('endUser');
+      } else if (!matched.has('line') && (text === 'LINE#' || text === 'LINE #' || text === 'LINE NUMBER')) {
         colLine = colIdx;
-      } else if (text === 'MAGIC KEY' && !text.includes('SOFTLINK')) {
+        matched.add('line');
+      } else if (!matched.has('magicKey') && text === 'MAGIC KEY' && !text.includes('SOFTLINK')) {
         colMagicKey = colIdx;
-      } else if (text === 'CISCO SKU' || (text.includes('SKU') && !text.includes('SPARE') && !text.includes('IDENTIFIER') && !text.includes('DISTRIBUTOR'))) {
+        matched.add('magicKey');
+      } else if (!matched.has('sku') && (text === 'CISCO SKU' || (text.includes('SKU') && !text.includes('SPARE') && !text.includes('IDENTIFIER') && !text.includes('DISTRIBUTOR')))) {
         colSku = colIdx;
-      } else if (text === 'QUANTITY' || text === 'QTY') {
+        matched.add('sku');
+      } else if (!matched.has('qty') && (text === 'QUANTITY' || text === 'QTY')) {
         colQty = colIdx;
-      } else if (text === 'DURATION(MONTHS)' || text === 'DURATION (MONTHS)' || (text.includes('DURATION') && !text.includes('PRICE') && !text.includes('NET') && !text.includes('LIST'))) {
+        matched.add('qty');
+      } else if (!matched.has('duration') && (text === 'DURATION(MONTHS)' || text === 'DURATION (MONTHS)' || (text.includes('DURATION') && !text.includes('PRICE') && !text.includes('NET') && !text.includes('LIST')))) {
         colDuration = colIdx;
+        matched.add('duration');
       } else if (
+        !matched.has('listPrice') && (
         text === 'LIST_PRICE' ||
         text === 'LIST PRICE' ||
         text === 'UNIT LIST PRICE' ||
-        (text.includes('LIST') && text.includes('PRICE') && !text.includes('EXTENDED') && !text.includes('ORIGINAL') && !text.includes('SPARE') && !text.includes('DURATION'))
+        (text.includes('LIST') && text.includes('PRICE') && !text.includes('EXTENDED') && !text.includes('ORIGINAL') && !text.includes('SPARE') && !text.includes('DURATION')))
       ) {
-        // Strictly Col O (LIST_PRICE)
         colListPrice = colIdx;
-      } else if (text.includes('EXTENDED') && text.includes('LIST') && text.includes('PRICE')) {
+        matched.add('listPrice');
+      } else if (!matched.has('extList') && text.includes('EXTENDED') && text.includes('LIST') && text.includes('PRICE')) {
         colExtList = colIdx;
-      } else if (text.includes('UNIT') && text.includes('NET') && text.includes('PRICE')) {
+        matched.add('extList');
+      } else if (!matched.has('unitNet') && text.includes('UNIT') && text.includes('NET') && text.includes('PRICE')) {
         colUnitNet = colIdx;
-      } else if (text.includes('EXTENDED') && text.includes('NET') && text.includes('PRICE')) {
+        matched.add('unitNet');
+      } else if (!matched.has('extNet') && text.includes('EXTENDED') && text.includes('NET') && text.includes('PRICE')) {
         colExtNet = colIdx;
+        matched.add('extNet');
       } else if (
+        !matched.has('discount') && (
         text === 'DISTI DISCOUNT' ||
         text === 'DISTI DISCOUNT (%)' ||
         text === 'DISCOUNT (%)' ||
-        (text.includes('DISCOUNT') && !text.includes('SPARE'))
+        (text.includes('DISCOUNT') && !text.includes('SPARE')))
       ) {
-        // Strictly Col S (DISTI DISCOUNT)
         colDiscount = colIdx;
-      } else if (text === 'BILLING MODEL' || text === 'BILLING_MODEL' || (text.includes('BILLING') && text.includes('MODEL'))) {
+        matched.add('discount');
+      } else if (!matched.has('billingModel') && (text === 'BILLING MODEL' || text === 'BILLING_MODEL' || (text.includes('BILLING') && text.includes('MODEL')))) {
         colBillingModel = colIdx;
-      } else if (text === 'SKU IDENTIFIER' || text === 'SKU_IDENTIFIER' || text.includes('IDENTIFIER')) {
+        matched.add('billingModel');
+      } else if (!matched.has('skuIdentifier') && (text === 'SKU IDENTIFIER' || text === 'SKU_IDENTIFIER' || text.includes('IDENTIFIER'))) {
         colSkuIdentifier = colIdx;
-      } else if (text.includes('DURATION') && text.includes('NET') && text.includes('PRICE') && !text.includes('ORIGINAL')) {
+        matched.add('skuIdentifier');
+      } else if (!matched.has('durationNet') && text.includes('DURATION') && text.includes('NET') && text.includes('PRICE') && !text.includes('ORIGINAL')) {
         colDurationNetPrice = colIdx;
-      } else if (text.includes('DURATION') && text.includes('LIST') && text.includes('PRICE') && !text.includes('ORIGINAL')) {
+        matched.add('durationNet');
+      } else if (!matched.has('durationList') && text.includes('DURATION') && text.includes('LIST') && text.includes('PRICE') && !text.includes('ORIGINAL')) {
         colDurationListPrice = colIdx;
-      } else if (text === 'PRICING TERM' || text === 'PRICING_TERM' || (text.includes('PRICING') && text.includes('TERM'))) {
+        matched.add('durationList');
+      } else if (!matched.has('pricingTerm') && (text === 'PRICING TERM' || text === 'PRICING_TERM' || (text.includes('PRICING') && text.includes('TERM')))) {
         colPricingTerm = colIdx;
-      } else if (text === 'DESCRIPTION' || text === 'DESC' || text === 'PRODUCT DESCRIPTION') {
+        matched.add('pricingTerm');
+      } else if (!matched.has('desc') && (text === 'DESCRIPTION' || text === 'DESC' || text === 'PRODUCT DESCRIPTION')) {
         colDesc = colIdx;
+        matched.add('desc');
       }
     });
+  } else {
+    // Fallback posicional estándar cuando no se encontró fila de cabecera reconocible
+    colExtList = 15;
+    colUnitNet = 16;
+    colExtNet = 17;
+    colBillingModel = 23;
+    colSkuIdentifier = 24;
+    colDurationListPrice = 29;
+    colDurationNetPrice = 30;
+    colPricingTerm = 31;
   }
 
   // 3. Extract items from rows
@@ -283,8 +315,13 @@ export async function parseRawDealBom(
 
     const rawQtyCell = row[colQty];
     const qtyStr = sanitizeTrim(rawQtyCell);
-    let qtyVal = typeof rawQtyCell === 'number' ? Math.round(rawQtyCell) : parseInt(qtyStr, 10);
-    if (isNaN(qtyVal) || qtyVal < 0) qtyVal = 1;
+    let qtyVal =
+      typeof rawQtyCell === 'number' && Number.isFinite(rawQtyCell)
+        ? Math.round(rawQtyCell)
+        : qtyStr !== ''
+        ? Math.round(safeParseFloat(qtyStr))
+        : 1;
+    if (!Number.isFinite(qtyVal) || qtyVal < 0) qtyVal = 1;
 
     const durationVal = Math.round(safeParseFloat(row[colDuration]));
     const listVal = safeParseFloat(row[colListPrice]);

@@ -74,7 +74,7 @@ export function applyFrontendUsdClpSpread(
 export function snapshotToConversionRates(
   snapshot: OfficialChileanRatesSnapshot
 ): CurrencyConversionRates {
-  const clpRate = snapshot.dolarObservadoOficial || snapshot.dolarAplicadoClp || 981.61;
+  const clpRate = snapshot.dolarAplicadoClp || snapshot.dolarObservadoOficial || 981.61;
   return {
     USD: 1,
     CLP: clpRate,
@@ -168,12 +168,16 @@ export async function fetchDailyOfficialChileanRates(
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 7000);
-    const response = await fetch('https://mindicador.cl/api', {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
+    let response: Response;
+    try {
+      response = await fetch('https://mindicador.cl/api', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (response.ok) {
       const data = (await response.json()) as {
@@ -209,12 +213,16 @@ export async function fetchDailyOfficialChileanRates(
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 7000);
-    const response = await fetch('https://findic.cl/api/', {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
+    let response: Response;
+    try {
+      response = await fetch('https://findic.cl/api/', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (response.ok) {
       const data = (await response.json()) as {

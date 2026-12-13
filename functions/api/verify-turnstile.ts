@@ -28,7 +28,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
 
     const ip = context.request.headers.get('CF-Connecting-IP') || '';
-    const rl = await checkEdgeRateLimit(`turnstile:${ip || 'unknown'}`, 30, 300);
+    const rl = await checkEdgeRateLimit(`turnstile:${ip || 'unknown'}`, 30, 300, context.env as any);
     if (!rl.allowed) {
       return new Response(
         JSON.stringify({ success: false, error: 'Límite de verificaciones Turnstile alcanzado. Espera unos minutos.' }),
@@ -36,7 +36,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       );
     }
 
-    const body: any = await context.request.json();
+    const body: any = await context.request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Cuerpo JSON inválido.' }),
+        { status: 400, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
     const rawToken = body?.token || body?.response || '';
     const token = String(rawToken).trim().replace(/^["']|["']$/g, '').trim();
 
@@ -80,7 +86,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       body: formData,
     });
 
-    const outcome: any = await siteVerifyRes.json();
+    const outcome: any = await siteVerifyRes.json().catch(() => ({ success: false, 'error-codes': ['invalid-siteverify-json'] }));
 
     if (outcome.success) {
       return new Response(JSON.stringify({ success: true }), {

@@ -15,11 +15,25 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.37.3',
+    date: '2026-12-13',
+    commit: 'fix-forensic-audit-122-findings-security-rbac-desktop-sync',
+    title: 'Auditoría Forense Completa (122 Hallazgos): Blindaje RBAC/Edge, SQLite WAL, Motor CCW/DSV/CCW-R, Preventa IA, Desktop & Docs',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Seguridad Edge, Firestore & RBAC (E-P0/F-P0/U-P0): Endurecimiento de CORS, Passkeys FIDO2 (nonce KV + verificación criptográfica), 2FA con challenge obligatorio, portal Partner sin sobrescrituras, reglas Firestore endurecidas y rol viewer (solo lectura) + aislamiento estricto de Estimates isLocalOnly/isRestricted en Dashboard, Demanda, Historial y Ctrl+K.',
+      'SQLite WAL OPFS, IndexedDB & Offline Sync (F-P0/F-P1/F-P2): Serialización WAL dentro de lock exclusivo tras detectar conflictos, confirmación de IndexedDB en tx.oncomplete, barreras anti-resurrección de registros borrados y descarte limpio de errores permission-denied en la cola offline.',
+      'Motor Opción A, Excel, DSV 48-Cols, CCW-R & Preventa IA (C-P0/A-P0): Sanitización anti-inyección de fórmulas Excel/CSV, Goal Seek completo + soporte CCW-R hasta 99%, respeto estricto al sufijo Data "T" en Preventa IA (C9200L 24T E -> C9200L-24T-4G-E), esquema Gemini completo + header x-goog-api-key y soporte Cisco Commerce/Orders GraphQL en Desktop.',
+      'UI Comercial, Guardrails & Desktop Python/Tauri/PWA (U-P1/D-P0/D-P1): Guardrail < 4% aplicado a las 7 exportaciones, Partner/Cliente Final corregido en BO/Deals, restauración de save_estimate_structured + auto-update persistente en %LOCALAPPDATA% con rollback atómico, exclusión de wrangler.json en dist-pages y actualización integral del README.md.'
+    ]
+  },
+  {
     version: '2.37.2',
     date: '2026-12-13',
     commit: 'fix-qa-audit-all-25-critical-high-medium-findings',
     title: 'Auditoría QA Integral: Resolución Completa de 25 Hallazgos (Seguridad Edge, Passkeys, 2FA, BI, PDF/PPTX, Preventa IA, Presencia & Desktop)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Seguridad Edge, Passkeys & 2FA (C1/C2/A1/A2/A4/A7/A11/M6): Cerrado bypass de llave pública en Passkeys (exige KV + origin/rpIdHash/signCount + token Firebase), corregido doble consumo de proof 2FA, revocación global JTI y rate-limit en KV, confirmación persistente en Portal Partner, hardening SSRF en Cisco Proxy y validaciones estrictas en /api/mcp.',

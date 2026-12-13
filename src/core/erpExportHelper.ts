@@ -5,6 +5,8 @@
 
 import ExcelJS from 'exceljs';
 import { EstimateLineItem, EstimateHeaderInfo } from './types';
+import { isCiscoServiceItem } from './calculations';
+import { sanitizeExcelText } from '../utils/exportSanitizers';
 
 export async function generateErpTemplateWorkbook(
   items: readonly EstimateLineItem[],
@@ -64,10 +66,7 @@ export async function generateErpTemplateWorkbook(
   //   o ambos combinados sin ningún hardware físico) -> se asigna a Bodega 'ED' (Entrega Digital).
   const hasHardware = items.some((it) => {
     if (it.isInfoRow || (Number(it.qty) || 0) <= 0) return false;
-    const isService =
-      it.partNumber.startsWith('CON-') ||
-      it.partNumber.startsWith('SVS-') ||
-      it.partNumber.startsWith('CX-');
+    const isService = isCiscoServiceItem(it.partNumber, it.description);
     return !it.isIntangible && !isService;
   });
 
@@ -75,13 +74,10 @@ export async function generateErpTemplateWorkbook(
 
   // Add items
   items.forEach((item) => {
-    if (item.isInfoRow) return;
+    if (item.isInfoRow || (Number(item.qty) || 0) <= 0) return;
 
     const isIntangible = item.isIntangible;
-    const isService =
-      item.partNumber.startsWith('CON-') ||
-      item.partNumber.startsWith('SVS-') ||
-      item.partNumber.startsWith('CX-');
+    const isService = isCiscoServiceItem(item.partNumber, item.description);
     const category = isService
       ? 'Servicio SmartNet'
       : isIntangible
@@ -89,18 +85,18 @@ export async function generateErpTemplateWorkbook(
       : 'Hardware';
 
     const row = worksheet.addRow({
-      line: item.lineNumber,
-      partNumber: item.partNumber,
-      description: item.description,
+      line: sanitizeExcelText(item.lineNumber),
+      partNumber: sanitizeExcelText(item.partNumber),
+      description: sanitizeExcelText(item.description),
       bodega: effectiveBodega,
       qty: item.qty,
       cogs: item.netCiscoUnit,
       priceUnit: item.precioVentaUnitario,
       priceExtended: item.precioVentaExtendido,
       category,
-      dealId,
-      partner: partnerName,
-      client: clientName,
+      dealId: sanitizeExcelText(dealId),
+      partner: sanitizeExcelText(partnerName),
+      client: sanitizeExcelText(clientName),
     });
 
     row.height = 20;
@@ -126,5 +122,7 @@ export async function generateErpTemplateWorkbook(
   });
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return buffer as ArrayBuffer;
+  if (buffer instanceof ArrayBuffer) return buffer;
+  const view = buffer as Uint8Array;
+  return view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer;
 }

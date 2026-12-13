@@ -299,9 +299,18 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
     if (sessionToComplete) {
       if (!isOffline && challengePass && twoFactorProof) {
-        await requestEdgeSessionToken(sessionToComplete.username, challengePass, {
+        const edgeRes = await requestEdgeSessionToken(sessionToComplete.username, challengePass, {
           twoFactorProof,
-        }).catch(() => ({ success: false }));
+        }).catch(() => ({ success: false, error: 'Error completando sesión Edge tras 2FA.' }));
+        if (!edgeRes?.success) {
+          clearEdgeSessionToken();
+          setPendingUserSession(null);
+          setErrorMsg(
+            (edgeRes as any)?.error ||
+              'La verificación 2FA se completó, pero no se pudo emitir la sesión segura en el servidor. Intenta iniciar sesión nuevamente.'
+          );
+          return;
+        }
       }
       onLoginSuccess(sessionToComplete);
       setPendingUserSession(null);

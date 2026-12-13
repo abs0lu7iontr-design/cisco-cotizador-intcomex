@@ -339,7 +339,7 @@ const defaultFirestoreSyncAdapter: CloudSyncCollectionAdapter = {
           return { status: 'synced' };
         }
         case 'sharedSkuRules': {
-          const safeId = encodeURIComponent(itemKey.toUpperCase());
+          const safeId = encodeURIComponent(itemKey.toUpperCase()).replace(/\./g, '%2E');
           const docRef = doc(db, 'shared_sku_rules', safeId);
           await setDoc(docRef, sanitizeForFirestore(payload as Record<string, any>), { merge: true });
           return { status: 'synced' };
@@ -351,9 +351,27 @@ const defaultFirestoreSyncAdapter: CloudSyncCollectionAdapter = {
             : { status: 'failed', error: res.error || 'Error guardando perfil de partner' };
         }
         case 'partnersXcl': {
-          const safeId = itemKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100);
+          const rec = payload as Record<string, any>;
+          const resellerName = String(rec?.resellerName || itemKey || '').trim();
+          const xclCode = String(rec?.xclCode || '').trim();
+          const safeId = resellerName
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-zA-Z0-9]/g, '_')
+            .replace(/_+/g, '_')
+            .replace(/^_|_$/g, '')
+            .toUpperCase()
+            .slice(0, 100) || itemKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100);
           const docRef = doc(db, 'partners_xcl', safeId);
-          await setDoc(docRef, sanitizeForFirestore(payload as Record<string, any>), { merge: true });
+          await setDoc(
+            docRef,
+            sanitizeForFirestore({
+              resellerName,
+              xclCode,
+              updatedAt: typeof rec?.updatedAt === 'number' ? rec.updatedAt : Date.now(),
+            }),
+            { merge: true }
+          );
           return { status: 'synced' };
         }
         case 'boSkuCatalog': {
@@ -362,7 +380,16 @@ const defaultFirestoreSyncAdapter: CloudSyncCollectionAdapter = {
           return { status: 'synced' };
         }
         case 'users': {
-          const res = await saveCloudUser(payload as any);
+          const userPayload = payload as Record<string, any>;
+          const uname = String(userPayload?.username || itemKey || '').trim().toLowerCase();
+          if (!uname) return { status: 'failed', error: 'Usuario sin username' };
+          if (!userPayload?.password_hash) {
+            const existingUser = await getDocFromServer(doc(db, 'users', uname)).catch(() => null);
+            if (!existingUser || !existingUser.exists()) {
+              return { status: 'synced' };
+            }
+          }
+          const res = await saveCloudUser(userPayload as any);
           return res.success
             ? { status: 'synced' }
             : { status: 'failed', error: res.error || 'Error sincronizando usuario' };

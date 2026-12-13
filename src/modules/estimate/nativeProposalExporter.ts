@@ -16,7 +16,11 @@ import {
   convertUsdToCurrency,
   formatCurrencyAmount,
   getMotherLineKey,
+  isCiscoServiceItem,
+  isCloudSubscriptionSku,
+  checkIsIntangible,
   roundFinancial,
+  roundQuoteAmount,
 } from '../../core/calculations';
 import { categorizeEstimateItems } from './estimateExportHelper';
 
@@ -42,7 +46,62 @@ function sanitizePdfText(text: string): string {
 
 function truncateText(text: string, maxLen: number): string {
   const clean = sanitizePdfText(text);
-  return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}...` : clean;
+  if (maxLen <= 3) return clean.slice(0, Math.max(0, maxLen));
+  return clean.length > maxLen ? `${clean.slice(0, maxLen - 3)}...` : clean;
+}
+
+function fitPdfText(text: string, font: any, fontSize: number, maxWidth: number): string {
+  const clean = sanitizePdfText(text);
+  if (!clean || font.widthOfTextAtSize(clean, fontSize) <= maxWidth) return clean;
+  const ellipsis = '...';
+  let lo = 0;
+  let hi = clean.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (font.widthOfTextAtSize(clean.slice(0, mid) + ellipsis, fontSize) <= maxWidth) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo > 0 ? `${clean.slice(0, lo)}${ellipsis}` : '';
+}
+
+function computeConvertedCategoryTotals(
+  result: ProcessedEstimateResult,
+  currency: CurrencyCode,
+  rates: CurrencyConversionRates
+): { hardware: number; software: number; services: number; total: number } {
+  const preserve = Boolean(result.preserveSavedPrices);
+  let hardware = 0;
+  let software = 0;
+  let services = 0;
+  for (const item of result.items || []) {
+    if (item.isInfoRow) continue;
+    const lineVal = convertQuoteLineTotal(item, currency, rates, preserve);
+    if (isCiscoServiceItem(item.partNumber, item.description)) {
+      services += lineVal;
+    } else {
+      const isSoft =
+        item.isIntangible !== undefined
+          ? Boolean(item.isIntangible)
+          : checkIsIntangible(item.partNumber, item.description) || isCloudSubscriptionSku(item.partNumber);
+      if (isSoft) {
+        software += lineVal;
+      } else {
+        hardware += lineVal;
+      }
+    }
+  }
+  const hwRounded = roundQuoteAmount(hardware, currency);
+  const swRounded = roundQuoteAmount(software, currency);
+  const svcRounded = roundQuoteAmount(services, currency);
+  return {
+    hardware: hwRounded,
+    software: swRounded,
+    services: svcRounded,
+    total: roundQuoteAmount(hwRounded + swRounded + svcRounded, currency),
+  };
 }
 
 /**
@@ -65,9 +124,16 @@ function resolveFilteredProposalResult(
   selectedLine?: string
 ): ProcessedEstimateResult {
   if (!selectedLine || selectedLine === 'ALL') return result;
-  const filteredItems = result.items.filter(
-    (item) => getMotherLineKey(item.lineNumber) === selectedLine
-  );
+  let lastObservedMother = '';
+  const filteredItems = result.items.filter((item) => {
+    if (item.isInfoRow) {
+      const infoMother = item.inheritedFromMotherLine || (item.lineNumber ? getMotherLineKey(item.lineNumber) : lastObservedMother);
+      return infoMother === selectedLine;
+    }
+    const mKey = getMotherLineKey(item.lineNumber);
+    lastObservedMother = mKey;
+    return mKey === selectedLine;
+  });
   const filteredProductTotal = roundFinancial(
     filteredItems.reduce((sum, item) => sum + (item.isInfoRow ? 0 : Number(item.precioVentaExtendido) || 0), 0)
   );
@@ -95,7 +161,7 @@ export async function generateCommercialPdfBuffer(
   const client = sanitizePdfText(meta.clientName || result.headerInfo?.customerName || 'Cliente Final');
   const estimateId = sanitizePdfText(result.headerInfo?.estimateId || 'N/A');
   const dealId = sanitizePdfText(result.headerInfo?.dealId || 'N/A');
-  const validityDays = meta.validityDays ?? 15;
+  const validityDays = meta.validityDays ?? 14;
   const issueDate = new Date().toLocaleDateString('es-CL');
 
   const pdfDoc = await PDFDocument.create();
@@ -120,9 +186,9 @@ export async function generateCommercialPdfBuffer(
   const emerald = rgb(0.04, 0.52, 0.36);
 
   const effectiveResult = resolveFilteredProposalResult(result, meta.selectedLine);
-  const categories = categorizeEstimateItems(effectiveResult.items);
+  const convertedCats = computeConvertedCategoryTotals(effectiveResult, currency, rates);
   const activeItems = effectiveResult.items.filter((i) => !i.isInfoRow);
-  const totalAmount = convertQuoteTotal(effectiveResult, currency, rates);
+  const totalAmount = activeItems.length > 0 ? convertedCats.total : convertQuoteTotal(effectiveResult, currency, rates);
 
   const drawHeader = (page: any, pageNum: number) => {
     page.drawRectangle({ x: 0, y: pageHeight - 74, width: pageWidth, height: 74, color: darkNavy });
@@ -207,11 +273,11 @@ export async function generateCommercialPdfBuffer(
 
   y -= 76;
 
-  // Resumen por categoria (Hardware / Software / Servicios)
+  // Resumen por categoria reconciliado en moneda objetivo (Hardware + Software + Servicios === Total)
   const catCards = [
-    { label: 'Hardware / Equipos', val: convertUsdToCurrency(categories.hardwareTotal, currency, rates) },
-    { label: 'Software / Licencias', val: convertUsdToCurrency(categories.softwareTotal, currency, rates) },
-    { label: 'Servicios / SmartNet', val: convertUsdToCurrency(categories.servicesTotal, currency, rates) },
+    { label: 'Hardware / Equipos', val: convertedCats.hardware },
+    { label: 'Software / Licencias', val: convertedCats.software },
+    { label: 'Servicios / SmartNet', val: convertedCats.services },
   ];
   const cardGap = 10;
   const cardW = (contentWidth - cardGap * 2) / 3;
@@ -327,10 +393,10 @@ export async function generateCommercialPdfBuffer(
     const isMother = /^\d+\.0$/.test((item.lineNumber || '').trim());
     const rowFont = isMother ? fontBold : fontRegular;
 
-    page.drawText(truncateText(item.lineNumber || '', 8), { x: cols[0].x, y: y - 9, size: 6.8, font: rowFont, color: slateText });
-    page.drawText(truncateText(item.partNumber || '', 20), { x: cols[1].x, y: y - 9, size: 6.8, font: rowFont, color: darkNavy });
-    page.drawText(truncateText(item.description || '', 34), { x: cols[2].x, y: y - 9, size: 6.8, font: fontRegular, color: slateText });
-    page.drawText(truncateText(item.transformedLeadTime || '-', 13), { x: cols[3].x, y: y - 9, size: 6.3, font: fontRegular, color: mutedText });
+    page.drawText(fitPdfText(item.lineNumber || '', rowFont, 6.8, cols[0].w - 2), { x: cols[0].x, y: y - 9, size: 6.8, font: rowFont, color: slateText });
+    page.drawText(fitPdfText(item.partNumber || '', rowFont, 6.8, cols[1].w - 2), { x: cols[1].x, y: y - 9, size: 6.8, font: rowFont, color: darkNavy });
+    page.drawText(fitPdfText(item.description || '', fontRegular, 6.8, cols[2].w - 2), { x: cols[2].x, y: y - 9, size: 6.8, font: fontRegular, color: slateText });
+    page.drawText(fitPdfText(item.transformedLeadTime || '-', fontRegular, 6.3, cols[3].w - 2), { x: cols[3].x, y: y - 9, size: 6.3, font: fontRegular, color: mutedText });
     drawRightAlignedAmount(page, String(item.qty || 0), cols[4], y - 9, rowFont, darkNavy, 6.8);
     drawRightAlignedAmount(page, formatPdfTableAmount(unitConverted, currency), cols[5], y - 9, fontRegular, slateText, 6.8);
     drawRightAlignedAmount(page, formatPdfTableAmount(extConverted, currency), cols[6], y - 9, fontBold, darkNavy, 6.8);
@@ -404,7 +470,7 @@ export async function generateExecutivePptxBuffer(
   const client = meta.clientName || result.headerInfo?.customerName || 'Cliente Final';
   const estimateId = result.headerInfo?.estimateId || 'N/A';
   const dealId = result.headerInfo?.dealId || 'N/A';
-  const validityDays = meta.validityDays ?? 15;
+  const validityDays = meta.validityDays ?? 14;
   const issueDate = new Date().toLocaleDateString('es-CL');
 
   pptx.layout = 'LAYOUT_WIDE';
@@ -412,13 +478,13 @@ export async function generateExecutivePptxBuffer(
   pptx.author = meta.preparedBy || 'Intcomex Chile - Cisco Automated';
 
   const effectiveResult = resolveFilteredProposalResult(result, meta.selectedLine);
-  const categories = categorizeEstimateItems(effectiveResult.items);
+  const convertedCats = computeConvertedCategoryTotals(effectiveResult, currency, rates);
   const activeItems = effectiveResult.items.filter((i) => !i.isInfoRow);
-  const totalAmount = convertQuoteTotal(effectiveResult, currency, rates);
-  const hwTotal = convertUsdToCurrency(categories.hardwareTotal, currency, rates);
-  const swTotal = convertUsdToCurrency(categories.softwareTotal, currency, rates);
-  const svcTotal = convertUsdToCurrency(categories.servicesTotal, currency, rates);
-  const baseUsd = effectiveResult.calculatedProductTotal || 1;
+  const totalAmount = activeItems.length > 0 ? convertedCats.total : convertQuoteTotal(effectiveResult, currency, rates);
+  const hwTotal = convertedCats.hardware;
+  const swTotal = convertedCats.software;
+  const svcTotal = convertedCats.services;
+  const baseDenom = totalAmount > 0 ? totalAmount : 1;
 
   // Slide 1: Portada Ejecutiva
   const slide1 = pptx.addSlide();
@@ -454,9 +520,9 @@ export async function generateExecutivePptxBuffer(
     x: 0.6, y: 0.4, w: 12.0, h: 0.6, fontSize: 24, bold: true, color: 'FFFFFF',
   });
   const mixCards = [
-    { title: 'Hardware / Infraestructura', value: formatCurrencyAmount(hwTotal, currency), pct: `${((categories.hardwareTotal / baseUsd) * 100).toFixed(1)}%`, color: '3B82F6' },
-    { title: 'Software / Licenciamiento', value: formatCurrencyAmount(swTotal, currency), pct: `${((categories.softwareTotal / baseUsd) * 100).toFixed(1)}%`, color: 'A855F7' },
-    { title: 'Servicios / SmartNet', value: formatCurrencyAmount(svcTotal, currency), pct: `${((categories.servicesTotal / baseUsd) * 100).toFixed(1)}%`, color: '10B981' },
+    { title: 'Hardware / Infraestructura', value: formatCurrencyAmount(hwTotal, currency), pct: `${((hwTotal / baseDenom) * 100).toFixed(1)}%`, color: '3B82F6' },
+    { title: 'Software / Licenciamiento', value: formatCurrencyAmount(swTotal, currency), pct: `${((swTotal / baseDenom) * 100).toFixed(1)}%`, color: 'A855F7' },
+    { title: 'Servicios / SmartNet', value: formatCurrencyAmount(svcTotal, currency), pct: `${((svcTotal / baseDenom) * 100).toFixed(1)}%`, color: '10B981' },
   ];
   mixCards.forEach((card, idx) => {
     const x = 0.6 + idx * 4.1;
@@ -472,38 +538,54 @@ export async function generateExecutivePptxBuffer(
     { x: 0.6, y: 4.25, w: 12.0, h: 0.5, fontSize: 13, color: '94A3B8' }
   );
 
-  // Slide 3: Principales Equipos / Detalle BOM (top 14 filas)
-  const slide3 = pptx.addSlide();
-  slide3.background = { color: '0F172A' };
-  slide3.addText(`Detalle de Arquitectura y Equipamiento (Top ${Math.min(activeItems.length, 14)} líneas)`, {
-    x: 0.6, y: 0.35, w: 12.0, h: 0.55, fontSize: 20, bold: true, color: 'FFFFFF',
-  });
-  const tableRows: any[][] = [
-    [
-      { text: 'Línea', options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' } } },
-      { text: 'SKU Cisco', options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' } } },
-      { text: 'Descripción', options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' } } },
-      { text: 'Qty', options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' }, align: 'center' } },
-      { text: `Extendido (${currency})`, options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' }, align: 'right' } },
-    ],
-  ];
-  activeItems.slice(0, 14).forEach((item, idx) => {
-    const ext = convertQuoteLineTotal(item, currency, rates, Boolean(result.preserveSavedPrices));
-    const fill = idx % 2 === 0 ? '1E293B' : '0F172A';
-    tableRows.push([
-      { text: item.lineNumber || '-', options: { color: 'CBD5E1', fill: { color: fill } } },
-      { text: item.partNumber || '-', options: { bold: true, color: 'FFFFFF', fill: { color: fill } } },
-      { text: (item.description || '').slice(0, 58), options: { color: 'CBD5E1', fill: { color: fill } } },
-      { text: String(item.qty || 0), options: { color: 'FFFFFF', fill: { color: fill }, align: 'center' } },
-      { text: formatCurrencyAmount(ext, currency), options: { bold: true, color: '6EE7B7', fill: { color: fill }, align: 'right' } },
-    ]);
-  });
-  slide3.addTable(tableRows, {
-    x: 0.6, y: 1.05, w: 12.1, fontSize: 10, border: { pt: 0.5, color: '334155' },
-    colW: [0.9, 2.5, 5.7, 0.8, 2.2],
-  });
+  // Slides 3..N: Detalle BOM paginado (14 filas por lámina) con fila de Total General al cierre
+  const ROWS_PER_SLIDE = 14;
+  const totalBomSlides = Math.max(1, Math.ceil(activeItems.length / ROWS_PER_SLIDE));
+  for (let pageIdx = 0; pageIdx < totalBomSlides; pageIdx++) {
+    const bomSlide = pptx.addSlide();
+    bomSlide.background = { color: '0F172A' };
+    const startIdx = pageIdx * ROWS_PER_SLIDE;
+    const slice = activeItems.slice(startIdx, startIdx + ROWS_PER_SLIDE);
+    const pageSuffix = totalBomSlides > 1 ? ` (${pageIdx + 1}/${totalBomSlides})` : '';
+    bomSlide.addText(`Detalle de Arquitectura y Equipamiento${pageSuffix}`, {
+      x: 0.6, y: 0.35, w: 12.0, h: 0.55, fontSize: 20, bold: true, color: 'FFFFFF',
+    });
+    const tableRows: any[][] = [
+      [
+        { text: 'Línea', options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' } } },
+        { text: 'SKU Cisco', options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' } } },
+        { text: 'Descripción', options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' } } },
+        { text: 'Qty', options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' }, align: 'center' } },
+        { text: `Extendido (${currency})`, options: { bold: true, color: 'FFFFFF', fill: { color: '1E3A8A' }, align: 'right' } },
+      ],
+    ];
+    slice.forEach((item, idx) => {
+      const ext = convertQuoteLineTotal(item, currency, rates, Boolean(effectiveResult.preserveSavedPrices));
+      const fill = idx % 2 === 0 ? '1E293B' : '0F172A';
+      tableRows.push([
+        { text: item.lineNumber || '-', options: { color: 'CBD5E1', fill: { color: fill } } },
+        { text: item.partNumber || '-', options: { bold: true, color: 'FFFFFF', fill: { color: fill } } },
+        { text: (item.description || '').slice(0, 58), options: { color: 'CBD5E1', fill: { color: fill } } },
+        { text: String(item.qty || 0), options: { color: 'FFFFFF', fill: { color: fill }, align: 'center' } },
+        { text: formatCurrencyAmount(ext, currency), options: { bold: true, color: '6EE7B7', fill: { color: fill }, align: 'right' } },
+      ]);
+    });
+    if (pageIdx === totalBomSlides - 1) {
+      tableRows.push([
+        { text: '', options: { fill: { color: '064E3B' } } },
+        { text: `TOTAL (${currency})`, options: { bold: true, color: 'FFFFFF', fill: { color: '064E3B' } } },
+        { text: `${activeItems.length} líneas cotizadas`, options: { color: 'A7F3D0', fill: { color: '064E3B' } } },
+        { text: '', options: { fill: { color: '064E3B' } } },
+        { text: formatCurrencyAmount(totalAmount, currency), options: { bold: true, color: 'FFFFFF', fill: { color: '064E3B' }, align: 'right' } },
+      ]);
+    }
+    bomSlide.addTable(tableRows, {
+      x: 0.6, y: 1.05, w: 12.1, fontSize: 10, border: { pt: 0.5, color: '334155' },
+      colW: [0.9, 2.5, 5.7, 0.8, 2.2],
+    });
+  }
 
-  // Slide 4: Condiciones Comerciales y Próximos Pasos
+  // Última lámina: Condiciones Comerciales y Próximos Pasos
   const slide4 = pptx.addSlide();
   slide4.background = { color: '0B1120' };
   slide4.addText('Condiciones Comerciales y Próximos Pasos', {
@@ -521,11 +603,17 @@ export async function generateExecutivePptxBuffer(
   );
 
   const output = await pptx.write({ outputType: 'arraybuffer' });
-  const buffer = output instanceof ArrayBuffer ? output : (output as Uint8Array).buffer;
+  const buffer: ArrayBuffer =
+    output instanceof ArrayBuffer
+      ? output
+      : (output as Uint8Array).buffer.slice(
+          (output as Uint8Array).byteOffset,
+          (output as Uint8Array).byteOffset + (output as Uint8Array).byteLength
+        );
   const safeId = estimateId.replace(/[^A-Za-z0-9_-]/g, '_') || 'Estimate';
   return {
     buffer,
     filename: `Presentacion_Ejecutiva_Cisco_${safeId}_${currency}.pptx`,
-    slideCount: 4,
+    slideCount: 3 + totalBomSlides,
   };
 }

@@ -38,6 +38,7 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
   const [confirmationReceipt, setConfirmationReceipt] = useState<{
     receiptId?: string;
     confirmedAt?: string;
+    persistedInServer?: boolean;
   } | null>(null);
   const [confirming, setConfirming] = useState<boolean>(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -100,6 +101,7 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
       setConfirmationReceipt({
         receiptId: data.confirmationReceiptId || data.receiptId,
         confirmedAt: data.confirmedAt,
+        persistedInServer: data.persistedInServer !== false,
       });
     } catch {
       setConfirmError('Error de red al confirmar la propuesta. Intenta nuevamente.');
@@ -228,6 +230,17 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
           </div>
         </div>
 
+        {/* Truncation Warning Banner when quote exceeds portal item cap */}
+        {typeof (quote as any).truncatedFromCount === 'number' &&
+          (quote as any).truncatedFromCount > quote.items.length && (
+            <div className="p-3.5 rounded-2xl bg-amber-950/70 border border-amber-500/50 text-amber-200 text-xs flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                <strong>Vista parcial:</strong> Esta propuesta contiene {(quote as any).truncatedFromCount} líneas en total; este enlace muestra las primeras {quote.items.length} líneas y el Total Neto corresponde únicamente a los ítems listados. Solicita el archivo Excel/PDF completo a tu PM Intcomex para el detalle íntegro.
+              </span>
+            </div>
+          )}
+
         {/* Items Table */}
         <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
           <div className="overflow-x-auto">
@@ -282,7 +295,11 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
             <div className="inline-flex flex-col sm:flex-row sm:items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
               <div className="inline-flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Conformidad registrada en servidor. Envía tu OC indicando Estimate {quote.estimateId}.</span>
+                <span>
+                  {confirmationReceipt?.persistedInServer === false
+                    ? `Conformidad generada localmente (sin respaldo KV en servidor). Envía tu OC con Estimate ${quote.estimateId} y este recibo.`
+                    : `Conformidad registrada en servidor. Envía tu OC indicando Estimate ${quote.estimateId}.`}
+                </span>
               </div>
               {confirmationReceipt?.receiptId && (
                 <span className="font-mono text-[10px] text-emerald-200/90">

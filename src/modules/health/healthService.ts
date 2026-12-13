@@ -765,7 +765,10 @@ export function repairStorageCache(): { clearedKeys: number; freedBytes: number 
           !key.includes('cisco_sku_overrides_v2') &&
           !key.includes('cisco_partners_xcl_pending_writes_v1') &&
           !key.includes('cisco_local_platform_config_v1') &&
-          !key.includes('cisco_pipeline_tombstones') &&
+          !key.includes('tombstones') &&
+          !key.includes('_deleted_ids') &&
+          !key.includes('_deleted_v') &&
+          !key.includes('_pending_delete') &&
           (val.length > 15_000 ||
             key === 'cisco_automated_emergency_vault_backup_v1' ||
             ((key.includes('_vault_') ||
@@ -785,20 +788,24 @@ export function repairStorageCache(): { clearedKeys: number; freedBytes: number 
           try {
             const parsed = JSON.parse(val);
             idbSet(STORES.KEYVAL, key, parsed).catch(() => {});
+            const projSuffixIdx = key.indexOf('__proj_');
+            const keyScope =
+              projSuffixIdx >= 0 ? key.slice(projSuffixIdx + '__proj_'.length) : 'default_local';
+            const targetScopes =
+              keyScope === 'default_local' ? ['default_local', 'cisco_automated'] : [keyScope];
+
             if (key.includes('cisco_estimate_versions_vault_v1') && parsed && typeof parsed === 'object') {
-              const projSuffixIdx = key.indexOf('__proj_');
-              const vaultScope =
-                projSuffixIdx >= 0 ? key.slice(projSuffixIdx + '__proj_'.length) : 'default_local';
-              idbSet(STORES.KEYVAL, `estimate_versions_vault_idb_v1::${vaultScope}`, parsed).catch(() => {});
-              if (vaultScope === 'default_local') {
-                idbSet(STORES.KEYVAL, 'estimate_versions_vault_idb_v1::cisco_automated', parsed).catch(() => {});
+              for (const scope of targetScopes) {
+                idbSet(STORES.KEYVAL, `estimate_versions_vault_idb_v1::${scope}`, parsed).catch(() => {});
               }
             } else if (key.includes('cisco_pipeline_deals') && Array.isArray(parsed) && parsed.length > 0) {
-              idbSet(STORES.KEYVAL, 'pipeline_deals_idb_v1::cisco_automated', parsed).catch(() => {});
-              idbSet(STORES.KEYVAL, 'pipeline_deals_idb_v1::default_local', parsed).catch(() => {});
+              for (const scope of targetScopes) {
+                idbSet(STORES.KEYVAL, `pipeline_deals_idb_v1::${scope}`, parsed).catch(() => {});
+              }
             } else if (key.includes('cisco_forecast_records') && Array.isArray(parsed) && parsed.length > 0) {
-              idbSet(STORES.KEYVAL, 'forecast_records_idb_v1::cisco_automated', parsed).catch(() => {});
-              idbSet(STORES.KEYVAL, 'forecast_records_idb_v1::default_local', parsed).catch(() => {});
+              for (const scope of targetScopes) {
+                idbSet(STORES.KEYVAL, `forecast_records_idb_v1::${scope}`, parsed).catch(() => {});
+              }
             }
           } catch (_) {}
           keysToClear.push(key);

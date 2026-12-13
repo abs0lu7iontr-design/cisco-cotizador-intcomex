@@ -2,7 +2,7 @@
 // CISCO AUTOMATED v2.1 - CORE DOMAIN TYPES
 // ============================================================================
 
-export type Role = 'admin' | 'pm' | 'preventa' | 'standard';
+export type Role = 'admin' | 'pm' | 'preventa' | 'standard' | 'viewer';
 
 export type OverrideRuleType = 'equipo' | 'intangible' | 'arancel';
 

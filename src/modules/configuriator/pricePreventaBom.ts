@@ -8,6 +8,41 @@ import {
 import type { EstimateLineItem, QuoteParameters } from '../../core/types';
 import type { CcwAssembledRow } from './ccwExcelGenerator';
 
+export function resolveEffectiveRowPricing(
+  row: CcwAssembledRow,
+  globalDiscountPct: number,
+  pureGpl: boolean
+): { effectiveDiscountPct: number; unitListPrice: number; unitNetUsd: number; totalListUsd: number; totalNetUsd: number } {
+  const sku = (row.partNumber || '').toUpperCase();
+  const qty = row.quantity > 0 ? row.quantity : 1;
+  const unitListPrice = Number(row.estimatedUnitListUsd) || 0;
+  const totalListUsd =
+    typeof row.estimatedTotalListUsd === 'number' && row.estimatedTotalListUsd > 0
+      ? roundQuoteAmount(row.estimatedTotalListUsd)
+      : roundQuoteAmount(unitListPrice * qty);
+
+  const effectiveDiscountPct = pureGpl
+    ? 0
+    : row.clientDiscountPct !== undefined
+      ? row.clientDiscountPct
+      : row.fastTrackInfo && unitListPrice > 0
+        ? row.fastTrackInfo.distributorDiscount
+        : sku.startsWith('CON-')
+          ? Math.min(globalDiscountPct, 22.65)
+          : globalDiscountPct;
+
+  const clampedDisc = Math.max(0, Math.min(99, Number(effectiveDiscountPct) || 0));
+  const unitNetUsd = roundQuoteAmount(unitListPrice * (1 - clampedDisc / 100));
+  const totalNetUsd = roundQuoteAmount(unitNetUsd * qty);
+  return {
+    effectiveDiscountPct: clampedDisc,
+    unitListPrice,
+    unitNetUsd,
+    totalListUsd,
+    totalNetUsd,
+  };
+}
+
 export function pricePreventaBom(
   rows: CcwAssembledRow[], params: QuoteParameters, globalDiscountPct: number, pureGpl: boolean
 ): EstimateLineItem[] {
@@ -27,17 +62,8 @@ export function pricePreventaBom(
     const sku = row.partNumber.toUpperCase();
     const description = row.notes || row.partNumber;
     const qty = row.quantity > 0 ? row.quantity : 1;
-    const unitListPrice = row.estimatedUnitListUsd ?? 0;
-    const discPct = pureGpl
-      ? 0
-      : row.clientDiscountPct !== undefined
-        ? row.clientDiscountPct
-        : row.fastTrackInfo && unitListPrice > 0
-          ? row.fastTrackInfo.distributorDiscount
-          : sku.startsWith('CON-')
-            ? Math.min(globalDiscountPct, 22.65)
-            : globalDiscountPct;
-    const netCiscoUnit = roundQuoteAmount(unitListPrice * (1 - discPct / 100));
+    const { effectiveDiscountPct: discPct, unitListPrice, unitNetUsd: netCiscoUnit } =
+      resolveEffectiveRowPricing(row, globalDiscountPct, pureGpl);
     const costs = calculateLineItemCosts(
       netCiscoUnit, qty, sku, description, effectiveParams, row.durationMonths ? 'intangible' : undefined, lineNumber
     );

@@ -3,7 +3,7 @@
 // Version: 2.22.0
 // Strategies:
 // 1. Navigation (HTML): Network-First with Cache Fallback for 100% offline opening
-// 2. Static Assets (JS/CSS/Fonts/Icons): Stale-While-Revalidate
+// 2. Static Assets (JS/CSS/Fonts/Icons): stale-while-revalidate
 // 3. Cloud & Firestore APIs: Network-Only (handled by IndexedDB offline vaults)
 // ============================================================================
 
@@ -110,7 +110,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // B. Peticiones de Navegación (HTML de la aplicación) -> Network First con Fallback a Cache
+  // B. Peticiones de Navegación (HTML de la aplicación) -> Network First con Fallback normalizado a /index.html
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
@@ -118,32 +118,27 @@ self.addEventListener('fetch', (event) => {
           if (response && response.status === 200) {
             const responseClone = response.clone();
             caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseClone);
+              cache.put('/index.html', responseClone);
             });
           }
           return response;
         })
         .catch(async () => {
-          // Si no hay red, recuperar la aplicación desde la caché offline
-          const cachedResponse = await caches.match(request);
-          if (cachedResponse) {
-            return cachedResponse;
-          }
-          // Fallback a la raíz index.html
-          const rootFallback = await caches.match('/index.html');
+          const cache = await caches.open(CACHE_NAME);
+          const rootFallback = await cache.match('/index.html');
           if (rootFallback) {
             return rootFallback;
           }
           return new Response(
-            '<html><body style="font-family:sans-serif;background:#030712;color:white;text-align:center;padding:50px;"><h2>Cisco Automated</h2><p>Estás en modo offline. Revisa tu conexión o abre tu acceso directo guardado.</p></body></html>',
-            { headers: { 'Content-Type': 'text/html' } }
+            '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"></head><body style="font-family:sans-serif;background:#030712;color:white;text-align:center;padding:50px;"><h2>Cisco Automated</h2><p>Estás en modo offline. Revisa tu conexión o abre tu acceso directo guardado.</p></body></html>',
+            { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
           );
         })
     );
     return;
   }
 
-  // C. Assets Estáticos (.js, .css, .svg, .ico, imágenes, fuentes) -> Stale-While-Revalidate
+  // C. Assets Estáticos (.js, .css, .svg, .ico, imágenes, fuentes, wasm) -> Stale-While-Revalidate
   const isStaticAsset =
     url.pathname.startsWith('/assets/') ||
     url.pathname.endsWith('.js') ||
@@ -151,40 +146,38 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('.svg') ||
     url.pathname.endsWith('.ico') ||
     url.pathname.endsWith('.png') ||
+    url.pathname.endsWith('.gif') ||
+    url.pathname.endsWith('.wasm') ||
     url.pathname.endsWith('.woff2');
 
   if (isStaticAsset) {
     const isHashedAsset = url.pathname.startsWith('/assets/');
     event.respondWith(
-      caches.match(request).then((cachedResponse) => {
-        if (cachedResponse) {
-          if (!isHashedAsset) {
-            fetch(request)
-              .then((networkResponse) => {
-                if (networkResponse && networkResponse.status === 200) {
-                  const responseClone = networkResponse.clone();
-                  caches.open(CACHE_NAME).then((cache) => {
-                    cache.put(request, responseClone);
-                  });
-                }
-              })
-              .catch(() => {});
-          }
-          return cachedResponse;
-        }
-
-        return fetch(request)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              const responseClone = networkResponse.clone();
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(request, responseClone);
-              });
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(request).then((cachedResponse) => {
+          if (cachedResponse) {
+            if (!isHashedAsset) {
+              fetch(request)
+                .then((networkResponse) => {
+                  if (networkResponse && networkResponse.status === 200) {
+                    cache.put(request, networkResponse.clone());
+                  }
+                })
+                .catch(() => {});
             }
-            return networkResponse;
-          })
-          .catch(() => Response.error());
-      })
+            return cachedResponse;
+          }
+
+          return fetch(request)
+            .then((networkResponse) => {
+              if (networkResponse && networkResponse.status === 200) {
+                cache.put(request, networkResponse.clone());
+              }
+              return networkResponse;
+            })
+            .catch(() => Response.error());
+        })
+      )
     );
   }
 });

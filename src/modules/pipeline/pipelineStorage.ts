@@ -471,7 +471,7 @@ export async function savePipelineDeal(deal: PipelineDealRecord): Promise<Pipeli
   }
 
   const pushRes = await pushPipelineDealToCloud(updatedDeal);
-  if (!pushRes.success) {
+  if (!pushRes.success && !/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(pushRes.error || ''))) {
     console.warn('[PipelineStorage] Sincronización pendiente, encolando deal:', pushRes.error);
     await enqueueOfflineAction('save_pipeline_deal', updatedDeal, {
       entityKey: `pipeline:${updatedDeal.id}`,
@@ -518,7 +518,7 @@ export async function bulkSavePipelineDeals(
       });
     } else {
       const pushRes = await pushPipelineDealsBatchToCloud(stampedBatch);
-      if (!pushRes.success) {
+      if (!pushRes.success && !/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(pushRes.error || ''))) {
         await enqueueOfflineAction('bulk_save_pipeline', stampedBatch, {
           entityKey: 'pipeline:bulk',
         });
@@ -549,7 +549,7 @@ export async function deletePipelineDeal(id: string): Promise<boolean> {
   }
 
   const cloudRes = await pushPipelineDeleteToCloud(id);
-  if (!cloudRes.success) {
+  if (!cloudRes.success && !/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(cloudRes.error || ''))) {
     console.warn('[PipelineStorage] Error eliminando en nube, encolado tombstone:', cloudRes.error);
     await enqueueOfflineAction('delete_pipeline_deal', { id }, {
       entityKey: `pipeline:${id}`,
@@ -586,15 +586,19 @@ export async function syncPipelineWithCloud(): Promise<{
     const snap = await withTimeout(getDocs(collection(firestoreDb, PIPELINE_COLLECTION)), 8000);
 
     if (snap.empty) {
-      if (localDeals.length > 0) {
-        const pushRes = await pushPipelineDealsBatchToCloud(localDeals);
+      // Nunca auto-empujar semillas de demostración hacia una colección Firestore vacía;
+      // solo subir registros reales creados por usuarios.
+      const seedIds = new Set(PIPELINE_INITIAL_SEEDS.map((s) => s.id));
+      const userCreatedDeals = localDeals.filter((d) => !seedIds.has(d.id));
+      if (userCreatedDeals.length > 0) {
+        const pushRes = await pushPipelineDealsBatchToCloud(userCreatedDeals);
         return {
           count: localDeals.length,
           source: pushRes.uploaded > 0 ? 'cloud' : 'local',
           uploadedCount: pushRes.uploaded,
         };
       }
-      return { count: 0, source: 'local' };
+      return { count: localDeals.length, source: 'local' };
     }
 
     const cloudDealsMap = new Map<string, PipelineDealRecord>();

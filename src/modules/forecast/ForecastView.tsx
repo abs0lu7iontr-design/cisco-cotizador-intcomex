@@ -46,6 +46,7 @@ import { loadFilterPresets, FilterPreset } from '../../core/presets/filterPreset
 import { useVirtualList } from '../../hooks/useVirtualList';
 import { markRenderStart, markRenderEnd, registerVirtualTable } from '../../core/telemetry/performanceTelemetry';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
+import { canWrite, isAdminRole } from '../../utils/accessControl';
 import {
   ForecastRecord,
   ForecastFilterOptions,
@@ -233,24 +234,31 @@ export function ForecastView() {
 
   // Handlers
   const handleOpenCreate = () => {
+    if (!canWrite(currentUser)) return;
     setSelectedRecord(null);
     setModalMode('create');
     setIsModalOpen(true);
   };
 
   const handleOpenEdit = (rec: ForecastRecord) => {
+    if (!canWrite(currentUser)) return;
     setSelectedRecord(rec);
     setModalMode('edit');
     setIsModalOpen(true);
   };
 
   const handleSaveRecord = async (saved: ForecastRecord) => {
+    if (!canWrite(currentUser)) return;
     await saveForecastRecord(saved);
     await loadRecords();
   };
 
   const handleDeleteRecord = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!isAdminRole(currentUser)) {
+      setCrossSyncStatus('🔒 Solo un Administrador puede eliminar registros del Forecast.');
+      return;
+    }
     if (window.confirm(`¿Estás seguro de eliminar el registro ${id} del Forecast?`)) {
       await deleteForecastRecord(id);
       await loadRecords();
@@ -258,6 +266,10 @@ export function ForecastView() {
   };
 
   const handleResetSeeds = async () => {
+    if (!isAdminRole(currentUser)) {
+      setCrossSyncStatus('🔒 Restablecer el catálogo oficial del Forecast está restringido a Administradores.');
+      return;
+    }
     if (
       window.confirm(
         '¿Deseas restaurar el Forecast Comercial al catálogo oficial de 158 registros? Esta acción reestablecerá los datos maestros oficiales de Intcomex.'

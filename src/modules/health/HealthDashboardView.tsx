@@ -53,12 +53,16 @@ import {
   subscribeTelemetry,
   type TelemetryEvent,
 } from '../../core/telemetryLogger';
+import { useCiscoAutomatedStore } from '../../core/store';
+import { isAdminRole } from '../../utils/accessControl';
 
 interface HealthDashboardViewProps {
   onOpenOfflineModal?: () => void;
 }
 
 export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpenOfflineModal }) => {
+  const { currentUser } = useCiscoAutomatedStore();
+  const isAdmin = isAdminRole(currentUser);
   const [report, setReport] = useState<SystemHealthReport | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [copiedReport, setCopiedReport] = useState<boolean>(false);
@@ -89,24 +93,36 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
     executeDiagnostics();
   }, [executeDiagnostics]);
 
-  const handleCopyReport = () => {
+  const handleCopyReport = async () => {
     if (!report) return;
-    const text = exportDiagnosticReportMarkdown(report);
-    navigator.clipboard.writeText(text);
-    setCopiedReport(true);
-    setTimeout(() => setCopiedReport(false), 2500);
+    try {
+      const text = exportDiagnosticReportMarkdown(report);
+      await navigator.clipboard.writeText(text);
+      setCopiedReport(true);
+      setTimeout(() => setCopiedReport(false), 2500);
+    } catch {
+      setRepairFeedback('⚠️ No se pudo copiar al portapapeles en este navegador.');
+    }
   };
 
-  const handleCopyDirectLink = () => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
-    const directUrl = `${origin}${pathname}?view=health`;
-    navigator.clipboard.writeText(directUrl);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2500);
+  const handleCopyDirectLink = async () => {
+    try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+      const directUrl = `${origin}${pathname}?view=health`;
+      await navigator.clipboard.writeText(directUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      setRepairFeedback('⚠️ No se pudo copiar el enlace al portapapeles.');
+    }
   };
 
   const handleCleanCache = async () => {
+    if (!isAdmin) {
+      setRepairFeedback('🔒 Operación restringida exclusivamente a Administradores.');
+      return;
+    }
     setIsLoading(true);
     const res = repairStorageCache();
     await optimizeAndMigrateLocalStorage();
@@ -125,6 +141,10 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
   };
 
   const handleDownloadSqlite = async () => {
+    if (!isAdmin) {
+      setRepairFeedback('🔒 La descarga de la base de datos SQLite está restringida a Administradores.');
+      return;
+    }
     setIsLoading(true);
     const ok = await downloadSqliteDatabase();
     if (ok) {
@@ -136,6 +156,10 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
   };
 
   const handleVacuumSqlite = async () => {
+    if (!isAdmin) {
+      setRepairFeedback('🔒 La optimización VACUUM de SQLite está restringida a Administradores.');
+      return;
+    }
     setIsLoading(true);
     const res = await sqliteVacuum();
     await optimizeAndMigrateLocalStorage();
@@ -524,35 +548,41 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
             <span className="text-[11px] text-slate-400 truncate max-w-[200px]" title={report?.checks.storage?.message}>
               {report?.checks.storage?.message}
             </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleDownloadSqlite}
-                className="px-2.5 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 hover:text-white text-[11px] font-bold transition-colors flex items-center space-x-1 shrink-0 cursor-pointer border border-indigo-500/30 shadow-sm"
-                title="Descarga una copia completa en archivo binario .sqlite de tu base de datos local"
-              >
-                <Download className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Descargar .sqlite</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleVacuumSqlite}
-                className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-[11px] font-bold transition-colors flex items-center space-x-1 shrink-0 cursor-pointer border border-slate-700 shadow-sm"
-                title="Ejecuta VACUUM en SQLite para compactar y desfragmentar el archivo en disco"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Optimizar (VACUUM)</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleCleanCache}
-                className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-[11px] font-bold transition-colors flex items-center space-x-1 shrink-0 cursor-pointer border border-slate-700 shadow-sm"
-                title="Consolida datos en SQLite y limpia la memoria caché residual de LocalStorage"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                <span>Limpiar Caché</span>
-              </button>
-            </div>
+            {isAdmin ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadSqlite}
+                  className="px-2.5 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 hover:text-white text-[11px] font-bold transition-colors flex items-center space-x-1 shrink-0 cursor-pointer border border-indigo-500/30 shadow-sm"
+                  title="Descarga una copia completa en archivo binario .sqlite de tu base de datos local"
+                >
+                  <Download className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>Descargar .sqlite</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleVacuumSqlite}
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-[11px] font-bold transition-colors flex items-center space-x-1 shrink-0 cursor-pointer border border-slate-700 shadow-sm"
+                  title="Ejecuta VACUUM en SQLite para compactar y desfragmentar el archivo en disco"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Optimizar (VACUUM)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCleanCache}
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-[11px] font-bold transition-colors flex items-center space-x-1 shrink-0 cursor-pointer border border-slate-700 shadow-sm"
+                  title="Consolida datos en SQLite y limpia la memoria caché residual de LocalStorage"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Limpiar Caché</span>
+                </button>
+              </div>
+            ) : (
+              <span className="text-[11px] text-amber-400 font-semibold">
+                🔒 Exportación y mantenimiento SQLite restringidos a Administradores
+              </span>
+            )}
           </div>
         </div>
 

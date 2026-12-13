@@ -18,7 +18,7 @@ import {
   isProjectContextCurrent,
 } from '../modules/cloud/firebaseConfig';
 import { idbSet, idbGet, STORES } from '../core/storage/indexedDbStorage';
-import { isAppOffline } from '../core/storage/offlineModeManager';
+import { isAppOffline, OFFLINE_MODE_CHANGED_EVENT } from '../core/storage/offlineModeManager';
 
 export interface PartnerRecord {
   resellerName: string;
@@ -387,11 +387,11 @@ export function usePartnerDatabase(originalBomName: string) {
     const bump = () => setSubscriptionEpoch((e) => e + 1);
     window.addEventListener('cisco-firebase-project-switched', bump);
     window.addEventListener('online', bump);
-    window.addEventListener('cisco_offline_mode_changed', bump);
+    window.addEventListener(OFFLINE_MODE_CHANGED_EVENT, bump);
     return () => {
       window.removeEventListener('cisco-firebase-project-switched', bump);
       window.removeEventListener('online', bump);
-      window.removeEventListener('cisco_offline_mode_changed', bump);
+      window.removeEventListener(OFFLINE_MODE_CHANGED_EVENT, bump);
     };
   }, []);
 
