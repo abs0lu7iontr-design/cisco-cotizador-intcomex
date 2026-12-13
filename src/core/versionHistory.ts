@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.37.4',
+    date: '2026-12-13',
+    commit: 'fix-store-persistence-fallback-build-info-e2e-verification',
+    title: 'Alineación Fallback Cloud, Notas de Release Automáticas en version.json y Verificación E2E Chrome Headless',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Alineación de Reconstrucción Cloud (storePersistence.ts): Corregido el fallback de headerInfo para mantener paridad exacta Partner/Cliente Final con dealReminderService.ts.',
+      'Metadatos de Despliegue (generate_build_info.js): Corregida la lectura de secciones ## [vX.Y.Z] en CHANGELOG.md para que version.json refleje siempre las notas exactas del release activo.',
+      'Paridad E2E Chrome Headless (phase3ExcelBrowser.integration.ts): Verificación ejecutada sobre flujos reales .xlsx/.xls en Web y bundle portable desktop_build.html.'
+    ]
+  },
+  {
     version: '2.37.3',
     date: '2026-12-13',
     commit: 'fix-forensic-audit-122-findings-security-rbac-desktop-sync',
     title: 'Auditoría Forense Completa (122 Hallazgos): Blindaje RBAC/Edge, SQLite WAL, Motor CCW/DSV/CCW-R, Preventa IA, Desktop & Docs',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Seguridad Edge, Firestore & RBAC (E-P0/F-P0/U-P0): Endurecimiento de CORS, Passkeys FIDO2 (nonce KV + verificación criptográfica), 2FA con challenge obligatorio, portal Partner sin sobrescrituras, reglas Firestore endurecidas y rol viewer (solo lectura) + aislamiento estricto de Estimates isLocalOnly/isRestricted en Dashboard, Demanda, Historial y Ctrl+K.',

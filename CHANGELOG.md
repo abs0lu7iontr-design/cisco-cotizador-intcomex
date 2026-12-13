@@ -6,6 +6,13 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.37.4] - 2026-12-13
+
+### Corregido
+- **Alineación Partner/Cliente Final en reconstrucción cloud (`src/core/storePersistence.ts`):** Restaurado el mapeo `customerName: record.partnerName` / `companyName: record.clientFinalName` en el fallback de `reconstructProcessedResultFromCloudRecord` para mantener paridad exacta con `dealReminderService.ts`.
+- **Extractor de `release_notes` en `version.json` (`scripts/generate_build_info.js`):** Soporte del prefijo opcional `v` (`## [v?X.Y.Z]`) al leer `CHANGELOG.md` para que `version.json` publique siempre las notas de la versión actual.
+- **Verificación E2E en navegador headless (`tests/phase3ExcelBrowser.integration.ts`):** Validada la paridad real de carga y descarga `.xlsx`/`.xls` en Chrome headless tanto en Web (`vite preview`) como en el bundle portable `desktop_build.html`.
+
 ## [v2.37.3] - 2026-12-13
 
 ### Corregido y Endurecido (Auditoría Forense Completa — 122 Hallazgos Verificados en 6 Streams)

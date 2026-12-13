@@ -43,7 +43,7 @@ function extractChangelogNotesForVersion(version) {
     if (!fs.existsSync(changelogPath)) return null;
     const raw = fs.readFileSync(changelogPath, 'utf8');
     const escaped = String(version).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const sectionRe = new RegExp(`## \\[${escaped}\\][^\\r\\n]*\\r?\\n([\\s\\S]*?)(?=\\r?\\n## \\[|$)`);
+    const sectionRe = new RegExp(`## \\[v?${escaped}\\][^\\r\\n]*\\r?\\n([\\s\\S]*?)(?=\\r?\\n## \\[|$)`);
     const match = raw.match(sectionRe);
     if (!match || !match[1]) return null;
     const bullets = match[1]

@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.37.3",
-  "git_commit": "74edd6d",
+  "version": "2.37.4",
+  "git_commit": "a59c092",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-13T18:14:04.713Z",
-  "release_notes": "fix(v2.37.2): resolver los 25 hallazgos criticos, altos y medios de auditoria QA (seguridad Edge, Passkeys, 2FA, BI, PDF/PPTX, Worker, WAL/SQLite, Preventa IA, Presencia y Desktop)",
+  "build_timestamp": "2026-12-13T20:16:40.148Z",
+  "release_notes": "• Alineación Partner/Cliente Final en reconstrucción cloud (`src/core/storePersistence.ts`): Restaurado el mapeo `customerName: record.partnerName` / `companyName: record.clientFinalName` en el fallback de `reconstructProcessedResultFromCloudRecord` para mantener paridad exacta con `dealReminderService.ts`.\n• Extractor de `release_notes` en `version.json` (`scripts/generate_build_info.js`): Soporte del prefijo opcional `v` (`## [v?X.Y.Z]`) al leer `CHANGELOG.md` para que `version.json` publique siempre las notas de la versión actual.\n• Verificación E2E en navegador headless (`tests/phase3ExcelBrowser.integration.ts`): Validada la paridad real de carga y descarga `.xlsx`/`.xls` en Chrome headless tanto en Web (`vite preview`) como en el bundle portable `desktop_build.html`.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "416382a892a44dd2c51d71958141dea7761c75cea741ff993bcc691eb6db4051",
+  "desktop_bundle_sha256": "81572230e7055e18d0aa2f25a72de9efd1257c56a9480ac7af7de648ffbabb89",
   "release_channel": "develop"
 }

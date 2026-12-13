@@ -399,8 +399,8 @@ export function reconstructProcessedResultFromCloudRecord(record: CloudEstimateR
   const processedResult: ProcessedEstimateResult = {
     fileName,
     headerInfo: record.headerInfo || {
-      customerName: record.clientFinalName || 'Cliente Final',
-      companyName: record.partnerName || 'Intcomex Partner',
+      customerName: record.partnerName || 'Intcomex Partner',
+      companyName: record.clientFinalName || 'Cliente Final',
       address: '',
       city: 'Santiago',
       country: 'Chile',
