@@ -209,8 +209,8 @@ async function runTests() {
     headerInfo: {
       dealId: 'DEAL-332211',
       estimateId: 'OE169047114NP',
-      customerName: 'Adexus Chile',
-      companyName: 'Ministerio de Hacienda',
+      customerName: 'Ministerio de Hacienda',
+      companyName: 'Adexus Chile',
     } as any,
     calculatedProductTotal: 92400.0,
     originalProductTotal: 84000.0,

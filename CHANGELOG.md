@@ -6,6 +6,15 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.37.5] - 2026-12-13
+
+### Corregido y Completado (Cierre Total de Pendientes de Auditoría)
+- **Cloudflare KV `EDGE_SECURITY_KV` (`wrangler.jsonc`):** Enlazado el namespace KV real (`fc6106bc0d13456e99cc42e035f52f62`) para Passkeys FIDO2, revocación global de sesiones JTI, single-use 2FA/OTP y rate-limiting distribuido.
+- **Alineación PBKDF2 100k (`src/modules/cloud/firestoreService.ts`):** Unificado `PBKDF2_CLIENT_ITERATIONS = 100000` en cliente para compatibilidad directa con el límite de Cloudflare Workers (`workerd`), manteniendo verificador fallback hasta `600000` en `edgeAuth.ts`.
+- **CCW-R Intangibles por Defecto (`src/modules/ccwrQuote/ccwrPricingEngine.ts`):** Servicios y licencias CCW-R operan con 0% internación y 0% arancel salvo override explícito (`equipo` / `arancel`), actualizado en `FIN-08-CCWR-MONTHLY-VS-PREPAID`.
+- **DSV `Prepaid Term` (`src/modules/dsv/dsvSubscriptionResolver.ts`):** Clasificación `isPeriodicSubscription: false` para `BILLING MODEL = Prepaid Term` preservando `DURATION LIST/NET PRICE` (Col AD/AE) para cotizaciones lump-sum de contrato.
+- **Unificación Partner/Cliente Final (`src/modules/bo/dealReminderService.ts`):** Alineado `companyName -> partnerName` y `customerName -> endCustomerName` en paridad exacta con `BoTrackingView.tsx` y `boTrackingService.ts`.
+
 ## [v2.37.4] - 2026-12-13
 
 ### Corregido

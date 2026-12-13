@@ -312,6 +312,7 @@ test(`${ccwr.id} · importes del contrato y ajuste manual sin anualizar de nuevo
       { ...prepaid, durationMonths: ccwrSubcases[1].termMonths, overrideRule: 'equipo' },
     ], { ...DEFAULT_CCWR_PARAMS, internacionPct: 7 });
     assert.deepEqual(result.calculatedItems.map((item) => item.durationMonths), [36, 36]);
-    assert.deepEqual(result.calculatedItems.map((item) => item.precioVentaExtendido), [405.48, 337.9]);
+    // monthly sin overrideRule es servicio intangible (0% internación -> round(180/0.95)*2 = 189.47*2 = 378.94); prepaid con overrideRule='equipo' aplica 7% -> 337.90
+    assert.deepEqual(result.calculatedItems.map((item) => item.precioVentaExtendido), [378.94, 337.9]);
   }
 });

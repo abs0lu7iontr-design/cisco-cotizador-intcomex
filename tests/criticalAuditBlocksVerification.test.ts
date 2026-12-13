@@ -388,7 +388,7 @@ async function runTests() {
 
   const firestoreRulesUserBlock = fs.readFileSync(path.join(rootDir, 'src/modules/cloud/firestoreService.ts'), 'utf8');
   assert.ok(!firestoreRulesUserBlock.includes('Intcomex2026!'), 'firestoreService.ts no debe contener contraseña semilla hardcodeada');
-  assert.ok(firestoreRulesUserBlock.includes('PBKDF2_CLIENT_ITERATIONS = 310000'), 'firestoreService.ts debe usar PBKDF2 310k iteraciones');
+  assert.ok(firestoreRulesUserBlock.includes('PBKDF2_CLIENT_ITERATIONS = 100000'), 'firestoreService.ts debe usar PBKDF2 100k iteraciones (límite Cloudflare Workers)');
   assert.ok(authPy.includes('pbkdf2_hmac') && authPy.includes('310000'), 'auth_manager.py debe usar PBKDF2-HMAC-SHA256 con 310,000 iteraciones');
 
   // Bloque 2: URLs dinámicas seguras, CSP estricta sin unsafe-eval/unsafe-inline en scripts, Desktop Bridge auth

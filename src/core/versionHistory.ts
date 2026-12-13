@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.37.5',
+    date: '2026-12-13',
+    commit: 'fix-complete-remaining-audit-items-kv-pbkdf2-ccwr-dsv-deals',
+    title: 'Cierre Total de Auditoría: Cloudflare EDGE_SECURITY_KV, PBKDF2 100k, CCW-R Intangibles, DSV Prepaid Term & Deals',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Cloudflare EDGE_SECURITY_KV (wrangler.jsonc): Creado y enlazado el namespace KV real en Cloudflare Pages para Passkeys WebAuthn, revocación JTI y OTP/Rate-limit distribuido.',
+      'PBKDF2 100k Unificado (firestoreService.ts): Alineado con el límite duro de Cloudflare workerd manteniendo soporte para hashes heredados.',
+      'CCW-R, DSV Prepaid Term & Deals (ccwrPricingEngine.ts, dsvSubscriptionResolver.ts, dealReminderService.ts): Regla intangible por defecto en CCW-R, soporte Duration List/Net en Prepaid Term DSV y unificación Partner/Cliente Final.'
+    ]
+  },
+  {
     version: '2.37.4',
     date: '2026-12-13',
     commit: 'fix-store-persistence-fallback-build-info-e2e-verification',
     title: 'Alineación Fallback Cloud, Notas de Release Automáticas en version.json y Verificación E2E Chrome Headless',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Alineación de Reconstrucción Cloud (storePersistence.ts): Corregido el fallback de headerInfo para mantener paridad exacta Partner/Cliente Final con dealReminderService.ts.',

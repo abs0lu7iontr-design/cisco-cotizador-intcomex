@@ -23,8 +23,8 @@ export function calculateCcwrItemPricing(
 
   // Servicios y licencias CCW-R son intangibles por defecto (0% Internación, 0% Arancel)
   // salvo que el usuario aplique explícitamente una regla manual ('equipo' o 'arancel').
-  const isArancel = item.overrideRule === 'arancel' || (params.arancelPct > 0 && item.overrideRule !== 'intangible');
-  const isInternacion = item.overrideRule === 'equipo' || (params.internacionPct > 0 && item.overrideRule !== 'intangible');
+  const isArancel = item.overrideRule === 'arancel';
+  const isInternacion = item.overrideRule === 'equipo' || item.overrideRule === 'arancel';
 
   const arancelRate = isArancel ? params.arancelPct / 100 : 0;
   const internacionRate = isInternacion ? params.internacionPct / 100 : 0;

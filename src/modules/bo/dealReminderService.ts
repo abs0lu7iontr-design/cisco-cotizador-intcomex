@@ -1063,8 +1063,8 @@ export function createDealReminderFromEstimate(
 ): DealReminderRecord {
   const header = estimate.headerInfo || ({} as any);
   const cleanDealId = (header.dealId || 'DEAL-MANUAL').trim();
-  const partnerName = (header.customerName || 'Partner Intcomex').trim();
-  const endCustomerName = (header.companyName || header.endUser || 'Cliente Final').trim();
+  const partnerName = (header.companyName || 'Partner Intcomex').trim();
+  const endCustomerName = (header.customerName || header.endUser || 'Cliente Final').trim();
   const nowIso = new Date().toISOString();
   const id = `DEAL-REM-${cleanDealId.replace(/[^A-Za-z0-9_-]/g, '')}-${Date.now().toString().slice(-4)}`;
 

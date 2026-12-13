@@ -7,5 +7,11 @@
   },
   "assets": {
     "not_found_handling": "single-page-application"
-  }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "EDGE_SECURITY_KV",
+      "id": "fc6106bc0d13456e99cc42e035f52f62"
+    }
+  ]
 }

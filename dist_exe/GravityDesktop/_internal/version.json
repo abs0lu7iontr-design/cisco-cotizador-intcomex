@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.37.4",
-  "git_commit": "a59c092",
+  "version": "2.37.5",
+  "git_commit": "a33e32e",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-13T20:16:40.148Z",
-  "release_notes": "• Alineación Partner/Cliente Final en reconstrucción cloud (`src/core/storePersistence.ts`): Restaurado el mapeo `customerName: record.partnerName` / `companyName: record.clientFinalName` en el fallback de `reconstructProcessedResultFromCloudRecord` para mantener paridad exacta con `dealReminderService.ts`.\n• Extractor de `release_notes` en `version.json` (`scripts/generate_build_info.js`): Soporte del prefijo opcional `v` (`## [v?X.Y.Z]`) al leer `CHANGELOG.md` para que `version.json` publique siempre las notas de la versión actual.\n• Verificación E2E en navegador headless (`tests/phase3ExcelBrowser.integration.ts`): Validada la paridad real de carga y descarga `.xlsx`/`.xls` en Chrome headless tanto en Web (`vite preview`) como en el bundle portable `desktop_build.html`.",
+  "build_timestamp": "2026-12-13T23:04:11.398Z",
+  "release_notes": "• Cloudflare KV `EDGE_SECURITY_KV` (`wrangler.jsonc`): Enlazado el namespace KV real (`fc6106bc0d13456e99cc42e035f52f62`) para Passkeys FIDO2, revocación global de sesiones JTI, single-use 2FA/OTP y rate-limiting distribuido.\n• Alineación PBKDF2 100k (`src/modules/cloud/firestoreService.ts`): Unificado `PBKDF2_CLIENT_ITERATIONS = 100000` en cliente para compatibilidad directa con el límite de Cloudflare Workers (`workerd`), manteniendo verificador fallback hasta `600000` en `edgeAuth.ts`.\n• CCW-R Intangibles por Defecto (`src/modules/ccwrQuote/ccwrPricingEngine.ts`): Servicios y licencias CCW-R operan con 0% internación y 0% arancel salvo override explícito (`equipo` / `arancel`), actualizado en `FIN-08-CCWR-MONTHLY-VS-PREPAID`.\n• DSV `Prepaid Term` (`src/modules/dsv/dsvSubscriptionResolver.ts`): Clasificación `isPeriodicSubscription: false` para `BILLING MODEL = Prepaid Term` preservando `DURATION LIST/NET PRICE` (Col AD/AE) para cotizaciones lump-sum de contrato.\n• Unificación Partner/Cliente Final (`src/modules/bo/dealReminderService.ts`): Alineado `companyName -> partnerName` y `customerName -> endCustomerName` en paridad exacta con `BoTrackingView.tsx` y `boTrackingService.ts`.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "81572230e7055e18d0aa2f25a72de9efd1257c56a9480ac7af7de648ffbabb89",
+  "desktop_bundle_sha256": "c09e0f279732c3944d470fabe85a8b571d70b0172fd8d0df7e6d0ca435e016f7",
   "release_channel": "develop"
 }

@@ -94,6 +94,7 @@ export function isPeriodicSubscriptionLine(row: DsvBomRowRaw): boolean {
   const normDesc = String(row.description || '').toUpperCase();
   const normBilling = String(row.billingModelColX || '').toUpperCase();
   const isPrepaidTerm =
+    normBilling.includes('PREPAID') ||
     normDesc.includes('PREPAID') ||
     ((upperSku.startsWith('C1-') || /^C1[AFP]/.test(upperSku)) && !/^C1\d{3}/.test(upperSku)) ||
     upperSku.startsWith('DCN-') ||
@@ -196,11 +197,19 @@ export function resolveDsvRowPrices(row: DsvBomRowRaw): DsvResolvedRowValues {
     };
   }
 
-  // CASO 2: Hardware, Servicios o Licencias no mensualizadas (Flujo estándar intocado)
-  const standardList = row.unitListPriceColO || 0;
+  // CASO 2: Hardware, Servicios o Licencias Prepaid Term / Lump-Sum
+  const isPrepaidBilling =
+    String(row.billingModelColX || '').toUpperCase().includes('PREPAID') ||
+    String(row.description || '').toUpperCase().includes('PREPAID');
+  const standardList =
+    isPrepaidBilling && row.durationListPriceColAD && row.durationListPriceColAD > 0
+      ? row.durationListPriceColAD
+      : (row.unitListPriceColO || 0);
   let standardNet = 0;
 
-  if (typeof row.unitNetPriceColQ === 'number' && row.unitNetPriceColQ > 0) {
+  if (isPrepaidBilling && typeof row.durationNetPriceColAE === 'number' && row.durationNetPriceColAE > 0) {
+    standardNet = row.durationNetPriceColAE;
+  } else if (typeof row.unitNetPriceColQ === 'number' && row.unitNetPriceColQ > 0) {
     standardNet = row.unitNetPriceColQ;
   } else {
     const dealRate =

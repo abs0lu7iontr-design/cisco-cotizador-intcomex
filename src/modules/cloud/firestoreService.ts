@@ -4104,7 +4104,7 @@ const USERS_COLLECTION = 'users';
 const LOCAL_USERS_BACKUP_KEY = 'cisco_users_cloud_cache_v2';
 const GLOBAL_AUTH_SALT = 'Cisco_Automated_Intcomex_Salt_2026!';
 // Compatible con el techo nativo de 100,000 iteraciones de Cloudflare Workers (workerd)
-const PBKDF2_CLIENT_ITERATIONS = 310000;
+const PBKDF2_CLIENT_ITERATIONS = 100000;
 
 export async function hashPasswordSecure(password: string): Promise<string> {
   const saltBytes = new Uint8Array(16);
