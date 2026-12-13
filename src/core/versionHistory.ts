@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.37.6',
+    date: '2026-12-13',
+    commit: 'fix-quick-calculator-interactive-margins-and-rules',
+    title: 'Calculadora Rápida Unitaria: Edición Fluida de SKUs, Márgenes, Internación, Arancel y Regla Manual',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Calculadora Rápida Unitaria (QuickCalculator.tsx): Añadido Tacómetro de Margen interactivo (slider + input decimal + presets rápidos), inputs editables de Internación % y Arancel % y selector de regla (Auto / Equipo / Intangible / Arancel =).',
+      'Edición Fluida sin Bloqueos: Inputs numéricos refactorizados para permitir borrado limpio y escritura con coma o punto decimal en Net Cisco, Cantidad, Lead Time y porcentajes.'
+    ]
+  },
+  {
     version: '2.37.5',
     date: '2026-12-13',
     commit: 'fix-complete-remaining-audit-items-kv-pbkdf2-ccwr-dsv-deals',
     title: 'Cierre Total de Auditoría: Cloudflare EDGE_SECURITY_KV, PBKDF2 100k, CCW-R Intangibles, DSV Prepaid Term & Deals',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Cloudflare EDGE_SECURITY_KV (wrangler.jsonc): Creado y enlazado el namespace KV real en Cloudflare Pages para Passkeys WebAuthn, revocación JTI y OTP/Rate-limit distribuido.',

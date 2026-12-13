@@ -6,6 +6,13 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.37.6] - 2026-12-13
+
+### Corregido y Mejorado
+- **Calculadora Rápida Unitaria (`src/components/QuickCalculator.tsx`):**
+  - Agregados controles editables de **Margen (%)** (slider interactivo en el Tacómetro + input decimal + presets `3/5/7/10/15%`), **Internación (%)**, **Arancel (%)** y selector de regla **Auto / Equipo / Intangible / Arancel '='**, con botón para restaurar parámetros globales.
+  - Reemplazados inputs numéricos rígidos por entradas fluidas que permiten borrar libremente y digitar decimales con coma o punto (`parseLocaleDecimal`), además de presets de SKU de prueba rápida (`Switch HW`, `Licencia DNA`, `SmartNet`, `Arancel =`).
+
 ## [v2.37.5] - 2026-12-13
 
 ### Corregido y Completado (Cierre Total de Pendientes de Auditoría)
