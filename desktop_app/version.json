@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.37.6",
-  "git_commit": "e588d92",
+  "version": "2.37.7",
+  "git_commit": "6e01a5a",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-13T23:25:11.525Z",
-  "release_notes": "• Calculadora Rápida Unitaria (`src/components/QuickCalculator.tsx`):\n• Agregados controles editables de Margen (%) (slider interactivo en el Tacómetro + input decimal + presets `3/5/7/10/15%`), Internación (%), Arancel (%) y selector de regla Auto / Equipo / Intangible / Arancel '=', con botón para restaurar parámetros globales.\n• Reemplazados inputs numéricos rígidos por entradas fluidas que permiten borrar libremente y digitar decimales con coma o punto (`parseLocaleDecimal`), además de presets de SKU de prueba rápida (`Switch HW`, `Licencia DNA`, `SmartNet`, `Arancel =`).",
+  "build_timestamp": "2026-12-13T23:31:49.517Z",
+  "release_notes": "• Activación real de `EDGE_SECURITY_KV` en Cloudflare Pages (`wrangler.jsonc`, `scripts/prepare_deploy.js`):\n• Añadido `pages_build_output_dir: \"dist-pages\"` y `preview_id` a `wrangler.jsonc`.\n• Eliminada automáticamente en `prepare_deploy.js` la redirección `.wrangler/deploy/config.json` -> `dist/wrangler.json` generada por Vite, que causaba que Wrangler ignorara `wrangler.jsonc` y dejara sin binding a Passkeys (`/api/passkey-auth`).",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "876c109dcb036074c6207886d290917c72ee47906aebb59e4a7cc9e9626fd477",
+  "desktop_bundle_sha256": "6ce5a92a116dafda939999cb53da768bc6bd333ebd45aec902cadd7ba13da3d2",
   "release_channel": "develop"
 }

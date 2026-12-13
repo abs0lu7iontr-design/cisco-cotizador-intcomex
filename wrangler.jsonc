@@ -2,16 +2,15 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "cisco-automated",
   "compatibility_date": "2026-08-28",
+  "pages_build_output_dir": "dist-pages",
   "observability": {
     "enabled": true
-  },
-  "assets": {
-    "not_found_handling": "single-page-application"
   },
   "kv_namespaces": [
     {
       "binding": "EDGE_SECURITY_KV",
-      "id": "fc6106bc0d13456e99cc42e035f52f62"
+      "id": "fc6106bc0d13456e99cc42e035f52f62",
+      "preview_id": "fc6106bc0d13456e99cc42e035f52f62"
     }
   ]
 }

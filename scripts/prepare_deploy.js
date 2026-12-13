@@ -198,4 +198,16 @@ if (fs.existsSync(distAssetsPath) && fs.existsSync(distSwPath)) {
   console.log(`🛡️ [deploy-prep] Inyectados ${precacheChunks.length} assets shell en dist-pages/sw.js (cache v${appVersion}-${shortBuildHash}).`);
 }
 
+// Eliminar redirección .wrangler/deploy/config.json -> dist/wrangler.json generada por vite-plugin
+// para asegurar que wrangler pages deploy lea siempre wrangler.jsonc (con EDGE_SECURITY_KV).
+for (const stalePath of [
+  path.join(rootDir, '.wrangler', 'deploy', 'config.json'),
+  path.join(rootDir, 'dist', 'wrangler.json'),
+]) {
+  if (fs.existsSync(stalePath)) {
+    fs.rmSync(stalePath, { force: true });
+    console.log(`🧹 [deploy-prep] Eliminada redirección obsoleta: ${path.relative(rootDir, stalePath)}`);
+  }
+}
+
 console.log('🎉 [deploy-prep] ¡Preparación de despliegue completada con éxito!');

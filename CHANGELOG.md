@@ -6,6 +6,13 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.37.7] - 2026-12-13
+
+### Corregido
+- **Activación real de `EDGE_SECURITY_KV` en Cloudflare Pages (`wrangler.jsonc`, `scripts/prepare_deploy.js`):**
+  - Añadido `pages_build_output_dir: "dist-pages"` y `preview_id` a `wrangler.jsonc`.
+  - Eliminada automáticamente en `prepare_deploy.js` la redirección `.wrangler/deploy/config.json` -> `dist/wrangler.json` generada por Vite, que causaba que Wrangler ignorara `wrangler.jsonc` y dejara sin binding a Passkeys (`/api/passkey-auth`).
+
 ## [v2.37.6] - 2026-12-13
 
 ### Corregido y Mejorado

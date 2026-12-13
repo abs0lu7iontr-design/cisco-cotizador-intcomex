@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.37.7',
+    date: '2026-12-13',
+    commit: 'fix-passkeys-edge-security-kv-pages-binding',
+    title: 'Passkeys WebAuthn FIDO2: Activación Real del Binding EDGE_SECURITY_KV en Cloudflare Pages',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Cloudflare Pages & Wrangler (wrangler.jsonc, prepare_deploy.js): Añadido pages_build_output_dir y limpieza automática de la redirección .wrangler/deploy/config.json -> dist/wrangler.json para que el binding EDGE_SECURITY_KV quede activo tanto en preview (develop) como en producción (main).',
+      'Passkeys FIDO2 (/api/passkey-auth): Validado en vivo que el servidor ya accede a EDGE_SECURITY_KV para registro y autenticación biométrica.'
+    ]
+  },
+  {
     version: '2.37.6',
     date: '2026-12-13',
     commit: 'fix-quick-calculator-interactive-margins-and-rules',
     title: 'Calculadora Rápida Unitaria: Edición Fluida de SKUs, Márgenes, Internación, Arancel y Regla Manual',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Calculadora Rápida Unitaria (QuickCalculator.tsx): Añadido Tacómetro de Margen interactivo (slider + input decimal + presets rápidos), inputs editables de Internación % y Arancel % y selector de regla (Auto / Equipo / Intangible / Arancel =).',
