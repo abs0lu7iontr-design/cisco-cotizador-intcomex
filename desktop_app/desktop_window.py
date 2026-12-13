@@ -122,24 +122,36 @@ class DesktopBridge:
             }
         return None
 
+    def _require_non_viewer_user(self) -> Optional[str]:
+        """Returns authenticated username only if caller is not a read-only viewer."""
+        user = getattr(self._auth, "current_user", None)
+        if not user or not isinstance(user, dict):
+            return None
+        username = str(user.get("username") or "").strip()
+        role = str(user.get("role") or "").strip().lower()
+        if not username or role == "viewer":
+            return None
+        return username
+
     def edge_session_auth(self, username, password, turnstile_token="", two_factor_proof=""):
         """Performs server-side Edge session authentication from Desktop app when online."""
         try:
             payload = {
                 "username": str(username or "").strip(),
                 "password": str(password or ""),
+                "desktopClient": True,
             }
             if turnstile_token:
                 payload["turnstileToken"] = str(turnstile_token)
             if two_factor_proof:
                 payload["twoFactorProof"] = str(two_factor_proof)
+            # Omit Origin header intentionally so /api/session-auth identifies native Desktop bridge cleanly
             req = urllib.request.Request(
                 "https://develop.cisco-automated.pages.dev/api/session-auth",
                 data=json.dumps(payload).encode("utf-8"),
                 headers={
                     "Content-Type": "application/json",
-                    "Origin": "https://develop.cisco-automated.pages.dev",
-                    "User-Agent": "CiscoAutomatedDesktop/2.29",
+                    "User-Agent": "CiscoAutomatedDesktop/2.37.2",
                 },
                 method="POST",
             )
@@ -298,7 +310,58 @@ class DesktopBridge:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
-    def save_estimate_structured(self, partner_name, client_final_name, filename, file_bytes):
+    def save_binary_file(self, filename, file_bytes, file_label=""):
+        """Opens native desktop save dialog for any binary export (.pdf, .pptx, .xlsx, .csv, .zip)."""
+        current_user = self._require_authenticated_user()
+        if not current_user:
+            return {"success": False, "error": "Sesión de usuario requerida."}
+        if not self._window:
+            return {"success": False, "error": "No window reference"}
+
+        safe_name = os.path.basename(str(filename or "archivo.bin").strip()) or "archivo.bin"
+        ext = os.path.splitext(safe_name)[1].lower()
+        ext_filters = {
+            ".pdf": ("PDF Document (*.pdf)", "All Files (*.*)"),
+            ".pptx": ("PowerPoint Presentation (*.pptx)", "All Files (*.*)"),
+            ".xlsx": ("Excel Files (*.xlsx)", "All Files (*.*)"),
+            ".xls": ("Excel Legacy Files (*.xls)", "All Files (*.*)"),
+            ".csv": ("CSV Files (*.csv)", "All Files (*.*)"),
+            ".zip": ("ZIP Archive (*.zip)", "All Files (*.*)"),
+        }
+        file_types = ext_filters.get(ext, ("All Files (*.*)",))
+        save_path = self._window.create_file_dialog(
+            webview.SAVE_DIALOG,
+            save_filename=safe_name,
+            file_types=file_types,
+        )
+        if not save_path:
+            return {"success": False, "cancelled": True}
+
+        target_file = save_path if isinstance(save_path, str) else save_path[0]
+        if ext and not target_file.lower().endswith(ext):
+            target_file += ext
+
+        try:
+            if isinstance(file_bytes, str):
+                import base64
+                raw_data = base64.b64decode(file_bytes)
+            else:
+                raw_data = bytes(file_bytes)
+            with open(target_file, "wb") as f:
+                f.write(raw_data)
+            self._db.log_audit_event(
+                current_user,
+                "EXPORT_BINARY",
+                f"Archivo exportado ({file_label or ext or 'bin'}): {target_file}",
+            )
+            return {"success": True, "filepath": target_file, "folder": os.path.dirname(target_file)}
+        except PermissionError:
+            return {
+                "success": False,
+                "error": f"No se pudo guardar '{os.path.basename(target_file)}' porque está abierto en otra aplicación.",
+            }
+        except Exception as e:
+            return {"success": False, "error": str(e)}
         """
         Saves processed Excel file in hierarchical folder structure:
         gravity_storage / [Partner] / [ClienteFinal] / [Mes] / [filename]
@@ -506,7 +569,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.37.1",
+            "version": "2.37.2",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -522,7 +585,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.37.1")
+        current_version = local_meta.get("version", "2.37.2")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 
@@ -627,6 +690,9 @@ class DesktopBridge:
         current_user = self._require_authenticated_user()
         if not current_user:
             return {"success": False, "error": "Sesión de usuario requerida para actualizar."}
+        user_role = str((getattr(self._auth, "current_user", None) or {}).get("role") or "").strip().lower()
+        if user_role not in ("admin", "administrador", "pm"):
+            return {"success": False, "error": "Permisos insuficientes: solo Admin o PM pueden instalar actualizaciones Desktop."}
 
         # 1. Determine destination path
         target_path = get_index_html_path()
@@ -652,17 +718,24 @@ class DesktopBridge:
         ])
 
         expected_sha256 = None
+        expected_sig_ed25519 = None
+        verified_version_bytes = None
         try:
             v_req = urllib.request.Request(
                 "https://develop.cisco-automated.pages.dev/version.json",
-                headers={'User-Agent': 'CiscoAutomatedDesktop/2.1', 'Cache-Control': 'no-cache'}
+                headers={'User-Agent': 'CiscoAutomatedDesktop/2.37.2', 'Cache-Control': 'no-cache'}
             )
-            with urllib.request.urlopen(v_req, timeout=4) as v_resp:
+            with urllib.request.urlopen(v_req, timeout=6) as v_resp:
                 if v_resp.status == 200:
-                    v_meta = json.loads(v_resp.read().decode('utf-8'))
+                    raw_v_bytes = v_resp.read()
+                    v_meta = json.loads(raw_v_bytes.decode('utf-8'))
                     raw_hash = v_meta.get("desktop_bundle_sha256") or v_meta.get("sha256")
                     if isinstance(raw_hash, str) and len(raw_hash.strip()) == 64:
                         expected_sha256 = raw_hash.strip().lower()
+                        verified_version_bytes = raw_v_bytes
+                    raw_sig = v_meta.get("desktop_bundle_sig_ed25519")
+                    if isinstance(raw_sig, str) and raw_sig.strip():
+                        expected_sig_ed25519 = raw_sig.strip()
         except Exception:
             pass
 
@@ -675,7 +748,7 @@ class DesktopBridge:
                 req = urllib.request.Request(
                     u,
                     headers={
-                        'User-Agent': 'CiscoAutomatedDesktop/2.1',
+                        'User-Agent': 'CiscoAutomatedDesktop/2.37.2',
                         'Cache-Control': 'no-cache',
                         'Pragma': 'no-cache'
                     }
@@ -692,6 +765,20 @@ class DesktopBridge:
                     if actual_hash != expected_sha256:
                         last_error = f"Verificación SHA-256 fallida para {u}"
                         continue
+                    # Optional Ed25519 signature check matching startup verification
+                    pubkey_pem = os.environ.get("CISCO_DESKTOP_ED25519_PUBKEY", "").strip()
+                    if pubkey_pem:
+                        if not expected_sig_ed25519:
+                            last_error = "Firma Ed25519 requerida por política corporativa ausente en version.json."
+                            break
+                        try:
+                            import base64
+                            from cryptography.hazmat.primitives.serialization import load_pem_public_key
+                            pub = load_pem_public_key(pubkey_pem.encode("utf-8"))
+                            pub.verify(base64.b64decode(expected_sig_ed25519), content)
+                        except Exception:
+                            last_error = f"Firma criptográfica Ed25519 inválida para {u}"
+                            continue
                     # Minimum sanity check: must be > 500 KB and contain html declaration
                     if len(content) > 500 * 1024:
                         head_chunk = content[:2048].decode('utf-8', errors='ignore').lower()
@@ -742,18 +829,16 @@ class DesktopBridge:
                     pass
             return {"success": False, "error": f"Error escribiendo actualización: {str(write_err)}"}
 
-        # 5. Also sync version.json in same target directory
-        try:
-            version_url = "https://develop.cisco-automated.pages.dev/version.json"
-            req_v = urllib.request.Request(version_url, headers={'User-Agent': 'CiscoAutomatedDesktop/2.1'})
-            with urllib.request.urlopen(req_v, timeout=5) as resp_v:
-                if resp_v.status == 200:
-                    v_bytes = resp_v.read()
-                    target_v_path = os.path.join(target_dir, "version.json")
-                    with open(target_v_path, "wb") as f_v:
-                        f_v.write(v_bytes)
-        except Exception as v_err:
-            print(f"[DesktopUpdate] Nota: No se pudo actualizar version.json local ({v_err})")
+        # 5. Atomically write the EXACT already-verified version.json bytes (eliminates TOCTOU drift)
+        if verified_version_bytes:
+            try:
+                target_v_path = os.path.join(target_dir, "version.json")
+                tmp_v_path = target_v_path + ".tmp"
+                with open(tmp_v_path, "wb") as f_v:
+                    f_v.write(verified_version_bytes)
+                os.replace(tmp_v_path, target_v_path)
+            except Exception as v_err:
+                print(f"[DesktopUpdate] Nota: No se pudo actualizar version.json local ({v_err})")
 
         # 6. Audit event
         try:
@@ -883,9 +968,9 @@ class DesktopBridge:
     def save_sku_override(self, sku, override_type):
         """Saves custom SKU rule override persistently to JSON files and SQLite DB."""
         try:
-            current_user = self._require_authenticated_user()
+            current_user = self._require_non_viewer_user()
             if not current_user:
-                return {"success": False, "error": "Sesión de usuario requerida."}
+                return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
 
             clean_sku = str(sku).strip().upper()
 
@@ -913,6 +998,8 @@ class DesktopBridge:
     def get_sku_overrides(self):
         """Loads all SKU rule overrides from SQLite DB and JSON files."""
         try:
+            if not self._require_authenticated_user():
+                return {"success": False, "error": "Sesión de usuario requerida.", "overrides": {}}
             # 1. Read from SQLite
             data = self._db.get_sku_overrides_db()
 
@@ -998,8 +1085,18 @@ class DesktopBridge:
 
     def test_database_connection(self, supabase_url="", supabase_key=""):
         """Tests database connectivity (SQLite and optional Supabase)."""
+        if not self._require_non_viewer_user():
+            return {"success": False, "type": "auth", "message": "Sesión autenticada (Admin/PM) requerida."}
         if supabase_url and supabase_key:
             try:
+                parsed = urllib.parse.urlparse(str(supabase_url).strip())
+                host = (parsed.hostname or "").lower()
+                if parsed.scheme != "https" or not host.endswith(".supabase.co") or parsed.username or parsed.password:
+                    return {
+                        "success": False,
+                        "type": "sqlite",
+                        "message": "URL de Supabase inválida: solo se permiten endpoints HTTPS oficiales (*.supabase.co).",
+                    }
                 from supabase import create_client
                 client = create_client(supabase_url, supabase_key)
                 return {"success": True, "type": "supabase", "message": "Conexión exitosa con Supabase PostgreSQL."}
@@ -1014,8 +1111,8 @@ class DesktopBridge:
     def save_bo_sku(self, part_number: str, intcomex_sku: str, base_part_number: str = ""):
         """Saves Cisco Part Number to Intcomex SKU mapping in SQLite."""
         try:
-            if not self._require_authenticated_user():
-                return {"success": False, "message": "Sesión de usuario requerida."}
+            if not self._require_non_viewer_user():
+                return {"success": False, "message": "Permisos insuficientes o sesión requerida."}
             self._db.save_bo_sku_db(part_number, intcomex_sku, base_part_number)
             return {"success": True}
         except Exception as e:
@@ -1024,6 +1121,8 @@ class DesktopBridge:
     def get_bo_skus(self):
         """Gets all Part Number -> Intcomex SKU mappings from SQLite."""
         try:
+            if not self._require_authenticated_user():
+                return {}
             return self._db.get_bo_skus_db()
         except Exception as e:
             print(f"[DesktopAPI Error - get_bo_skus]: {e}")
@@ -1054,8 +1153,8 @@ class DesktopBridge:
     def save_partner_profiles(self, profiles_json: str):
         """Saves Partner and Global CCW parameter profiles persistently to disk."""
         try:
-            if not self._require_authenticated_user():
-                return {"success": False, "error": "Sesión de usuario requerida."}
+            if not self._require_non_viewer_user():
+                return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
             data = json.loads(profiles_json) if isinstance(profiles_json, str) else profiles_json
             if not isinstance(data, dict):
                 return {"success": False, "error": "Invalid profiles payload"}
@@ -1074,6 +1173,8 @@ class DesktopBridge:
     def get_partner_profiles(self):
         """Loads Partner and Global CCW parameter profiles from disk."""
         try:
+            if not self._require_authenticated_user():
+                return {"success": False, "error": "Sesión de usuario requerida.", "profiles": {}}
             merged = {}
             for path in self._get_partner_profiles_filepaths():
                 if os.path.exists(path):
@@ -1091,13 +1192,17 @@ class DesktopBridge:
     # -------------------------------------------------------------------------
     # 5.3 CONFIGURIATOR MULTI-AI KEYS & FAILOVER PERSISTENCE (DPAPI + USER SCOPE)
     # -------------------------------------------------------------------------
-    def _get_ai_config_filepaths(self):
+    def _get_ai_config_filepaths(self, username: Optional[str] = None, include_legacy_fallback: bool = False):
         paths = []
         try:
             user_home = os.path.expanduser("~")
             config_dir = os.path.join(user_home, ".cotizador_intcomex")
             os.makedirs(config_dir, exist_ok=True)
-            paths.append(os.path.join(config_dir, "ai_config.json"))
+            safe_user = re.sub(r"[^a-zA-Z0-9_.-]+", "_", str(username or "").strip().lower())
+            if safe_user:
+                paths.append(os.path.join(config_dir, f"ai_config_{safe_user}.json"))
+            if include_legacy_fallback or not safe_user:
+                paths.append(os.path.join(config_dir, "ai_config.json"))
         except Exception:
             pass
 
@@ -1166,10 +1271,11 @@ class DesktopBridge:
             return None
 
     def save_ai_config(self, config_json: str):
-        """Saves ConfigurIAtor Multi-API Key Pool configuration persistently (DPAPI-protected on Windows)."""
+        """Saves ConfigurIAtor Multi-API Key Pool configuration persistently (DPAPI-protected + per-user scoped)."""
         try:
-            if not self._require_authenticated_user():
-                return {"success": False, "error": "Sesión de usuario requerida."}
+            current_user = self._require_non_viewer_user()
+            if not current_user:
+                return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
             data = json.loads(config_json) if isinstance(config_json, str) else config_json
             if not isinstance(data, dict):
                 return {"success": False, "error": "Invalid AI config payload"}
@@ -1183,7 +1289,7 @@ class DesktopBridge:
                 }
             disk_payload = {"__dpapi__": protected, "v": 2}
 
-            for path in self._get_ai_config_filepaths():
+            for path in self._get_ai_config_filepaths(current_user, include_legacy_fallback=False):
                 try:
                     with open(path, "w", encoding="utf-8") as f:
                         json.dump(disk_payload, f, indent=2, ensure_ascii=False)
@@ -1195,11 +1301,14 @@ class DesktopBridge:
             return {"success": False, "error": str(e)}
 
     def get_ai_config(self):
-        """Loads ConfigurIAtor Multi-API Key Pool configuration from user-scoped disk storage."""
+        """Loads ConfigurIAtor Multi-API Key Pool configuration scoped to the authenticated app user."""
         try:
-            if not self._require_authenticated_user():
-                return {"success": False, "error": "Sesión de usuario requerida.", "config": None}
-            for path in self._get_ai_config_filepaths():
+            current_user = self._require_non_viewer_user()
+            if not current_user:
+                return {"success": False, "error": "Permisos insuficientes o sesión requerida.", "config": None}
+            user_role = str((getattr(self._auth, "current_user", None) or {}).get("role") or "").strip().lower()
+            allow_legacy = user_role in ("admin", "administrador")
+            for path in self._get_ai_config_filepaths(current_user, include_legacy_fallback=allow_legacy):
                 if os.path.exists(path):
                     try:
                         with open(path, "r", encoding="utf-8") as f:
@@ -1251,8 +1360,8 @@ class DesktopBridge:
         import urllib.error
 
         try:
-            if not self._require_authenticated_user():
-                return {"error": "unauthorized", "error_description": "Sesión de usuario requerida."}
+            if not self._require_non_viewer_user():
+                return {"error": "unauthorized", "error_description": "Permisos insuficientes o sesión requerida."}
             target_url = (auth_url or "https://id.cisco.com/oauth2/default/v1/token").strip()
             allowed_auth = ("id.cisco.com", "cloudsso.cisco.com", "cloudsso1.cisco.com")
             if not self._is_allowed_cisco_url(target_url, allowed_auth):
@@ -1293,12 +1402,12 @@ class DesktopBridge:
 
         start_ts = time.time()
         try:
-            if not self._require_authenticated_user():
+            if not self._require_non_viewer_user():
                 return {
                     "success": False,
-                    "httpStatus": 401,
+                    "httpStatus": 403,
                     "latencyMs": 0,
-                    "error": "Sesión de usuario requerida en DesktopBridge.",
+                    "error": "Permisos insuficientes o sesión requerida en DesktopBridge.",
                 }
             clean_token = str(token or "").strip()
             if not clean_token or any(c in clean_token for c in ("\r", "\n")):
@@ -1377,22 +1486,22 @@ class DesktopBridge:
             }
 
 
-def _verify_bundle_manifest_sha256(html_path: str) -> bool:
+def _verify_bundle_manifest_sha256(html_path: str, require_manifest: bool = False) -> bool:
     """
-    If a sibling version.json manifest exists with desktop_bundle_sha256 / sha256,
-    validates the local bundle's SHA-256 hash (and optional Ed25519 signature when
-    CISCO_DESKTOP_ED25519_PUBKEY + desktop_bundle_sig_ed25519 are configured)
-    before loading it in PyWebView.
+    Validates the local bundle's SHA-256 hash against its sibling version.json manifest
+    (and optional Ed25519 signature when CISCO_DESKTOP_ED25519_PUBKEY is configured)
+    before loading it in PyWebView. When require_manifest=True (frozen .exe builds),
+    fails closed if version.json is missing or lacks a valid 64-hex SHA-256 hash.
     """
     try:
         manifest_path = os.path.join(os.path.dirname(html_path), "version.json")
         if not os.path.isfile(manifest_path):
-            return True
+            return not require_manifest
         with open(manifest_path, "r", encoding="utf-8") as mf:
             meta = json.load(mf)
         expected = meta.get("desktop_bundle_sha256") or meta.get("sha256")
         if not isinstance(expected, str) or len(expected.strip()) != 64:
-            return True
+            return not require_manifest
         import hashlib
         with open(html_path, "rb") as hf:
             bundle_bytes = hf.read()
@@ -1470,7 +1579,8 @@ def get_index_html_path() -> str:
         existing_trusted = [
             os.path.abspath(p)
             for p in trusted_frozen_paths
-            if os.path.exists(os.path.abspath(p)) and _verify_bundle_manifest_sha256(os.path.abspath(p))
+            if os.path.exists(os.path.abspath(p))
+            and _verify_bundle_manifest_sha256(os.path.abspath(p), require_manifest=True)
         ]
         if existing_trusted:
             return max(existing_trusted, key=lambda p: os.path.getmtime(p))

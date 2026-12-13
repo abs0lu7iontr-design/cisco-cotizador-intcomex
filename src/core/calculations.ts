@@ -537,16 +537,25 @@ export function calculateMerakiLicenseCosts(
   qty: number,
   months: number,
   params: QuoteParameters,
-  override?: OverrideRuleType | string
+  override?: OverrideRuleType | string,
+  fallbackNetCiscoUnit?: number
 ) {
   const safeMonths = Math.max(1, months);
-  const safeQty = Math.max(1, qty);
+  const safeQty = Math.max(0, Number.isFinite(qty) ? qty : 0);
 
-  // a) Costo Neto Mensual
-  const costoNetoMensual = unitListPrice * (1 - discPct / 100);
+  // a) Costo Neto Mensual (respaldo seguro con netCiscoUnit cuando el archivo CCW trae unitListPrice = 0)
+  const useFallbackNet =
+    (!Number.isFinite(unitListPrice) || unitListPrice <= 0) &&
+    Number.isFinite(fallbackNetCiscoUnit) &&
+    (fallbackNetCiscoUnit as number) > 0;
+  const costoNetoMensual = useFallbackNet
+    ? (fallbackNetCiscoUnit as number) / safeMonths
+    : unitListPrice * (1 - discPct / 100);
 
   // Costo Total Unitario Base (Net Cisco Unit Total for Contract)
-  const netCiscoUnitTotal = roundQuoteAmount(costoNetoMensual * safeMonths);
+  const netCiscoUnitTotal = useFallbackNet
+    ? roundQuoteAmount(fallbackNetCiscoUnit as number)
+    : roundQuoteAmount(costoNetoMensual * safeMonths);
 
   // Aplicación estricta de regla manual (3-state override)
   const normOverride = normalizeOverrideRule(override);
@@ -668,6 +677,8 @@ export function solveGoalSeekParameters(
     return { success: false, error: 'Margen inalcanzable. El límite máximo permitido es 99%.' };
   }
 
+  const fixedArancel = currentParams.arancelPct ?? 6.0;
+
   if (!items || items.length === 0) {
     return {
       success: false,
@@ -677,7 +688,7 @@ export function solveGoalSeekParameters(
       difference: 0,
       discountAmount: 0,
       newInternacionPct: currentParams.internacionPct,
-      newArancelPct: 6.0,
+      newArancelPct: fixedArancel,
       newMargenPct: currentParams.margenPct,
     };
   }
@@ -687,7 +698,20 @@ export function solveGoalSeekParameters(
     let sum = 0;
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      if (item.isInfoRow) continue; 
+      if (item.isInfoRow) continue;
+      const motherKey = getMotherLineKey(item.lineNumber);
+      const lineCustom =
+        p.parameterMode === 'custom_lines' && p.lineCustomParams
+          ? p.lineCustomParams[motherKey]
+          : undefined;
+      const lineEffective: QuoteParameters = lineCustom
+        ? {
+            ...p,
+            internacionPct: lineCustom.internacionPct ?? p.internacionPct,
+            arancelPct: lineCustom.arancelPct ?? p.arancelPct,
+            margenPct: lineCustom.margenPct ?? p.margenPct,
+          }
+        : p;
 
       if (item.precioVentaMensual !== undefined && item.unitListPrice !== undefined && item.discPct !== undefined && item.months !== undefined) {
         const rowOverride = overrides && item.rowIdx ? overrides[item.rowIdx] : undefined;
@@ -696,8 +720,9 @@ export function solveGoalSeekParameters(
           item.discPct,
           item.qty,
           item.months,
-          p,
-          rowOverride
+          lineEffective,
+          rowOverride,
+          item.netCiscoUnit
         );
         sum += res.precioVentaExtendido;
       } else {
@@ -707,7 +732,7 @@ export function solveGoalSeekParameters(
           item.qty,
           item.partNumber,
           item.description,
-          p,
+          lineEffective,
           rowOverride,
           item.lineNumber
         );
@@ -717,11 +742,7 @@ export function solveGoalSeekParameters(
     return roundFinancial(sum);
   };
 
-  const currentTotal = computeTotal({
-    ...currentParams,
-    parameterMode: 'standard',
-    lineCustomParams: {},
-  });
+  const currentTotal = computeTotal(currentParams);
 
   let targetTotal: number;
   let requestedDiscount: number;
@@ -744,18 +765,20 @@ export function solveGoalSeekParameters(
       difference: 0,
       discountAmount: 0,
       newInternacionPct: currentParams.internacionPct,
-      newArancelPct: 6.0,
+      newArancelPct: fixedArancel,
       newMargenPct: currentParams.margenPct,
     };
   }
 
-  // Base parameters to scale from (7.0% Internacion, 5.0% Margen)
-  const fixedArancel = currentParams.arancelPct ?? 6.0;
+  // Base parameters to scale from (respetando explícitamente 0% en internación o margen)
   const isInternacionStrictlyZero = currentParams.internacionPct === 0;
+  const isMargenStrictlyZero = currentParams.margenPct === 0;
   const baseInternacion = isInternacionStrictlyZero
     ? 0
     : (currentParams.internacionPct > 0 ? currentParams.internacionPct : 7.0);
-  const baseMargen = currentParams.margenPct > 0 ? currentParams.margenPct : 5.0;
+  const baseMargen = isMargenStrictlyZero
+    ? 0
+    : (currentParams.margenPct > 0 ? currentParams.margenPct : 5.0);
 
   // Floor validation: minimum possible total at 0% Internación and 0% Margen (preserving fixed Arancel)
   const minPossibleTotal = computeTotal({
@@ -792,7 +815,7 @@ export function solveGoalSeekParameters(
     const testParams: QuoteParameters = {
       internacionPct: isInternacionStrictlyZero ? 0 : Math.max(0, mid * baseInternacion),
       arancelPct: fixedArancel,
-      margenPct: Math.min(99, Math.max(0, mid * baseMargen)),
+      margenPct: isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, mid * baseMargen)),
     };
 
     const simulatedTotal = computeTotal(testParams);
@@ -812,7 +835,7 @@ export function solveGoalSeekParameters(
 
   // Candidate percentages rounded to 1 decimal place (e.g. 5.2%, 3.7%)
   let bestInt = isInternacionStrictlyZero ? 0 : Math.max(0, Math.round(bestK * baseInternacion * 10) / 10);
-  let bestMar = Math.min(99, Math.max(0, Math.round(bestK * baseMargen * 10) / 10));
+  let bestMar = isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, Math.round(bestK * baseMargen * 10) / 10));
   let bestAchieved = computeTotal({
     internacionPct: bestInt,
     arancelPct: fixedArancel,
@@ -822,10 +845,11 @@ export function solveGoalSeekParameters(
 
   // Micro fine-tuning pass over +/- 0.3% in steps of 0.1% to find the exact closest discrete match
   const dIntRange = isInternacionStrictlyZero ? [0] : [-3, -2, -1, 0, 1, 2, 3];
+  const dMarRange = isMargenStrictlyZero ? [0] : [-3, -2, -1, 0, 1, 2, 3];
   for (const dInt of dIntRange) {
-    for (let dMar = -3; dMar <= 3; dMar++) {
+    for (const dMar of dMarRange) {
       const candInt = isInternacionStrictlyZero ? 0 : Math.max(0, Math.round((bestInt + dInt * 0.1) * 10) / 10);
-      const candMar = Math.min(99, Math.max(0, Math.round((bestMar + dMar * 0.1) * 10) / 10));
+      const candMar = isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, Math.round((bestMar + dMar * 0.1) * 10) / 10));
       const candTotal = computeTotal({
         internacionPct: candInt,
         arancelPct: fixedArancel,

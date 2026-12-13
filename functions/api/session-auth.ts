@@ -9,6 +9,7 @@ import {
   buildEdgeSessionCookie,
   checkEdgeRateLimit,
   EdgeEnv,
+  fetchFirestoreUserRecordDetailed,
   hashPasswordPbkdf2Server,
   mintEdgeSessionToken,
   mintFirebaseCustomToken,
@@ -58,7 +59,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     const ip = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
-    const ipRate = await checkEdgeRateLimit(`session-auth:ip:${ip}`, 35, 300);
+    const ipRate = await checkEdgeRateLimit(`session-auth:ip:${ip}`, 35, 300, context.env);
     if (!ipRate.allowed) {
       return new Response(
         JSON.stringify({ success: false, error: 'Demasiados intentos desde esta IP. Intenta nuevamente en unos minutos.' }),
@@ -72,7 +73,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     if (action === 'logout') {
       const current = await verifyEdgeSessionToken(context.request, context.env);
       if (current.valid && current.jti && current.exp) {
-        await revokeEdgeSessionJti(current.jti, current.exp);
+        await revokeEdgeSessionJti(current.jti, current.exp, context.env);
       }
       return new Response(JSON.stringify({ success: true }), {
         status: 200,
@@ -92,14 +93,31 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
-      const mintRate = await checkEdgeRateLimit(`session-auth:fb-mint:${current.username}`, 30, 300);
+      const mintRate = await checkEdgeRateLimit(`session-auth:fb-mint:${current.username}`, 30, 300, context.env);
       if (!mintRate.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Límite de renovación de credenciales alcanzado.' }),
           { status: 429, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
-      const rawRole = String(current.role || 'user').trim().toLowerCase();
+      // Re-verify live active status & current role from Firestore so disabled/demoted users cannot keep minting Admin tokens
+      const projectId = resolveFirebaseProjectId(context.env);
+      const liveUser = await fetchFirestoreUserRecordDetailed(
+        projectId,
+        current.username,
+        context.env.FIREBASE_SERVICE_ACCOUNT_JSON
+      );
+      if (liveUser.status === 'not_found' || (liveUser.status === 'ok' && liveUser.user.is_active !== 1)) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Cuenta desactivada o eliminada.' }),
+          { status: 403, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const rawRole = String(
+        liveUser.status === 'ok' ? liveUser.user.role : current.role || 'user'
+      )
+        .trim()
+        .toLowerCase();
       const role = rawRole === 'administrador' ? 'admin' : rawRole;
       const firebaseCustomToken = await mintFirebaseCustomToken(
         current.username,
@@ -134,8 +152,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const userRate = await checkEdgeRateLimit(`session-auth:user:${username}:${ip}`, 10, 900);
-    const globalUserRate = await checkEdgeRateLimit(`session-auth:global-user:${username}`, 20, 900);
+    const userRate = await checkEdgeRateLimit(`session-auth:user:${username}:${ip}`, 10, 900, context.env);
+    const globalUserRate = await checkEdgeRateLimit(`session-auth:global-user:${username}`, 20, 900, context.env);
     if (!userRate.allowed || !globalUserRate.allowed) {
       return new Response(
         JSON.stringify({ success: false, error: 'Cuenta bloqueada temporalmente por múltiples intentos fallidos.' }),
@@ -150,10 +168,32 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       ? await verifyTwoFactorProofToken(twoFactorProof, username, ip, context.env)
       : false;
 
+    // Desktop PyWebView (.exe running on file://) cannot render Cloudflare Turnstile widget.
+    // Permit non-browser Desktop bridge auth under a tighter dedicated rate limit when Origin is absent
+    // and the Desktop native User-Agent + explicit client flag are present.
+    const ua = (context.request.headers.get('User-Agent') || '').trim();
+    const hasOriginHeader = Boolean(context.request.headers.get('Origin'));
+    const isNativeDesktopBridge =
+      !hasOriginHeader &&
+      body?.desktopClient === true &&
+      ua.startsWith('CiscoAutomatedDesktop/');
+    if (isNativeDesktopBridge) {
+      const desktopRate = await checkEdgeRateLimit(`session-auth:desktop:${username}:${ip}`, 6, 900, context.env);
+      if (!desktopRate.allowed) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Demasiados intentos desde la App Desktop. Reintenta en unos minutos.' }),
+          { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+        );
+      }
+    }
+
     // Verificar Turnstile cuando el cliente aporta token o en dominios productivos oficiales
-    // (solo exime Turnstile si el proof 2FA ya fue verificado criptográficamente en servidor)
+    // (exime Turnstile solo si el proof 2FA ya fue verificado o es el puente nativo Desktop con rate limit estricto)
     const mustVerifyTurnstile = Boolean(
-      secretKey && !hasVerifiedTwoFactorProof && (turnstileToken || isStrictTurnstileHost(context.request))
+      secretKey &&
+        !hasVerifiedTwoFactorProof &&
+        !isNativeDesktopBridge &&
+        (turnstileToken || isStrictTurnstileHost(context.request))
     );
     if (mustVerifyTurnstile) {
       if (!turnstileToken) {
@@ -212,7 +252,13 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const requires2FA = country !== 'CL';
 
     if (requires2FA) {
-      const proofValid = await verifyTwoFactorProofToken(twoFactorProof, verifiedUser.username, ip, context.env);
+      // Reuse single-use proof verified above (avoid double-consumption lockout!)
+      const proofValid =
+        hasVerifiedTwoFactorProof && verifiedUser.username === username
+          ? true
+          : !hasVerifiedTwoFactorProof && twoFactorProof && verifiedUser.username !== username
+            ? await verifyTwoFactorProofToken(twoFactorProof, verifiedUser.username, ip, context.env)
+            : false;
       if (!proofValid) {
         const twoFactorChallenge = await mintTwoFactorChallengeToken(verifiedUser.username, ip, context.env);
         return new Response(

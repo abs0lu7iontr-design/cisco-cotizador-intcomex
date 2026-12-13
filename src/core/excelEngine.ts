@@ -1435,8 +1435,16 @@ export async function parseEstimateWorkbook(
           }
         }
 
-        // Multiplicación secuencial estricta de Precio Mensual * Meses * Qty
-        merakiResult = calculateMerakiLicenseCosts(unitListPrice, discPct, qty, months, lineEffectiveParams, rowOverride);
+        // Multiplicación secuencial estricta de Precio Mensual * Meses * Qty (con respaldo rawNetCiscoUnit si list=0)
+        merakiResult = calculateMerakiLicenseCosts(
+          unitListPrice,
+          discPct,
+          qty,
+          months,
+          lineEffectiveParams,
+          rowOverride,
+          rawNetCiscoUnit
+        );
         isMerakiHandled = true;
         realUnitCost = merakiResult.costoTotalUnitario;
       } catch (err) {
@@ -1995,10 +2003,14 @@ function renderEstimateTableAndFooters(
       } else {
         const firstDataRow = startHeaderRow + 1;
         const lastDataRow = totalRowIndex - 1;
-        cell.value = {
-          formula: `SUM(G${firstDataRow}:G${lastDataRow})`,
-          result: finalVal,
-        };
+        if (lastDataRow < firstDataRow) {
+          cell.value = 0;
+        } else {
+          cell.value = {
+            formula: `SUM(G${firstDataRow}:G${lastDataRow})`,
+            result: finalVal,
+          };
+        }
       }
       cell.font = { name: 'Arial', size: 10.5, bold: true, color: { argb: 'FF0F172A' } };
       cell.alignment = { vertical: 'middle', horizontal: 'right' };
@@ -2032,7 +2044,7 @@ function renderEstimateTableAndFooters(
     }
 
     safeUnmerge(worksheet, `A${clpRowIndex}:D${clpRowIndex}`);
-    worksheet.getCell(`A${clpRowIndex}`).value = 'Total Solución Referencial Moneda Local:';
+    worksheet.getCell(`A${clpRowIndex}`).value = `Total Solución Referencial Moneda Local (T/C: $${clpRate} CLP/USD):`;
     worksheet.getCell(`A${clpRowIndex}`).font = {
       name: 'Arial',
       size: 9,
@@ -2043,21 +2055,21 @@ function renderEstimateTableAndFooters(
     worksheet.mergeCells(`A${clpRowIndex}:D${clpRowIndex}`);
 
     safeUnmerge(worksheet, `E${clpRowIndex}:G${clpRowIndex}`);
-    const clpTotalVal = preserveSavedPrices ? roundQuoteAmount(calculatedGrandTotal * clpRate, 'CLP') :
-      activeItems.reduce((total, item) => total + (item.isInfoRow ? 0 :
-        convertQuoteLineTotal(item, 'CLP', { USD: 1, CLP: clpRate, UF: 0 })), 0);
-    worksheet.getCell(`E${clpRowIndex}`).value = {
-      formula: `TEXT(${preserveSavedPrices ? `ROUND(G${totalRowIndex}*${clpRate},0)` :
-        `SUMPRODUCT(ROUND(IFERROR(F${startHeaderRow + 1}:F${totalRowIndex - 1}*${clpRate},0),0),IFERROR(E${startHeaderRow + 1}:E${totalRowIndex - 1}*1,0))`}, "$#,##0") & " CLP (T/C: $" & ${clpRate} & " CLP/USD)"`,
-      result: `$${clpTotalVal.toLocaleString('es-CL')} CLP (T/C: $${clpRate} CLP/USD)`,
+    const clpTotalVal = roundQuoteAmount(calculatedGrandTotal * clpRate, 'CLP');
+    const clpCell = worksheet.getCell(`E${clpRowIndex}`);
+    // Fórmula numérica estándar 100% compatible con Excel es-CL y en-US (sin CSE SUMPRODUCT ni TEXT dependiente de idioma)
+    clpCell.value = {
+      formula: `ROUND(G${totalRowIndex}*${clpRate},0)`,
+      result: clpTotalVal,
     };
-    worksheet.getCell(`E${clpRowIndex}`).font = {
+    clpCell.numFmt = '"$"#,##0" CLP"';
+    clpCell.font = {
       name: 'Arial',
-      size: 9,
+      size: 9.5,
       bold: true,
       color: { argb: 'FF166534' },
     };
-    worksheet.getCell(`E${clpRowIndex}`).alignment = { vertical: 'middle', horizontal: 'right' };
+    clpCell.alignment = { vertical: 'middle', horizontal: 'right' };
     worksheet.mergeCells(`E${clpRowIndex}:G${clpRowIndex}`);
     currentRow++;
   }

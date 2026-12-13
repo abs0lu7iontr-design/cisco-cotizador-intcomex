@@ -29,6 +29,7 @@ import {
   loginWithPasskey,
 } from '../modules/security/passkeyService';
 import { setEdgeSessionToken } from '../modules/security/edgeSessionService';
+import { signInFirebaseWithCustomToken } from '../modules/cloud/firebaseConfig';
 import {
   CISCO_AUTOMATED_SEAL_DATA_URI,
   getSeasonalLoginLogo,
@@ -1025,7 +1026,14 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                   const res = await loginWithPasskey(username.trim());
                   if (res.success && res.user) {
                     if (res.token) {
-                      setEdgeSessionToken(res.token, Date.now() + 12 * 60 * 60 * 1000, res.user.username);
+                      setEdgeSessionToken(
+                        res.token,
+                        res.expiresAt || Date.now() + 12 * 60 * 60 * 1000,
+                        res.user.username
+                      );
+                    }
+                    if (res.firebaseCustomToken) {
+                      await signInFirebaseWithCustomToken(res.firebaseCustomToken).catch(() => {});
                     }
                     onLoginSuccess({
                       username: res.user.username,

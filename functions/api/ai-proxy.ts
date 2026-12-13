@@ -60,7 +60,7 @@ export const onRequestGet: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const statusRate = await checkEdgeRateLimit(`ai-proxy-status:${sessionCheck.username || 'anon'}`, 60, 300);
+    const statusRate = await checkEdgeRateLimit(`ai-proxy-status:${sessionCheck.username || 'anon'}`, 60, 300, env);
     if (!statusRate.allowed) {
       return new Response(
         JSON.stringify({ success: false, error: 'Límite de consultas de estado IA alcanzado.' }),
@@ -111,7 +111,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const aiRate = await checkEdgeRateLimit(`ai-proxy:${sessionCheck.username || 'anon'}`, 35, 300);
+    const aiRate = await checkEdgeRateLimit(`ai-proxy:${sessionCheck.username || 'anon'}`, 35, 300, env);
     if (!aiRate.allowed) {
       return new Response(
         JSON.stringify({ success: false, error: 'Límite de solicitudes IA alcanzado. Intenta nuevamente en unos minutos.' }),
@@ -119,15 +119,29 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
+    const MAX_AI_PAYLOAD_BYTES = 5 * 1024 * 1024;
     const contentLength = Number(context.request.headers.get('Content-Length') || 0);
-    if (contentLength > 5 * 1024 * 1024) {
+    if (contentLength > MAX_AI_PAYLOAD_BYTES) {
       return new Response(
         JSON.stringify({ success: false, error: 'Payload demasiado grande para el proxy IA (máx 5 MB).' }),
         { status: 413, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
       );
     }
 
-    const body: any = await context.request.json().catch(() => null);
+    const rawBodyText = await context.request.text().catch(() => '');
+    if (new TextEncoder().encode(rawBodyText).byteLength > MAX_AI_PAYLOAD_BYTES) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Payload demasiado grande para el proxy IA (máx 5 MB).' }),
+        { status: 413, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
+    let body: any = null;
+    try {
+      body = rawBodyText ? JSON.parse(rawBodyText) : null;
+    } catch {
+      body = null;
+    }
     const provider = String(body?.provider || 'gemini').trim().toLowerCase() as SupportedAiProvider;
     const model = String(body?.model || '').trim();
     const payload = body?.payload;

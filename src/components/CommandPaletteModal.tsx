@@ -23,6 +23,7 @@ import {
 import { useUiCommandStore } from '../core/stores/uiCommandStore';
 import { getLocalEstimatesCache } from '../modules/cloud';
 import type { CloudEstimateRecord } from '../modules/cloud/types';
+import type { UserSession } from '../core/types';
 
 export interface CommandPaletteAction {
   id: string;
@@ -40,6 +41,25 @@ interface CommandPaletteModalProps {
   onTriggerUpload?: () => void;
   onTriggerDownload?: () => void;
   hasActiveEstimate?: boolean;
+  currentUser?: UserSession | null;
+}
+
+function canUserSeeCachedEstimate(est: CloudEstimateRecord, currentUser?: UserSession | null): boolean {
+  if (!est.isRestricted) return true;
+  if (!currentUser) return false;
+  const role = String(currentUser.role || '').toLowerCase();
+  if (role === 'admin' || role === 'administrador') return true;
+  const username = String(currentUser.username || '').trim().toLowerCase();
+  const creatorUsername = String(est.creator?.username || '').trim().toLowerCase();
+  if (username && creatorUsername && username === creatorUsername) return true;
+  if (
+    username &&
+    Array.isArray(est.allowedUsers) &&
+    est.allowedUsers.some((u) => String(u || '').trim().toLowerCase() === username)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
@@ -48,6 +68,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onTriggerUpload,
   onTriggerDownload,
   hasActiveEstimate = false,
+  currentUser = null,
 }) => {
   const isOpen = useUiCommandStore((s) => s.isCommandPaletteOpen);
   const setOpen = useUiCommandStore((s) => s.setCommandPaletteOpen);
@@ -92,13 +113,13 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       { id: 'nav-dashboard', group: 'Navegación', title: 'Dashboard Analítico BI', subtitle: 'KPIs, ECharts interactivos y Win-Rate', keywords: 'dashboard bi graficos kpi inicio', onSelect: closeAnd(() => onNavigate('dashboard')) },
       { id: 'nav-quoter', group: 'Navegación', title: 'Cotizador Cisco CCW', subtitle: 'Motor Opción A (.xlsx y .xls)', keywords: 'cotizador ccw estimate excel margen', onSelect: closeAnd(() => onNavigate('quoter')) },
       { id: 'nav-configuriator', group: 'Navegación', title: 'Preventa IA (Copiloto)', subtitle: 'Homologación, PDF/RFP y armado Madre-Hijo', keywords: 'preventa ia gemini copilot bom pdf homologacion', onSelect: closeAnd(() => onNavigate('configuriator')) },
-      { id: 'nav-history', group: 'Navegación', title: 'Historial de Estimates', subtitle: 'Versiones v0–vN, bloques Cloud y auditoría', keywords: 'historial estimates nube versiones', onSelect: closeAnd(() => onNavigate('history')) },
+      { id: 'nav-history', group: 'Navegación', title: 'Historial de Estimates', subtitle: 'Versiones v0–vN, bloques Cloud y auditoría', keywords: 'historial estimates nube versiones', onSelect: closeAnd(() => onNavigate('estimates')) },
       { id: 'nav-dsv', group: 'Navegación', title: 'Generador DSV Cisco', subtitle: '48 columnas oficiales y anualización J/K', keywords: 'dsv bom deal 48 columnas', onSelect: closeAnd(() => onNavigate('dsv')) },
-      { id: 'nav-ccwr', group: 'Navegación', title: 'Cotizador CCW-R (Servicios)', subtitle: 'Renovaciones SmartNet mensuales y prepago', keywords: 'ccwr servicios smartnet renovaciones', onSelect: closeAnd(() => onNavigate('ccwr')) },
+      { id: 'nav-ccwr', group: 'Navegación', title: 'Cotizador CCW-R (Servicios)', subtitle: 'Renovaciones SmartNet mensuales y prepago', keywords: 'ccwr servicios smartnet renovaciones', onSelect: closeAnd(() => onNavigate('ccwr_quote')) },
       { id: 'nav-pipeline', group: 'Navegación', title: 'Pipeline Comercial', subtitle: 'Oportunidades, etapas y Forecast', keywords: 'pipeline deals oportunidades ventas', onSelect: closeAnd(() => onNavigate('pipeline')) },
       { id: 'nav-forecast', group: 'Navegación', title: 'Forecast Comercial', subtitle: 'Proyección trimestral y exportación CSV', keywords: 'forecast proyeccion trimestre', onSelect: closeAnd(() => onNavigate('forecast')) },
       { id: 'nav-bo', group: 'Navegación', title: 'Tracking BO & Envíos', subtitle: 'Órdenes, FedEx y Cisco Order Status', keywords: 'bo tracking ordenes fedex oc so', onSelect: closeAnd(() => onNavigate('bo_tracking')) },
-      { id: 'nav-demand', group: 'Navegación', title: 'Demanda & Stock E1', subtitle: 'Inteligencia de inventario y bodega', keywords: 'demanda stock e1 bodega', onSelect: closeAnd(() => onNavigate('demand')) },
+      { id: 'nav-demand', group: 'Navegación', title: 'Demanda & Stock E1', subtitle: 'Inteligencia de inventario y bodega', keywords: 'demanda stock e1 bodega', onSelect: closeAnd(() => onNavigate('stock_intelligence')) },
       { id: 'nav-health', group: 'Navegación', title: 'Salud del Sistema & Telemetría', subtitle: 'SQLite, Firestore, Edge y logs estructurados', keywords: 'salud health telemetria diagnostico', onSelect: closeAnd(() => onNavigate('health')) },
       { id: 'nav-settings', group: 'Navegación', title: 'Configuración & Passkeys', subtitle: 'API Keys IA, Cisco APIs, Passkeys y Versión', keywords: 'configuracion settings passkey api key version', onSelect: closeAnd(() => onNavigate('settings')) },
     ];
@@ -129,7 +150,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
     const recentEstimates: CommandPaletteAction[] = [];
     if (onOpenEstimate) {
-      const local = getLocalEstimatesCache().slice(0, 25);
+      const local = getLocalEstimatesCache()
+        .filter((est) => canUserSeeCachedEstimate(est, currentUser))
+        .slice(0, 25);
       for (const est of local) {
         recentEstimates.push({
           id: `est-${est.id || est.estimateId}`,
@@ -144,7 +167,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
 
     return [...quickItems, ...navItems, ...recentEstimates];
-  }, [isOpen, onNavigate, onOpenEstimate, onTriggerUpload, onTriggerDownload, hasActiveEstimate, setOpen]);
+  }, [isOpen, onNavigate, onOpenEstimate, onTriggerUpload, onTriggerDownload, hasActiveEstimate, setOpen, currentUser]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

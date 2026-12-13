@@ -48,6 +48,17 @@ rules_version = '2';
 //     - requester_username / username, requester_name / fullName, requested_at / requestedAt, status: string
 //     - status in ['pending', 'approved', 'rejected']; non-viewer requesters can only create/update their own pending request.
 //
+//   Subcollection 1.3: estimates/{estimateId}/presence/{sessionId}
+//     - sessionId: string (required, 1..120 chars, matches sessionId wildcard, immutable on update)
+//     - username: string (required, 1..100 chars, lowercase matches authenticated caller, immutable on update)
+//     - fullName: string (required, 0..200 chars)
+//     - estimateId: string (required, 1..120 chars, immutable on update)
+//     - mode: string (required, 'editing' | 'viewing'; 'editing' requires isNotViewer())
+//     - updatedAt: number (required, epoch ms > 0)
+//     - Read/create/update require parent estimate existence and parent read access (`canReadEstimate`);
+//       update restricted to the presence doc owner with immutable sessionId/username/estimateId;
+//       delete restricted to presence doc owner or `isAdmin()`.
+//
 // Collection 2: dsv_records/{dsvId}
 //   - id, dealId, soNumber, poNumber, partnerId, resellerName, endCustomerName, endCustomerAddress, originalFileName, createdAt: string
 //   - creator, financialSummary: map
@@ -161,6 +172,18 @@ service cloud.firestore {
           request.auth.token.username is string &&
           request.auth.token.username.lower() == userId)
       );
+    }
+
+    function isCallerUsername(username) {
+      return isAuthenticated() &&
+        username is string &&
+        username.size() >= 1 &&
+        username.size() <= 100 && (
+          username.lower() == request.auth.uid.lower() ||
+          ('username' in request.auth.token &&
+            request.auth.token.username is string &&
+            username.lower() == request.auth.token.username.lower())
+        );
     }
 
     function isDocOwner(docData) {
@@ -530,6 +553,36 @@ service cloud.firestore {
         isValidOptionalString(data, 'requestedAt', 0, 100) &&
         isValidOptionalString(data, 'resolvedAt', 0, 100) &&
         isValidOptionalString(data, 'resolvedBy', 0, 100);
+    }
+
+    function allowedEstimatePresenceFields() {
+      return ['sessionId', 'username', 'fullName', 'estimateId', 'mode', 'updatedAt'];
+    }
+
+    function isValidEstimatePresence(data, sessionId) {
+      return isValidPayloadSize(data) &&
+        data.keys().hasOnly(allowedEstimatePresenceFields()) &&
+        'sessionId' in data &&
+        data.sessionId is string &&
+        data.sessionId.size() >= 1 &&
+        data.sessionId.size() <= 120 &&
+        data.sessionId == sessionId &&
+        'username' in data &&
+        isCallerUsername(data.username) &&
+        'fullName' in data &&
+        data.fullName is string &&
+        data.fullName.size() <= 200 &&
+        'estimateId' in data &&
+        data.estimateId is string &&
+        data.estimateId.size() >= 1 &&
+        data.estimateId.size() <= 120 &&
+        'mode' in data &&
+        data.mode is string &&
+        data.mode in ['editing', 'viewing'] &&
+        (data.mode != 'editing' || isNotViewer()) &&
+        'updatedAt' in data &&
+        data.updatedAt is number &&
+        data.updatedAt > 0;
     }
 
     function allowedDsvFields() {
@@ -1156,6 +1209,28 @@ service cloud.firestore {
           (isNotViewer() && requesterId == request.auth.uid) ||
           (exists(/databases/$(database)/documents/estimates/$(estimateId)) &&
             isDocOwner(get(/databases/$(database)/documents/estimates/$(estimateId)).data))
+        );
+      }
+
+      // Subcolección: presence (Presencia multi-PM y soft-lock en tiempo real)
+      match /presence/{sessionId} {
+        allow read: if isAuthenticated() &&
+          exists(/databases/$(database)/documents/estimates/$(estimateId)) &&
+          canReadEstimate(get(/databases/$(database)/documents/estimates/$(estimateId)).data);
+        allow create: if isAuthenticated() &&
+          exists(/databases/$(database)/documents/estimates/$(estimateId)) &&
+          canReadEstimate(get(/databases/$(database)/documents/estimates/$(estimateId)).data) &&
+          isValidEstimatePresence(request.resource.data, sessionId);
+        allow update: if isAuthenticated() &&
+          exists(/databases/$(database)/documents/estimates/$(estimateId)) &&
+          canReadEstimate(get(/databases/$(database)/documents/estimates/$(estimateId)).data) &&
+          'username' in resource.data &&
+          isCallerUsername(resource.data.username) &&
+          areImmutableFieldsUnchanged(['sessionId', 'username', 'estimateId']) &&
+          isValidEstimatePresence(request.resource.data, sessionId);
+        allow delete: if isAuthenticated() && (
+          isAdmin() ||
+          ('username' in resource.data && isCallerUsername(resource.data.username))
         );
       }
     }

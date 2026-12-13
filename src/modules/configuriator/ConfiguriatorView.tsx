@@ -93,6 +93,8 @@ import {
   CiscoApiStatusModal,
   resolvePoeBudgetFromSku,
   checkPsirtForProduct,
+  fetchCiscoEoXByProductIds,
+  type CiscoEoXStatusRecord,
   PsirtAdvisory,
 } from '../ciscoApi';
 import { useCiscoAutomatedStore } from '../../core/store';
@@ -176,6 +178,8 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
   const [isApiModalOpen, setIsApiModalOpen] = useState<boolean>(false);
   const [isCiscoSuiteModalOpen, setIsCiscoSuiteModalOpen] = useState<boolean>(false);
   const [psirtByIndex, setPsirtByIndex] = useState<Record<number, PsirtAdvisory[]>>({});
+  const [eoxBySku, setEoxBySku] = useState<Record<string, CiscoEoXStatusRecord>>({});
+  const [eoxAuditSource, setEoxAuditSource] = useState<'cisco_eox_v5_live' | 'local_catalog_2026' | null>(null);
   const [loadingPsirtIndex, setLoadingPsirtIndex] = useState<number | null>(null);
   const [isAuditingAllApis, setIsAuditingAllApis] = useState<boolean>(false);
   const [newProvider, setNewProvider] = useState<Exclude<AiProviderId, 'local_deterministic'>>('gemini');
@@ -236,6 +240,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     setIsAuditingAllApis(true);
     try {
       const nextMap: Record<number, PsirtAdvisory[]> = {};
+      const skusToAudit: string[] = [];
       for (let i = 0; i < extractionResult.items.length; i++) {
         const parentRow = assembledRows.find((r) => r.parentIndex === i && r.isParent);
         const skuToAudit =
@@ -244,11 +249,18 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
           extractionResult.items[i].suggestedActiveSku ||
           '';
         if (skuToAudit) {
+          skusToAudit.push(skuToAudit);
           const adv = await checkPsirtForProduct(skuToAudit, 3);
           nextMap[i] = adv;
         }
       }
       setPsirtByIndex(nextMap);
+
+      if (skusToAudit.length > 0) {
+        const eoxRes = await fetchCiscoEoXByProductIds(skusToAudit);
+        setEoxBySku((prev) => ({ ...prev, ...eoxRes.records }));
+        setEoxAuditSource(eoxRes.source);
+      }
     } finally {
       setIsAuditingAllApis(false);
     }
@@ -293,8 +305,25 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
   );
 
   useEffect(() => {
-    refreshAssembledRows(extractionResult, merakiLicenseMode, defaultPowerCord);
-  }, [extractionResult, merakiLicenseMode, defaultPowerCord, refreshAssembledRows]);
+    let cancelled = false;
+    (async () => {
+      if (!extractionResult || !extractionResult.items.length) {
+        if (!cancelled) setAssembledRows([]);
+        return;
+      }
+      const rows = await buildAssembledCcwRows(
+        extractionResult,
+        merakiLicenseMode,
+        defaultPowerCord
+      );
+      if (!cancelled) {
+        setAssembledRows(rows);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [extractionResult, merakiLicenseMode, defaultPowerCord]);
 
   // Cruzar los SKUs de las propuestas homologadas con la base de datos Fast Track para enriquecer descuentos y precios GPL reales
   useEffect(() => {
@@ -380,6 +409,10 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
         e.preventDefault();
         const file = item.getAsFile();
         if (!file) continue;
+        if (file.size > 3.5 * 1024 * 1024) {
+          setErrorMsg('La imagen pegada supera el límite de 3.5 MB (tope seguro del proxy IA). Comprímela o recórtala.');
+          return;
+        }
         const reader = new FileReader();
         reader.onload = () => {
           const safeUrl = sanitizeSafeImageDataUrl(String(reader.result || ''));
@@ -406,10 +439,10 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
 
   const handleImageFileSelect = async (file: File) => {
     const lowerName = file.name.toLowerCase();
-    // 1. PDF RFP / Licitación (nativo inlineData a Gemini 2.5/3.x)
+    // 1. PDF RFP / Licitación (nativo inlineData a Gemini 2.5/3.x — tope 3.5 MB binario ≈ 4.67 MB base64 < 5 MB proxy)
     if (file.type === 'application/pdf' || lowerName.endsWith('.pdf')) {
-      if (file.size > 4.5 * 1024 * 1024) {
-        setErrorMsg('El PDF supera el límite recomendado de 4.5 MB para envío directo a IA.');
+      if (file.size > 3.5 * 1024 * 1024) {
+        setErrorMsg('El PDF supera el límite de 3.5 MB para envío seguro al proxy IA (límite 5 MB en Base64).');
         return;
       }
       const reader = new FileReader();
@@ -458,6 +491,10 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     // 3. Imagen / Captura de pantalla
     if (!file.type.startsWith('image/')) {
       setErrorMsg('Formato no soportado. Usa PNG/JPG, PDF RFP o Excel (.xlsx/.xls/.csv).');
+      return;
+    }
+    if (file.size > 3.5 * 1024 * 1024) {
+      setErrorMsg('La imagen supera el límite de 3.5 MB para envío seguro al proxy IA (límite 5 MB en Base64).');
       return;
     }
     const reader = new FileReader();
@@ -514,6 +551,13 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     setManualSkuInput('');
     setManualQtyInput(1);
     setPsirtByIndex({});
+    setEoxBySku({});
+    setEoxAuditSource(null);
+    setFastTrackDiscountMap({});
+    setExpandedProposalsByIdx({});
+    setShowHomologationComparisonByIdx({});
+    setSelectedDacItemIdx(null);
+    setCollapsedChildrenByIdx({});
     setIsPromptPanelOpen(true);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -1109,8 +1153,8 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
         if (row.isParent && row.fastTrackInfo) fastTrackCount += 1;
       } else if (typeof row.clientDiscountPct === 'number' && row.clientDiscountPct > 0) {
         totalEstimatedNetUsd += rowList * (1 - row.clientDiscountPct / 100);
-        if (row.isParent && row.fastTrackInfo) fastTrackCount += 1;
-      } else if (row.isParent && row.fastTrackInfo) {
+        if (row.fastTrackInfo && rowList > 0) fastTrackCount += 1;
+      } else if (row.fastTrackInfo && rowList > 0) {
         fastTrackCount += 1;
         const disc = (row.fastTrackInfo.distributorDiscount || numericGlobalDisc || 45) / 100;
         totalEstimatedNetUsd += rowList * (1 - disc);
@@ -2279,6 +2323,34 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
                                 Vigente 2026
                               </span>
                             )}
+                            {(() => {
+                              const eoxLookupKey = (parentRow?.resolvedChildModel || activeSku || '').toUpperCase();
+                              const eoxRec = eoxBySku[eoxLookupKey];
+                              if (!eoxRec) return null;
+                              const isLive = eoxRec.source === 'cisco_eox_v5_live';
+                              return (
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    eoxRec.isEol
+                                      ? 'bg-rose-950/90 text-rose-200 border-rose-500/60'
+                                      : isLive
+                                        ? 'bg-emerald-950/90 text-emerald-300 border-emerald-500/50'
+                                        : 'bg-slate-800/90 text-slate-300 border-slate-600/50'
+                                  }`}
+                                  title={
+                                    eoxRec.isEol
+                                      ? `EoS: ${eoxRec.endOfSaleDate || 'N/D'} · Migración: ${eoxRec.migrationProductId || 'Consultar'}`
+                                      : `Verificado por ${isLive ? 'Cisco Support EoX v5 API en vivo' : 'Catálogo Local 2026'}`
+                                  }
+                                >
+                                  {eoxRec.isEol
+                                    ? `EoX v5 EOL (${eoxRec.endOfSaleDate || 'Anunciado'})`
+                                    : isLive
+                                      ? 'Cisco EoX v5 Live ✓'
+                                      : `Catálogo Local 2026${eoxAuditSource === 'local_catalog_2026' ? '' : ' ✓'}`}
+                                </span>
+                              );
+                            })()}
 
                             {/* Badge Prioridad #1 cuando el cliente pidió un cable específico en texto o foto */}
                             {item.clientRequestedPowerCord && (

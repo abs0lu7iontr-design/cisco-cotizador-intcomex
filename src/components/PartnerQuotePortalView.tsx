@@ -17,8 +17,10 @@ import {
 } from 'lucide-react';
 import { CISCO_AUTOMATED_SEAL_DATA_URI } from '../core/brandingLogos';
 import {
+  convertQuoteLineTotal,
   convertUsdToCurrency,
   formatCurrencyAmount,
+  roundQuoteAmount,
   type CurrencyCode,
 } from '../core/calculations';
 import type { PartnerQuoteSharePayload } from '../../functions/api/partner-quote';
@@ -33,6 +35,12 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
   const [loading, setLoading] = useState<boolean>(true);
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const [confirmed, setConfirmed] = useState<boolean>(false);
+  const [confirmationReceipt, setConfirmationReceipt] = useState<{
+    receiptId?: string;
+    confirmedAt?: string;
+  } | null>(null);
+  const [confirming, setConfirming] = useState<boolean>(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -51,6 +59,13 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
         }
         setQuote(data.quote);
         setCurrency(data.quote.currency || 'USD');
+        if (data.confirmation?.confirmedAt || data.quote.confirmedAt) {
+          setConfirmed(true);
+          setConfirmationReceipt({
+            receiptId: data.confirmation?.receiptId || data.quote.confirmationReceiptId,
+            confirmedAt: data.confirmation?.confirmedAt || data.quote.confirmedAt,
+          });
+        }
       })
       .catch(() => {
         if (active) setError('Error de red al consultar la cotización compartida.');
@@ -62,6 +77,36 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
       active = false;
     };
   }, [token]);
+
+  const handleConfirmProposal = async () => {
+    if (!quote || confirming) return;
+    setConfirming(true);
+    setConfirmError(null);
+    try {
+      const res = await fetch('/api/partner-quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          action: 'confirm',
+          token,
+        }),
+      });
+      const data: any = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setConfirmError(data?.error || 'No se pudo registrar la conformidad en el servidor.');
+        return;
+      }
+      setConfirmed(true);
+      setConfirmationReceipt({
+        receiptId: data.confirmationReceiptId || data.receiptId,
+        confirmedAt: data.confirmedAt,
+      });
+    } catch {
+      setConfirmError('Error de red al confirmar la propuesta. Intenta nuevamente.');
+    } finally {
+      setConfirming(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -86,8 +131,25 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
     );
   }
 
-  const rates = { USD: 1, CLP: quote.usdToClp || 950, UF: quote.ufToClp || 38500 };
-  const totalDisplay = convertUsdToCurrency(quote.totalSaleUsd, currency, rates);
+  const rates = { USD: 1, CLP: quote.usdToClp || 981.61, UF: quote.ufToClp || 41146.83 };
+  // Política Comercial Opción A: Unitario * Qty === Extendido y Suma(Extendidos) === Total Neto
+  const totalDisplay = roundQuoteAmount(
+    quote.items.reduce(
+      (sum, item) =>
+        sum +
+        convertQuoteLineTotal(
+          {
+            precioVentaUnitario: item.unitSalePriceUsd,
+            precioVentaExtendido: item.extendedSalePriceUsd,
+            qty: item.qty,
+          },
+          currency,
+          rates
+        ),
+      0
+    ),
+    currency
+  );
   const expiresDateStr = new Date(quote.expiresAt * 1000).toLocaleDateString('es-CL');
 
   return (
@@ -191,7 +253,18 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
                       {formatCurrencyAmount(convertUsdToCurrency(item.unitSalePriceUsd, currency, rates), currency)}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono font-bold text-emerald-300">
-                      {formatCurrencyAmount(convertUsdToCurrency(item.extendedSalePriceUsd, currency, rates), currency)}
+                      {formatCurrencyAmount(
+                        convertQuoteLineTotal(
+                          {
+                            precioVentaUnitario: item.unitSalePriceUsd,
+                            precioVentaExtendido: item.extendedSalePriceUsd,
+                            qty: item.qty,
+                          },
+                          currency,
+                          rates
+                        ),
+                        currency
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -206,19 +279,32 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
             Preparado por <strong className="text-slate-200">{quote.preparedBy}</strong> &bull; Intcomex Chile S.A.
           </div>
           {confirmed ? (
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Conformidad registrada. Envía tu OC indicando Estimate {quote.estimateId}.</span>
+            <div className="inline-flex flex-col sm:flex-row sm:items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
+              <div className="inline-flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>Conformidad registrada en servidor. Envía tu OC indicando Estimate {quote.estimateId}.</span>
+              </div>
+              {confirmationReceipt?.receiptId && (
+                <span className="font-mono text-[10px] text-emerald-200/90">
+                  Recibo: {confirmationReceipt.receiptId}
+                </span>
+              )}
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmed(true)}
-              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/25"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Confirmar Propuesta para Emisión de OC</span>
-            </button>
+            <div className="flex flex-col items-end gap-1.5">
+              <button
+                type="button"
+                disabled={confirming}
+                onClick={handleConfirmProposal}
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-black flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/25"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{confirming ? 'Registrando conformidad...' : 'Confirmar Propuesta para Emisión de OC'}</span>
+              </button>
+              {confirmError && (
+                <span className="text-[11px] text-rose-400 font-semibold">{confirmError}</span>
+              )}
+            </div>
           )}
         </div>
       </div>

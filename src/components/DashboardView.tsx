@@ -289,10 +289,11 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
       }
 
       if (selectedPartner !== 'all') {
-        const partnerFmt = formatPartnerName(e.partnerName);
+        const partnerFmt = formatPartnerName(e.partnerName || 'Sin Partner');
+        const rawPartner = (e.partnerName || 'Sin Partner').trim();
         if (
           partnerFmt.toLowerCase() !== selectedPartner.toLowerCase() &&
-          (e.partnerName || '').trim().toLowerCase() !== selectedPartner.toLowerCase()
+          rawPartner.toLowerCase() !== selectedPartner.toLowerCase()
         ) {
           return false;
         }
@@ -1266,10 +1267,10 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
         }
       >
         <InteractiveBiCharts
-          estimates={filteredEstimates}
-          allEstimates={mirrorEstimates}
+          estimates={filteredEstimates.filter((e) => evaluateAccess(e).hasAccess)}
+          allEstimates={mirrorEstimates.filter((e) => evaluateAccess(e).hasAccess)}
           selectedPartner={selectedPartner}
-          selectedMonth={selectedMonth}
+          selectedMonth={periodFilter === 'month' ? selectedMonth : ''}
           onSelectMonth={(ym) => {
             setSelectedMonth(ym);
             setPeriodFilter('month');

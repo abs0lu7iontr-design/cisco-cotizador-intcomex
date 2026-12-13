@@ -6,7 +6,12 @@
 // ============================================================================
 
 import type { Database } from 'sql.js';
-import { appendOpfsWalEntry, compactOpfsWal } from './opfsIncrementalWal';
+import {
+  appendOpfsWalEntry,
+  compactOpfsWal,
+  readOpfsWalEntries,
+  replayWalEntriesIntoDb,
+} from './opfsIncrementalWal';
 let sqliteModule: Promise<{ Database: new (bytes?: Uint8Array) => Database }> | undefined;
 
 async function loadSqlJs() {
@@ -307,36 +312,16 @@ export async function getSqliteDb(): Promise<Database | null> {
 
   dbInitPromise = (async () => {
     try {
-      const SQL = await getSqliteModule();
-
-      // 1. Intentar cargar binario previo desde OPFS
-      const opfsBytes = await readOpfsBinary();
-
-      // 2. Abrir DB desde OPFS o recuperar desde snapshot secundario IndexedDB si falta o está corrupto
-      let db: Database | null = null;
-
-      if (opfsBytes && opfsBytes.length > 0) {
-        try {
-          db = new SQL.Database(opfsBytes);
-        } catch (e) {
-          console.warn('[SQLite] Binario OPFS corrupto o ilegible, intentando snapshot IndexedDB:', e);
-        }
+      let initializedDb: Database;
+      if (browserHasPersistence()) {
+        const { database } = await readLatestSqlite();
+        initializedDb = database;
+      } else {
+        const SQL = await getSqliteModule();
+        initializedDb = new SQL.Database();
+        ensureSqliteSchemas(initializedDb);
       }
 
-      if (!db) {
-        const fallbackBytes = await readSnapshotFallback();
-        if (fallbackBytes && fallbackBytes.length > 0) {
-          try {
-            db = new SQL.Database(fallbackBytes);
-          } catch (e) {
-            console.warn('[SQLite] Snapshot IndexedDB también ilegible, inicializando base limpia:', e);
-          }
-        }
-      }
-
-      const initializedDb = db ?? new SQL.Database();
-
-      ensureSqliteSchemas(initializedDb);
       dbInstance = initializedDb;
 
       // Calcular tamaño actual
@@ -384,7 +369,7 @@ async function persistSqliteToDisk(database: Database, requireOpfs: boolean): Pr
       ? `Base SQLite WASM (${formatSqliteBytes(bytes.length)}) supera el umbral recomendado en RAM.`
       : null;
     if (opfsDone) {
-      void compactOpfsWal();
+      await compactOpfsWal().catch(() => {});
     }
     return true;
   } catch (err: any) {
@@ -417,6 +402,11 @@ export class SqlitePersistenceError extends Error {
 
 const browserHasPersistence = () => (typeof document !== 'undefined' && typeof document.createElement === 'function') ||
   (typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory);
+const isDesktopSingleWindowProtocol = () => {
+  if (typeof window === 'undefined') return false;
+  const proto = window.location?.protocol || '';
+  return proto === 'file:' || proto === 'tauri:';
+};
 const sqliteLocks = () => typeof navigator !== 'undefined' ? navigator.locks : undefined;
 
 async function readLatestSqlite(): Promise<{ database: Database; fromOpfs: boolean }> {
@@ -452,6 +442,12 @@ async function readLatestSqlite(): Promise<{ database: Database; fromOpfs: boole
   if (!latest && (opfs || fallback)) throw new SqlitePersistenceError('Los snapshots SQLite existentes son ilegibles.');
   const database = latest ?? new SQL.Database() as Database;
   if (!latest) ensureSqliteSchemas(database);
+
+  // Crash recovery: reaplicar cualquier entrada WAL OPFS aún no compactada
+  const pendingWal = await readOpfsWalEntries().catch(() => []);
+  if (pendingWal.length > 0) {
+    replayWalEntriesIntoDb(database, pendingWal);
+  }
   return { database, fromOpfs };
 }
 
@@ -485,7 +481,7 @@ async function mutateSqlite(
 ): Promise<void> {
   const persistent = browserHasPersistence();
   const locks = sqliteLocks();
-  if (persistent && !locks) {
+  if (persistent && !locks && !isDesktopSingleWindowProtocol()) {
     lastWriteConfirmed = false;
     lastPersistWarning = 'No se confirmó la escritura SQLite. Este entorno no puede coordinar pestañas.';
     if (await readOpfsBinary() || await readSnapshotFallback() || isOpfsActive) {
@@ -551,9 +547,12 @@ async function readSqlite<T>(query: (database: Database) => T): Promise<T | unde
  */
 export async function sqliteSet<T>(storeName: string, key: string, value: T): Promise<boolean> {
   try {
+    const updatedAt = new Date().toISOString();
+    // Write-Ahead Log BEFORE snapshot mutation so abrupt crashes before OPFS commit can be replayed
+    await appendOpfsWalEntry('put', storeName, key, { value, updatedAt }).catch(() => false);
     await mutateSqlite((db) => {
       const jsonStr = JSON.stringify(value);
-      const now = new Date().toISOString();
+      const now = updatedAt;
 
       db.run(
         `INSERT OR REPLACE INTO cisco_kv_store (store_name, key, value_json, updated_at) VALUES (?, ?, ?, ?)`,
@@ -598,7 +597,6 @@ export async function sqliteSet<T>(storeName: string, key: string, value: T): Pr
         );
       }
     }, { store: storeName, key });
-    void appendOpfsWalEntry('put', storeName, key, { updatedAt: new Date().toISOString() });
     return true;
   } catch (err) {
     if (err instanceof SqliteWriteConflict || err instanceof SqlitePersistenceError) throw err;
@@ -628,6 +626,7 @@ export async function sqliteGet<T>(storeName: string, key: string): Promise<T | 
  */
 export async function sqliteDelete(storeName: string, key: string): Promise<boolean> {
   try {
+    await appendOpfsWalEntry('delete', storeName, key).catch(() => false);
     await mutateSqlite((db) => {
       db.run(`DELETE FROM cisco_kv_store WHERE store_name = ? AND key = ?`, [storeName, key]);
       if (storeName === 'estimates') {
@@ -636,7 +635,6 @@ export async function sqliteDelete(storeName: string, key: string): Promise<bool
         db.run(`DELETE FROM cisco_offline_queue WHERE id = ?`, [key]);
       }
     }, { store: storeName, key });
-    void appendOpfsWalEntry('delete', storeName, key);
     return true;
   } catch (err) {
     if (err instanceof SqliteWriteConflict || err instanceof SqlitePersistenceError) throw err;
@@ -752,7 +750,19 @@ export async function sqliteVacuum(): Promise<{ success: boolean; freedBytes: nu
  */
 export function exportSqliteBinary(): Uint8Array | null {
   if (!dbInstance) return null;
-  return dbInstance.export();
+  try {
+    return dbInstance.export();
+  } catch {
+    return null;
+  }
+}
+
+export async function exportSqliteBinaryAsync(): Promise<Uint8Array | null> {
+  try {
+    return (await readSqlite((db) => db.export())) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -815,9 +825,8 @@ export async function importSqliteDatabase(bytes: Uint8Array): Promise<boolean> 
  * Obtiene métricas y conteo de tablas para el Monitor de Salud & Diagnóstico.
  */
 export async function getSqliteMetrics(): Promise<SqliteMetrics> {
-  const db = await getSqliteDb();
   const isSupported = true;
-  const isReady = !!db;
+  let isReady = false;
 
   let counts = {
     kv_store: 0,
@@ -827,8 +836,8 @@ export async function getSqliteMetrics(): Promise<SqliteMetrics> {
     offline_queue: 0,
   };
 
-  if (db) {
-    try {
+  try {
+    const queried = await readSqlite((db) => {
       const getCount = (table: string) => {
         try {
           const res = db.exec(`SELECT COUNT(*) AS c FROM ${table}`);
@@ -838,15 +847,20 @@ export async function getSqliteMetrics(): Promise<SqliteMetrics> {
         } catch {}
         return 0;
       };
-
-      counts = {
+      return {
         kv_store: getCount('cisco_kv_store'),
         estimates: getCount('cisco_estimates'),
         pipeline_deals: getCount('cisco_pipeline_deals'),
         forecast_records: getCount('cisco_forecast_records'),
         offline_queue: getCount('cisco_offline_queue'),
       };
-    } catch {}
+    });
+    if (queried) {
+      counts = queried;
+      isReady = true;
+    }
+  } catch {
+    isReady = !!dbInstance;
   }
 
   return {

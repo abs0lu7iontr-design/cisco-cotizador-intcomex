@@ -28,10 +28,15 @@ export function pricePreventaBom(
     const description = row.notes || row.partNumber;
     const qty = row.quantity > 0 ? row.quantity : 1;
     const unitListPrice = row.estimatedUnitListUsd ?? 0;
-    const discPct = pureGpl ? 0 : row.clientDiscountPct ?? (
-      row.isParent && row.fastTrackInfo ? row.fastTrackInfo.distributorDiscount :
-        sku.startsWith('CON-') ? Math.min(globalDiscountPct, 22.65) : globalDiscountPct
-    );
+    const discPct = pureGpl
+      ? 0
+      : row.clientDiscountPct !== undefined
+        ? row.clientDiscountPct
+        : row.fastTrackInfo && unitListPrice > 0
+          ? row.fastTrackInfo.distributorDiscount
+          : sku.startsWith('CON-')
+            ? Math.min(globalDiscountPct, 22.65)
+            : globalDiscountPct;
     const netCiscoUnit = roundQuoteAmount(unitListPrice * (1 - discPct / 100));
     const costs = calculateLineItemCosts(
       netCiscoUnit, qty, sku, description, effectiveParams, row.durationMonths ? 'intangible' : undefined, lineNumber

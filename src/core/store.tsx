@@ -588,6 +588,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   useEffect(() => {
     if (isLoadingBufferRef.current || processedResult?.preserveSavedPrices) return;
     if (processedResult && processedResult.items && processedResult.items.length > 0) {
+      // Invalida cualquier recompute() asíncrono anterior para que no pise cambios más recientes
+      computeSeqRef.current += 1;
+      pendingRecomputeRef.current = null;
       setProcessedResult((prev) => {
         if (!prev) return prev;
         try {
@@ -963,6 +966,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       setCustomOverrideMap(updatedMap);
 
       if (processedResult) {
+        computeSeqRef.current += 1;
+        pendingRecomputeRef.current = null;
         setProcessedResult((prev) =>
           prev ? recalculateEstimateResult(prev, params, updatedMap, fastTrackPromoMap) : prev
         );

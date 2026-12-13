@@ -75,6 +75,7 @@ async function mintCiscoOAuthToken(
 
   const tokenRes = await fetch(authUrl, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
       Accept: 'application/json',
@@ -164,7 +165,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const proxyRate = await checkEdgeRateLimit(`cisco-proxy:${sessionCheck.username || 'anon'}`, 60, 300);
+    const proxyRate = await checkEdgeRateLimit(`cisco-proxy:${sessionCheck.username || 'anon'}`, 60, 300, env);
     if (!proxyRate.allowed) {
       return new Response(
         JSON.stringify({
@@ -199,10 +200,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const hasCompleteClientCreds = Boolean(bodyClientId && bodyClientSecret);
     const usingServerCreds = Boolean(hasServerCreds && !hasCompleteClientCreds);
 
-    // Aislamiento estricto: jamás mezclar clientId parcial del cliente con secretos del servidor
+    // Aislamiento estricto: jamás mezclar clientId parcial ni authUrl del cliente con credenciales del servidor
     const clientId = usingServerCreds ? String(env.CISCO_CLIENT_ID).trim() : bodyClientId;
     const clientSecret = usingServerCreds ? String(env.CISCO_CLIENT_SECRET).trim() : bodyClientSecret;
-    const authUrl = (body?.authUrl || env.CISCO_AUTH_URL || DEFAULT_AUTH_URL).trim();
+    const authUrl = usingServerCreds
+      ? (env.CISCO_AUTH_URL || DEFAULT_AUTH_URL).trim()
+      : (body?.authUrl || env.CISCO_AUTH_URL || DEFAULT_AUTH_URL).trim();
 
     if (!isAllowedCiscoUrl(authUrl, ALLOWED_AUTH_HOSTS)) {
       return new Response(
@@ -343,11 +346,18 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         const rawPayload = body?.body ?? body?.data;
         if (rawPayload !== undefined) {
           reqBody = typeof rawPayload === 'string' ? rawPayload : JSON.stringify(rawPayload);
+          if (new TextEncoder().encode(reqBody).byteLength > 256 * 1024) {
+            return new Response(
+              JSON.stringify({ success: false, error: 'Payload POST excede el límite permitido (256 KB).' }),
+              { status: 413, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+            );
+          }
         }
       }
 
       const apiRes = await fetch(targetUrl, {
         method: reqMethod,
+        redirect: 'error',
         headers: reqHeaders,
         body: reqBody,
       });

@@ -35,6 +35,7 @@ export interface EdgeEnv {
   EDGE_SECURITY_KV?: {
     get: (key: string) => Promise<string | null>;
     put: (key: string, value: string, options?: { expirationTtl?: number }) => Promise<void>;
+    delete?: (key: string) => Promise<void>;
   };
 }
 
@@ -571,8 +572,12 @@ export function extractEdgeTokenFromRequest(request: Request): string {
       if (idx === -1) continue;
       const name = part.slice(0, idx).trim();
       if (name === EDGE_SESSION_COOKIE_NAME) {
-        const val = decodeURIComponent(part.slice(idx + 1).trim());
-        if (val) return val;
+        try {
+          const val = decodeURIComponent(part.slice(idx + 1).trim());
+          if (val) return val;
+        } catch {
+          return '';
+        }
       }
     }
   }
@@ -792,7 +797,7 @@ export async function verifyEdgeSessionToken(
     if (!parsed?.u || !parsed?.exp || nowSec > Number(parsed.exp)) {
       return { valid: false, error: 'La sesión autenticada ha expirado.' };
     }
-    if (parsed.jti && (await isEdgeSessionRevoked(parsed.jti))) {
+    if (parsed.jti && (await isEdgeSessionRevoked(parsed.jti, env))) {
       return { valid: false, error: 'La sesión autenticada fue revocada.' };
     }
     return {

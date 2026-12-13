@@ -15,11 +15,25 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.37.2',
+    date: '2026-12-13',
+    commit: 'fix-qa-audit-all-25-critical-high-medium-findings',
+    title: 'Auditoría QA Integral: Resolución Completa de 25 Hallazgos (Seguridad Edge, Passkeys, 2FA, BI, PDF/PPTX, Preventa IA, Presencia & Desktop)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Seguridad Edge, Passkeys & 2FA (C1/C2/A1/A2/A4/A7/A11/M6): Cerrado bypass de llave pública en Passkeys (exige KV + origin/rpIdHash/signCount + token Firebase), corregido doble consumo de proof 2FA, revocación global JTI y rate-limit en KV, confirmación persistente en Portal Partner, hardening SSRF en Cisco Proxy y validaciones estrictas en /api/mcp.',
+      'Motor Excel, Web Worker, PDF/PPTX, BCCh & SQLite WAL (C5/C6/C8/A3/A8/M1/M2/M5): Desactivación segura de Worker en portable single-file + recuperación ante error/timeout, columnas PDF anchas sin truncar dígitos CLP/USD ni duplicar moneda, tasas BCCh en vivo en PDF/PPTX/Portal, replay real de WAL OPFS + compatibilidad file:// en Desktop y fórmula CLP 100% compatible con Excel es-CL.',
+      'Dashboard BI, Command Palette & Presencia Multi-PM (C3/C4/A10/M4): ECharts conectados a montos reales sin pisos artificiales y respetando permisos privados, destinos corregidos y apertura directa de Estimates en Ctrl+K, presencia cross-dispositivo vía Firestore (con reglas endurecidas) y telemetría real en Salud del Sistema.',
+      'Preventa IA, Cisco EoX v5 & App Desktop (C7/A5/A6/A9/M3): Protección contra corrupción de SKUs válidos y preposiciones españolas, descuento Fast Track en MS130 + tope SmartNet 22.65%, auditoría Cisco EoX v5 en vivo, tope seguro 3.5 MB en PDF/imágenes y guardado nativo PDF/PPTX + actualizaciones atómicas verificadas en Desktop.'
+    ]
+  },
+  {
     version: '2.37.1',
     date: '2026-12-11',
     commit: 'fix-preventa-ia-fasttrack-real-discounts-and-24t-matching',
     title: 'Preventa IA: Descuentos Reales Fast Track BD, Respeto de Modelos Data (T) y Transparencia IA Cloud',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Descuentos Reales Fast Track (catalogRules.ts, ConfiguriatorView.tsx, ccwExcelGenerator.ts): Corregido bug que ignoraba los descuentos reales de tu base Fast Track (ej. 68% en C9200L-24T-4G-E) y mostraba el referencial fijo 48.5%–49.5%.',

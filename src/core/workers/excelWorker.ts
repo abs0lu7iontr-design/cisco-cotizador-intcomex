@@ -21,7 +21,14 @@ const excelWorkerApi = {
     promoNetPrices?: Record<number, number>,
     options?: { forceParams?: boolean }
   ): Promise<{ result: ProcessedEstimateResult }> {
-    return parseEstimateWorkbook(arrayBuffer, params, fileName, overrides, promoNetPrices, options);
+    const res = await parseEstimateWorkbook(arrayBuffer, params, fileName, overrides, promoNetPrices, options);
+    // Avoid cloning multi-MB workbookBuffer back across worker thread boundary; client keeps its own copy
+    return {
+      result: {
+        ...res.result,
+        workbookBuffer: undefined,
+      },
+    };
   },
 
   async generateOptimized(

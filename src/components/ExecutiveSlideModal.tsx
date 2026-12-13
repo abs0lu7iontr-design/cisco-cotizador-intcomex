@@ -3,7 +3,7 @@
 // Lámina ejecutiva de alta resolución para presentaciones con clientes y comités
 // ============================================================================
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Presentation,
   Download,
@@ -11,20 +11,33 @@ import {
   FileText,
   Loader2,
   X,
-  Layers,
-  Sparkles,
-  ShieldCheck,
-  Building2,
-  Calendar,
   Clock,
-  TrendingUp,
 } from 'lucide-react';
 import { ProcessedEstimateResult, QuoteParameters } from '../core/types';
-import { type CurrencyCode, DEFAULT_CURRENCY_RATES } from '../core/calculations';
-import { categorizeEstimateItems, formatUSD } from '../modules/estimate';
+import {
+  type CurrencyCode,
+  type CurrencyConversionRates,
+  convertQuoteTotal,
+  convertUsdToCurrency,
+  formatCurrencyAmount,
+} from '../core/calculations';
+import {
+  fetchDailyOfficialChileanRates,
+  getCachedDailyOfficialRates,
+  getDefaultOfficialRatesSnapshot,
+  snapshotToConversionRates,
+} from '../core/chileanExchangeRateService';
+import { isDesktopApp, saveDesktopBinaryFile } from '../core/desktopBridge';
+import { categorizeEstimateItems } from '../modules/estimate';
 import { CISCO_AUTOMATED_SEAL_DATA_URI } from '../core/brandingLogos';
 
-function triggerBinaryDownload(filename: string, buffer: ArrayBuffer, mimeType: string) {
+async function triggerBinaryDownload(filename: string, buffer: ArrayBuffer, mimeType: string): Promise<string | null> {
+  if (isDesktopApp()) {
+    const res = await saveDesktopBinaryFile(filename, buffer);
+    if (res.cancelled) return null;
+    if (res.success) return res.filePath || filename;
+    throw new Error(res.error || 'No se pudo guardar el archivo en Desktop');
+  }
   const blob = new Blob([buffer], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -33,7 +46,8 @@ function triggerBinaryDownload(filename: string, buffer: ArrayBuffer, mimeType: 
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return filename;
 }
 
 interface ExecutiveSlideModalProps {
@@ -57,11 +71,37 @@ export const ExecutiveSlideModal: React.FC<ExecutiveSlideModalProps> = ({
   const [exportingKind, setExportingKind] = useState<'pdf' | 'pptx' | null>(null);
   const [exportCurrency, setExportCurrency] = useState<CurrencyCode>('USD');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [liveRates, setLiveRates] = useState<CurrencyConversionRates>(() =>
+    snapshotToConversionRates(getCachedDailyOfficialRates(false) || getDefaultOfficialRatesSnapshot())
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let mounted = true;
+    const cached = getCachedDailyOfficialRates(false);
+    if (cached) {
+      setLiveRates(snapshotToConversionRates(cached));
+    }
+    fetchDailyOfficialChileanRates(false)
+      .then((snap) => {
+        if (mounted && snap) setLiveRates(snapshotToConversionRates(snap));
+      })
+      .catch(() => {
+        // Mantiene caché o referencia base oficial BCCh
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isOpen]);
 
   if (!isOpen || !result) return null;
 
   const categories = categorizeEstimateItems(result.items);
   const total = result.calculatedProductTotal || 1;
+  const displayTotal = convertQuoteTotal(result, exportCurrency, liveRates);
+  const displayHw = convertUsdToCurrency(categories.hardwareTotal, exportCurrency, liveRates);
+  const displaySw = convertUsdToCurrency(categories.softwareTotal, exportCurrency, liveRates);
+  const displaySvc = convertUsdToCurrency(categories.servicesTotal, exportCurrency, liveRates);
 
   const hwPct = ((categories.hardwareTotal / total) * 100).toFixed(1);
   const swPct = ((categories.softwareTotal / total) * 100).toFixed(1);
@@ -80,14 +120,16 @@ export const ExecutiveSlideModal: React.FC<ExecutiveSlideModalProps> = ({
         partnerName,
         clientName,
         currency: exportCurrency,
-        rates: DEFAULT_CURRENCY_RATES,
+        rates: liveRates,
       });
-      triggerBinaryDownload(
+      const saved = await triggerBinaryDownload(
         filename,
         bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
         'application/pdf'
       );
-      setExportNotice(`PDF vectorial (${pageCount} pág.) descargado: ${filename}`);
+      if (saved) {
+        setExportNotice(`PDF vectorial (${pageCount} pág.) descargado: ${saved}`);
+      }
     } catch (err: any) {
       setExportNotice(`Error generando PDF: ${err?.message || 'Error desconocido'}`);
     } finally {
@@ -104,14 +146,16 @@ export const ExecutiveSlideModal: React.FC<ExecutiveSlideModalProps> = ({
         partnerName,
         clientName,
         currency: exportCurrency,
-        rates: DEFAULT_CURRENCY_RATES,
+        rates: liveRates,
       });
-      triggerBinaryDownload(
+      const saved = await triggerBinaryDownload(
         filename,
         buffer,
         'application/vnd.openxmlformats-officedocument.presentationml.presentation'
       );
-      setExportNotice(`Presentación PowerPoint (${slideCount} láminas) descargada: ${filename}`);
+      if (saved) {
+        setExportNotice(`Presentación PowerPoint (${slideCount} láminas) descargada: ${saved}`);
+      }
     } catch (err: any) {
       setExportNotice(`Error generando PPTX: ${err?.message || 'Error desconocido'}`);
     } finally {
@@ -261,7 +305,7 @@ export const ExecutiveSlideModal: React.FC<ExecutiveSlideModalProps> = ({
                 </div>
                 <div>
                   <span className="text-2xl font-black font-mono text-white tracking-tight block">
-                    {formatUSD(categories.hardwareTotal)}
+                    {formatCurrencyAmount(displayHw, exportCurrency)}
                   </span>
                   <span className="text-[11px] text-slate-400 block mt-1">
                     {categories.hardwareQty} equipos físicos cotizados
@@ -280,7 +324,7 @@ export const ExecutiveSlideModal: React.FC<ExecutiveSlideModalProps> = ({
                 </div>
                 <div>
                   <span className="text-2xl font-black font-mono text-amber-400 tracking-tight block">
-                    {formatUSD(categories.softwareTotal)}
+                    {formatCurrencyAmount(displaySw, exportCurrency)}
                   </span>
                   <span className="text-[11px] text-slate-400 block mt-1">
                     {categories.softwareQty} licencias y suscripciones
@@ -299,7 +343,7 @@ export const ExecutiveSlideModal: React.FC<ExecutiveSlideModalProps> = ({
                 </div>
                 <div>
                   <span className="text-2xl font-black font-mono text-cyan-400 tracking-tight block">
-                    {formatUSD(categories.servicesTotal)}
+                    {formatCurrencyAmount(displaySvc, exportCurrency)}
                   </span>
                   <span className="text-[11px] text-slate-400 block mt-1">
                     {categories.servicesQty} contratos de soporte
@@ -315,13 +359,15 @@ export const ExecutiveSlideModal: React.FC<ExecutiveSlideModalProps> = ({
             <div className="p-6 rounded-2xl bg-gradient-to-r from-indigo-950 via-slate-900 to-emerald-950/60 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-400 block">
-                  Valor Total de la Propuesta (USD Neto)
+                  Valor Total de la Propuesta ({exportCurrency} Neto)
                 </span>
                 <span className="text-3xl font-black font-mono text-white tracking-tight">
-                  {formatUSD(result.calculatedProductTotal)}
+                  {formatCurrencyAmount(displayTotal, exportCurrency)}
                 </span>
                 <span className="text-[11px] text-slate-400 block mt-0.5">
-                  Precios unitarios en dólares americanos &bull; No incluye IVA
+                  {exportCurrency === 'USD'
+                    ? 'Precios unitarios en dólares americanos • No incluye IVA'
+                    : `Conversión BCCh oficial (USD: $${liveRates.CLP} CLP · UF: $${liveRates.UF}) • No incluye IVA`}
                 </span>
               </div>
 

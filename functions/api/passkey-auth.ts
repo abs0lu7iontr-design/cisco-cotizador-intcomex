@@ -1,8 +1,8 @@
 // ============================================================================
 // CLOUDFLARE PAGES FUNCTIONS: /api/passkey-auth
-// WebAuthn / FIDO2 Passkeys (Windows Hello, TouchID, YubiKey) sobre WebCrypto.
-// Emite desafíos firmados de un solo uso (120s), verifica aserciones ES256 y
-// otorga sesión Edge HttpOnly idéntica a /api/session-auth.
+// Hardened WebAuthn / FIDO2 Passkeys sobre WebCrypto + EDGE_SECURITY_KV.
+// CERO fallback a claves enviadas por el cliente; valida origin, rpIdHash,
+// flags UP, signCount monotónico, desafío único y revocación en servidor.
 // ============================================================================
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
@@ -15,6 +15,7 @@ import {
   fetchFirestoreUserRecordDetailed,
   isEdgeSessionRevoked,
   mintEdgeSessionToken,
+  mintFirebaseCustomToken,
   resolveFirebaseProjectId,
   revokeEdgeSessionJti,
   timingSafeEqualStr,
@@ -36,21 +37,30 @@ function fromBase64UrlBytes(b64url: string): Uint8Array {
 }
 
 /**
- * Converts a DER-encoded ECDSA signature (WebAuthn assertion.signature) into raw IEEE P1363 (r||s 64 bytes)
- * required by SubtleCrypto.verify({ name: 'ECDSA', hash: 'SHA-256' }).
+ * Strictly bounds-checked DER ECDSA -> IEEE P1363 (64-byte r||s) converter.
+ * Rejects malformed lengths or trailing bytes.
  */
-function derToP1363(der: Uint8Array): Uint8Array | null {
-  if (der.length < 8 || der[0] !== 0x30) return null;
+export function derToP1363(der: Uint8Array): Uint8Array | null {
+  if (der.length < 8 || der.length > 74 || der[0] !== 0x30) return null;
   let offset = 2;
-  if (der[1] & 0x80) offset += der[1] & 0x7f;
-  if (der[offset] !== 0x02) return null;
+  let seqLen = der[1];
+  if (seqLen & 0x80) {
+    const lenBytes = seqLen & 0x7f;
+    if (lenBytes !== 1 || offset >= der.length) return null;
+    seqLen = der[offset++];
+  }
+  if (offset + seqLen !== der.length) return null;
+  if (offset + 2 > der.length || der[offset] !== 0x02) return null;
   const rLen = der[offset + 1];
   const rStart = offset + 2;
+  if (rLen <= 0 || rLen > 33 || rStart + rLen > der.length) return null;
   const rBytes = der.slice(rStart, rStart + rLen);
+
   offset = rStart + rLen;
-  if (der[offset] !== 0x02) return null;
+  if (offset + 2 > der.length || der[offset] !== 0x02) return null;
   const sLen = der[offset + 1];
   const sStart = offset + 2;
+  if (sLen <= 0 || sLen > 33 || sStart + sLen !== der.length) return null;
   const sBytes = der.slice(sStart, sStart + sLen);
 
   const out = new Uint8Array(64);
@@ -60,6 +70,13 @@ function derToP1363(der: Uint8Array): Uint8Array | null {
   out.set(rTrim, 32 - rTrim.length);
   out.set(sTrim, 64 - sTrim.length);
   return out;
+}
+
+function bytesEqualConstantTime(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
 }
 
 export const onRequestOptions: PagesFunction<EdgeEnv> = async (context) => {
@@ -100,6 +117,22 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
+    const reqUrl = new URL(context.request.url);
+    const expectedOrigin = reqUrl.origin;
+    const expectedRpId = reqUrl.hostname;
+
+    // Require EDGE_SECURITY_KV for all stateful passkey registration/verification
+    if (!env.EDGE_SECURITY_KV) {
+      return Response.json(
+        {
+          success: false,
+          error:
+            'Passkeys requiere el binding EDGE_SECURITY_KV activo en Cloudflare Pages para almacenamiento seguro en servidor.',
+        },
+        { status: 503, headers: corsHeaders }
+      );
+    }
+
     // 1. Issue signed single-use WebAuthn challenge
     if (action === 'challenge') {
       const username = String(body?.username || '').trim().toLowerCase();
@@ -119,14 +152,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           success: true,
           challenge: challengeB64Url,
           challengeToken: `pkc1.${payloadStr}.${sig}`,
-          rpId: new URL(context.request.url).hostname,
+          rpId: expectedRpId,
           expiresIn: 120,
         },
         { status: 200, headers: corsHeaders }
       );
     }
 
-    // 2. Register Passkey public key (requires active authenticated Edge session)
+    // 2. Register Passkey public key (requires active authenticated Edge session + valid single-use challenge + clientDataJSON)
     if (action === 'register') {
       const session = await verifyEdgeSessionToken(context.request, env);
       if (!session.valid || !session.username) {
@@ -137,12 +170,47 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
       const credentialId = String(body?.credentialId || '').trim();
       const publicKeySpkiB64 = String(body?.publicKeySpki || '').trim();
-      if (!credentialId || !publicKeySpkiB64) {
+      const challengeToken = String(body?.challengeToken || '').trim();
+      const clientDataJSONB64 = String(body?.clientDataJSON || '').trim();
+      if (!credentialId || !publicKeySpkiB64 || !challengeToken || !clientDataJSONB64) {
         return Response.json(
-          { success: false, error: 'Faltan credentialId o publicKeySpki de la Passkey.' },
+          { success: false, error: 'Faltan parámetros de registro WebAuthn (challenge/clientData/publicKey).' },
           { status: 400, headers: corsHeaders }
         );
       }
+
+      const chParts = challengeToken.split('.');
+      if (chParts.length !== 3 || chParts[0] !== 'pkc1') {
+        return Response.json({ success: false, error: 'Desafío de registro inválido.' }, { status: 400, headers: corsHeaders });
+      }
+      const [, chEncoded, chSig] = chParts;
+      const expectedChSig = await createHmacSignature(chEncoded, challengeSecret);
+      if (!timingSafeEqualStr(chSig.toLowerCase(), expectedChSig.toLowerCase())) {
+        return Response.json({ success: false, error: 'Firma de desafío inválida.' }, { status: 403, headers: corsHeaders });
+      }
+      const chObj = JSON.parse(new TextDecoder().decode(fromBase64UrlBytes(chEncoded)));
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (chObj.u !== session.username || Number(chObj.exp) <= nowSec) {
+        return Response.json({ success: false, error: 'Desafío de registro expirado.' }, { status: 403, headers: corsHeaders });
+      }
+      const replayKey = `pkr:${chObj.c.slice(0, 24)}`;
+      if (await isEdgeSessionRevoked(replayKey, env)) {
+        return Response.json({ success: false, error: 'Desafío de registro ya utilizado.' }, { status: 403, headers: corsHeaders });
+      }
+      await revokeEdgeSessionJti(replayKey, Number(chObj.exp), env);
+
+      const clientData = JSON.parse(new TextDecoder().decode(fromBase64UrlBytes(clientDataJSONB64)));
+      if (
+        clientData?.type !== 'webauthn.create' ||
+        clientData?.challenge !== chObj.c ||
+        clientData?.origin !== expectedOrigin
+      ) {
+        return Response.json(
+          { success: false, error: 'clientDataJSON de registro WebAuthn inválido u origen no autorizado.' },
+          { status: 403, headers: corsHeaders }
+        );
+      }
+
       // Validate SPKI key imports cleanly as ECDSA P-256
       const spkiBytes = fromBase64UrlBytes(publicKeySpkiB64);
       await crypto.subtle.importKey(
@@ -153,31 +221,49 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         ['verify']
       );
 
-      if (env.EDGE_SECURITY_KV) {
-        await env.EDGE_SECURITY_KV.put(
-          `passkey:${session.username}:${credentialId}`,
-          JSON.stringify({
-            username: session.username,
-            credentialId,
-            publicKeySpki: publicKeySpkiB64,
-            createdAt: new Date().toISOString(),
-          }),
-          { expirationTtl: 60 * 60 * 24 * 365 }
-        );
-      }
+      await env.EDGE_SECURITY_KV.put(
+        `passkey:${session.username}:${credentialId}`,
+        JSON.stringify({
+          username: session.username,
+          credentialId,
+          publicKeySpki: publicKeySpkiB64,
+          signCount: 0,
+          createdAt: new Date().toISOString(),
+        }),
+        { expirationTtl: 60 * 60 * 24 * 365 }
+      );
 
       return Response.json(
         {
           success: true,
           username: session.username,
           credentialId,
-          storedInEdgeKv: Boolean(env.EDGE_SECURITY_KV),
+          storedInEdgeKv: true,
         },
         { status: 200, headers: corsHeaders }
       );
     }
 
-    // 3. Verify Passkey assertion and mint Edge session
+    // 3. Revoke Passkey from server KV
+    if (action === 'revoke') {
+      const session = await verifyEdgeSessionToken(context.request, env);
+      if (!session.valid || !session.username) {
+        return Response.json({ success: false, error: 'Sesión requerida para revocar Passkey.' }, { status: 401, headers: corsHeaders });
+      }
+      const credentialId = String(body?.credentialId || '').trim();
+      if (!credentialId) {
+        return Response.json({ success: false, error: 'credentialId requerido.' }, { status: 400, headers: corsHeaders });
+      }
+      const kvKey = `passkey:${session.username}:${credentialId}`;
+      if (typeof env.EDGE_SECURITY_KV.delete === 'function') {
+        await env.EDGE_SECURITY_KV.delete(kvKey);
+      } else {
+        await env.EDGE_SECURITY_KV.put(kvKey, JSON.stringify({ revoked: true }), { expirationTtl: 60 });
+      }
+      return Response.json({ success: true, revoked: true }, { status: 200, headers: corsHeaders });
+    }
+
+    // 4. Verify Passkey assertion and mint Edge session + Firebase Custom Token
     if (action === 'verify') {
       const username = String(body?.username || '').trim().toLowerCase();
       const challengeToken = String(body?.challengeToken || '').trim();
@@ -185,7 +271,6 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const clientDataJSONB64 = String(body?.clientDataJSON || '').trim();
       const authenticatorDataB64 = String(body?.authenticatorData || '').trim();
       const signatureB64 = String(body?.signature || '').trim();
-      const providedSpkiB64 = String(body?.publicKeySpki || '').trim();
 
       const parts = challengeToken.split('.');
       if (parts.length !== 3 || parts[0] !== 'pkc1') {
@@ -208,32 +293,68 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
       await revokeEdgeSessionJti(replayKey, Number(challengeObj.exp), env);
 
-      // Verify clientDataJSON matches challenge and origin
+      // Verify clientDataJSON matches type, challenge AND exact origin (anti-phishing)
       const clientDataBytes = fromBase64UrlBytes(clientDataJSONB64);
       const clientData = JSON.parse(new TextDecoder().decode(clientDataBytes));
-      if (clientData?.type !== 'webauthn.get' || clientData?.challenge !== challengeObj.c) {
-        return Response.json({ success: false, error: 'Aserción WebAuthn no coincide con el desafío.' }, { status: 403, headers: corsHeaders });
-      }
-
-      // Resolve registered public key from Edge KV (required in hardened production)
-      let storedSpki = '';
-      if (env.EDGE_SECURITY_KV) {
-        const kvRaw = await env.EDGE_SECURITY_KV.get(`passkey:${username}:${credentialId}`);
-        if (kvRaw) {
-          storedSpki = String(JSON.parse(kvRaw)?.publicKeySpki || '');
-        }
-      }
-      if (!storedSpki && providedSpkiB64) {
-        storedSpki = providedSpkiB64;
-      }
-      if (!storedSpki) {
+      if (
+        clientData?.type !== 'webauthn.get' ||
+        clientData?.challenge !== challengeObj.c ||
+        clientData?.origin !== expectedOrigin
+      ) {
         return Response.json(
-          { success: false, error: 'Passkey no registrada para este usuario.' },
-          { status: 404, headers: corsHeaders }
+          { success: false, error: 'Aserción WebAuthn inválida o de origen no autorizado.' },
+          { status: 403, headers: corsHeaders }
         );
       }
 
+      // STRICT SERVER-SIDE CREDENTIAL LOOKUP ONLY — NEVER accept caller-supplied publicKeySpki!
+      const kvKey = `passkey:${username}:${credentialId}`;
+      const kvRaw = await env.EDGE_SECURITY_KV.get(kvKey);
+      if (!kvRaw) {
+        return Response.json(
+          { success: false, error: 'Passkey no registrada o revocada en el servidor.' },
+          { status: 404, headers: corsHeaders }
+        );
+      }
+      const storedRecord = JSON.parse(kvRaw);
+      const storedSpki = String(storedRecord?.publicKeySpki || '').trim();
+      if (!storedSpki || storedRecord?.revoked) {
+        return Response.json(
+          { success: false, error: 'Passkey revocada o corrupta.' },
+          { status: 403, headers: corsHeaders }
+        );
+      }
+
+      // Validate authenticatorData: min 37 bytes, rpIdHash === SHA-256(expectedRpId), UP flag (bit 0)
       const authDataBytes = fromBase64UrlBytes(authenticatorDataB64);
+      if (authDataBytes.length < 37) {
+        return Response.json({ success: false, error: 'authenticatorData WebAuthn incompleto.' }, { status: 403, headers: corsHeaders });
+      }
+      const expectedRpIdHash = new Uint8Array(
+        await crypto.subtle.digest('SHA-256', new TextEncoder().encode(expectedRpId))
+      );
+      if (!bytesEqualConstantTime(authDataBytes.slice(0, 32), expectedRpIdHash)) {
+        return Response.json({ success: false, error: 'rpIdHash WebAuthn no coincide con este dominio.' }, { status: 403, headers: corsHeaders });
+      }
+      const flags = authDataBytes[32];
+      const userPresent = (flags & 0x01) !== 0;
+      if (!userPresent) {
+        return Response.json({ success: false, error: 'Presencia de usuario (UP) no verificada en Passkey.' }, { status: 403, headers: corsHeaders });
+      }
+      const newSignCount =
+        ((authDataBytes[33] << 24) |
+          (authDataBytes[34] << 16) |
+          (authDataBytes[35] << 8) |
+          authDataBytes[36]) >>>
+        0;
+      const prevSignCount = Number(storedRecord?.signCount) || 0;
+      if (prevSignCount > 0 && newSignCount > 0 && newSignCount <= prevSignCount) {
+        return Response.json(
+          { success: false, error: 'Alerta de clonación Passkey (signCount no monotónico).' },
+          { status: 403, headers: corsHeaders }
+        );
+      }
+
       const clientDataHash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataBytes));
       const signedData = new Uint8Array(authDataBytes.length + clientDataHash.length);
       signedData.set(authDataBytes, 0);
@@ -262,6 +383,15 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: 'Verificación criptográfica Passkey fallida.' }, { status: 403, headers: corsHeaders });
       }
 
+      // Persist updated signCount
+      if (newSignCount > prevSignCount) {
+        await env.EDGE_SECURITY_KV.put(
+          kvKey,
+          JSON.stringify({ ...storedRecord, signCount: newSignCount, lastUsedAt: new Date().toISOString() }),
+          { expirationTtl: 60 * 60 * 24 * 365 }
+        );
+      }
+
       // Lookup active user in Firestore
       const projectId = resolveFirebaseProjectId(env);
       const userLookup = await fetchFirestoreUserRecordDetailed(projectId, username, env.FIREBASE_SERVICE_ACCOUNT_JSON);
@@ -269,22 +399,39 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: 'Usuario inactivo o no encontrado.' }, { status: 403, headers: corsHeaders });
       }
 
-      const session = await mintEdgeSessionToken(userLookup.user.username, userLookup.user.role, env);
+      const rawRole = String(userLookup.user.role || 'user').trim().toLowerCase();
+      const normalizedRole = rawRole === 'administrador' ? 'admin' : rawRole;
+      const session = await mintEdgeSessionToken(userLookup.user.username, normalizedRole, env);
       if (!session) {
         return Response.json({ success: false, error: 'No se pudo emitir sesión Edge.' }, { status: 500, headers: corsHeaders });
       }
 
-      const headers = new Headers({ 'Content-Type': 'application/json', ...corsHeaders });
+      const firebaseCustomToken = await mintFirebaseCustomToken(
+        userLookup.user.username,
+        {
+          role: normalizedRole,
+          admin: normalizedRole === 'admin',
+          username: userLookup.user.username,
+        },
+        env.FIREBASE_SERVICE_ACCOUNT_JSON
+      ).catch(() => null);
+
+      const headers = new Headers({
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        ...corsHeaders,
+      });
       headers.append('Set-Cookie', buildEdgeSessionCookie(session.token, 43200, context.request));
       return new Response(
         JSON.stringify({
           success: true,
           token: session.token,
           expiresAt: session.expiresAt,
+          ...(firebaseCustomToken ? { firebaseCustomToken } : {}),
           user: {
             username: userLookup.user.username,
             full_name: userLookup.user.full_name,
-            role: userLookup.user.role,
+            role: normalizedRole,
             email: userLookup.user.email,
           },
         }),

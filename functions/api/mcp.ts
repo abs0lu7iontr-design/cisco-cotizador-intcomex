@@ -14,8 +14,10 @@ import {
 } from '../lib/edgeAuth';
 import {
   calculateLineItemCosts,
+  convertQuoteLineTotal,
   convertUsdToCurrency,
   DEFAULT_CURRENCY_RATES,
+  isValidCommercialMargin,
   type CurrencyCode,
 } from '../../src/core/calculations';
 import { EOL_CATALOG_2026 } from '../../src/modules/configuriator/catalogRules';
@@ -25,6 +27,8 @@ const DEFAULT_COMMERCIAL_PARAMS = {
   arancelPct: 6,
   margenPct: 5,
 };
+
+const MAX_MCP_BODY_BYTES = 64 * 1024;
 
 export interface McpToolDefinition {
   name: string;
@@ -36,18 +40,21 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'calculate_cisco_price_option_a',
     description:
-      'Calcula precio de venta Intcomex Chile bajo Política Comercial Opción A (ROS: Costo / (1 - Margen%), Internación 7% tangible, Arancel 6% en SKUs terminados en "=", redondeo Half-Up USD 2 / CLP 0 / UF 4 dec.).',
+      'Calcula precio de venta Intcomex Chile bajo Política Comercial Opción A (ROS: Costo / (1 - Margen%), Internación 7% tangible, Arancel 6% en SKUs terminados en "=" o accesorios en línea madre, redondeo Half-Up USD 2 / CLP 0 / UF 4 dec.).',
     inputSchema: {
       type: 'object',
       properties: {
         partNumber: { type: 'string', description: 'SKU Cisco (ej. C9200L-24P-4X-E o CAB-ACA=)' },
         description: { type: 'string', description: 'Descripción opcional del ítem' },
-        qty: { type: 'number', description: 'Cantidad (>0)', default: 1 },
-        unitNetPriceUsd: { type: 'number', description: 'Costo unitario neto Cisco en USD' },
-        internacionPct: { type: 'number', description: '% Internación (default 7)', default: 7 },
-        arancelPct: { type: 'number', description: '% Arancel accesorios "=" (default 6)', default: 6 },
-        margenPct: { type: 'number', description: '% Margen ROS (0–99, default 5)', default: 5 },
+        lineNumber: { type: 'string', description: 'Número de línea CCW (ej. "1.0" madre o "1.1" hijo; default "1.1")' },
+        qty: { type: 'number', description: 'Cantidad entera (1 a 100000)', default: 1 },
+        unitNetPriceUsd: { type: 'number', description: 'Costo unitario neto Cisco en USD (>= 0)' },
+        internacionPct: { type: 'number', description: '% Internación (0 a 100, default 7)', default: 7 },
+        arancelPct: { type: 'number', description: '% Arancel accesorios "=" (0 a 100, default 6)', default: 6 },
+        margenPct: { type: 'number', description: '% Margen ROS (0 a 99, default 5)', default: 5 },
         currency: { type: 'string', enum: ['USD', 'CLP', 'UF'], default: 'USD' },
+        usdToClp: { type: 'number', description: 'Tasa USD->CLP efectiva opcional (default 950)' },
+        ufToClp: { type: 'number', description: 'Valor UF en CLP opcional (default 38500)' },
       },
       required: ['partNumber', 'unitNetPriceUsd'],
     },
@@ -81,38 +88,82 @@ export function executeMcpTool(name: string, args: Record<string, any> = {}): {
 } {
   if (name === 'calculate_cisco_price_option_a') {
     const partNumber = String(args.partNumber || '').trim();
-    const qty = Math.max(1, Number(args.qty) || 1);
+    const rawQty = args.qty === undefined ? 1 : Number(args.qty);
     const unitNetPriceUsd = Number(args.unitNetPriceUsd);
-    if (!partNumber || !Number.isFinite(unitNetPriceUsd) || unitNetPriceUsd < 0) {
+
+    if (!partNumber || !Number.isFinite(unitNetPriceUsd) || unitNetPriceUsd < 0 || unitNetPriceUsd > 1e9) {
       return {
         isError: true,
-        content: [{ type: 'text', text: 'Parámetros inválidos: requiere partNumber y unitNetPriceUsd >= 0.' }],
+        content: [{ type: 'text', text: 'Parámetros inválidos: requiere partNumber y unitNetPriceUsd finito >= 0.' }],
       };
     }
-    const params = {
-      internacionPct: Number.isFinite(Number(args.internacionPct))
-        ? Number(args.internacionPct)
-        : DEFAULT_COMMERCIAL_PARAMS.internacionPct,
-      arancelPct: Number.isFinite(Number(args.arancelPct))
-        ? Number(args.arancelPct)
-        : DEFAULT_COMMERCIAL_PARAMS.arancelPct,
-      margenPct: Number.isFinite(Number(args.margenPct))
-        ? Number(args.margenPct)
-        : DEFAULT_COMMERCIAL_PARAMS.margenPct,
-    };
+    if (!Number.isFinite(rawQty) || !Number.isInteger(rawQty) || rawQty < 1 || rawQty > 100000) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Parámetro qty inválido: debe ser un entero entre 1 y 100000.' }],
+      };
+    }
+
+    const internacionPct =
+      args.internacionPct === undefined ? DEFAULT_COMMERCIAL_PARAMS.internacionPct : Number(args.internacionPct);
+    const arancelPct =
+      args.arancelPct === undefined ? DEFAULT_COMMERCIAL_PARAMS.arancelPct : Number(args.arancelPct);
+    const margenPct =
+      args.margenPct === undefined ? DEFAULT_COMMERCIAL_PARAMS.margenPct : Number(args.margenPct);
+
+    if (!Number.isFinite(internacionPct) || internacionPct < 0 || internacionPct > 100) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'internacionPct inválido: debe estar entre 0 y 100.' }],
+      };
+    }
+    if (!Number.isFinite(arancelPct) || arancelPct < 0 || arancelPct > 100) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'arancelPct inválido: debe estar entre 0 y 100.' }],
+      };
+    }
+    if (!isValidCommercialMargin(margenPct)) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: `margenPct inválido (${margenPct}%): se admite únicamente de 0% a 99%.` }],
+      };
+    }
+
+    const lineNumber =
+      typeof args.lineNumber === 'string' && args.lineNumber.trim()
+        ? args.lineNumber.trim()
+        : partNumber.endsWith('=')
+          ? '1.0'
+          : '1.1';
+
     const priced = calculateLineItemCosts(
       unitNetPriceUsd,
-      qty,
+      rawQty,
       partNumber,
       String(args.description || partNumber),
-      params,
+      { internacionPct, arancelPct, margenPct },
       undefined,
-      '1.0'
+      lineNumber
     );
     const currency: CurrencyCode =
       args.currency === 'CLP' || args.currency === 'UF' ? args.currency : 'USD';
-    const unitConverted = convertUsdToCurrency(priced.precioVentaUnitario, currency, DEFAULT_CURRENCY_RATES);
-    const extConverted = convertUsdToCurrency(priced.precioVentaExtendido, currency, DEFAULT_CURRENCY_RATES);
+    const rates = {
+      USD: 1,
+      CLP: Number(args.usdToClp) > 0 ? Number(args.usdToClp) : DEFAULT_CURRENCY_RATES.CLP,
+      UF: Number(args.ufToClp) > 0 ? Number(args.ufToClp) : DEFAULT_CURRENCY_RATES.UF,
+    };
+    const unitConverted = convertUsdToCurrency(priced.precioVentaUnitario, currency, rates);
+    const extConverted = convertQuoteLineTotal(
+      {
+        precioVentaUnitario: priced.precioVentaUnitario,
+        precioVentaExtendido: priced.precioVentaExtendido,
+        qty: rawQty,
+      },
+      currency,
+      rates,
+      false
+    );
 
     return {
       content: [
@@ -121,14 +172,16 @@ export function executeMcpTool(name: string, args: Record<string, any> = {}): {
           text: JSON.stringify(
             {
               partNumber,
-              qty,
+              lineNumber,
+              qty: rawQty,
               ruleType: priced.isIntangible
                 ? 'INTANGIBLE_EXEMPT'
                 : priced.llevaArancel
-                ? 'ACCESSORY_ARANCEL'
-                : 'HARDWARE_STANDARD',
+                  ? 'ACCESSORY_ARANCEL'
+                  : 'HARDWARE_STANDARD',
               policy: 'Opción A (ROS: PV = Costo / (1 - Margen%))',
               currency,
+              ratesUsed: rates,
               unitCostFinalUsd: priced.costoTotalUnitario,
               unitSalePrice: unitConverted,
               extendedSalePrice: extConverted,
@@ -145,13 +198,20 @@ export function executeMcpTool(name: string, args: Record<string, any> = {}): {
 
   if (name === 'validate_cisco_sku_eol') {
     const sku = String(args.sku || '').trim().toUpperCase();
-    if (!sku) {
-      return { isError: true, content: [{ type: 'text', text: 'Parámetro sku requerido.' }] };
+    if (!sku || sku.length < 3) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Parámetro sku requerido (mínimo 3 caracteres).' }],
+      };
     }
     const exact = (EOL_CATALOG_2026 as Record<string, any>)[sku];
-    const prefixMatchKey = !exact
-      ? Object.keys(EOL_CATALOG_2026).find((k) => sku.startsWith(k) || k.startsWith(sku))
-      : undefined;
+    // Strict match: only allow prefix match when input SKU is >= 6 chars and matches full token prefix (no "C"/"WS" false positives)
+    const prefixMatchKey =
+      !exact && sku.length >= 6
+        ? Object.keys(EOL_CATALOG_2026).find(
+            (k) => (sku.startsWith(`${k}-`) || sku === `${k}-HW` || k.startsWith(`${sku}-`))
+          )
+        : undefined;
     const matched = exact || (prefixMatchKey ? (EOL_CATALOG_2026 as Record<string, any>)[prefixMatchKey] : null);
 
     return {
@@ -185,7 +245,7 @@ export function executeMcpTool(name: string, args: Record<string, any> = {}): {
               formula: 'PV = CostoFinal / (1 - Margen%)',
               validMarginRangePct: '0% a 99% (valores >= 100% rechazados)',
               defaultParameters: DEFAULT_COMMERCIAL_PARAMS,
-              arancelRule: '6% adicional sobre hardware tangible cuyo SKU termina en "="',
+              arancelRule: '6% adicional sobre hardware tangible cuyo SKU termina en "=" o accesorio en línea madre',
               exemptCategories: 'Licencias, suscripciones cloud y servicios SmartNet exentos de internación y arancel (0%)',
               currencyRounding: { USD: 2, CLP: 0, UF: 4, mode: 'Half-Up' },
             },
@@ -214,20 +274,21 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
   const corsHeaders = buildEdgeCorsHeaders(context.request, 'POST, OPTIONS');
   try {
     const env = (context.env || {}) as EdgeEnv;
+    const ip = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
 
     // Authorize via either MCP_API_KEY Bearer token OR authenticated Edge session
     const authHeader = (context.request.headers.get('Authorization') || '').trim();
     const expectedMcpKey = String(env.MCP_API_KEY || '').trim();
-    let authorizedActor = '';
+    let rateBucket = '';
 
     if (expectedMcpKey && authHeader.startsWith('Bearer ')) {
       const provided = authHeader.slice(7).trim();
       if (timingSafeEqualStr(provided, expectedMcpKey)) {
-        authorizedActor = 'mcp-api-key';
+        rateBucket = `mcp:api:${ip}`;
       }
     }
 
-    if (!authorizedActor) {
+    if (!rateBucket) {
       const csrf = verifyEdgeCsrfOrigin(context.request);
       if (!csrf.ok) {
         return Response.json(
@@ -242,10 +303,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 401, headers: corsHeaders }
         );
       }
-      authorizedActor = session.username;
+      rateBucket = `mcp:user:${session.username}`;
     }
 
-    const rate = await checkEdgeRateLimit(`mcp:${authorizedActor}`, 60, 300, env);
+    const rate = await checkEdgeRateLimit(rateBucket, 60, 300, env);
     if (!rate.allowed) {
       return Response.json(
         { jsonrpc: '2.0', id: null, error: { code: -32029, message: 'Rate limit exceeded.' } },
@@ -253,7 +314,23 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const rpc: any = await context.request.json().catch(() => null);
+    const rawText = await context.request.text().catch(() => '');
+    if (new TextEncoder().encode(rawText).byteLength > MAX_MCP_BODY_BYTES) {
+      return Response.json(
+        { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Payload MCP excede 64 KB.' } },
+        { status: 413, headers: corsHeaders }
+      );
+    }
+
+    let rpc: any = null;
+    try {
+      rpc = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      return Response.json(
+        { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON-RPC malformado.' } },
+        { status: 400, headers: corsHeaders }
+      );
+    }
     const id = rpc?.id ?? null;
     const method = String(rpc?.method || '');
 
@@ -265,7 +342,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           result: {
             protocolVersion: '2025-03-26',
             capabilities: { tools: {} },
-            serverInfo: { name: 'cisco-automated-mcp', version: '2.37.0' },
+            serverInfo: { name: 'cisco-automated-mcp', version: '2.37.2' },
           },
         },
         { status: 200, headers: corsHeaders }
@@ -281,9 +358,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     if (method === 'tools/call') {
       const toolName = String(rpc?.params?.name || '');
-      const toolArgs = (rpc?.params?.arguments && typeof rpc.params.arguments === 'object')
-        ? rpc.params.arguments
-        : {};
+      const toolArgs =
+        rpc?.params?.arguments && typeof rpc.params.arguments === 'object' ? rpc.params.arguments : {};
       const result = executeMcpTool(toolName, toolArgs);
       return Response.json({ jsonrpc: '2.0', id, result }, { status: 200, headers: corsHeaders });
     }

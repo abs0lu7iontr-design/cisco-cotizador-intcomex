@@ -76,9 +76,19 @@ function saveRegisteredPasskey(meta: StoredPasskeyMeta): void {
 
 export function removeRegisteredPasskey(credentialId: string): void {
   try {
-    if (typeof localStorage === 'undefined') return;
-    const remaining = getRegisteredPasskeys().filter((k) => k.credentialId !== credentialId);
-    localStorage.setItem(PASSKEY_REGISTRY_KEY, JSON.stringify(remaining));
+    if (typeof localStorage !== 'undefined') {
+      const remaining = getRegisteredPasskeys().filter((k) => k.credentialId !== credentialId);
+      localStorage.setItem(PASSKEY_REGISTRY_KEY, JSON.stringify(remaining));
+    }
+    // Also revoke server-side in EDGE_SECURITY_KV (fire-and-forget safe)
+    if (typeof window !== 'undefined' && window.location?.protocol?.startsWith('http')) {
+      void fetch('/api/passkey-auth', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
+        body: JSON.stringify({ action: 'revoke', credentialId }),
+      }).catch(() => {});
+    }
   } catch {
     // ignore
   }
@@ -144,6 +154,7 @@ export async function registerUserPasskey(
 
     const credentialId = toBase64Url(cred.rawId);
     const publicKeySpki = toBase64Url(spkiBuf);
+    const clientDataJSON = toBase64Url(attestation.clientDataJSON);
 
     const regRes = await fetch('/api/passkey-auth', {
       method: 'POST',
@@ -153,6 +164,8 @@ export async function registerUserPasskey(
         action: 'register',
         credentialId,
         publicKeySpki,
+        challengeToken: chData.challengeToken,
+        clientDataJSON,
       }),
     });
     const regData: any = await regRes.json().catch(() => null);
@@ -182,6 +195,8 @@ export async function registerUserPasskey(
 export async function loginWithPasskey(username: string): Promise<{
   success: boolean;
   token?: string;
+  expiresAt?: number;
+  firebaseCustomToken?: string;
   user?: { username: string; full_name: string; role: string; email?: string };
   error?: string;
 }> {
@@ -228,7 +243,6 @@ export async function loginWithPasskey(username: string): Promise<{
 
     const resp = assertion.response as AuthenticatorAssertionResponse;
     const credentialId = toBase64Url(assertion.rawId);
-    const matchedLocal = localKeys.find((k) => k.credentialId === credentialId);
 
     const verifyRes = await fetch('/api/passkey-auth', {
       method: 'POST',
@@ -242,7 +256,6 @@ export async function loginWithPasskey(username: string): Promise<{
         clientDataJSON: toBase64Url(resp.clientDataJSON),
         authenticatorData: toBase64Url(resp.authenticatorData),
         signature: toBase64Url(resp.signature),
-        publicKeySpki: matchedLocal?.publicKeySpki,
       }),
     });
     const verifyData: any = await verifyRes.json().catch(() => null);
@@ -253,6 +266,8 @@ export async function loginWithPasskey(username: string): Promise<{
     return {
       success: true,
       token: verifyData.token,
+      expiresAt: verifyData.expiresAt,
+      firebaseCustomToken: verifyData.firebaseCustomToken,
       user: verifyData.user,
     };
   } catch (err: any) {

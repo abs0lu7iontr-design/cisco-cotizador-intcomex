@@ -329,10 +329,28 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
 
               <div className="flex items-center justify-between text-xs">
                 <span className="text-slate-400">Cloudflare Pages CDN:</span>
-                <span className="font-bold text-emerald-400 flex items-center space-x-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>v{report?.checks.cdn?.details?.remoteVersion || getFormattedAppVersion()}</span>
-                </span>
+                {(() => {
+                  const cdnStatus = report?.checks.cdn?.status;
+                  const rawVer = String(report?.checks.cdn?.details?.remoteVersion || getFormattedAppVersion()).replace(/^v+/i, '');
+                  const isCdnOk = !cdnStatus || cdnStatus === 'healthy';
+                  const isCdnDegraded = cdnStatus === 'degraded';
+                  return (
+                    <span
+                      className={`font-bold flex items-center space-x-1 ${
+                        isCdnOk ? 'text-emerald-400' : isCdnDegraded ? 'text-amber-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {isCdnOk ? (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      ) : isCdnDegraded ? (
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5" />
+                      )}
+                      <span>{cdnStatus === 'critical' ? 'Sin conexión CDN' : `v${rawVer}`}</span>
+                    </span>
+                  );
+                })()}
               </div>
 
               {/* Collections Status breakdown */}
@@ -342,7 +360,17 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
                   {['cisco_pipeline_deals', 'cisco_forecast_records', 'estimates', 'bo_order_tracking'].map((col) => {
-                    const status = report?.checks.firestore?.details?.collections?.[col] || 'ok';
+                    const explicitStatus = report?.checks.firestore?.details?.collections?.[col];
+                    const fsOverall = report?.checks.firestore?.status;
+                    const status =
+                      explicitStatus ||
+                      (!report
+                        ? 'checking'
+                        : fsOverall === 'critical'
+                          ? 'error'
+                          : fsOverall === 'degraded'
+                            ? 'offline'
+                            : 'unknown');
                     return (
                       <div
                         key={col}
@@ -351,6 +379,10 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
                         <span className="font-mono text-slate-300 truncate mr-2">{col}</span>
                         {status === 'ok' ? (
                           <span className="text-emerald-400 font-bold">OK</span>
+                        ) : status === 'checking' ? (
+                          <span className="text-slate-400 font-bold">Verificando...</span>
+                        ) : status === 'offline' || status === 'unknown' ? (
+                          <span className="text-amber-400 font-bold">Sin verificar</span>
                         ) : (
                           <span className="text-rose-400 font-bold">Bloqueado</span>
                         )}
@@ -434,10 +466,21 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
               <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-400">Motor Relacional SQLite:</span>
-                  <span className="font-bold text-emerald-400 flex items-center space-x-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Conectado & Operativo (WASM + OPFS)</span>
-                  </span>
+                  {report?.storage.sqliteReady ? (
+                    <span className="font-bold text-emerald-400 flex items-center space-x-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>
+                        {report.storage.isOpfsActive
+                          ? 'Conectado & Operativo (WASM + OPFS)'
+                          : 'Operativo (WASM + IndexedDB)'}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="font-bold text-amber-400 flex items-center space-x-1">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>{report ? 'Degradado / No disponible' : 'Inicializando...'}</span>
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center justify-between text-xs pt-1">
                   <span className="text-slate-400">Bóveda Rápida de Preferencias (LocalStorage):</span>

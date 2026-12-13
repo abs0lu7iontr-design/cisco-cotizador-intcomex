@@ -15,6 +15,8 @@ import {
   convertQuoteTotal,
   convertUsdToCurrency,
   formatCurrencyAmount,
+  getMotherLineKey,
+  roundFinancial,
 } from '../../core/calculations';
 import { categorizeEstimateItems } from './estimateExportHelper';
 
@@ -25,6 +27,8 @@ export interface ProposalExportMetadata {
   rates?: CurrencyConversionRates;
   validityDays?: number;
   preparedBy?: string;
+  selectedLine?: string;
+  groupByLine?: boolean;
 }
 
 function sanitizePdfText(text: string): string {
@@ -39,6 +43,39 @@ function sanitizePdfText(text: string): string {
 function truncateText(text: string, maxLen: number): string {
   const clean = sanitizePdfText(text);
   return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}...` : clean;
+}
+
+/**
+ * Formatea montos monetarios para celdas de tabla PDF sin truncar jamás ningún dígito.
+ * Omite el sufijo redundante de moneda porque la cabecera de columna ya indica Unitario (USD/CLP/UF).
+ */
+export function formatPdfTableAmount(amount: number, currency: CurrencyCode): string {
+  const formatted = sanitizePdfText(formatCurrencyAmount(amount, currency));
+  if (currency === 'USD') {
+    return formatted.replace(/\s*USD$/i, '').trim();
+  }
+  if (currency === 'CLP') {
+    return formatted.replace(/\s*CLP$/i, '').trim();
+  }
+  return formatted;
+}
+
+function resolveFilteredProposalResult(
+  result: ProcessedEstimateResult,
+  selectedLine?: string
+): ProcessedEstimateResult {
+  if (!selectedLine || selectedLine === 'ALL') return result;
+  const filteredItems = result.items.filter(
+    (item) => getMotherLineKey(item.lineNumber) === selectedLine
+  );
+  const filteredProductTotal = roundFinancial(
+    filteredItems.reduce((sum, item) => sum + (item.isInfoRow ? 0 : Number(item.precioVentaExtendido) || 0), 0)
+  );
+  return {
+    ...result,
+    items: filteredItems,
+    calculatedProductTotal: filteredProductTotal,
+  };
 }
 
 /**
@@ -82,9 +119,10 @@ export async function generateCommercialPdfBuffer(
   const softBg = rgb(0.95, 0.97, 0.99);
   const emerald = rgb(0.04, 0.52, 0.36);
 
-  const categories = categorizeEstimateItems(result.items);
-  const activeItems = result.items.filter((i) => !i.isInfoRow);
-  const totalAmount = convertQuoteTotal(result, currency, rates);
+  const effectiveResult = resolveFilteredProposalResult(result, meta.selectedLine);
+  const categories = categorizeEstimateItems(effectiveResult.items);
+  const activeItems = effectiveResult.items.filter((i) => !i.isInfoRow);
+  const totalAmount = convertQuoteTotal(effectiveResult, currency, rates);
 
   const drawHeader = (page: any, pageNum: number) => {
     page.drawRectangle({ x: 0, y: pageHeight - 74, width: pageWidth, height: 74, color: darkNavy });
@@ -150,18 +188,19 @@ export async function generateCommercialPdfBuffer(
     color: mutedText,
   });
 
-  const totalLabel = formatCurrencyAmount(totalAmount, currency);
+  const totalLabel = sanitizePdfText(formatCurrencyAmount(totalAmount, currency));
   page.drawText('INVERSION TOTAL NETA', {
-    x: pageWidth - margin - 155,
+    x: pageWidth - margin - 168,
     y: y - 18,
     size: 7.5,
     font: fontBold,
     color: mutedText,
   });
-  page.drawText(sanitizePdfText(`${totalLabel} ${currency}`), {
-    x: pageWidth - margin - 155,
+  const totalFontSize = totalLabel.length > 18 ? 11.5 : 13.5;
+  page.drawText(totalLabel, {
+    x: pageWidth - margin - 168,
     y: y - 40,
-    size: 14,
+    size: totalFontSize,
     font: fontBold,
     color: emerald,
   });
@@ -199,16 +238,35 @@ export async function generateCommercialPdfBuffer(
 
   y -= 54;
 
-  // Encabezado de tabla
+  // Encabezado de tabla (columnas numéricas anchas para jamás truncar dígitos monetarios)
   const cols = [
-    { x: margin + 4, label: 'Linea', w: 34 },
-    { x: margin + 40, label: 'Part Number (SKU)', w: 112 },
-    { x: margin + 154, label: 'Descripcion', w: 168 },
-    { x: margin + 324, label: 'Entrega', w: 64 },
-    { x: margin + 390, label: 'Qty', w: 26 },
-    { x: margin + 418, label: 'Unitario', w: 52 },
-    { x: margin + 472, label: 'Extendido', w: 50 },
+    { x: margin + 3, label: 'Linea', w: 30, align: 'left' as const },
+    { x: margin + 35, label: 'Part Number (SKU)', w: 102, align: 'left' as const },
+    { x: margin + 139, label: 'Descripcion', w: 150, align: 'left' as const },
+    { x: margin + 291, label: 'Entrega', w: 58, align: 'left' as const },
+    { x: margin + 351, label: 'Qty', w: 24, align: 'right' as const },
+    { x: margin + 377, label: `Unitario (${currency})`, w: 70, align: 'right' as const },
+    { x: margin + 449, label: `Extendido (${currency})`, w: 72, align: 'right' as const },
   ];
+
+  const drawRightAlignedAmount = (
+    targetPage: any,
+    text: string,
+    col: { x: number; w: number },
+    textY: number,
+    font: any,
+    color: any,
+    baseSize = 6.8
+  ) => {
+    let size = baseSize;
+    let width = font.widthOfTextAtSize(text, size);
+    while (width > col.w - 2 && size > 5.0) {
+      size = Number((size - 0.3).toFixed(1));
+      width = font.widthOfTextAtSize(text, size);
+    }
+    const drawX = Math.max(col.x, col.x + col.w - width - 2);
+    targetPage.drawText(text, { x: drawX, y: textY, size, font, color });
+  };
 
   const drawTableHeader = (targetPage: any, topY: number) => {
     targetPage.drawRectangle({
@@ -219,13 +277,24 @@ export async function generateCommercialPdfBuffer(
       color: darkNavy,
     });
     for (const col of cols) {
-      targetPage.drawText(col.label, {
-        x: col.x,
-        y: topY - 12,
-        size: 7.5,
-        font: fontBold,
-        color: rgb(1, 1, 1),
-      });
+      if (col.align === 'right') {
+        const w = fontBold.widthOfTextAtSize(col.label, 7.2);
+        targetPage.drawText(col.label, {
+          x: Math.max(col.x, col.x + col.w - w - 2),
+          y: topY - 12,
+          size: 7.2,
+          font: fontBold,
+          color: rgb(1, 1, 1),
+        });
+      } else {
+        targetPage.drawText(col.label, {
+          x: col.x,
+          y: topY - 12,
+          size: 7.2,
+          font: fontBold,
+          color: rgb(1, 1, 1),
+        });
+      }
     }
     return topY - 22;
   };
@@ -254,17 +323,17 @@ export async function generateCommercialPdfBuffer(
     }
 
     const unitConverted = convertUsdToCurrency(item.precioVentaUnitario, currency, rates);
-    const extConverted = convertQuoteLineTotal(item, currency, rates, Boolean(result.preserveSavedPrices));
+    const extConverted = convertQuoteLineTotal(item, currency, rates, Boolean(effectiveResult.preserveSavedPrices));
     const isMother = /^\d+\.0$/.test((item.lineNumber || '').trim());
     const rowFont = isMother ? fontBold : fontRegular;
 
-    page.drawText(truncateText(item.lineNumber || '', 8), { x: cols[0].x, y: y - 9, size: 7, font: rowFont, color: slateText });
-    page.drawText(truncateText(item.partNumber || '', 22), { x: cols[1].x, y: y - 9, size: 7, font: rowFont, color: darkNavy });
-    page.drawText(truncateText(item.description || '', 38), { x: cols[2].x, y: y - 9, size: 7, font: fontRegular, color: slateText });
-    page.drawText(truncateText(item.transformedLeadTime || '-', 14), { x: cols[3].x, y: y - 9, size: 6.5, font: fontRegular, color: mutedText });
-    page.drawText(String(item.qty || 0), { x: cols[4].x, y: y - 9, size: 7, font: rowFont, color: darkNavy });
-    page.drawText(truncateText(formatCurrencyAmount(unitConverted, currency), 12), { x: cols[5].x, y: y - 9, size: 7, font: fontRegular, color: slateText });
-    page.drawText(truncateText(formatCurrencyAmount(extConverted, currency), 13), { x: cols[6].x, y: y - 9, size: 7, font: fontBold, color: darkNavy });
+    page.drawText(truncateText(item.lineNumber || '', 8), { x: cols[0].x, y: y - 9, size: 6.8, font: rowFont, color: slateText });
+    page.drawText(truncateText(item.partNumber || '', 20), { x: cols[1].x, y: y - 9, size: 6.8, font: rowFont, color: darkNavy });
+    page.drawText(truncateText(item.description || '', 34), { x: cols[2].x, y: y - 9, size: 6.8, font: fontRegular, color: slateText });
+    page.drawText(truncateText(item.transformedLeadTime || '-', 13), { x: cols[3].x, y: y - 9, size: 6.3, font: fontRegular, color: mutedText });
+    drawRightAlignedAmount(page, String(item.qty || 0), cols[4], y - 9, rowFont, darkNavy, 6.8);
+    drawRightAlignedAmount(page, formatPdfTableAmount(unitConverted, currency), cols[5], y - 9, fontRegular, slateText, 6.8);
+    drawRightAlignedAmount(page, formatPdfTableAmount(extConverted, currency), cols[6], y - 9, fontBold, darkNavy, 6.8);
 
     y -= rowHeight;
   }
@@ -292,8 +361,10 @@ export async function generateCommercialPdfBuffer(
     font: fontBold,
     color: darkNavy,
   });
-  page.drawText(sanitizePdfText(`${formatCurrencyAmount(totalAmount, currency)} ${currency}`), {
-    x: pageWidth - margin - 140,
+  const totalFormattedPdf = sanitizePdfText(formatCurrencyAmount(totalAmount, currency));
+  const totalFooterWidth = fontBold.widthOfTextAtSize(totalFormattedPdf, 10);
+  page.drawText(totalFormattedPdf, {
+    x: Math.max(margin + 180, pageWidth - margin - totalFooterWidth - 10),
     y: y - 14,
     size: 10,
     font: fontBold,
@@ -340,13 +411,14 @@ export async function generateExecutivePptxBuffer(
   pptx.title = `Propuesta Ejecutiva Cisco - ${client}`;
   pptx.author = meta.preparedBy || 'Intcomex Chile - Cisco Automated';
 
-  const categories = categorizeEstimateItems(result.items);
-  const activeItems = result.items.filter((i) => !i.isInfoRow);
-  const totalAmount = convertQuoteTotal(result, currency, rates);
+  const effectiveResult = resolveFilteredProposalResult(result, meta.selectedLine);
+  const categories = categorizeEstimateItems(effectiveResult.items);
+  const activeItems = effectiveResult.items.filter((i) => !i.isInfoRow);
+  const totalAmount = convertQuoteTotal(effectiveResult, currency, rates);
   const hwTotal = convertUsdToCurrency(categories.hardwareTotal, currency, rates);
   const swTotal = convertUsdToCurrency(categories.softwareTotal, currency, rates);
   const svcTotal = convertUsdToCurrency(categories.servicesTotal, currency, rates);
-  const baseUsd = result.calculatedProductTotal || 1;
+  const baseUsd = effectiveResult.calculatedProductTotal || 1;
 
   // Slide 1: Portada Ejecutiva
   const slide1 = pptx.addSlide();
@@ -368,8 +440,8 @@ export async function generateExecutivePptxBuffer(
   slide1.addText(`INVERSIÓN TOTAL NETA (${currency})`, {
     x: 1.05, y: 4.72, w: 4.7, h: 0.35, fontSize: 11, bold: true, color: '6EE7B7',
   });
-  slide1.addText(`${formatCurrencyAmount(totalAmount, currency)} ${currency}`, {
-    x: 1.05, y: 5.12, w: 4.7, h: 0.75, fontSize: 28, bold: true, color: 'FFFFFF',
+  slide1.addText(formatCurrencyAmount(totalAmount, currency), {
+    x: 1.05, y: 5.12, w: 4.7, h: 0.75, fontSize: 26, bold: true, color: 'FFFFFF',
   });
   slide1.addText('Intcomex Chile · División Cisco Automated Enterprise', {
     x: 0.8, y: 6.75, w: 11.5, h: 0.4, fontSize: 11, color: '64748B',
@@ -392,7 +464,7 @@ export async function generateExecutivePptxBuffer(
       x, y: 1.4, w: 3.85, h: 2.3, fill: { color: '1E293B' }, line: { color: card.color, width: 1.5 },
     });
     slide2.addText(card.title, { x: x + 0.25, y: 1.65, w: 3.35, h: 0.4, fontSize: 12, bold: true, color: 'CBD5E1' });
-    slide2.addText(`${card.value} ${currency}`, { x: x + 0.25, y: 2.15, w: 3.35, h: 0.65, fontSize: 22, bold: true, color: 'FFFFFF' });
+    slide2.addText(card.value, { x: x + 0.25, y: 2.15, w: 3.35, h: 0.65, fontSize: 20, bold: true, color: 'FFFFFF' });
     slide2.addText(`Participación: ${card.pct}`, { x: x + 0.25, y: 2.95, w: 3.35, h: 0.35, fontSize: 12, color: card.color, bold: true });
   });
   slide2.addText(

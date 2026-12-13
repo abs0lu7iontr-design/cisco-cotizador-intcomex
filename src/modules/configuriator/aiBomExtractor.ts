@@ -154,32 +154,49 @@ export function normalizeSpacedCiscoSkus(rawText: string): string {
   if (!rawText) return '';
   let out = rawText;
 
-  // Catalyst 9200L / 9300L con uplink explícito (4G/4X) y opcional E/A
+  // Negative lookahead ensuring a standalone Spanish preposition "a" / "e" (e.g. "C9200L 24P a 3 años"
+  // or "C9200L 24P e instalación") is NEVER consumed as a Cisco Advantage (-A) / Essentials (-E) tier.
+  const tierSuffix =
+    '(?:(?:-(E|A))|(?:\\s+(E|A)(?!\\s+(?:\\d|los|las|el|la|un|una|meses|a[ñn]os|usuarios|puertos|bocas|cisco|meraki|instalaci[oó]n|soporte|licencias?|cotizar|comprar|switch|switches|equipos?))))?\\b';
+
+  // Catalyst 9200L / 9300L con uplink explícito (4G/4X/8X/12X/2Y/4Y) y opcional E/A
   out = out.replace(
-    /\b(C9[23]00L)[\s-]+(24|48)(T|P|FP|PF|PXG|PL)[\s-]+(4G|4X|2Y|4Y)(?:[\s-]+([EA]))?\b/gi,
-    (_m, fam, ports, poe, uplink, tier) =>
-      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-${uplink.toUpperCase()}-${(tier || 'E').toUpperCase()}`
+    new RegExp(
+      `\\b(C9[23]00L)[\\s-]+(24|48)(T|P|FP|PF|PXG|PL)[\\s-]+(4G|4X|8X|12X|2Y|4Y)${tierSuffix}`,
+      'gi'
+    ),
+    (_m, fam, ports, poe, uplink, dashTier, spaceTier) =>
+      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-${uplink.toUpperCase()}-${(dashTier || spaceTier || 'E').toUpperCase()}`
   );
 
   // Catalyst 9200L sin uplink explícito (ej. "C9200L 24T E" -> "C9200L-24T-4G-E")
   out = out.replace(
-    /\b(C9200L)[\s-]+(24|48)(T|P|FP|PL)(?:[\s-]+([EA]))?\b(?!-(?:4G|4X|2Y|4Y))/gi,
-    (_m, fam, ports, poe, tier) =>
-      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-4G-${(tier || 'E').toUpperCase()}`
+    new RegExp(
+      `\\b(C9200L)[\\s-]+(24|48)(T|P|FP|PL)${tierSuffix}(?!-(?:4G|4X|8X|12X|2Y|4Y))`,
+      'gi'
+    ),
+    (_m, fam, ports, poe, dashTier, spaceTier) =>
+      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-4G-${(dashTier || spaceTier || 'E').toUpperCase()}`
   );
 
   // Catalyst 9300L sin uplink explícito (ej. "C9300L 24T E" -> "C9300L-24T-4X-E")
   out = out.replace(
-    /\b(C9300L)[\s-]+(24|48)(T|P|PF)(?:[\s-]+([EA]))?\b(?!-(?:4G|4X))/gi,
-    (_m, fam, ports, poe, tier) =>
-      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-4X-${(tier || 'E').toUpperCase()}`
+    new RegExp(
+      `\\b(C9300L)[\\s-]+(24|48)(T|P|PF)${tierSuffix}(?!-(?:4G|4X|8X|12X|2Y|4Y))`,
+      'gi'
+    ),
+    (_m, fam, ports, poe, dashTier, spaceTier) =>
+      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-4X-${(dashTier || spaceTier || 'E').toUpperCase()}`
   );
 
   // Catalyst 9200 / 9300 modular (ej. "C9200 24T E" -> "C9200-24T-E", "C9300 48T A" -> "C9300-48T-A")
   out = out.replace(
-    /\b(C9[23]00)[\s-]+(24|48)(T|P|U|UX|H)(?:[\s-]+([EA]))?\b(?!-(?:4G|4X))/gi,
-    (_m, fam, ports, poe, tier) =>
-      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-${(tier || 'E').toUpperCase()}`
+    new RegExp(
+      `\\b(C9[23]00)[\\s-]+(24|48)(T|P|U|UX|H)${tierSuffix}(?!-(?:4G|4X|8X|12X|2Y|4Y))`,
+      'gi'
+    ),
+    (_m, fam, ports, poe, dashTier, spaceTier) =>
+      `${fam.toUpperCase()}-${ports}${poe.toUpperCase()}-${(dashTier || spaceTier || 'E').toUpperCase()}`
   );
 
   // Catalyst 1200 / 1300 (ej. "C1300 24T 4G" -> "C1300-24T-4G")
@@ -1029,29 +1046,29 @@ export function healClientTypoString(raw: string): string {
     .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*(?:de\s+)?24\s*(?:p|poe|\+)?\s*(?:advantage|advanatage|avantage)\b/gi, 'C9300-24P-A')
     .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*de\s*24\s*(?:p|poe|\+)?\b/gi, 'C9300L-24P-4X-E')
     .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*de\s*48\s*(?:p|poe|\+)?\b/gi, 'C9300L-48P-4X-E')
-    // C9300 / Catalyst 9300 resoluciones deterministas
-    .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*(?:-|_\s*)?48\s*(?:fp|full\s*poe)\b/gi, 'C9300L-48PF-4X-E')
-    .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*(?:-|_\s*)?48\s*(?:p|poe|\+)?\b/gi, 'C9300L-48P-4X-E')
-    .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*(?:-|_\s*)?48\s*(?:t|datos?)\b/gi, 'C9300L-48T-4X-E')
-    .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*(?:-|_\s*)?24\s*(?:p|poe|\+)?\b/gi, 'C9300L-24P-4X-E')
-    .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*(?:-|_\s*)?24\s*(?:t|datos?)\b/gi, 'C9300L-24T-4X-E')
-    .replace(/\bc9300-48p\b(?!\w)/gi, 'C9300L-48P-4X-E')
-    .replace(/\bc9300-24p\b(?!\w)/gi, 'C9300L-24P-4X-E')
-    .replace(/\bc9300l-48p\b(?!\w)/gi, 'C9300L-48P-4X-E')
-    .replace(/\bc9300l-24p\b(?!\w)/gi, 'C9300L-24P-4X-E')
+    // C9300 / Catalyst 9300 resoluciones deterministas (con lookahead (?![-\w]) para jamás corromper SKUs válidos completos como C9300-48P-A o C9300L-48P-4X-A)
+    .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*(?:-|_\s*)?48\s*(?:fp|full\s*poe)\b(?![-\w])/gi, 'C9300L-48PF-4X-E')
+    .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*(?:-|_\s*)?48\s*(?:p|poe|\+)?\b(?![-\w])/gi, 'C9300L-48P-4X-E')
+    .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*(?:-|_\s*)?48\s*(?:t|datos?)\b(?![-\w])/gi, 'C9300L-48T-4X-E')
+    .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*(?:-|_\s*)?24\s*(?:p|poe|\+)?\b(?![-\w])/gi, 'C9300L-24P-4X-E')
+    .replace(/\b(?:c9300l?|catalyst\s*9300|cat\s*9300)\s*(?:-|_\s*)?24\s*(?:t|datos?)\b(?![-\w])/gi, 'C9300L-24T-4X-E')
+    .replace(/\bc9300-48p\b(?![-\w])/gi, 'C9300L-48P-4X-E')
+    .replace(/\bc9300-24p\b(?![-\w])/gi, 'C9300L-24P-4X-E')
+    .replace(/\bc9300l-48p\b(?![-\w])/gi, 'C9300L-48P-4X-E')
+    .replace(/\bc9300l-24p\b(?![-\w])/gi, 'C9300L-24P-4X-E')
     // C9200 resoluciones
     .replace(/\bsw\s*24\b/gi, 'switch 24 puertos')
     .replace(/\bsw\s*48\b/gi, 'switch 48 puertos')
     .replace(/\bsw\s*8\b/gi, 'switch 8 puertos')
     .replace(/\bbocas\b/gi, 'puertos')
-    .replace(/\bc9200-24p-4g-e\b/gi, 'C9200L-24P-4G-E')
-    .replace(/\bc9200-48p-4g-e\b/gi, 'C9200L-48P-4G-E')
-    .replace(/\bc9200-24p\b(?!\w)/gi, 'C9200L-24P-4G-E')
-    .replace(/\bc9200-48p\b(?!\w)/gi, 'C9200L-48P-4G-E')
+    .replace(/\bc9200-24p-4g-e\b(?![-\w])/gi, 'C9200L-24P-4G-E')
+    .replace(/\bc9200-48p-4g-e\b(?![-\w])/gi, 'C9200L-48P-4G-E')
+    .replace(/\bc9200-24p\b(?![-\w])/gi, 'C9200L-24P-4G-E')
+    .replace(/\bc9200-48p\b(?![-\w])/gi, 'C9200L-48P-4G-E')
     .replace(/\b2960\s*con\s*fibra\b/gi, 'WS-C2960X-24PS-L 10G')
-    .replace(/\b2960\b(?!\w)/gi, 'WS-C2960X-24PS-L')
-    .replace(/\b3850\b(?!\w)/gi, 'WS-C3850-24P-L')
-    .replace(/\b3650\b(?!\w)/gi, 'WS-C3650-24PD-L');
+    .replace(/\b2960\b(?![-\w])/gi, 'WS-C2960X-24PS-L')
+    .replace(/\b3850\b(?![-\w])/gi, 'WS-C3850-24P-L')
+    .replace(/\b3650\b(?![-\w])/gi, 'WS-C3650-24PD-L');
   return t;
 }
 
@@ -2289,6 +2306,14 @@ export async function extractBOMRequirementsFromInput(
           ctx
         );
       } else {
+        if (input.documentBase64) {
+          rotatedKeysLog.push(
+            `[${keyEntry.label} - ${keyEntry.provider}]: Aviso — los adjuntos PDF binarios requieren Google Gemini; este proveedor de respaldo solo analizará el texto ingresado.`
+          );
+          if (!input.text?.trim() && !input.imageBase64) {
+            continue;
+          }
+        }
         result = await callOpenAiCompatibleProvider(keyEntry, input, ctx);
       }
 

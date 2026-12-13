@@ -516,12 +516,25 @@ export async function buildAssembledCcwRows(
               (a) => (a.partNumber || '').trim().toUpperCase() === sub.partNumber.trim().toUpperCase()
             )
           : undefined;
+        const isPhysicalContainerChild =
+          isVirtualContainer &&
+          Boolean(ftMatch) &&
+          (sub.partNumber.trim().toUpperCase() === (containerChildModel || '').trim().toUpperCase() ||
+            sub.partNumber.trim().toUpperCase() === targetSku.trim().toUpperCase());
         const childUnitUsd =
           (aiMatchingSub?.unitListPriceUsd !== undefined && aiMatchingSub.unitListPriceUsd >= 0
             ? aiMatchingSub.unitListPriceUsd
-            : undefined) ?? estimateReferencePriceUsd(sub.partNumber, false);
+            : undefined) ??
+          (isPhysicalContainerChild && ftMatch?.listPrice ? ftMatch.listPrice : undefined) ??
+          estimateReferencePriceUsd(sub.partNumber, false);
         const childDiscPct =
-          aiMatchingSub?.discountPct !== undefined ? aiMatchingSub.discountPct : itemDiscountPct;
+          aiMatchingSub?.discountPct !== undefined
+            ? aiMatchingSub.discountPct
+            : itemDiscountPct > 0
+              ? itemDiscountPct
+              : isPhysicalContainerChild && ftMatch
+                ? ftMatch.distributorDiscount
+                : 0;
         const childUnitNet = Number((childUnitUsd * (1 - childDiscPct / 100)).toFixed(2));
 
         childrenUnitGplSum += childUnitUsd * sub.qtyMultiplier;
@@ -540,9 +553,13 @@ export async function buildAssembledCcwRows(
           billingModel: sub.billingModel || '',
           requestedStartDate: '',
           notes: sub.description,
+          ...(isPhysicalContainerChild && ftMatch ? { fastTrackInfo: ftMatch } : {}),
           estimatedUnitListUsd: childUnitUsd,
           estimatedTotalListUsd: childUnitUsd * childQty,
-          clientDiscountPct: childDiscPct > 0 ? childDiscPct : undefined,
+          clientDiscountPct:
+            aiMatchingSub?.discountPct !== undefined || itemDiscountPct > 0
+              ? childDiscPct
+              : undefined,
           estimatedUnitNetUsd: childUnitNet,
           estimatedTotalNetUsd: childUnitNet * childQty,
         });
@@ -707,7 +724,7 @@ export async function buildAssembledCcwRows(
           notes: `${tr.description || 'Cisco Validated Transceiver Module'} (${tr.qty}x por equipo)`,
           estimatedUnitListUsd: trUnitUsd,
           estimatedTotalListUsd: trUnitUsd * trQty,
-          clientDiscountPct: itemDiscountPct,
+          clientDiscountPct: itemDiscountPct > 0 ? itemDiscountPct : undefined,
           estimatedUnitNetUsd: trUnitNet,
           estimatedTotalNetUsd: trUnitNet * trQty,
         });

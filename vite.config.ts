@@ -34,6 +34,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: './',
+    define: {
+      __IS_SINGLE_FILE__: JSON.stringify(isPortableSingleFile),
+    },
     plugins,
     esbuild: isProdBuild
       ? {

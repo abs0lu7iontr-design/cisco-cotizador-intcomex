@@ -31,19 +31,25 @@ import {
   HardDrive,
   Shield,
 } from 'lucide-react';
-import { generateOptimizedWorkbook, synthesizeOfficialEstimateWorkbook } from '../core/excelEngine';
+import { synthesizeOfficialEstimateWorkbook } from '../core/excelEngine';
 import { generateErpTemplateWorkbook } from '../core/erpExportHelper';
 import { ExecutiveSlideModal } from './ExecutiveSlideModal';
-import { generateExecutivePresentationPptx } from '../core/pptxEngine';
 import { EmailSignatureSettingsModal } from './EmailSignatureSettingsModal';
 import { Settings } from 'lucide-react';
 import { QuoteParameters, OverrideRuleType, EstimateHeaderInfo } from '../core/types';
 import { getMotherLineKey } from '../core/calculations';
+import {
+  fetchDailyOfficialChileanRates,
+  getCachedDailyOfficialRates,
+  getDefaultOfficialRatesSnapshot,
+  snapshotToConversionRates,
+} from '../core/chileanExchangeRateService';
 import { generateQuotationFileName, resolveEffectiveQuoteRates } from '../core/exportUtils';
 import { useCiscoAutomatedStore } from '../core/store';
 import { estimateSaveFeedback } from '../modules/cloud/estimateSaveFeedback';
 import {
   isDesktopApp,
+  saveDesktopBinaryFile,
   saveDesktopExcelFile,
   saveStructuredDesktopEstimate,
   openFolderInExplorer,
@@ -162,8 +168,12 @@ export function DownloadModal({
   const [exportFormat, setExportFormat] = useState<'unified' | 'by_line'>('unified');
   const [selectedLine, setSelectedLine] = useState<string>('ALL');
   const [showExecutiveSummary] = useState(false);
+  const initialOfficialRates = snapshotToConversionRates(
+    getCachedDailyOfficialRates(false) || getDefaultOfficialRatesSnapshot()
+  );
   const [enableClp, setEnableClp] = useState(false);
-  const [clpExchangeRate, setClpExchangeRate] = useState(950);
+  const [clpExchangeRate, setClpExchangeRate] = useState(initialOfficialRates.CLP);
+  const [ufExchangeRate, setUfExchangeRate] = useState(initialOfficialRates.UF);
 
   // UI state
   const [showDetails, setShowDetails] = useState(false);
@@ -244,6 +254,21 @@ export function DownloadModal({
       setClientName(initialClient);
       setModelName(initialModel);
       setFilename(computeCorporateFilename(initialPartner, initialClient, initialModel, params));
+      const cachedRates = getCachedDailyOfficialRates(false);
+      if (cachedRates) {
+        const conv = snapshotToConversionRates(cachedRates);
+        setClpExchangeRate(conv.CLP);
+        setUfExchangeRate(conv.UF);
+      }
+      fetchDailyOfficialChileanRates(false)
+        .then((snap) => {
+          if (snap) {
+            const conv = snapshotToConversionRates(snap);
+            setClpExchangeRate(conv.CLP);
+            setUfExchangeRate(conv.UF);
+          }
+        })
+        .catch(() => {});
     }
   }, [isOpen, defaultPartner, defaultClient, defaultModel, params, processedResult?.items, processedResult?.preserveSavedPrices]);
 
@@ -286,7 +311,8 @@ export function DownloadModal({
 
   const getTargetBuffer = async (): Promise<ArrayBuffer> => {
     if (rawWorkbookBuffer) {
-      const { modifiedBuffer } = await generateOptimizedWorkbook(
+      const { generateOptimizedOffThread } = await import('../core/workers/excelWorkerClient');
+      const { modifiedBuffer } = await generateOptimizedOffThread(
         rawWorkbookBuffer,
         params,
         getCleanFilename(),
@@ -318,10 +344,27 @@ export function DownloadModal({
     throw new Error('No hay datos disponibles para generar la cotización.');
   };
 
-  // Traditional browser download fallback (Web environment)
-  const browserDownload = async (name: string, buffer: ArrayBuffer) => {
+  const inferMimeType = (name: string, explicitMime?: string): string => {
+    if (explicitMime) return explicitMime;
+    const lower = name.toLowerCase();
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.pptx')) {
+      return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    }
+    if (lower.endsWith('.csv')) return 'text/csv;charset=utf-8';
+    return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  };
+
+  // Universal binary download: Desktop native dialog on PyWebView, clean Blob download on Web
+  const browserDownload = async (name: string, buffer: ArrayBuffer, mimeType?: string): Promise<string | null> => {
+    if (isDesktop) {
+      const res = await saveDesktopBinaryFile(name, buffer);
+      if (res.cancelled) return null;
+      if (res.success) return res.filePath || name;
+      throw new Error(res.error || 'No se pudo guardar el archivo en Desktop.');
+    }
     const blob = new Blob([buffer], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      type: inferMimeType(name, mimeType),
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -330,7 +373,8 @@ export function DownloadModal({
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    return name;
   };
 
   // Synchronous-feel Persistence right after download (awaited before completing modal action)
@@ -477,15 +521,20 @@ export function DownloadModal({
           partnerName: partnerName.trim() || 'Intcomex',
           clientName: clientName.trim() || 'Cliente Final',
           currency: enableClp ? 'CLP' : 'USD',
-          rates: { USD: 1, CLP: clpExchangeRate || 950, UF: 38500 },
+          rates: { USD: 1, CLP: clpExchangeRate || initialOfficialRates.CLP, UF: ufExchangeRate || initialOfficialRates.UF },
+          selectedLine: exportFormat === 'by_line' ? selectedLine : 'ALL',
+          groupByLine: exportFormat === 'by_line',
         });
-        await browserDownload(
+        const saved = await browserDownload(
           filename,
-          bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+          bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+          'application/pdf'
         );
-        setSaveSuccess({
-          message: `PDF comercial vectorial '${filename}' (${pageCount} pág.) descargado exitosamente.`,
-        });
+        if (saved) {
+          setSaveSuccess({
+            message: `PDF comercial vectorial '${saved}' (${pageCount} pág.) descargado exitosamente.`,
+          });
+        }
         return;
       }
       const html = generateCommercialPdfHtml({
@@ -544,12 +593,20 @@ export function DownloadModal({
         partnerName: partnerName.trim() || 'Intcomex Partner',
         clientName: clientName.trim() || 'Cliente Final',
         currency: enableClp ? 'CLP' : 'USD',
-        rates: { USD: 1, CLP: clpExchangeRate || 950, UF: 38500 },
+        rates: { USD: 1, CLP: clpExchangeRate || initialOfficialRates.CLP, UF: ufExchangeRate || initialOfficialRates.UF },
+        selectedLine: exportFormat === 'by_line' ? selectedLine : 'ALL',
+        groupByLine: exportFormat === 'by_line',
       });
-      await browserDownload(filename, buffer);
-      setSaveSuccess({
-        message: `Presentación PowerPoint '${filename}' (${slideCount} láminas) descargada con éxito.`,
-      });
+      const saved = await browserDownload(
+        filename,
+        buffer,
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+      );
+      if (saved) {
+        setSaveSuccess({
+          message: `Presentación PowerPoint '${saved}' (${slideCount} láminas) descargada con éxito.`,
+        });
+      }
     } catch (err: any) {
       console.error('Error generando PPTX:', err);
       setErrorMessage('No se pudo generar la presentación PowerPoint: ' + (err?.message || 'Error desconocido'));
@@ -570,8 +627,10 @@ export function DownloadModal({
         clientName.trim() || 'Cliente Final'
       );
       const erpFileName = `Plantilla_ERP_Intcomex_${processedResult.headerInfo?.dealId || 'Deal'}.xlsx`;
-      await browserDownload(erpFileName, erpBuffer);
-      setSaveSuccess({ message: `Plantilla ERP '${erpFileName}' descargada exitosamente.` });
+      const saved = await browserDownload(erpFileName, erpBuffer);
+      if (saved) {
+        setSaveSuccess({ message: `Plantilla ERP '${saved}' descargada exitosamente.` });
+      }
     } catch (err: any) {
       console.error('Error generando plantilla ERP:', err);
       setErrorMessage('No se pudo exportar la plantilla ERP: ' + (err?.message || 'Error desconocido'));
@@ -1154,7 +1213,13 @@ export function DownloadModal({
                         setIsSaving(true);
                         const { getEdgeSessionHeaders } = await import('../modules/security/edgeSessionService');
                         const activeItems = processedResult.items
-                          .filter((i) => !i.isInfoRow)
+                          .filter(
+                            (i) =>
+                              !i.isInfoRow &&
+                              (exportFormat !== 'by_line' ||
+                                selectedLine === 'ALL' ||
+                                getMotherLineKey(i.lineNumber) === selectedLine)
+                          )
                           .map((i) => ({
                             lineNumber: i.lineNumber,
                             partNumber: i.partNumber,
@@ -1174,8 +1239,8 @@ export function DownloadModal({
                             partnerName: partnerName.trim() || 'Partner Intcomex',
                             clientName: clientName.trim() || 'Cliente Final',
                             currency: enableClp ? 'CLP' : 'USD',
-                            usdToClp: clpExchangeRate || 950,
-                            ufToClp: 38500,
+                            usdToClp: clpExchangeRate || initialOfficialRates.CLP,
+                            ufToClp: ufExchangeRate || initialOfficialRates.UF,
                             totalSaleUsd: solutionSummary.grandTotal,
                             ttlDays: 14,
                             items: activeItems,

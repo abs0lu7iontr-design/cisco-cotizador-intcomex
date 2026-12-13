@@ -16,15 +16,65 @@ import type { ExcelWorkerApi } from './excelWorker';
 import { useUiCommandStore } from '../stores/uiCommandStore';
 import { logTelemetry } from '../telemetryLogger';
 
+declare const __IS_SINGLE_FILE__: boolean | undefined;
+
+const WORKER_OPERATION_TIMEOUT_MS = 45_000;
+
 let workerInstance: Worker | null = null;
 let workerProxy: Comlink.Remote<ExcelWorkerApi> | null = null;
 let workerDisabled = false;
+const activeRejectors = new Set<(err: Error) => void>();
+
+function rejectAllPendingWorkerCalls(reason: string): void {
+  const error = new Error(reason);
+  for (const reject of Array.from(activeRejectors)) {
+    try {
+      reject(error);
+    } catch {
+      // ignore
+    }
+  }
+  activeRejectors.clear();
+}
+
+function runWithWorkerGuards<T>(promise: Promise<T>, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const onFail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      activeRejectors.delete(onFail);
+      reject(err);
+    };
+    activeRejectors.add(onFail);
+
+    const timer = setTimeout(() => {
+      onFail(new Error(`Excel Web Worker timeout (${WORKER_OPERATION_TIMEOUT_MS}ms) during ${label}`));
+    }, WORKER_OPERATION_TIMEOUT_MS);
+
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        activeRejectors.delete(onFail);
+        resolve(value);
+      },
+      (err) => {
+        onFail(err instanceof Error ? err : new Error(String(err || 'Excel Web Worker error')));
+      }
+    );
+  });
+}
 
 export function canUseExcelWebWorker(): boolean {
   if (workerDisabled) return false;
+  if (typeof __IS_SINGLE_FILE__ !== 'undefined' && __IS_SINGLE_FILE__) return false;
   if (typeof window === 'undefined' || typeof Worker === 'undefined') return false;
-  // En desktop_build.html single-file (file://) no existen módulos de worker externos
-  if (window.location?.protocol === 'file:') return false;
+  // En desktop_build.html single-file (file:// / tauri:) no existen módulos de worker externos
+  const proto = window.location?.protocol || '';
+  if (proto === 'file:' || proto === 'tauri:' || proto === 'about:') return false;
   return true;
 }
 
@@ -36,9 +86,17 @@ function getExcelWorkerProxy(): Comlink.Remote<ExcelWorkerApi> | null {
       type: 'module',
     });
     workerInstance.onerror = (err) => {
-      logTelemetry('warn', 'ExcelWorker', 'Worker error; switching to main-thread fallback', err?.message);
-      terminateExcelWorker();
+      const msg = (err as ErrorEvent)?.message || 'Worker script load or runtime failure';
+      logTelemetry('warn', 'ExcelWorker', 'Worker error; switching to main-thread fallback', msg);
       workerDisabled = true;
+      terminateExcelWorker();
+      rejectAllPendingWorkerCalls(`Excel Web Worker error: ${msg}`);
+    };
+    workerInstance.onmessageerror = () => {
+      logTelemetry('warn', 'ExcelWorker', 'Worker message deserialization error; switching to main-thread fallback');
+      workerDisabled = true;
+      terminateExcelWorker();
+      rejectAllPendingWorkerCalls('Excel Web Worker messageerror');
     };
     workerProxy = Comlink.wrap<ExcelWorkerApi>(workerInstance);
     return workerProxy;
@@ -81,13 +139,16 @@ export async function parseEstimateOffThread(
         engine: 'worker',
       });
       const copyForWorker = arrayBuffer.slice(0);
-      const res = await proxy.parseEstimate(
-        Comlink.transfer(copyForWorker, [copyForWorker]),
-        params,
-        fileName,
-        overrides,
-        promoNetPrices,
-        options
+      const res = await runWithWorkerGuards(
+        proxy.parseEstimate(
+          Comlink.transfer(copyForWorker, [copyForWorker]),
+          params,
+          fileName,
+          overrides,
+          promoNetPrices,
+          options
+        ),
+        'parseEstimate'
       );
       // Preservar copia del workbook original para descargas posteriores
       res.result.workbookBuffer = arrayBuffer.slice(0);
@@ -95,8 +156,8 @@ export async function parseEstimateOffThread(
       return { ...res, engine: 'worker' };
     } catch (err) {
       logTelemetry('warn', 'ExcelWorker', 'Worker parse failed; falling back to main thread', err);
-      terminateExcelWorker();
       workerDisabled = true;
+      terminateExcelWorker();
     }
   }
 
@@ -139,21 +200,24 @@ export async function generateOptimizedOffThread(
       const slimPreCalc = preCalculatedResult
         ? { ...preCalculatedResult, workbookBuffer: undefined }
         : undefined;
-      const out = await proxy.generateOptimized(
-        Comlink.transfer(copyForWorker, [copyForWorker]),
-        params,
-        fileName,
-        overrides,
-        promoNetPrices,
-        slimPreCalc,
-        exportOptions
+      const out = await runWithWorkerGuards(
+        proxy.generateOptimized(
+          Comlink.transfer(copyForWorker, [copyForWorker]),
+          params,
+          fileName,
+          overrides,
+          promoNetPrices,
+          slimPreCalc,
+          exportOptions
+        ),
+        'generateOptimized'
       );
       store.resetExcelWorkerProgress();
       return out;
     } catch (err) {
       logTelemetry('warn', 'ExcelWorker', 'Worker export failed; falling back to main thread', err);
-      terminateExcelWorker();
       workerDisabled = true;
+      terminateExcelWorker();
     }
   }
 

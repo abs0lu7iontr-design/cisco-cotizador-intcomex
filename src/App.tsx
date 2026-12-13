@@ -292,6 +292,7 @@ function AuthenticatedApp() {
     return joinEstimatePresence(estId, {
       username: currentUser.username,
       fullName: currentUser.full_name || currentUser.username,
+      role: currentUser.role,
     });
   }, [processedResult?.headerInfo?.estimateId, currentUser]);
 
@@ -1793,7 +1794,12 @@ function AuthenticatedApp() {
       {/* Global Command Palette (Ctrl+K / Cmd+K) */}
       <Suspense fallback={null}>
         <CommandPaletteModal
+          currentUser={currentUser}
           onNavigate={(view) => setCurrentView(view as any)}
+          onOpenEstimate={(record) => {
+            void loadCloudEstimateIntoStore(record);
+            setCurrentView('quoter');
+          }}
           onTriggerUpload={handleUploadClick}
           onTriggerDownload={() => setIsDownloadModalOpen(true)}
           hasActiveEstimate={Boolean(processedResult)}

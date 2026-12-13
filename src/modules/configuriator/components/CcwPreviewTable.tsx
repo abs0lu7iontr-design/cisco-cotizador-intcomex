@@ -185,21 +185,46 @@ export const CcwPreviewTable: React.FC<CcwPreviewTableProps> = ({
                         })}`
                       : '$0.00'}
                   </td>
-                  <td className="py-2 px-3 text-center font-mono text-[11px] text-amber-300">
-                    {typeof row.estimatedTotalListUsd === 'number' &&
-                    row.estimatedTotalListUsd > 0
-                      ? `${(row.clientDiscountPct ?? 38).toFixed(1)}%`
-                      : '0%'}
-                  </td>
-                  <td className="py-2 px-3 text-right font-mono text-[11px] text-emerald-300 font-bold">
-                    {typeof row.estimatedTotalNetUsd === 'number' &&
-                    row.estimatedTotalNetUsd > 0
-                      ? `$${row.estimatedTotalNetUsd.toLocaleString('en-US', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}`
-                      : '$0.00'}
-                  </td>
+                  {(() => {
+                    const hasList =
+                      typeof row.estimatedTotalListUsd === 'number' &&
+                      row.estimatedTotalListUsd > 0;
+                    const skuUpper = (row.partNumber || '').toUpperCase();
+                    const rawDisc =
+                      row.clientDiscountPct !== undefined && row.clientDiscountPct > 0
+                        ? row.clientDiscountPct
+                        : row.fastTrackInfo
+                          ? row.fastTrackInfo.distributorDiscount
+                          : 38;
+                    const effectiveDisc = skuUpper.startsWith('CON-')
+                      ? Math.min(rawDisc, 22.65)
+                      : rawDisc;
+                    const displayNet = hasList
+                      ? row.clientDiscountPct !== undefined &&
+                        row.clientDiscountPct > 0 &&
+                        typeof row.estimatedTotalNetUsd === 'number' &&
+                        !skuUpper.startsWith('CON-')
+                        ? row.estimatedTotalNetUsd
+                        : Number(
+                            (row.estimatedTotalListUsd! * (1 - effectiveDisc / 100)).toFixed(2)
+                          )
+                      : 0;
+                    return (
+                      <>
+                        <td className="py-2 px-3 text-center font-mono text-[11px] text-amber-300">
+                          {hasList ? `${effectiveDisc.toFixed(1)}%` : '0%'}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-[11px] text-emerald-300 font-bold">
+                          {displayNet > 0
+                            ? `$${displayNet.toLocaleString('en-US', {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}`
+                            : '$0.00'}
+                        </td>
+                      </>
+                    );
+                  })()}
                   <td className="py-2 px-3 text-[11px] text-slate-400 max-w-[240px] truncate">
                     {row.notes}
                   </td>

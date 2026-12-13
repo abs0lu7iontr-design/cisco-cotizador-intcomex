@@ -123,6 +123,46 @@ export async function saveDesktopExcelFile(
 }
 
 /**
+ * Guarda cualquier archivo binario (.pdf, .pptx, .xlsx, .csv) mediante el diálogo nativo de PyWebView.
+ */
+export async function saveDesktopBinaryFile(
+  filename: string,
+  buffer: ArrayBuffer | Uint8Array,
+  fileLabel?: string
+): Promise<DesktopFileSaveResult> {
+  const api = getDesktopApi();
+  if (!api) {
+    return { success: false, error: 'Puente desktop no disponible' };
+  }
+
+  if (typeof api.save_binary_file === 'function') {
+    try {
+      const uint8 = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+      const bytesList = Array.from(uint8);
+      const res = await api.save_binary_file(filename, bytesList, fileLabel || '');
+      return {
+        success: Boolean(res?.success),
+        filePath: res?.filepath || res?.file_path,
+        folder: res?.folder,
+        cancelled: Boolean(res?.cancelled),
+        error: res?.error,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Error guardando archivo binario en Desktop',
+      };
+    }
+  }
+
+  if (filename.toLowerCase().endsWith('.xlsx')) {
+    return saveDesktopExcelFile(filename, buffer);
+  }
+
+  return { success: false, error: 'Guardado nativo de archivos binarios no disponible en esta versión de Desktop' };
+}
+
+/**
  * Guarda el archivo cotizado en la estructura jerárquica corporativa de carpetas:
  * gravity_storage / [Partner] / [ClienteFinal] / [Mes] / [filename]
  */

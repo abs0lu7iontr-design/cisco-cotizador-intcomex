@@ -86,7 +86,7 @@ export function SettingsView({
   const { theme, toggleTheme } = useAppTheme();
   const { mode: uiMode, changeMode: changeUiMode, isAesthetic } = useUiExperience();
   const localConfig = useLocalPlatformConfig();
-  const { isOffline, isManualOffline } = useOfflineMode();
+  const { isOffline, isManualOffline, isNavigatorOffline } = useOfflineMode();
   const { params, setParams, currentUser } = useCiscoAutomatedStore();
   const [passkeys, setPasskeys] = useState<StoredPasskeyMeta[]>(() => getRegisteredPasskeys());
   const [passkeyStatus, setPasskeyStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -372,14 +372,18 @@ export function SettingsView({
             <button
               type="button"
               onClick={() => {
-                const next = !isManualOffline;
-                setManualOfflineMode(next);
-                setLocalFeedbackMsg(
-                  next
-                    ? '🔒 Modo Offline fijado permanentemente en este equipo.'
-                    : '🌐 Modo Online activado. Conexión a la nube restablecida.'
-                );
-                setTimeout(() => setLocalFeedbackMsg(null), 4000);
+                if (isOffline) {
+                  setManualOfflineMode(false);
+                  setLocalFeedbackMsg(
+                    isNavigatorOffline
+                      ? '⚠️ Sin conexión física a internet en este equipo. Se desactivó el bloqueo manual para reconectar automáticamente al volver la red.'
+                      : '🌐 Modo Online activado. Conexión a la nube restablecida.'
+                  );
+                } else {
+                  setManualOfflineMode(true);
+                  setLocalFeedbackMsg('🔒 Modo Offline fijado permanentemente en este equipo.');
+                }
+                setTimeout(() => setLocalFeedbackMsg(null), 5000);
               }}
               className={`w-full flex items-center justify-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 isOffline

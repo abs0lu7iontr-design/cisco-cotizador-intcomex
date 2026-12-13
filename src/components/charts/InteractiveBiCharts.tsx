@@ -84,6 +84,34 @@ function useEChartInstance(
   return containerRef;
 }
 
+function resolveEstimateQuotedUsd(est: CloudEstimateRecord): number {
+  const legacy = est as CloudEstimateRecord & { totalCalculatedUsd?: number };
+  const candidates = [
+    est.currentAmount,
+    est.financialSummary?.totalCotizadoIntcomex,
+    legacy.totalCalculatedUsd,
+  ];
+  for (const c of candidates) {
+    const num = Number(c);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return 0;
+}
+
+function resolveEstimateNetUsd(est: CloudEstimateRecord): number {
+  const legacy = est as CloudEstimateRecord & { totalOriginalUsd?: number };
+  const candidates = [
+    est.baselineV0Amount,
+    est.financialSummary?.totalNetCisco,
+    legacy.totalOriginalUsd,
+  ];
+  for (const c of candidates) {
+    const num = Number(c);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return 0;
+}
+
 export const InteractiveBiCharts: React.FC<InteractiveBiChartsProps> = ({
   estimates,
   allEstimates,
@@ -102,8 +130,8 @@ export const InteractiveBiCharts: React.FC<InteractiveBiChartsProps> = ({
       const ym = extractYearMonth(est.createdAt);
       if (!ym || ym.length !== 7) continue;
       const cur = byMonth.get(ym) || { quoted: 0, net: 0, count: 0 };
-      const quoted = Number(est.totalCalculatedUsd) || 0;
-      const net = Number(est.totalOriginalUsd) || 0;
+      const quoted = resolveEstimateQuotedUsd(est);
+      const net = resolveEstimateNetUsd(est);
       cur.quoted += quoted;
       cur.net += net;
       cur.count += 1;
@@ -128,7 +156,7 @@ export const InteractiveBiCharts: React.FC<InteractiveBiChartsProps> = ({
     for (const est of estimates) {
       const formatted = formatPartnerName(est.partnerName || 'Sin Partner');
       const cur = map.get(formatted) || { raw: formatted, total: 0, count: 0 };
-      cur.total += Number(est.totalCalculatedUsd) || 0;
+      cur.total += resolveEstimateQuotedUsd(est);
       cur.count += 1;
       map.set(formatted, cur);
     }
@@ -137,23 +165,25 @@ export const InteractiveBiCharts: React.FC<InteractiveBiChartsProps> = ({
       .slice(0, 7);
   }, [estimates]);
 
-  // 3. Commercial Conversion Funnel
+  // 3. Commercial Conversion Funnel (100% real data, zero fabricated floors)
   const funnelData = useMemo(() => {
-    const totalQuoted = estimates.reduce((s, e) => s + (Number(e.totalCalculatedUsd) || 0), 0);
-    const qualifiedCount = estimates.filter((e) => (e.dealId || '').trim().length > 2).length;
-    const qualifiedUsd = estimates
-      .filter((e) => (e.dealId || '').trim().length > 2)
-      .reduce((s, e) => s + (Number(e.totalCalculatedUsd) || 0), 0);
-    const soldUsd = demandSoldUsd > 0 ? demandSoldUsd : Math.round(qualifiedUsd * 0.35);
-    const baseQuoted = Math.max(totalQuoted, demandQuotedUsd, 1);
+    const totalQuoted = estimates.reduce((s, e) => s + resolveEstimateQuotedUsd(e), 0);
+    const withDealId = estimates.filter((e) => {
+      const d = (e.dealId || '').trim().toUpperCase();
+      return d.length > 2 && d !== 'NA' && d !== 'N/A' && d !== 'SIN DEAL';
+    });
+    const qualifiedCount = withDealId.length;
+    const qualifiedUsd = withDealId.reduce((s, e) => s + resolveEstimateQuotedUsd(e), 0);
+    const soldUsd = Math.max(0, Number(demandSoldUsd) || 0);
+    const baseQuoted = Math.max(totalQuoted, Number(demandQuotedUsd) || 0);
     const winRatePct = baseQuoted > 0 ? Math.min(100, (soldUsd / baseQuoted) * 100) : 0;
 
     return {
       winRatePct,
       stages: [
         { name: `Cotizado (${estimates.length})`, value: Math.round(baseQuoted) },
-        { name: `Con Deal ID (${qualifiedCount})`, value: Math.round(Math.max(qualifiedUsd, baseQuoted * 0.45)) },
-        { name: 'Ventas Cerradas (BO)', value: Math.round(Math.max(soldUsd, 0)) },
+        { name: `Con Deal ID (${qualifiedCount})`, value: Math.round(qualifiedUsd) },
+        { name: 'Ventas Cerradas (BO)', value: Math.round(soldUsd) },
       ],
     };
   }, [estimates, demandSoldUsd, demandQuotedUsd]);
