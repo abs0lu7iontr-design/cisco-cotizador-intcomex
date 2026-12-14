@@ -67,7 +67,7 @@ import {
 import { CiscoApiStatusModal, getCiscoConfig } from '../modules/ciscoApi';
 import { checkDesktopUpdate, applyDesktopUpdate, DesktopUpdateResult, isDesktopApp } from '../core/desktopBridge';
 import { APP_VERSION, getFormattedAppVersion } from '../core/appVersion';
-import { VERSION_HISTORY } from '../core/versionHistory';
+import type { VersionHistoryItem } from '../core/versionHistory';
 
 interface SettingsViewProps {
   onOpenThemes?: () => void;
@@ -126,6 +126,19 @@ export function SettingsView({
   const [isApplyingUpdate, setIsApplyingUpdate] = useState<boolean>(false);
   const [updateInstallResult, setUpdateInstallResult] = useState<{ success: boolean; message: string } | null>(null);
   const [showAllVersions, setShowAllVersions] = useState<boolean>(false);
+  const [versionHistory, setVersionHistory] = useState<VersionHistoryItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    import('../core/versionHistory')
+      .then((m) => {
+        if (active) setVersionHistory(m.VERSION_HISTORY);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const formatTimestamp = (ts?: string) => {
     if (!ts) return null;
@@ -1353,7 +1366,7 @@ export function SettingsView({
         </p>
 
         <div className="space-y-3 pt-1">
-          {(showAllVersions ? VERSION_HISTORY : VERSION_HISTORY.slice(0, 4)).map((item) => (
+          {(showAllVersions ? versionHistory : versionHistory.slice(0, 4)).map((item) => (
             <div
               key={item.version}
               className={`p-3.5 rounded-xl border text-xs transition-all ${
@@ -1408,7 +1421,7 @@ export function SettingsView({
             ) : (
               <>
                 <ChevronDown className="w-3.5 h-3.5" />
-                <span>Ver historial completo ({VERSION_HISTORY.length} versiones)</span>
+                <span>Ver historial completo ({versionHistory.length} versiones)</span>
               </>
             )}
           </button>

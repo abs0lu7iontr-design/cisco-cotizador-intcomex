@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.37.9',
+    date: '2026-12-14',
+    commit: 'perf-phase-a-lazy-seeds-history-and-safe-deps-upgrade',
+    title: 'Fase A de Optimización: Lazy-Loading de Seeds/Historial y Actualización de Dependencias',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Code-Splitting de Catálogos y Seeds (masterCatalogCache.ts, pipelineStorage.ts, SettingsView.tsx): Carga bajo demanda de forecastSeeds, pipelineSeeds y versionHistory, aliviando el bundle inicial.',
+      'Dependencias y Seguridad: Upgrade seguro a React 19.3.1, Tailwind 4.3.5, @google/genai 2.32.0, sql.js 1.17.0, jszip 3.10.2, wrangler 4.173.1 y resolución de advisories en ws y protobufjs.'
+    ]
+  },
+  {
     version: '2.37.8',
     date: '2026-12-13',
     commit: 'fix-cisco-cloud-import-inline-m2m-credentials-and-session-secret',
     title: 'Cisco Cloud API: Panel Inline de Credenciales M2M y Persistencia de Sesión',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Importar Estimate desde Cisco Cloud API (CiscoCloudEstimateImportModal.tsx): Agregado ingreso directo de Client ID / Client Secret M2M en el propio modal cuando Cloudflare Pages no tiene configurados CISCO_CLIENT_ID / CISCO_CLIENT_SECRET globales.',

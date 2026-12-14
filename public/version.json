@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.37.8",
-  "git_commit": "7dc9e0b",
+  "version": "2.37.9",
+  "git_commit": "0bbc7da",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-14T00:10:55.879Z",
-  "release_notes": "• Importación Cisco Cloud API (`CiscoCloudEstimateImportModal.tsx`, `ciscoAuthService.ts`):\n• Añadido panel inline Credenciales Cisco M2M (Client ID / Client Secret) dentro del mismo modal de importación GraphQL (se abre automáticamente si faltan `CISCO_CLIENT_ID` / `CISCO_CLIENT_SECRET` en Cloudflare Pages).\n• Persistido `clientSecret` en `sessionStorage` de la pestaña actual (sin escribirlo en `localStorage`) para evitar que un F5 borre las credenciales ingresadas por el usuario.",
+  "build_timestamp": "2026-12-14T04:06:00.811Z",
+  "release_notes": "• Lazy-Loading de Datos Estáticos Pesados (`masterCatalogCache.ts`, `pipelineStorage.ts`, `SettingsView.tsx`):\n• Migrados a carga dinámica (`import()`) `forecastSeeds.ts` (6,643 líneas), `pipelineSeeds.ts` (1,756 líneas), `CISCO_DAC_AOC_CATALOG` y `versionHistory.ts` (1,987 líneas), eliminándolos del bundle inicial y de la carga síncrona de Configuración.\n• Actualización de Dependencias & Seguridad (`package.json`, `package-lock.json`):\n• Actualizados a últimas versiones compatibles: `react`/`react-dom` `19.3.1`, `@tailwindcss/vite`/`tailwindcss` `4.3.5`, `@google/genai` `2.32.0`, `sql.js` `1.17.0`, `jszip` `3.10.2`, `wrangler` `4.173.1`, `tsx` `4.23.16`, `vite-plugin-singlefile` `2.3.4`.\n• Aplicado `npm audit fix` (eliminando vulnerabilidades de `ws` y `protobufjs` en producción).",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "aee328654b544c411bbe77da48d9fb08a5e4f67c906e5e4aa277eef76c07f591",
+  "desktop_bundle_sha256": "b022a526c0ee73ea86a702239ed8ac05c548d5f8d43dd633bc54119e760d6e97",
   "release_channel": "develop"
 }

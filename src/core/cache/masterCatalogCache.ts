@@ -7,9 +7,9 @@
 import { idbGet, idbSet, STORES } from '../storage/indexedDbStorage';
 import { getModernStorageQuota, requestPersistentStorage, formatStorageBytes } from '../storage/modernStorageEngine';
 import { getSqliteMetrics } from '../storage/sqliteStorageEngine';
-import { CISCO_DAC_AOC_CATALOG } from '../../modules/configuriator/catalogRules';
-import { PIPELINE_INITIAL_SEEDS } from '../../modules/pipeline/pipelineSeeds';
-import { INITIAL_FORECAST_SEEDS } from '../../modules/forecast/forecastSeeds';
+import type { DacAocCableItem } from '../../modules/configuriator/catalogRules';
+import type { PipelineDealRecord } from '../../modules/pipeline/pipelineTypes';
+import type { ForecastRecord } from '../../modules/forecast/forecastTypes';
 
 export interface StorageTechnologyAudit {
   indexedDbMaxCapacity: string;
@@ -81,8 +81,9 @@ export async function warmMasterCatalogCache(): Promise<MasterCatalogMetrics> {
 
   // 2. Precalentar Catálogo de Cables DAC y AOC Cisco
   if (!L1_CATALOG_CACHE.has(CATALOG_KEYS.DAC_AOC)) {
-    let dacCables = await idbGet<typeof CISCO_DAC_AOC_CATALOG>(STORES.KEYVAL, CATALOG_KEYS.DAC_AOC);
+    let dacCables = await idbGet<DacAocCableItem[]>(STORES.KEYVAL, CATALOG_KEYS.DAC_AOC);
     if (!dacCables || !Array.isArray(dacCables) || dacCables.length === 0) {
+      const { CISCO_DAC_AOC_CATALOG } = await import('../../modules/configuriator/catalogRules');
       dacCables = CISCO_DAC_AOC_CATALOG;
       await idbSet(STORES.KEYVAL, CATALOG_KEYS.DAC_AOC, dacCables);
     }
@@ -91,8 +92,9 @@ export async function warmMasterCatalogCache(): Promise<MasterCatalogMetrics> {
 
   // 3. Precalentar Semillas y Catálogos de Pipeline
   if (!L1_CATALOG_CACHE.has(CATALOG_KEYS.PIPELINE_SEEDS)) {
-    let pipelineDeals = await idbGet<typeof PIPELINE_INITIAL_SEEDS>(STORES.KEYVAL, CATALOG_KEYS.PIPELINE_SEEDS);
+    let pipelineDeals = await idbGet<PipelineDealRecord[]>(STORES.KEYVAL, CATALOG_KEYS.PIPELINE_SEEDS);
     if (!pipelineDeals || !Array.isArray(pipelineDeals) || pipelineDeals.length === 0) {
+      const { PIPELINE_INITIAL_SEEDS } = await import('../../modules/pipeline/pipelineSeeds');
       pipelineDeals = PIPELINE_INITIAL_SEEDS;
       await idbSet(STORES.KEYVAL, CATALOG_KEYS.PIPELINE_SEEDS, pipelineDeals);
     }
@@ -101,8 +103,9 @@ export async function warmMasterCatalogCache(): Promise<MasterCatalogMetrics> {
 
   // 4. Precalentar Semillas y Catálogos de Forecast
   if (!L1_CATALOG_CACHE.has(CATALOG_KEYS.FORECAST_SEEDS)) {
-    let forecastSeeds = await idbGet<typeof INITIAL_FORECAST_SEEDS>(STORES.KEYVAL, CATALOG_KEYS.FORECAST_SEEDS);
+    let forecastSeeds = await idbGet<ForecastRecord[]>(STORES.KEYVAL, CATALOG_KEYS.FORECAST_SEEDS);
     if (!forecastSeeds || !Array.isArray(forecastSeeds) || forecastSeeds.length === 0) {
+      const { INITIAL_FORECAST_SEEDS } = await import('../../modules/forecast/forecastSeeds');
       forecastSeeds = INITIAL_FORECAST_SEEDS;
       await idbSet(STORES.KEYVAL, CATALOG_KEYS.FORECAST_SEEDS, forecastSeeds);
     }
@@ -135,10 +138,6 @@ export function getCachedMasterCatalog<T = any>(catalogKey: keyof typeof CATALOG
   if (L1_CATALOG_CACHE.has(actualKey)) {
     return L1_CATALOG_CACHE.get(actualKey);
   }
-  // Si aún no está en L1, devolver datos en frío de fábrica inmediatamente
-  if (catalogKey === 'DAC_AOC') return CISCO_DAC_AOC_CATALOG as any;
-  if (catalogKey === 'PIPELINE_SEEDS') return PIPELINE_INITIAL_SEEDS as any;
-  if (catalogKey === 'FORECAST_SEEDS') return INITIAL_FORECAST_SEEDS as any;
   return null;
 }
 

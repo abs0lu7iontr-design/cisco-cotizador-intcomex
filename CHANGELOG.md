@@ -6,6 +6,15 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.37.9] - 2026-12-14
+
+### Optimizado y Actualizado (Fase A: Bundle Splitting & Dependencias)
+- **Lazy-Loading de Datos Estáticos Pesados (`masterCatalogCache.ts`, `pipelineStorage.ts`, `SettingsView.tsx`):**
+  - Migrados a carga dinámica (`import()`) `forecastSeeds.ts` (6,643 líneas), `pipelineSeeds.ts` (1,756 líneas), `CISCO_DAC_AOC_CATALOG` y `versionHistory.ts` (1,987 líneas), eliminándolos del bundle inicial y de la carga síncrona de Configuración.
+- **Actualización de Dependencias & Seguridad (`package.json`, `package-lock.json`):**
+  - Actualizados a últimas versiones compatibles: `react`/`react-dom` `19.3.1`, `@tailwindcss/vite`/`tailwindcss` `4.3.5`, `@google/genai` `2.32.0`, `sql.js` `1.17.0`, `jszip` `3.10.2`, `wrangler` `4.173.1`, `tsx` `4.23.16`, `vite-plugin-singlefile` `2.3.4`.
+  - Aplicado `npm audit fix` (eliminando vulnerabilidades de `ws` y `protobufjs` en producción).
+
 ## [v2.37.8] - 2026-12-13
 
 ### Corregido y Mejorado

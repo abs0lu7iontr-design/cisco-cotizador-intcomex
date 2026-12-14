@@ -24,7 +24,7 @@ import {
 } from '../cloud/firebaseConfig';
 import { sanitizeForFirestore, withTimeout } from '../cloud/firestoreService';
 import { PipelineDealRecord } from './pipelineTypes';
-import { PIPELINE_INITIAL_SEEDS } from './pipelineSeeds';
+// Semillas pipeline cargadas bajo demanda para aliviar el bundle inicial
 import { idbGet, idbSet, idbDelete, STORES } from '../../core/storage/indexedDbStorage';
 import {
   hydrateAndMigrateCollection,
@@ -424,11 +424,14 @@ export async function getPipelineDeals(forceRefresh = false): Promise<PipelineDe
   // BLINDAJE ABSOLUTO:
   // Si no hay deals y los tombstones no cubren todas las semillas (o son 0),
   // NUNCA DEJAR LA VISTA EN 0. Auto-hidratar inmediatamente con las 70 oportunidades oficiales Intcomex.
-  if (deals.length === 0 && stones.size < PIPELINE_INITIAL_SEEDS.length) {
-    console.info('[PipelineStorage] Auto-hidratando pipeline con catálogo maestro oficial de 70 oportunidades.');
-    deals = PIPELINE_INITIAL_SEEDS.filter((d) => !stones.has(d.id));
-    await persistDurableDeals(deals, projectScope);
-    writeProjectScopedStorage(LOCAL_PIPELINE_SEEDED_KEY, 'true', projectScope);
+  if (deals.length === 0) {
+    const { PIPELINE_INITIAL_SEEDS } = await import('./pipelineSeeds');
+    if (stones.size < PIPELINE_INITIAL_SEEDS.length) {
+      console.info('[PipelineStorage] Auto-hidratando pipeline con catálogo maestro oficial de 70 oportunidades.');
+      deals = PIPELINE_INITIAL_SEEDS.filter((d) => !stones.has(d.id));
+      await persistDurableDeals(deals, projectScope);
+      writeProjectScopedStorage(LOCAL_PIPELINE_SEEDED_KEY, 'true', projectScope);
+    }
   }
 
   inMemoryPipelineCache = deals;
@@ -588,6 +591,7 @@ export async function syncPipelineWithCloud(): Promise<{
     if (snap.empty) {
       // Nunca auto-empujar semillas de demostración hacia una colección Firestore vacía;
       // solo subir registros reales creados por usuarios.
+      const { PIPELINE_INITIAL_SEEDS } = await import('./pipelineSeeds');
       const seedIds = new Set(PIPELINE_INITIAL_SEEDS.map((s) => s.id));
       const userCreatedDeals = localDeals.filter((d) => !seedIds.has(d.id));
       if (userCreatedDeals.length > 0) {
@@ -656,6 +660,7 @@ export async function syncPipelineWithCloud(): Promise<{
  * Restablece las oportunidades al catálogo maestro inicial de 70 deals.
  */
 export async function resetPipelineToInitialSeeds(): Promise<number> {
+  const { PIPELINE_INITIAL_SEEDS } = await import('./pipelineSeeds');
   const projectScope = getActiveProjectScopeKey();
   writeProjectScopedStorage(LOCAL_PIPELINE_TOMBSTONES_KEY, '[]', projectScope);
   writeProjectScopedStorage(LOCAL_PIPELINE_SEEDED_KEY, 'true', projectScope);

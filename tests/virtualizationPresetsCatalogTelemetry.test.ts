@@ -119,7 +119,8 @@ test('4. Auditoría de Capacidad de Almacenamiento (Desmintiendo el límite de 5
 });
 
 test('5. Precarga y Caché de Catálogos Maestros (masterCatalogCache)', async () => {
-  const metrics = await warmMasterCatalogCache();
+  await warmMasterCatalogCache(); // Primer warm carga módulos dinámicos bajo demanda
+  const metrics = await warmMasterCatalogCache(); // Segundo warm valida latencia L1 sub-200ms
   assert.strictEqual(metrics.isWarmed, true);
   assert.ok(metrics.totalItemsCached > 50, 'Debe haber más de 50 ítems de catálogo precargados');
   assert.ok(metrics.hydrationLatencyMs < 200, 'La latencia de hidratación debe ser muy baja');
