@@ -571,6 +571,7 @@ interface ProviderRuntimeContext {
   deadlineMs: number;
   perAttemptTimeoutMs?: number;
   fetchImpl: typeof fetch;
+  isUserCustomFetch?: boolean;
   onProgress?: (status: string) => void;
 }
 
@@ -587,7 +588,8 @@ function extractTextFromGeminiSseChunk(rawDataLine: string): string {
     const parsed = JSON.parse(rawDataLine);
     return (
       parsed?.candidates?.[0]?.content?.parts
-        ?.map((p: any) => p?.text || '')
+        ?.filter((p: any) => !p?.thought)
+        .map((p: any) => p?.text || '')
         .join('') || ''
     );
   } catch {
@@ -636,6 +638,10 @@ async function readResponseAsSseOrText(
           onSseTextChunk(accumulated);
         }
       }
+    }
+    const decoderTail = decoder.decode();
+    if (decoderTail) {
+      buffer += decoderTail;
     }
     if (buffer.trim().startsWith('data:')) {
       const payload = buffer.trim().slice(5).trim();
@@ -892,7 +898,7 @@ async function callGeminiProvider(
       const canStream =
         typeof ctx.onProgress === 'function' &&
         typeof ReadableStream !== 'undefined' &&
-        (!ctx.fetchImpl || ctx.fetchImpl === globalThis.fetch);
+        !ctx.isUserCustomFetch;
       const buildPayload = (includeSchema: boolean) => ({
         systemInstruction: {
           parts: [{ text: SYSTEM_INSTRUCTION }],
@@ -947,7 +953,12 @@ async function callGeminiProvider(
 
       let res = await sendGemini(true, canStream);
       // Si el modelo o Vertex Express rechaza `responseSchema` o SSE stream con 400/404, reintentar estándar
-      if (!res.ok && (res.status === 400 || (canStream && res.status === 404))) {
+      // (sin duplicar petición si la API Key ya fue rechazada como inválida).
+      if (
+        !res.ok &&
+        !(res.bodyText || '').includes('API_KEY_INVALID') &&
+        (res.status === 400 || (canStream && res.status === 404))
+      ) {
         res = await sendGemini(false, false);
       }
 
@@ -987,7 +998,8 @@ async function callGeminiProvider(
       const data: any = JSON.parse(res.bodyText || '{}');
       const rawText =
         data?.candidates?.[0]?.content?.parts
-          ?.map((p: any) => p.text || '')
+          ?.filter((p: any) => !p?.thought)
+          .map((p: any) => p.text || '')
           .join('') || '';
 
       if (rawText) {
@@ -2344,6 +2356,7 @@ export async function extractBOMRequirementsFromInput(
     deadlineMs,
     perAttemptTimeoutMs: opts.perAttemptTimeoutMs,
     fetchImpl: safeBoundFetch,
+    isUserCustomFetch: Boolean(opts.fetchImpl),
     onProgress: opts.onProgress,
   };
 

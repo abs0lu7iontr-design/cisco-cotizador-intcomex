@@ -423,6 +423,14 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             const edgeRes = await requestEdgeSessionToken(cleanUser, cleanPass, {
               ...(effectiveTurnstileToken ? { turnstileToken: effectiveTurnstileToken } : {}),
             });
+            if (!edgeRes.success && !edgeRes.requires2FA && !edgeRes.isEdgeUnavailable) {
+              setErrorMsg(
+                edgeRes.error ||
+                  'No se pudo validar tu sesión con el servidor de seguridad Edge. Intenta nuevamente.'
+              );
+              setIsLoading(false);
+              return;
+            }
             if (edgeRes.requires2FA) {
               twoFactorChallenge = edgeRes.twoFactorChallenge;
               if (edgeRes.geo) currentGeo = edgeRes.geo;
@@ -431,6 +439,14 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
           if (currentGeo.requires2FA && !isOffline) {
             const otpRes = await sendTwoFactorOtp(cleanUser, res.user.email || '', currentGeo, twoFactorChallenge);
+            if (!otpRes.success) {
+              setErrorMsg(
+                otpRes.error ||
+                  'No se pudo enviar el código de verificación 2FA. Revisa tu conexión o correo.'
+              );
+              setIsLoading(false);
+              return;
+            }
             pendingPasswordRef.current = cleanPass;
             setPendingTwoFactorChallenge(twoFactorChallenge);
             setPendingUserSession(res.user);

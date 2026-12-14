@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.39.0",
-  "git_commit": "f5116a3",
+  "version": "2.39.1",
+  "git_commit": "a804abc",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-14T04:54:56.514Z",
-  "release_notes": "• Streaming SSE en Tiempo Real para Preventa IA (`functions/api/ai-proxy.ts`, `aiProviderManager.ts`, `aiBomExtractor.ts`):\n• Integrado `:streamGenerateContent?alt=sse` en `/api/ai-proxy` y el extractor Gemini con reporte progresivo en vivo de caracteres y SKUs detectados, manteniendo fallback transparente a `:generateContent` estándar ante HTTP 400/404 o respuestas JSON convencionales.\n• Modularización de Monolitos por Dominio sin Breaking Changes:\n• `src/modules/configuriator/catalogRules.ts` (5,551 -> 4,156 líneas): extraído catálogo EoL/EOS y equivalencias canónicas a `src/modules/configuriator/data/eolCatalog.ts` con re-exportación transparente.\n• `src/modules/cloud/firestoreService.ts` (4,711 -> 4,312 líneas): extraídos `firestoreHelpers.ts`, `estimatePaginationUtils.ts` y `sharedSkuCloudService.ts` por dominio sin dependencias circulares.\n• Slice Atómico en Zustand 5 (`src/core/stores/quoterActiveStore.ts`, `store.tsx`, `SummaryCards.tsx`, `ExcelSheetPreview.tsx`):",
+  "build_timestamp": "2026-12-14T10:08:08.855Z",
+  "release_notes": "• PWA / Offline Shell (`scripts/prepare_deploy.js`, `public/sw.js`):\n• `PRECACHE_CHUNKS` ahora inyecta todos los chunks `.js`, `.css` y `.wasm` de `dist-pages/assets/` (priorizando `index-*`, `rolldown-*`, `vendor-react`, `vendor-firebase`, `vendor-icons`, `LoginScreen`), evitando pantalla en blanco al abrir offline tras la primera carga.\n• Streaming SSE Gemini en Producción (`src/modules/configuriator/aiBomExtractor.ts`):\n• Desacoplada la detección `isUserCustomFetch` de `safeBoundFetch` para que `:streamGenerateContent?alt=sse` se active realmente en producción; añadido flush final UTF-8 en `TextDecoder`, filtrado de partes `thought: true` en Gemini 2.5 y corte inmediato ante `API_KEY_INVALID`.\n• Pipeline Cloud Sync Guard (`src/modules/pipeline/pipelineStorage.ts`):\n• Evitada la subida automática de las 70 semillas demo (`PIPELINE_INITIAL_SEEDS`) a Firestore cuando la colección ya contiene documentos reales (`!snap.empty`).",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "66a57514ea476a507c1c1c109c2199472eb61912c96daf5cf98b19488d7032a6",
+  "desktop_bundle_sha256": "2546df542d94b013bb5335733dd01cbbe28a45f768a9205ab64db17a9df78721",
   "release_channel": "develop"
 }

@@ -187,7 +187,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       context.request.headers.get('Referer') ||
       context.request.headers.get('Sec-Fetch-Mode')
     );
-    const configuredDesktopSecret = String((context.env as any).DESKTOP_BRIDGE_SECRET || '').trim();
+    const configuredDesktopSecret = String(context.env.DESKTOP_BRIDGE_SECRET || '').trim();
     const providedDesktopSecret = (context.request.headers.get('X-Desktop-Bridge-Secret') || '').trim();
     const desktopSecretOk = configuredDesktopSecret
       ? Boolean(providedDesktopSecret && timingSafeEqualStr(providedDesktopSecret, configuredDesktopSecret))

@@ -5,7 +5,7 @@
 // ============================================================================
 
 import { CiscoOAuthTokenResponse, CiscoApiConfig } from './types';
-import { getEdgeSessionHeaders } from '../security/edgeSessionService';
+import { getEdgeSessionHeaders, getEdgeSessionToken } from '../security/edgeSessionService';
 
 const LEGACY_TOKEN_CACHE_KEY = 'cisco_oauth_token_v2';
 const CONFIG_CACHE_KEY = 'cisco_api_config_v2';
@@ -142,46 +142,85 @@ export async function getCiscoAccessTokenWithMeta(
   const cfg = getCiscoConfig();
 
   // 1. Modo Desktop Portable (.exe via PyWebView Python Bridge)
-  if (typeof window !== 'undefined' && (window as any).pywebview?.api?.get_cisco_token) {
-    try {
-      const res = await (window as any).pywebview.api.get_cisco_token(
-        cfg.clientId,
-        cfg.clientSecret,
-        cfg.authUrl
+  if (typeof window !== 'undefined' && (window as any).pywebview?.api) {
+    const pyApi = (window as any).pywebview.api;
+    if (cfg.clientId && cfg.clientSecret && typeof pyApi.get_cisco_token === 'function') {
+      try {
+        const res = await pyApi.get_cisco_token(
+          cfg.clientId,
+          cfg.clientSecret,
+          cfg.authUrl
+        );
+        if (res && res.access_token) {
+          const record: CachedTokenRecord = {
+            token: res.access_token,
+            tokenType: res.token_type || 'Bearer',
+            scope: res.scope || 'customscope',
+            expiresAt: Date.now() + (Number(res.expires_in) || 3600) * 1000,
+            transportMode: 'desktop_bridge',
+          };
+          memoryToken = record;
+          return record;
+        }
+      } catch (e) {
+        console.warn('[CiscoAuth] PyWebView token fallback:', e);
+      }
+    }
+    if (typeof pyApi.edge_cisco_proxy === 'function') {
+      const edgeRes = await pyApi.edge_cisco_proxy(
+        JSON.stringify({
+          action: 'token',
+          ...(cfg.clientId && cfg.clientSecret
+            ? { clientId: cfg.clientId, clientSecret: cfg.clientSecret }
+            : {}),
+          authUrl: cfg.authUrl,
+        }),
+        getEdgeSessionToken() || ''
       );
-      if (res && res.access_token) {
+      if (edgeRes?.success && edgeRes?.data?.access_token) {
+        const data = edgeRes.data as CiscoOAuthTokenResponse;
         const record: CachedTokenRecord = {
-          token: res.access_token,
-          tokenType: res.token_type || 'Bearer',
-          scope: res.scope || 'customscope',
-          expiresAt: Date.now() + (Number(res.expires_in) || 3600) * 1000,
-          transportMode: 'desktop_bridge',
+          token: data.access_token,
+          tokenType: data.token_type || 'Bearer',
+          scope: data.scope || 'customscope',
+          expiresAt: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+          transportMode: 'cloudflare_edge_proxy',
         };
         memoryToken = record;
         return record;
       }
-    } catch (e) {
-      console.warn('[CiscoAuth] PyWebView token fallback:', e);
+      if (edgeRes?.error) {
+        throw new Error(edgeRes.error);
+      }
     }
   }
 
   // 2. Modo Navegador Web (Cloudflare Pages Edge Proxy para evitar error 401 Origin / CORS de Okta)
   if (typeof window !== 'undefined' && window.location?.protocol?.startsWith('http')) {
+    const hasCompleteCustomCreds = Boolean(cfg.clientId && cfg.clientSecret);
+    let proxyRes: Response;
     try {
-      const hasCustomId = Boolean(cfg.clientId && cfg.clientId !== DEFAULT_CISCO_CONFIG.clientId);
-      const hasCustomSecret = Boolean(cfg.clientSecret);
-      const proxyRes = await fetch('/api/cisco-proxy', {
+      proxyRes = await fetch('/api/cisco-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
         body: JSON.stringify({
           action: 'token',
-          ...(hasCustomId ? { clientId: cfg.clientId } : {}),
-          ...(hasCustomSecret ? { clientSecret: cfg.clientSecret } : {}),
+          ...(hasCompleteCustomCreds
+            ? { clientId: cfg.clientId, clientSecret: cfg.clientSecret }
+            : {}),
           authUrl: cfg.authUrl,
         }),
       });
+    } catch (err: any) {
+      if (!cfg.clientId || !cfg.clientSecret) {
+        throw new Error(err?.message || 'No se pudo conectar con /api/cisco-proxy.');
+      }
+      proxyRes = null as any;
+    }
+
+    if (proxyRes) {
       if (proxyRes.ok) {
-        const proxyJson: any = await proxyRes.json();
+        const proxyJson: any = await proxyRes.json().catch(() => null);
         if (proxyJson?.success && proxyJson?.data?.access_token) {
           const data = proxyJson.data as CiscoOAuthTokenResponse;
           const record: CachedTokenRecord = {
@@ -194,15 +233,13 @@ export async function getCiscoAccessTokenWithMeta(
           memoryToken = record;
           return record;
         }
-      } else if (proxyRes.status === 401) {
-        const errBody: any = await proxyRes.json().catch(() => ({}));
-        throw new Error(errBody?.error || 'Sesión no autorizada o credenciales Cisco M2M sin configurar.');
+        throw new Error(proxyJson?.error || 'Respuesta inválida de /api/cisco-proxy.');
       }
-    } catch (err: any) {
-      if (err?.message?.includes('Credenciales') || err?.message?.includes('Sesión')) {
-        throw err;
-      }
-      // Si estamos en vite dev local sin wrangler, continuamos al fetch directo cuando existan credenciales
+      const errBody: any = await proxyRes.json().catch(() => ({}));
+      throw new Error(
+        errBody?.error ||
+          `Error HTTP ${proxyRes.status} en /api/cisco-proxy (autenticación Cisco M2M).`
+      );
     }
   }
 

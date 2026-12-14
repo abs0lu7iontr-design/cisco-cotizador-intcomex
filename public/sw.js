@@ -154,7 +154,7 @@ self.addEventListener('fetch', (event) => {
     const isHashedAsset = url.pathname.startsWith('/assets/');
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
-        cache.match(request).then((cachedResponse) => {
+        cache.match(request, isHashedAsset ? { ignoreSearch: true } : undefined).then((cachedResponse) => {
           if (cachedResponse) {
             if (!isHashedAsset) {
               fetch(request)

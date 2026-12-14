@@ -221,9 +221,11 @@ export function SettingsView({
           success: true,
           message: res.message || '¡Actualización instalada con éxito! Recargando aplicación...',
         });
-        setTimeout(() => {
-          if (typeof window !== 'undefined') window.location.reload();
-        }, 1000);
+        if (!res.reloaded_native) {
+          setTimeout(() => {
+            if (typeof window !== 'undefined') window.location.reload();
+          }, 1000);
+        }
       } else {
         setUpdateInstallResult({
           success: false,

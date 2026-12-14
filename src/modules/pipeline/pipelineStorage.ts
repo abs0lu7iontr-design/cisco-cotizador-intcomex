@@ -588,11 +588,12 @@ export async function syncPipelineWithCloud(): Promise<{
     // Consultar colección completa sin orderBy para no omitir registros sin updatedAt indexado
     const snap = await withTimeout(getDocs(collection(firestoreDb, PIPELINE_COLLECTION)), 8000);
 
+    const { PIPELINE_INITIAL_SEEDS } = await import('./pipelineSeeds');
+    const seedIds = new Set(PIPELINE_INITIAL_SEEDS.map((s) => s.id));
+
     if (snap.empty) {
       // Nunca auto-empujar semillas de demostración hacia una colección Firestore vacía;
       // solo subir registros reales creados por usuarios.
-      const { PIPELINE_INITIAL_SEEDS } = await import('./pipelineSeeds');
-      const seedIds = new Set(PIPELINE_INITIAL_SEEDS.map((s) => s.id));
       const userCreatedDeals = localDeals.filter((d) => !seedIds.has(d.id));
       if (userCreatedDeals.length > 0) {
         const pushRes = await pushPipelineDealsBatchToCloud(userCreatedDeals);
@@ -623,8 +624,11 @@ export async function syncPipelineWithCloud(): Promise<{
       if (stones.has(local.id)) continue;
       const cloud = mergedMap.get(local.id);
       if (!cloud) {
-        mergedMap.set(local.id, local);
-        pendingToPush.push(local);
+        // Nunca subir semillas demo auto-hidratadas hacia una colección Firestore activa (!snap.empty)
+        if (!seedIds.has(local.id)) {
+          mergedMap.set(local.id, local);
+          pendingToPush.push(local);
+        }
       } else {
         const localTime = new Date(local.updatedAt || local.createdAt || 0).getTime();
         const cloudTime = new Date(cloud.updatedAt || cloud.createdAt || 0).getTime();

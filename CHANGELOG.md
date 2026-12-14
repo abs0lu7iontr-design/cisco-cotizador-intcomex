@@ -6,6 +6,19 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.39.1] - 2026-12-14
+
+### Corregido (Bloque 1 — Bugs Críticos y Operativos P0)
+- **PWA / Offline Shell (`scripts/prepare_deploy.js`, `public/sw.js`):**
+  - `PRECACHE_CHUNKS` ahora inyecta todos los chunks `.js`, `.css` y `.wasm` de `dist-pages/assets/` (priorizando `index-*`, `rolldown-*`, `vendor-react`, `vendor-firebase`, `vendor-icons`, `LoginScreen`), evitando pantalla en blanco al abrir offline tras la primera carga.
+- **Streaming SSE Gemini en Producción (`src/modules/configuriator/aiBomExtractor.ts`):**
+  - Desacoplada la detección `isUserCustomFetch` de `safeBoundFetch` para que `:streamGenerateContent?alt=sse` se active realmente en producción; añadido flush final UTF-8 en `TextDecoder`, filtrado de partes `thought: true` en Gemini 2.5 y corte inmediato ante `API_KEY_INVALID`.
+- **Pipeline Cloud Sync Guard (`src/modules/pipeline/pipelineStorage.ts`):**
+  - Evitada la subida automática de las 70 semillas demo (`PIPELINE_INITIAL_SEEDS`) a Firestore cuando la colección ya contiene documentos reales (`!snap.empty`).
+- **Desktop Hot-Update & Bridges (`desktop_app/desktop_window.py`, `src/components/SettingsView.tsx`, `src/modules/ciscoApi/*`, `src/components/LoginScreen.tsx`, `src/modules/security/twoFactorService.ts`, `functions/lib/edgeAuth.ts`):**
+  - `apply_desktop_update` recarga vía `window.load_url(target_uri)` sobre `%LOCALAPPDATA%\CiscoAutomated\bundle\index.html` y `get_index_html_path()` prioriza la versión SemVer más alta antes de fecha.
+  - Añadidos puentes nativos `edge_cisco_proxy` y `edge_geo_auth` para operar Cisco Cloud API y geolocalización 2FA en Desktop `.exe`; cerrado bypass 2FA/Edge en `LoginScreen` online y eliminado fallback CORS directo en `ciscoAuthService` cuando `/api/cisco-proxy` falla.
+
 ## [v2.39.0] - 2026-12-14
 
 ### Mejorado (Fase C: Modularización de Dominios, Zustand 5 Selectores y Streaming SSE IA)

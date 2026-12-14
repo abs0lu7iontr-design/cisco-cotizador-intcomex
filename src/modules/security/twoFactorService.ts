@@ -53,6 +53,25 @@ async function readOtpResponse(response: Response): Promise<OtpResponse> {
  * Fails closed (`requires2FA: true`) on non-local HTTPS web origins if geo-auth errors/times out.
  */
 export async function checkGeoLocation(): Promise<GeoLocationInfo> {
+  const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+  if (typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_geo_auth === 'function') {
+    try {
+      const data: any = await pyApi.edge_geo_auth();
+      if (data && data.country && !data.error) {
+        return {
+          country: data.country || 'UNKNOWN',
+          city: data.city || 'Desconocida',
+          region: data.region || 'N/A',
+          ip: data.ip || '0.0.0.0',
+          isChile: Boolean(data.isChile),
+          requires2FA: Boolean(data.requires2FA),
+          detectedAt: data.detectedAt,
+        };
+      }
+    } catch (err) {
+      console.warn('[2FA Geo Check] Desktop bridge geo fallback:', err);
+    }
+  }
   try {
     const res = await fetch('/api/geo-auth', {
       method: 'GET',

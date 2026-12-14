@@ -16,7 +16,7 @@ import {
   getCiscoAccessTokenWithMeta,
   getCiscoConfig,
 } from './ciscoAuthService';
-import { getEdgeSessionHeaders } from '../security/edgeSessionService';
+import { getEdgeSessionHeaders, getEdgeSessionToken } from '../security/edgeSessionService';
 import {
   PsirtAdvisory,
   PoeBudgetInfo,
@@ -51,29 +51,75 @@ export async function callCiscoGateway(
   const serializedBody = body !== undefined ? JSON.stringify(body) : undefined;
 
   // 1. Desktop PyWebView Bridge (.exe)
-  if (typeof window !== 'undefined' && (window as any).pywebview?.api?.call_cisco_api) {
-    try {
-      const res = await (window as any).pywebview.api.call_cisco_api(
-        url,
-        tokenRecord.token,
-        method,
-        serializedBody
-      );
-      if (res && typeof res.httpStatus === 'number') {
-        if (res.httpStatus === 401 && !_retriedAuth) {
-          clearCiscoTokenCache();
-          return callCiscoGateway(url, method, body, true);
+  if (typeof window !== 'undefined' && (window as any).pywebview?.api) {
+    const pyApi = (window as any).pywebview.api;
+    if (tokenRecord.token === '__EDGE_MANAGED__' && typeof pyApi.edge_cisco_proxy === 'function') {
+      try {
+        const res = await pyApi.edge_cisco_proxy(
+          JSON.stringify({
+            action: 'request',
+            url,
+            method,
+            ...(body !== undefined ? { body } : {}),
+            ...(cfg.clientId && cfg.clientSecret ? { clientId: cfg.clientId, clientSecret: cfg.clientSecret } : {}),
+            authUrl: cfg.authUrl,
+          }),
+          getEdgeSessionToken() || ''
+        );
+        if (res && typeof res.httpStatus === 'number') {
+          if (res.httpStatus === 401 && !_retriedAuth) {
+            clearCiscoTokenCache();
+            return callCiscoGateway(url, method, body, true);
+          }
+          return {
+            success: Boolean(res.success),
+            httpStatus: res.httpStatus,
+            latencyMs: res.latencyMs || Date.now() - start,
+            data: res.data,
+            error: res.error,
+          };
         }
         return {
-          success: Boolean(res.success),
-          httpStatus: res.httpStatus,
-          latencyMs: res.latencyMs || Date.now() - start,
-          data: res.data,
-          error: res.error,
+          success: false,
+          httpStatus: Number(res?.status || 502),
+          latencyMs: Date.now() - start,
+          data: res,
+          error: res?.error || 'Error en puente Desktop Edge Cisco.',
+        };
+      } catch (err: any) {
+        return {
+          success: false,
+          httpStatus: 0,
+          latencyMs: Date.now() - start,
+          data: null,
+          error: err?.message || 'Error conectando puente Desktop Cisco.',
         };
       }
-    } catch (err: any) {
-      console.warn('[CiscoApiService] Fallback PyWebView call_cisco_api:', err);
+    }
+    if (typeof pyApi.call_cisco_api === 'function' && tokenRecord.token !== '__EDGE_MANAGED__') {
+      try {
+        const res = await pyApi.call_cisco_api(
+          url,
+          tokenRecord.token,
+          method,
+          serializedBody
+        );
+        if (res && typeof res.httpStatus === 'number') {
+          if (res.httpStatus === 401 && !_retriedAuth) {
+            clearCiscoTokenCache();
+            return callCiscoGateway(url, method, body, true);
+          }
+          return {
+            success: Boolean(res.success),
+            httpStatus: res.httpStatus,
+            latencyMs: res.latencyMs || Date.now() - start,
+            data: res.data,
+            error: res.error,
+          };
+        }
+      } catch (err: any) {
+        console.warn('[CiscoApiService] Fallback PyWebView call_cisco_api:', err);
+      }
     }
   }
 

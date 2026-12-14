@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.39.1',
+    date: '2026-12-14',
+    commit: 'fix-block1-pwa-offline-sse-pipeline-desktop-cisco-2fa',
+    title: 'Bloque 1 Crítico (P0): PWA Offline Chunks, Streaming SSE Real, Pipeline Sync, Desktop Load URL & 2FA Guard',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'PWA Offline & Streaming SSE Real (prepare_deploy.js, sw.js, aiBomExtractor.ts): Precacheo completo de chunks vendor/runtime para operación offline real y activación efectiva de :streamGenerateContent?alt=sse en Gemini con flush UTF-8 y filtro thought.',
+      'Pipeline Firestore Guard (pipelineStorage.ts): Bloqueada la subida de las 70 semillas demo a Firestore cuando la colección productiva ya tiene registros.',
+      'Desktop .exe Hot-Update, Cisco Proxy & 2FA Geo Guard (desktop_window.py, ciscoAuthService.ts, LoginScreen.tsx): Recarga directa load_url del bundle persistente con prioridad SemVer, puente edge_cisco_proxy/edge_geo_auth y cierre de bypass 2FA en Desktop online.'
+    ]
+  },
+  {
     version: '2.39.0',
     date: '2026-12-14',
     commit: 'arch-phase-c-streaming-ai-modular-domains-zustand-slices',
     title: 'Fase C de Arquitectura: Streaming SSE Gemini IA, Modularización EoL/Cloud y Slices Zustand 5',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Streaming SSE en Preventa IA (ai-proxy.ts, aiProviderManager.ts, aiBomExtractor.ts): Flujo :streamGenerateContent?alt=sse en tiempo real mostrando caracteres y SKUs detectados en progreso con fallback automático.',

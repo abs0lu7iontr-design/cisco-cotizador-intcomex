@@ -9,6 +9,7 @@ export interface EdgeEnv {
   EDGE_SESSION_SECRET?: string;
   NOTIFY_SECRET?: string;
   ADMIN_OVERRIDE_SECRET?: string;
+  DESKTOP_BRIDGE_SECRET?: string;
   TURNSTILE_SECRET_KEY?: string;
   RESEND_API_KEY?: string;
   CISCO_CLIENT_ID?: string;

@@ -227,6 +227,7 @@ export interface DesktopUpdateResult {
 
 export interface DesktopApplyUpdateResult {
   success: boolean;
+  reloaded_native?: boolean;
   message?: string;
   error?: string;
   target_path?: string;

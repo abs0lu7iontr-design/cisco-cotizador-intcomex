@@ -147,13 +147,17 @@ class DesktopBridge:
             if two_factor_proof:
                 payload["twoFactorProof"] = str(two_factor_proof)
             # Omit Origin header intentionally so /api/session-auth identifies native Desktop bridge cleanly
+            req_headers = {
+                "Content-Type": "application/json",
+                "User-Agent": "CiscoAutomatedDesktop/2.39.0",
+            }
+            bridge_secret = os.environ.get("CISCO_DESKTOP_BRIDGE_SECRET", "").strip()
+            if bridge_secret:
+                req_headers["X-Desktop-Bridge-Secret"] = bridge_secret
             req = urllib.request.Request(
                 "https://develop.cisco-automated.pages.dev/api/session-auth",
                 data=json.dumps(payload).encode("utf-8"),
-                headers={
-                    "Content-Type": "application/json",
-                    "User-Agent": "CiscoAutomatedDesktop/2.37.2",
-                },
+                headers=req_headers,
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=8) as resp:
@@ -257,6 +261,54 @@ class DesktopBridge:
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=15) as resp:
+                return json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as he:
+            try:
+                return json.loads(he.read().decode("utf-8", errors="replace"))
+            except Exception:
+                return {"success": False, "status": he.code, "error": f"HTTP {he.code}"}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def edge_geo_auth(self):
+        """Checks connection geolocation via Cloudflare Edge from native Desktop."""
+        try:
+            req = urllib.request.Request(
+                "https://develop.cisco-automated.pages.dev/api/geo-auth",
+                headers={
+                    "Accept": "application/json",
+                    "User-Agent": "CiscoAutomatedDesktop/2.39.0",
+                },
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                return json.loads(resp.read().decode("utf-8", errors="replace"))
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def edge_cisco_proxy(self, payload_json: str, session_token: str = ""):
+        """Proxies /api/cisco-proxy from native Desktop so server CISCO_CLIENT_* secrets work in .exe."""
+        try:
+            if not self._require_non_viewer_user():
+                return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
+            body_bytes = (
+                payload_json.encode("utf-8")
+                if isinstance(payload_json, str)
+                else json.dumps(payload_json).encode("utf-8")
+            )
+            headers = {
+                "Content-Type": "application/json",
+                "User-Agent": "CiscoAutomatedDesktop/2.39.0",
+            }
+            if session_token:
+                headers["X-Session-Token"] = str(session_token).strip()
+            req = urllib.request.Request(
+                "https://develop.cisco-automated.pages.dev/api/cisco-proxy",
+                data=body_bytes,
+                headers=headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
                 return json.loads(resp.read().decode("utf-8", errors="replace"))
         except urllib.error.HTTPError as he:
             try:
@@ -667,7 +719,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.39.0",
+            "version": "2.39.1",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -683,7 +735,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.39.0")
+        current_version = local_meta.get("version", "2.39.1")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 
@@ -978,15 +1030,28 @@ class DesktopBridge:
         except Exception:
             pass
 
-        # 7. Reload active window
+        # 7. Reload active window pointing directly to the updated target_path (fixes %LOCALAPPDATA% updates)
+        reloaded_native = False
         if self._window:
             try:
-                self._window.evaluate_js("window.location.reload();")
+                import pathlib
+                target_uri = pathlib.Path(os.path.abspath(target_path)).as_uri()
+                current_url = ""
+                try:
+                    current_url = str(self._window.get_current_url() or "")
+                except Exception:
+                    current_url = ""
+                if current_url.startswith("http"):
+                    self._window.evaluate_js("window.location.reload();")
+                else:
+                    self._window.load_url(target_uri)
+                reloaded_native = True
             except Exception:
                 pass
 
         return {
             "success": True,
+            "reloaded_native": reloaded_native,
             "message": "¡Actualización instalada con éxito! La aplicación se ha recargado a la última versión.",
             "target_path": target_path,
             "bytes_updated": len(downloaded_bytes)
@@ -1727,7 +1792,22 @@ def get_index_html_path() -> str:
             and _verify_bundle_manifest_sha256(os.path.abspath(p), require_manifest=True)
         ]
         if existing_trusted:
-            return max(existing_trusted, key=lambda p: os.path.getmtime(p))
+            def _bundle_sort_key(html_path: str):
+                ver_tuple = (0, 0, 0)
+                try:
+                    v_file = os.path.join(os.path.dirname(html_path), "version.json")
+                    if os.path.exists(v_file):
+                        with open(v_file, "r", encoding="utf-8") as vf:
+                            v_str = str(json.load(vf).get("version") or "0.0.0").strip().lstrip("v")
+                        parts = [int(p) if p.isdigit() else 0 for p in v_str.split(".")[:3]]
+                        while len(parts) < 3:
+                            parts.append(0)
+                        ver_tuple = tuple(parts)
+                except Exception:
+                    pass
+                return (ver_tuple, os.path.getmtime(html_path))
+
+            return max(existing_trusted, key=_bundle_sort_key)
         raise RuntimeError(
             "Integridad SHA-256 del bundle desktop fallida o archivo principal ausente. Bloqueado por seguridad."
         )
