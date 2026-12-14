@@ -451,7 +451,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      const clientDataHash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataBytes));
+      const clientDataHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(clientDataBytes)));
       const signedData = new Uint8Array(authDataBytes.length + clientDataHash.length);
       signedData.set(authDataBytes, 0);
       signedData.set(clientDataHash, authDataBytes.length);

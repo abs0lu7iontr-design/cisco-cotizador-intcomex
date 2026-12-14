@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
-import react from '@vitejs/plugin-react';
+import react, { reactCompilerPreset } from '@vitejs/plugin-react';
+import babel from '@rolldown/plugin-babel';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import path from 'path';
 import { defineConfig, PluginOption } from 'vite';
@@ -18,10 +19,9 @@ export default defineConfig(({ mode }) => {
   const isProdBuild = mode === 'production';
 
   const plugins: PluginOption[] = [
-    react({
-      babel: {
-        plugins: ['babel-plugin-react-compiler'],
-      },
+    react(),
+    babel({
+      presets: [reactCompilerPreset()],
     }),
     tailwindcss(),
   ];
@@ -46,7 +46,7 @@ export default defineConfig(({ mode }) => {
       : undefined,
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     build: {

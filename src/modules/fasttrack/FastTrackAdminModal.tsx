@@ -48,6 +48,7 @@ export function FastTrackAdminModal({
     isEnabled: true,
     totalSkus: 0,
     lastUpdated: null,
+    validFrom: null,
     validUntil: null,
     isExpired: false,
     isExpiringSoon: false,

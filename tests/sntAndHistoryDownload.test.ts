@@ -154,7 +154,7 @@ async function runTests() {
   assert(buffer.byteLength > 1000, 'El buffer generado debe tener contenido válido');
 
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(Buffer.from(buffer));
+  await wb.xlsx.load(buffer as ArrayBuffer);
 
   const ws = wb.getWorksheet('Price Estimate');
   assert(ws !== undefined, 'Hoja Price Estimate debe existir');

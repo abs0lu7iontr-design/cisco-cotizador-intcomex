@@ -76,7 +76,7 @@ function preventaRow(line: ReferenceLine): CcwAssembledRow {
 
 async function sheetOf(buffer: ArrayBuffer): Promise<ExcelJS.Worksheet> {
   const book = new ExcelJS.Workbook();
-  await book.xlsx.load(Buffer.from(buffer));
+  await book.xlsx.load(buffer as ArrayBuffer);
   return book.worksheets[0];
 }
 

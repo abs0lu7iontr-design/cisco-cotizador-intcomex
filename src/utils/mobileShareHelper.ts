@@ -77,8 +77,12 @@ export async function shareQuote(data: ShareQuoteData): Promise<ShareResult> {
       if (data.excelBuffer && typeof File !== 'undefined') {
         try {
           const fileName = data.fileName || `Cotizacion_Cisco_${data.dealId || 'Intcomex'}.xlsx`;
+          const shareBlobPart: BlobPart =
+            data.excelBuffer instanceof ArrayBuffer
+              ? data.excelBuffer
+              : new Uint8Array(data.excelBuffer);
           const file = new File(
-            [data.excelBuffer],
+            [shareBlobPart],
             fileName,
             { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
           );

@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.38.0',
+    date: '2026-12-14',
+    commit: 'perf-phase-b-vite8-rolldown-ts6-parallel-qa',
+    title: 'Fase B de Modernización: Vite 8 (Rolldown), TypeScript 6.0.3 y Suite QA Paralela (4.6× más rápida)',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Vite 8.4 + Rolldown + React Compiler (vite.config.ts): Upgrade integral del bundler y @vitejs/plugin-react v6 con @rolldown/plugin-babel, bajando el chunk inicial index-*.js de 848 KiB a ~545 KiB y el build Web a ~5s.',
+      'TypeScript 6.0.3 + @types/react: Migración limpia con 0 errores tras resolver tipados estrictos en Passkey WebAuthn, ErrorBoundary, sqliteStorageEngine, EstimateDiffModal, FastTrackAdminModal y DsvModal.',
+      'Runner QA Paralelo x6 (scripts/run-tests.mjs): Ejecución concurrente de las 81 suites pasando de ~4m 18s a ~56s manteniendo compatibilidad total con Vitest 5.'
+    ]
+  },
+  {
     version: '2.37.9',
     date: '2026-12-14',
     commit: 'perf-phase-a-lazy-seeds-history-and-safe-deps-upgrade',
     title: 'Fase A de Optimización: Lazy-Loading de Seeds/Historial y Actualización de Dependencias',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Code-Splitting de Catálogos y Seeds (masterCatalogCache.ts, pipelineStorage.ts, SettingsView.tsx): Carga bajo demanda de forecastSeeds, pipelineSeeds y versionHistory, aliviando el bundle inicial.',

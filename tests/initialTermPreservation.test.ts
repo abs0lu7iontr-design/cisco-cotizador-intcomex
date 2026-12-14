@@ -134,7 +134,7 @@ async function testInitialTermPreservation() {
   );
 
   const exportedWb = new ExcelJS.Workbook();
-  await exportedWb.xlsx.load(Buffer.from(modifiedBuffer));
+  await exportedWb.xlsx.load(modifiedBuffer as ArrayBuffer);
   const expWs = exportedWb.worksheets[0];
 
   let foundExportedInfoRow = false;

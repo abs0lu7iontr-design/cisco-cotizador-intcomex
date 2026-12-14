@@ -39,7 +39,7 @@ async function runTests() {
   );
 
   const exportedWb = new ExcelJS.Workbook();
-  await exportedWb.xlsx.load(Buffer.from(modifiedBuffer));
+  await exportedWb.xlsx.load(modifiedBuffer as ArrayBuffer);
   const exportedWs = exportedWb.worksheets[0];
 
   // Buscar las 3 cláusulas en las filas inferiores
@@ -121,7 +121,7 @@ async function runTests() {
 
   const syntheticBuffer = await synthesizeOfficialEstimateWorkbook(dummyResult, testParams);
   const synthWb = new ExcelJS.Workbook();
-  await synthWb.xlsx.load(Buffer.from(syntheticBuffer));
+  await synthWb.xlsx.load(syntheticBuffer as ArrayBuffer);
   const synthWs = synthWb.worksheets[0];
 
   let synthTechnicalFound = false;

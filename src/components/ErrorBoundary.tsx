@@ -40,22 +40,7 @@ export function haveResetKeysChanged(
   return false;
 }
 
-interface TypedReactComponent<P, S> {
-  new (props: P): {
-    readonly props: P;
-    state: S;
-    setState: (
-      updater: Partial<S> | ((prevState: S) => Partial<S>),
-      callback?: () => void
-    ) => void;
-    render(): React.ReactNode;
-  };
-}
-
-const BaseReactComponent =
-  React.Component as unknown as TypedReactComponent<ErrorBoundaryProps, ErrorBoundaryState>;
-
-export class ErrorBoundary extends BaseReactComponent {
+export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   public state: ErrorBoundaryState = {
     hasError: false,
     error: null,

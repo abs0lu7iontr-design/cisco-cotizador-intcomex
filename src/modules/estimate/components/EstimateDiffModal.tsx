@@ -62,7 +62,7 @@ export const EstimateDiffModal: React.FC<EstimateDiffModalProps> = ({
     const snapshotMap = new Map<string, EstimateLineItem>();
     if (shadowSnapshot && shadowSnapshot.items) {
       shadowSnapshot.items.forEach((it, idx) => {
-        const key = `${it.partNumber}_${it.lineNumber || it.itemNo || idx}`;
+        const key = `${it.partNumber}_${it.lineNumber || idx}`;
         snapshotMap.set(key, it);
       });
     }
@@ -70,7 +70,7 @@ export const EstimateDiffModal: React.FC<EstimateDiffModalProps> = ({
     return currentResult.items
       .filter((it) => !it.isInfoRow && it.qty > 0)
       .map((it, idx) => {
-        const key = `${it.partNumber}_${it.lineNumber || it.itemNo || idx}`;
+        const key = `${it.partNumber}_${it.lineNumber || idx}`;
         const snap = snapshotMap.get(key);
 
         const baseUnit = snap

@@ -606,10 +606,11 @@ export async function generateExecutivePptxBuffer(
   const buffer: ArrayBuffer =
     output instanceof ArrayBuffer
       ? output
-      : (output as Uint8Array).buffer.slice(
+      : new Uint8Array(
+          (output as Uint8Array).buffer,
           (output as Uint8Array).byteOffset,
-          (output as Uint8Array).byteOffset + (output as Uint8Array).byteLength
-        );
+          (output as Uint8Array).byteLength
+        ).slice().buffer;
   const safeId = estimateId.replace(/[^A-Za-z0-9_-]/g, '_') || 'Estimate';
   return {
     buffer,

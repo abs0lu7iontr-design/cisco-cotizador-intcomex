@@ -557,7 +557,7 @@ export function BoTrackingView() {
             tableZoom={tableZoom}
             headPaddingClass={headPaddingClass}
             cellPaddingClass={cellPaddingClass}
-            zoomStyle={zoomStyle}
+            zoomStyle={zoomStyle || {}}
             onDensityChange={handleSetTableDensity}
             onZoomChange={handleSetTableZoom}
           />

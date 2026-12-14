@@ -49,7 +49,7 @@ for (const [extension, bookType, fixture] of [
   assert.equal(result.finalTotalPrice, expectedTotal);
   const { modifiedBuffer } = await generateOptimizedWorkbook(buffer, params, filename, {}, {}, result);
   const exported = new ExcelJS.Workbook();
-  await exported.xlsx.load(Buffer.from(modifiedBuffer));
+  await exported.xlsx.load(modifiedBuffer as ArrayBuffer);
   const metadataCell = exported.getWorksheet('Referencia QA')?.getCell('D1');
   if (bookType === 'biff8') {
     // SheetJS writes the cached value without the expression when generating BIFF8 fixtures.

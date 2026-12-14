@@ -218,9 +218,7 @@ export const DsvIngestionView: React.FC<DsvIngestionViewProps> = ({
         type="file"
         ref={hiddenFileInput}
         style={{ display: 'none' }}
-        // @ts-ignore
-        webkitdirectory="true"
-        directory="true"
+        {...({ webkitdirectory: 'true', directory: 'true' } as any)}
         multiple
         onChange={onFilesSelected}
       />

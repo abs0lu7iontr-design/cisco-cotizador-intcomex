@@ -155,7 +155,7 @@ async function runQaFindingsTests() {
 
   const excelBuf = await synthesizeOfficialEstimateWorkbook(qa05, { internacionPct: 0, arancelPct: 0, margenPct: 0 });
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(Buffer.from(excelBuf));
+  await wb.xlsx.load(excelBuf as ArrayBuffer);
   const ws = wb.getWorksheet('Price Estimate')!;
   const totalCell = ws.getRow(15).getCell(7).value as { formula: string; result: number };
   assert.strictEqual(totalCell.formula, 'SUM(G14:G14)');

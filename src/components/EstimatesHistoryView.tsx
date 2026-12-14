@@ -2685,7 +2685,7 @@ export function EstimatesHistoryView() {
                             },
                             items: activeVersionDetail.items,
                             itemsCount: activeVersionDetail.itemsCount,
-                            customOverrideMap: activeVersionDetail.customOverrideMap,
+                            customOverrideMap: activeVersionDetail.customOverrideMap || {},
                             fastTrackPromoMap: activeVersionDetail.fastTrackPromoMap,
                           };
                           handleLoadEstimate(customRecord);

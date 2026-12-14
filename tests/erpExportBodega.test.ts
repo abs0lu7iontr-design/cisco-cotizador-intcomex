@@ -55,7 +55,7 @@ async function runTests() {
     // Filas 2, 3 y 4 (después del header en fila 1)
     // Columna 2 = Part Number, Columna 4 = Bodega
     for (let r = 2; r <= 4; r++) {
-      const row = ws.getRow(r);
+      const row = ws!.getRow(r);
       const pn = row.getCell(2).value;
       const bodega = row.getCell(4).value;
       assert.strictEqual(
@@ -98,7 +98,7 @@ async function runTests() {
     assert(ws, 'Worksheet debe existir');
 
     for (let r = 2; r <= 3; r++) {
-      const row = ws.getRow(r);
+      const row = ws!.getRow(r);
       const pn = row.getCell(2).value;
       const bodega = row.getCell(4).value;
       assert.strictEqual(
@@ -141,7 +141,7 @@ async function runTests() {
     assert(ws, 'Worksheet debe existir');
 
     for (let r = 2; r <= 3; r++) {
-      const row = ws.getRow(r);
+      const row = ws!.getRow(r);
       const pn = row.getCell(2).value;
       const bodega = row.getCell(4).value;
       assert.strictEqual(

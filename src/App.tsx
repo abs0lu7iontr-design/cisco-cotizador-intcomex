@@ -1769,10 +1769,11 @@ function AuthenticatedApp() {
         </main>
       </div>
       {/* Mobile Bottom Navigation Bar (Hidden on md and desktop, fixed on mobile) */}
-      <MobileBottomNav
-        currentView={currentView}
-        onSelectView={(v) => setCurrentView(v)}
-        currentUser={currentUser}
+      {currentUser && (
+        <MobileBottomNav
+          currentView={currentView}
+          onSelectView={(v) => setCurrentView(v)}
+          currentUser={currentUser}
         onLogout={logout}
         activeBoCount={activeBoCount}
         unreadFeedbackCount={unreadFeedbackCount}
@@ -1787,6 +1788,7 @@ function AuthenticatedApp() {
         isDrawerOpen={isMobileDrawerOpen}
         onToggleDrawer={setIsMobileDrawerOpen}
       />
+      )}
       {/* Modal de Requerimiento de Conexión Online para funciones nube */}
       <OnlineRequirementModal
         isOpen={cloudRequirementTarget.isOpen}

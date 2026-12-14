@@ -64,7 +64,7 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
 }) => {
   const [showRecalculated, setShowRecalculated] = useState<boolean>(true);
   const { isClientMode } = useCiscoAutomatedStore();
-  const effectiveShowRecalculated = Boolean(data.preserveSavedPrices || isClientMode || showRecalculated);
+  const effectiveShowRecalculated = Boolean(data?.preserveSavedPrices || isClientMode || showRecalculated);
   const { showToast } = useToast();
   const [currency, setCurrency] = useState<CurrencyCode>(() => getSavedFrontendCurrency());
   const [rates, setRates] = useState<CurrencyConversionRates>(() =>

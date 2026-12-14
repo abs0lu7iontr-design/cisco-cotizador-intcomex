@@ -6,6 +6,17 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.38.0] - 2026-12-14
+
+### Mejorado (Fase B: Toolchain Vite 8 Rolldown, TypeScript 6 y QA Paralelo)
+- **Bundler Vite 8.4 (Rolldown) + React Compiler (`vite.config.ts`, `package.json`):**
+  - Actualizado de Vite 6 a **Vite 8.4.2**, **`@vitejs/plugin-react` 6.3.1**, **`@rolldown/plugin-babel` 0.3.2**, **`@cloudflare/vite-plugin` 1.72.2** y **`esbuild` 0.28.2**.
+  - Compilación Web reducida de ~64s a ~5s en frío y tamaño del chunk inicial `index-*.js` optimizado de **848 KiB a ~545 KiB** (-35%).
+- **TypeScript 6.0.3 + `@types/react` (`tsconfig.json`, `src/vite-env.d.ts`):**
+  - Actualizado compilador a **TypeScript 6.0.3** manteniendo compatibilidad total con ESLint 10 (`typescript-eslint`) y corregidos errores reales de `BufferSource`, `ArrayBuffer`, `ErrorBoundary`, `EstimateDiffModal`, `FastTrackAdminModal`, `DsvModal` y fixtures de prueba. *(TypeScript 7.0 aún no es soportado por `typescript-eslint`, por lo que se adopta la ruta oficial TS 6.0.3 recomendada).*
+- **Aceleración de Suite QA (`scripts/run-tests.mjs`):**
+  - Paralelización con worker pool multi-hilo (`x6` workers concurrentes): las 81 suites ahora se ejecutan en **~56s** en lugar de **~4m 18s** (4.6× más rápido).
+
 ## [v2.37.9] - 2026-12-14
 
 ### Optimizado y Actualizado (Fase A: Bundle Splitting & Dependencias)

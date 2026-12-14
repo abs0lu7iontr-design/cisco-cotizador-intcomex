@@ -116,7 +116,7 @@ async function writeOpfsBinary(bytes: Uint8Array): Promise<boolean> {
       // @ts-ignore
       const writable = await fileHandle.createWritable();
       try {
-        await writable.write(bytes);
+        await writable.write(new Uint8Array(bytes));
         await writable.close();
       } catch (error) {
         await writable.abort().catch(() => {});
@@ -823,7 +823,7 @@ export async function downloadSqliteDatabase(): Promise<boolean> {
   try {
     const bytes = await readSqlite((db) => db.export());
     if (!bytes) return false;
-    const blob = new Blob([bytes], { type: 'application/x-sqlite3' });
+    const blob = new Blob([new Uint8Array(bytes)], { type: 'application/x-sqlite3' });
     const now = new Date();
     const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
     const timeStr = `${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;

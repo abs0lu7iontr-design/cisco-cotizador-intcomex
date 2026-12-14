@@ -298,7 +298,12 @@ export function UserManagementView() {
         email: selectedUserForAction.email,
         role: targetRole,
         ...(existingHash ? { password_hash: existingHash } : {}),
-        is_active: selectedUserForAction.is_active ?? 1,
+        is_active:
+          typeof selectedUserForAction.is_active === 'boolean'
+            ? selectedUserForAction.is_active
+              ? 1
+              : 0
+            : (selectedUserForAction.is_active ?? 1),
         created_at: selectedUserForAction.created_at || new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
@@ -349,7 +354,12 @@ export function UserManagementView() {
         email: selectedUserForAction.email,
         role: selectedUserForAction.role,
         password_hash: newHash,
-        is_active: selectedUserForAction.is_active ?? 1,
+        is_active:
+          typeof selectedUserForAction.is_active === 'boolean'
+            ? selectedUserForAction.is_active
+              ? 1
+              : 0
+            : (selectedUserForAction.is_active ?? 1),
         created_at: selectedUserForAction.created_at || new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
