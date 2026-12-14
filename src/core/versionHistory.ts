@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.37.8',
+    date: '2026-12-13',
+    commit: 'fix-cisco-cloud-import-inline-m2m-credentials-and-session-secret',
+    title: 'Cisco Cloud API: Panel Inline de Credenciales M2M y Persistencia de Sesión',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Importar Estimate desde Cisco Cloud API (CiscoCloudEstimateImportModal.tsx): Agregado ingreso directo de Client ID / Client Secret M2M en el propio modal cuando Cloudflare Pages no tiene configurados CISCO_CLIENT_ID / CISCO_CLIENT_SECRET globales.',
+      'Sesión M2M (ciscoAuthService.ts): Respaldo de clientSecret en sessionStorage de la pestaña activa para evitar pérdida ante recargas F5 sin exponerlo en localStorage.'
+    ]
+  },
+  {
     version: '2.37.7',
     date: '2026-12-13',
     commit: 'fix-passkeys-edge-security-kv-pages-binding',
     title: 'Passkeys WebAuthn FIDO2: Activación Real del Binding EDGE_SECURITY_KV en Cloudflare Pages',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Cloudflare Pages & Wrangler (wrangler.jsonc, prepare_deploy.js): Añadido pages_build_output_dir y limpieza automática de la redirección .wrangler/deploy/config.json -> dist/wrangler.json para que el binding EDGE_SECURITY_KV quede activo tanto en preview (develop) como en producción (main).',

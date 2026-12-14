@@ -18,6 +18,7 @@ import {
   Building2,
   User,
   Sparkles,
+  KeyRound,
 } from 'lucide-react';
 import {
   fetchEstimateFromCiscoApi,
@@ -47,12 +48,17 @@ export const CiscoCloudEstimateImportModal: React.FC<Props> = ({
   const [envMode, setEnvMode] = useState<'POE' | 'PROD'>(() => {
     return getCiscoConfig().commerceEnvironment || 'POE';
   });
+  const [showCredsPanel, setShowCredsPanel] = useState(false);
+  const [clientIdInput, setClientIdInput] = useState(() => getCiscoConfig().clientId || '');
+  const [clientSecretInput, setClientSecretInput] = useState(() => getCiscoConfig().clientSecret || '');
 
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState<FetchEstimateResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const hasLocalCreds = Boolean(clientIdInput.trim() && clientSecretInput.trim());
 
   const handleFetch = async () => {
     const cleanId = estimateIdInput.trim();
@@ -65,8 +71,12 @@ export const CiscoCloudEstimateImportModal: React.FC<Props> = ({
     setErrorMsg(null);
     setResult(null);
 
-    // Guardar preferencia de ambiente
-    saveCiscoConfig({ commerceEnvironment: envMode });
+    // Guardar preferencia de ambiente y credenciales locales si el usuario las ingresó
+    saveCiscoConfig({
+      commerceEnvironment: envMode,
+      ...(clientIdInput.trim() ? { clientId: clientIdInput.trim() } : {}),
+      ...(clientSecretInput.trim() ? { clientSecret: clientSecretInput.trim() } : {}),
+    });
 
     try {
       const res = await fetchEstimateFromCiscoApi(cleanId, {
@@ -76,7 +86,11 @@ export const CiscoCloudEstimateImportModal: React.FC<Props> = ({
       });
 
       if (!res.success) {
-        setErrorMsg(res.error || 'No se pudo obtener la estimación desde Cisco.');
+        const msg = res.error || 'No se pudo obtener la estimación desde Cisco.';
+        setErrorMsg(msg);
+        if (/CISCO_CLIENT_ID|M2M|configuradas/i.test(msg)) {
+          setShowCredsPanel(true);
+        }
       } else {
         setResult(res);
       }
@@ -221,7 +235,67 @@ export const CiscoCloudEstimateImportModal: React.FC<Props> = ({
           {errorMsg && (
             <div className="p-3.5 rounded-xl bg-rose-950/80 border border-rose-500/50 text-rose-200 text-xs flex items-start gap-2.5 animate-shake">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <span className="leading-relaxed">{errorMsg}</span>
+              <div className="space-y-1.5 flex-1">
+                <span className="leading-relaxed block">{errorMsg}</span>
+                {!showCredsPanel && /CISCO_CLIENT_ID|M2M|configuradas/i.test(errorMsg) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCredsPanel(true)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-900/70 hover:bg-rose-800 border border-rose-400/40 text-[11px] font-bold text-white cursor-pointer"
+                  >
+                    <KeyRound className="w-3 h-3" />
+                    <span>Ingresar Client ID / Client Secret aquí</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Credenciales M2M Opcionales (si no están en Cloudflare Pages Secrets) */}
+          {showCredsPanel && (
+            <div className="p-4 rounded-xl bg-slate-950/90 border border-cyan-500/35 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5" />
+                  Credenciales Cisco M2M (OAuth2 id.cisco.com)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowCredsPanel(false)}
+                  className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Ocultar
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Se guardan solo en tu sesión actual para autenticar contra <code className="text-cyan-300">id.cisco.com</code> sin recargar. Para activarlas globalmente para todo el equipo, un Admin debe definir <code className="text-emerald-300">CISCO_CLIENT_ID</code> y <code className="text-emerald-300">CISCO_CLIENT_SECRET</code> en Cloudflare Pages Secrets.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Client ID (Cisco API)
+                  </label>
+                  <input
+                    type="text"
+                    value={clientIdInput}
+                    onChange={(e) => setClientIdInput(e.target.value)}
+                    placeholder="client_id_..."
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Client Secret
+                  </label>
+                  <input
+                    type="password"
+                    value={clientSecretInput}
+                    onChange={(e) => setClientSecretInput(e.target.value)}
+                    placeholder="••••••••••••••••"
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
+              </div>
             </div>
           )}
 
@@ -280,9 +354,18 @@ export const CiscoCloudEstimateImportModal: React.FC<Props> = ({
 
         {/* Footer */}
         <div className="px-6 py-4 bg-slate-950/80 border-t border-slate-800 flex items-center justify-between gap-3">
-          <span className="text-[11px] text-slate-500 hidden sm:inline">
-            Credenciales activas: M2M OAuth2 Cisco ID
-          </span>
+          <button
+            type="button"
+            onClick={() => setShowCredsPanel((v) => !v)}
+            className="text-[11px] text-slate-400 hover:text-cyan-300 hidden sm:inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>
+              {hasLocalCreds
+                ? 'Credenciales M2M activas en sesión (Editar)'
+                : 'Configurar Client ID / Secret M2M'}
+            </span>
+          </button>
 
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
             <button

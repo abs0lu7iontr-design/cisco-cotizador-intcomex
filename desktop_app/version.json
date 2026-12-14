@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.37.7",
-  "git_commit": "6e01a5a",
+  "version": "2.37.8",
+  "git_commit": "7dc9e0b",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-13T23:31:49.517Z",
-  "release_notes": "• Activación real de `EDGE_SECURITY_KV` en Cloudflare Pages (`wrangler.jsonc`, `scripts/prepare_deploy.js`):\n• Añadido `pages_build_output_dir: \"dist-pages\"` y `preview_id` a `wrangler.jsonc`.\n• Eliminada automáticamente en `prepare_deploy.js` la redirección `.wrangler/deploy/config.json` -> `dist/wrangler.json` generada por Vite, que causaba que Wrangler ignorara `wrangler.jsonc` y dejara sin binding a Passkeys (`/api/passkey-auth`).",
+  "build_timestamp": "2026-12-14T00:10:55.879Z",
+  "release_notes": "• Importación Cisco Cloud API (`CiscoCloudEstimateImportModal.tsx`, `ciscoAuthService.ts`):\n• Añadido panel inline Credenciales Cisco M2M (Client ID / Client Secret) dentro del mismo modal de importación GraphQL (se abre automáticamente si faltan `CISCO_CLIENT_ID` / `CISCO_CLIENT_SECRET` en Cloudflare Pages).\n• Persistido `clientSecret` en `sessionStorage` de la pestaña actual (sin escribirlo en `localStorage`) para evitar que un F5 borre las credenciales ingresadas por el usuario.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "6ce5a92a116dafda939999cb53da768bc6bd333ebd45aec902cadd7ba13da3d2",
+  "desktop_bundle_sha256": "aee328654b544c411bbe77da48d9fb08a5e4f67c906e5e4aa277eef76c07f591",
   "release_channel": "develop"
 }

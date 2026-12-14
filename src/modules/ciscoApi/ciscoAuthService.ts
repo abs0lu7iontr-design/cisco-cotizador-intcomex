@@ -9,9 +9,24 @@ import { getEdgeSessionHeaders } from '../security/edgeSessionService';
 
 const LEGACY_TOKEN_CACHE_KEY = 'cisco_oauth_token_v2';
 const CONFIG_CACHE_KEY = 'cisco_api_config_v2';
+const SESSION_SECRET_KEY = 'cisco_api_session_secret_v1';
 
-// Secreto M2M y tokens OAuth2 viven solo en memoria de ejecución (nunca persistidos en localStorage)
+// Secreto M2M vive solo en memoria o sessionStorage de la pestaña actual (nunca en localStorage)
 let memoryClientSecret = '';
+
+function readSessionSecret(): string {
+  if (memoryClientSecret) return memoryClientSecret;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const s = sessionStorage.getItem(SESSION_SECRET_KEY);
+      if (s) {
+        memoryClientSecret = s.trim();
+        return memoryClientSecret;
+      }
+    }
+  } catch {}
+  return '';
+}
 
 export const DEFAULT_CISCO_CONFIG: CiscoApiConfig = {
   clientId: ((import.meta as any).env?.VITE_CISCO_CLIENT_ID || '').trim(),
@@ -26,7 +41,7 @@ export const DEFAULT_CISCO_CONFIG: CiscoApiConfig = {
 
 export function getCiscoConfig(): CiscoApiConfig {
   if (typeof localStorage === 'undefined') {
-    return { ...DEFAULT_CISCO_CONFIG, clientSecret: memoryClientSecret };
+    return { ...DEFAULT_CISCO_CONFIG, clientSecret: readSessionSecret() };
   }
   try {
     // Limpiar cualquier token o secreto legado previamente persistido en Web Storage
@@ -44,7 +59,7 @@ export function getCiscoConfig(): CiscoApiConfig {
       }
       return {
         clientId: parsed.clientId?.trim() || DEFAULT_CISCO_CONFIG.clientId,
-        clientSecret: memoryClientSecret,
+        clientSecret: readSessionSecret(),
         authUrl: parsed.authUrl?.trim() || DEFAULT_CISCO_CONFIG.authUrl,
         gatewayBaseUrl: parsed.gatewayBaseUrl?.trim() || DEFAULT_CISCO_CONFIG.gatewayBaseUrl,
         cxCustomerId: parsed.cxCustomerId?.trim() || '',
@@ -61,6 +76,15 @@ export function saveCiscoConfig(cfg: Partial<CiscoApiConfig>): CiscoApiConfig {
   const current = getCiscoConfig();
   const nextSecret = (cfg.clientSecret ?? current.clientSecret ?? '').trim();
   memoryClientSecret = nextSecret;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (nextSecret) {
+        sessionStorage.setItem(SESSION_SECRET_KEY, nextSecret);
+      } else {
+        sessionStorage.removeItem(SESSION_SECRET_KEY);
+      }
+    }
+  } catch {}
 
   const updated: CiscoApiConfig = {
     ...current,

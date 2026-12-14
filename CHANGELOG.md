@@ -6,6 +6,13 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.37.8] - 2026-12-13
+
+### Corregido y Mejorado
+- **Importación Cisco Cloud API (`CiscoCloudEstimateImportModal.tsx`, `ciscoAuthService.ts`):**
+  - Añadido panel inline **Credenciales Cisco M2M (Client ID / Client Secret)** dentro del mismo modal de importación GraphQL (se abre automáticamente si faltan `CISCO_CLIENT_ID` / `CISCO_CLIENT_SECRET` en Cloudflare Pages).
+  - Persistido `clientSecret` en `sessionStorage` de la pestaña actual (sin escribirlo en `localStorage`) para evitar que un F5 borre las credenciales ingresadas por el usuario.
+
 ## [v2.37.7] - 2026-12-13
 
 ### Corregido
