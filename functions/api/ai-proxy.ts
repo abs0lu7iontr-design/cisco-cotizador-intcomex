@@ -176,9 +176,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     if (provider === 'gemini') {
+      const wantsStream = body?.stream === true;
+      const geminiAction = wantsStream ? 'streamGenerateContent?alt=sse&' : 'generateContent?';
       const targetUrl = apiKey.startsWith('AQ.')
-        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
-        : `${cfg.endpoint}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:${geminiAction}key=${encodeURIComponent(apiKey)}`
+        : `${cfg.endpoint}/${encodeURIComponent(model)}:${geminiAction}key=${encodeURIComponent(apiKey)}`;
       const upstream = await fetch(targetUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -189,6 +191,16 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           JSON.stringify({ success: false, error: 'Servicio externo de IA no disponible temporalmente.' }),
           { status: upstream.status, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
         );
+      }
+      if (wantsStream && upstream.ok && upstream.body) {
+        return new Response(upstream.body, {
+          status: upstream.status,
+          headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            ...corsHeaders,
+          },
+        });
       }
       const text = await upstream.text();
       return new Response(text, {

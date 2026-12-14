@@ -582,11 +582,90 @@ interface ProviderRuntimeContext {
  * - Per-attempt timeout (`ATTEMPT_TIMEOUT`)
  * Crucially, the timer is ONLY cleared in `finally` AFTER `res.text()` completes!
  */
+function extractTextFromGeminiSseChunk(rawDataLine: string): string {
+  try {
+    const parsed = JSON.parse(rawDataLine);
+    return (
+      parsed?.candidates?.[0]?.content?.parts
+        ?.map((p: any) => p?.text || '')
+        .join('') || ''
+    );
+  } catch {
+    return '';
+  }
+}
+
+async function readResponseAsSseOrText(
+  res: Response,
+  onSseTextChunk?: (accumulatedText: string) => void
+): Promise<string> {
+  const contentType = res.headers?.get ? String(res.headers.get('content-type') || '').toLowerCase() : '';
+  if (!res.ok || !onSseTextChunk || !contentType.includes('text/event-stream')) {
+    return res.text();
+  }
+  const reader = (res as any)?.body?.getReader ? (res as any).body.getReader() : null;
+  if (!reader) {
+    return res.text();
+  }
+
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let accumulated = '';
+  let lastProgressLen = 0;
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) {
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const payload = trimmed.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+          const fragment = extractTextFromGeminiSseChunk(payload);
+          if (fragment) {
+            accumulated += fragment;
+          }
+        }
+        if (accumulated.length - lastProgressLen >= 180) {
+          lastProgressLen = accumulated.length;
+          onSseTextChunk(accumulated);
+        }
+      }
+    }
+    if (buffer.trim().startsWith('data:')) {
+      const payload = buffer.trim().slice(5).trim();
+      if (payload && payload !== '[DONE]') {
+        accumulated += extractTextFromGeminiSseChunk(payload);
+      }
+    }
+    if (accumulated.length > lastProgressLen) {
+      onSseTextChunk(accumulated);
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {}
+  }
+
+  if (!accumulated) {
+    return '';
+  }
+  return JSON.stringify({
+    candidates: [{ content: { parts: [{ text: accumulated }] } }],
+  });
+}
+
 export async function executeFetchWithAbortAndBodyTimeout(
   url: string,
   init: RequestInit,
   ctx: ProviderRuntimeContext,
-  defaultAttemptMs: number
+  defaultAttemptMs: number,
+  streamOptions?: { onSseTextChunk?: (accumulatedText: string) => void }
 ): Promise<{ status: number; ok: boolean; bodyText: string; retryAfterMs: number | null }> {
   if (ctx.signal?.aborted) {
     throw new AiExtractionError('Extracción cancelada por el usuario.', 'USER_ABORTED');
@@ -635,8 +714,8 @@ export async function executeFetchWithAbortAndBodyTimeout(
     const retryHeader = res.headers?.get ? res.headers.get('Retry-After') : null;
     const retryAfterMs = parseRetryAfterMs(retryHeader);
 
-    // Read body WHILE controller and timeoutId are still active!
-    const bodyText = await res.text();
+    // Read body (SSE stream or text) WHILE controller and timeoutId are still active!
+    const bodyText = await readResponseAsSseOrText(res, streamOptions?.onSseTextChunk);
 
     return {
       status: res.status,
@@ -808,11 +887,12 @@ async function callGeminiProvider(
         : 9500;
 
     try {
-      ctx.onProgress?.(`Consultando ${modelName} con Structured Outputs + Grounding 2026...`);
+      ctx.onProgress?.(`Consultando ${modelName} con Structured Outputs + Streaming SSE...`);
       const usingEdgeProxy = cleanKey === EDGE_AI_SENTINEL;
-      const url = usingEdgeProxy
-        ? '/api/ai-proxy'
-        : buildGeminiGenerateContentUrl(modelName, cleanKey, { omitQueryKey: true });
+      const canStream =
+        typeof ctx.onProgress === 'function' &&
+        typeof ReadableStream !== 'undefined' &&
+        (!ctx.fetchImpl || ctx.fetchImpl === globalThis.fetch);
       const buildPayload = (includeSchema: boolean) => ({
         systemInstruction: {
           parts: [{ text: SYSTEM_INSTRUCTION }],
@@ -830,8 +910,11 @@ async function callGeminiProvider(
           maxOutputTokens: 8192,
         },
       });
-      const sendGemini = (includeSchema: boolean) => {
+      const sendGemini = (includeSchema: boolean, useStream: boolean) => {
         const geminiPayload = buildPayload(includeSchema);
+        const url = usingEdgeProxy
+          ? '/api/ai-proxy'
+          : buildGeminiGenerateContentUrl(modelName, cleanKey, { omitQueryKey: true, stream: useStream });
         return executeFetchWithAbortAndBodyTimeout(
           url,
           {
@@ -842,18 +925,30 @@ async function callGeminiProvider(
               ...(usingEdgeProxy ? getEdgeSessionHeaders() : { 'x-goog-api-key': cleanKey }),
             },
             body: JSON.stringify(
-              usingEdgeProxy ? { provider: 'gemini', model: modelName, payload: geminiPayload } : geminiPayload
+              usingEdgeProxy
+                ? { provider: 'gemini', model: modelName, stream: useStream, payload: geminiPayload }
+                : geminiPayload
             ),
           },
           ctx,
-          defaultAttemptMs
+          defaultAttemptMs,
+          useStream
+            ? {
+                onSseTextChunk: (partial) => {
+                  const skusSeen = (partial.match(/"partNumber"\s*:/g) || []).length;
+                  ctx.onProgress?.(
+                    `⚡ Streaming ${modelName}: ${partial.length} chars recibidos${skusSeen > 0 ? ` • ~${skusSeen} SKU(s) en curso` : ''}...`
+                  );
+                },
+              }
+            : undefined
         );
       };
 
-      let res = await sendGemini(true);
-      // Si el modelo o Vertex Express rechaza `responseSchema` con 400, reintentar inmediatamente en JSON puro
-      if (!res.ok && res.status === 400) {
-        res = await sendGemini(false);
+      let res = await sendGemini(true, canStream);
+      // Si el modelo o Vertex Express rechaza `responseSchema` o SSE stream con 400/404, reintentar estándar
+      if (!res.ok && (res.status === 400 || (canStream && res.status === 404))) {
+        res = await sendGemini(false, false);
       }
 
       if (!res.ok) {

@@ -36,7 +36,7 @@ import {
 import { AuditReport } from '../modules/mining';
 import { isAppOffline } from '../core/storage/offlineModeManager';
 import { useUiExperience } from '../core/themeEngine';
-import { useCiscoAutomatedStore } from '../core/store';
+import { useIsClientMode } from '../core/stores/quoterActiveStore';
 import { categorizeEstimateItems } from '../modules/estimate';
 import { Cpu, ShieldCheck } from 'lucide-react';
 
@@ -54,7 +54,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
   onOpenMiningAudit,
 }) => {
   const { isAesthetic } = useUiExperience();
-  const { isClientMode } = useCiscoAutomatedStore();
+  const isClientMode = useIsClientMode();
   const categories = React.useMemo(() => categorizeEstimateItems(data.items || []), [data.items]);
   const [currency, setCurrency] = useState<CurrencyCode>(() => {
     try {

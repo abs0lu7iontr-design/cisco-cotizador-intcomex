@@ -66,6 +66,7 @@ import {
 import { checkAndApplyUpdateOnLogout } from './autoUpdateManager';
 import { clearSessionAiKeys } from '../modules/configuriator/aiProviderManager';
 import { canUserAccessEstimate, canWrite } from '../utils/accessControl';
+import { useQuoterActiveStore } from './stores/quoterActiveStore';
 
 export type NavViewId =
   | 'dashboard'
@@ -1712,6 +1713,21 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       toggleClientMode,
     ]
   );
+
+  useEffect(() => {
+    useQuoterActiveStore.getState().syncQuoterSnapshot({
+      isClientMode,
+      isProcessing,
+      activeTotals: {
+        estimateId: processedResult?.headerInfo?.estimateId || '',
+        dealId: processedResult?.headerInfo?.dealId || '',
+        itemsCount: processedResult?.items?.length || 0,
+        originalProductTotal: processedResult?.originalProductTotal || 0,
+        finalTotalPrice: processedResult?.finalTotalPrice || 0,
+        preserveSavedPrices: Boolean(processedResult?.preserveSavedPrices),
+      },
+    });
+  }, [isClientMode, isProcessing, processedResult]);
 
   return <CiscoAutomatedContext.Provider value={value}>{children}</CiscoAutomatedContext.Provider>;
 };

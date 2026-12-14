@@ -78,6 +78,33 @@ import { hasCompleteEstimateDetail, requiresEstimateBlocks } from './estimateDet
 import {
   deleteMutableEstimateBlocks, estimateRevision, readFirestoreEstimateBlocks, writeFirestoreEstimateBlocks,
 } from './firestoreEstimateBlocks';
+import { sanitizeForFirestore, withTimeout } from './firestoreHelpers';
+import {
+  ESTIMATES_FIRESTORE_INDEX_SPEC,
+  compareEstimateRecordsDeterministic,
+  paginateAndFilterEstimates,
+  type EstimatePaginationCursor,
+  type EstimateQueryOptions,
+  type EstimatePaginatedResult,
+} from './estimatePaginationUtils';
+export { sanitizeForFirestore, withTimeout };
+export {
+  ESTIMATES_FIRESTORE_INDEX_SPEC,
+  compareEstimateRecordsDeterministic,
+  paginateAndFilterEstimates,
+  type EstimatePaginationCursor,
+  type EstimateQueryOptions,
+  type EstimatePaginatedResult,
+};
+export {
+  getDeletedSharedSkuIds,
+  addDeletedSharedSkuId,
+  getLocalSharedSkuCache,
+  saveLocalSharedSkuCache,
+  publishSharedSkuRules,
+  getSharedSkuRules,
+  deleteSharedSkuRule,
+} from './sharedSkuCloudService';
 
 const ESTIMATES_COLLECTION = 'estimates';
 const DSV_COLLECTION = 'dsv_records';
@@ -297,61 +324,6 @@ function saveLocalDsvCache(list: CloudDsvRecord[]) {
  * Recursively removes all `undefined` fields from objects and arrays,
  * preventing Firebase Firestore's "Unsupported field value: undefined" error.
  */
-const MAX_FIRESTORE_SANITIZE_DEPTH = 25;
-const FORBIDDEN_FIRESTORE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
-export function sanitizeForFirestore<T>(data: T, depth: number = 0): T {
-  if (depth > MAX_FIRESTORE_SANITIZE_DEPTH) {
-    return null as any;
-  }
-  if (data === undefined || typeof data === 'function' || typeof data === 'symbol') {
-    return null as any;
-  }
-  if (typeof data === 'number' && !Number.isFinite(data)) {
-    return null as any;
-  }
-  if (data === null || typeof data !== 'object') {
-    return data;
-  }
-  if (Array.isArray(data)) {
-    return data.map((item) => sanitizeForFirestore(item, depth + 1)) as any;
-  }
-  const result: Record<string, any> = {};
-  for (const [key, val] of Object.entries(data as Record<string, any>)) {
-    if (FORBIDDEN_FIRESTORE_KEYS.has(key)) continue;
-    if (typeof val === 'number' && !Number.isFinite(val)) continue;
-    if (val !== undefined && typeof val !== 'function' && typeof val !== 'symbol') {
-      result[key] = sanitizeForFirestore(val, depth + 1);
-    }
-  }
-  return result as T;
-}
-
-/**
- * Wraps any promise with a strict timeout so that cloud operations
- * never hang or block the application UI if network is slow or credentials are demo/invalid.
- */
-export async function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number = 6000,
-  fallbackError: string = 'Tiempo de espera de Firebase agotado (Timeout)'
-): Promise<T> {
-  let timer: any;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error(fallbackError));
-    }, ms);
-  });
-
-  try {
-    const result = await Promise.race([promise, timeoutPromise]);
-    clearTimeout(timer);
-    return result;
-  } catch (err) {
-    clearTimeout(timer);
-    throw err;
-  }
-}
 
 // ----------------------------------------------------------------------------
 // 1. ESTIMATES (CCW QUOTER) CLOUD SERVICE
@@ -2557,135 +2529,6 @@ export function createVersionSelectionController(): VersionSelectionController {
 // CURSOR PAGINATION, DETERMINISTIC ORDERING & FULL-HISTORY SEARCH (ITEM 3)
 // ----------------------------------------------------------------------------
 /**
- * Required Firestore index specification for cursor pagination:
- * Collection: `estimates`
- * Fields: `createdAt` (DESCENDING), `__name__` (DESCENDING)
- */
-export const ESTIMATES_FIRESTORE_INDEX_SPEC =
-  'COLLECTION: estimates | FIELDS: createdAt DESC, __name__ DESC';
-
-export interface EstimatePaginationCursor {
-  createdAt: string;
-  id: string;
-}
-
-export interface EstimateQueryOptions {
-  pageSize?: number;
-  cursor?: EstimatePaginationCursor | null;
-  searchQuery?: string;
-  filterCreator?: string;
-  filterMonth?: string;
-}
-
-export interface EstimatePaginatedResult {
-  success: boolean;
-  items: CloudEstimateRecord[];
-  allMatchedCount: number;
-  totalLoadedRecords: number;
-  nextCursor: EstimatePaginationCursor | null;
-  hasMore: boolean;
-  fromCacheOnly: boolean;
-  indexSpec: string;
-  error?: string;
-}
-
-/**
- * Deterministic comparator for CloudEstimateRecord:
- * 1. Valid `createdAt` descending, with unknown/empty dates always sorted last.
- * 2. Tie-breaker by `id` descending (and `estimateId` descending) so identical timestamps never shift across pages.
- */
-export function compareEstimateRecordsDeterministic(
-  a: Pick<CloudEstimateRecord, 'id' | 'estimateId' | 'createdAt'>,
-  b: Pick<CloudEstimateRecord, 'id' | 'estimateId' | 'createdAt'>
-): number {
-  const cmpDate = compareDatesUnknownLast(a.createdAt, b.createdAt, 'desc');
-  if (cmpDate !== 0) return cmpDate;
-  const idA = String(a.id || a.estimateId || '');
-  const idB = String(b.id || b.estimateId || '');
-  // Locale-independent UTF-16 code-point tie-breaker matching Firestore `__name__ DESC`
-  if (idB > idA) return 1;
-  if (idB < idA) return -1;
-  return 0;
-}
-
-/**
- * Pure cursor-based pagination and full-dataset filtering helper.
- * Applies search and filters across the ENTIRE dataset (including >300 historical records),
- * orders deterministically with ID tie-breaker, and returns the requested page slice + nextCursor.
- */
-export function paginateAndFilterEstimates(
-  records: CloudEstimateRecord[],
-  options: EstimateQueryOptions = {}
-): Omit<EstimatePaginatedResult, 'fromCacheOnly' | 'error'> {
-  const pageSize = Math.max(1, Math.min(options.pageSize || 50, 500));
-  const q = (options.searchQuery || '').trim().toLowerCase();
-  const filterCreator = options.filterCreator || 'ALL';
-  const filterMonth = options.filterMonth || 'ALL';
-
-  const sorted = [...records].sort(compareEstimateRecordsDeterministic);
-
-  const matched = sorted.filter((est) => {
-    const matchesSearch =
-      !q ||
-      (est.estimateId || '').toLowerCase().includes(q) ||
-      (est.dealId || '').toLowerCase().includes(q) ||
-      (est.partnerName || '').toLowerCase().includes(q) ||
-      (est.clientFinalName || '').toLowerCase().includes(q) ||
-      (est.originalFileName || '').toLowerCase().includes(q) ||
-      (est.creator?.username || '').toLowerCase().includes(q) ||
-      (est.creator?.fullName || '').toLowerCase().includes(q);
-
-    const matchesCreator =
-      filterCreator === 'ALL' || est.creator?.username === filterCreator;
-
-    const estMonth = extractYearMonth(est.createdAt);
-    const matchesMonth = filterMonth === 'ALL' || estMonth === filterMonth;
-
-    return matchesSearch && matchesCreator && matchesMonth;
-  });
-
-  let startIndex = 0;
-  if (options.cursor && (options.cursor.id || options.cursor.createdAt !== undefined)) {
-    const cursorIdx = matched.findIndex(
-      (item) =>
-        item.id === options.cursor!.id &&
-        (item.createdAt || '') === (options.cursor!.createdAt || '')
-    );
-    if (cursorIdx >= 0) {
-      startIndex = cursorIdx + 1;
-    } else {
-      // If exact cursor document was deleted/updated, advance to first item strictly after cursor in deterministic order
-      const cursorProbe: Pick<CloudEstimateRecord, 'id' | 'estimateId' | 'createdAt'> = {
-        id: options.cursor.id,
-        estimateId: options.cursor.id,
-        createdAt: options.cursor.createdAt,
-      };
-      const firstAfter = matched.findIndex(
-        (item) => compareEstimateRecordsDeterministic(cursorProbe, item) < 0
-      );
-      startIndex = firstAfter >= 0 ? firstAfter : matched.length;
-    }
-  }
-
-  const pageItems = matched.slice(startIndex, startIndex + pageSize);
-  const hasMore = startIndex + pageSize < matched.length;
-  const lastItem = pageItems.length > 0 ? pageItems[pageItems.length - 1] : null;
-  const nextCursor: EstimatePaginationCursor | null =
-    hasMore && lastItem
-      ? { createdAt: lastItem.createdAt || '', id: lastItem.id || '' }
-      : null;
-
-  return {
-    success: true,
-    items: pageItems,
-    allMatchedCount: matched.length,
-    totalLoadedRecords: sorted.length,
-    nextCursor,
-    hasMore,
-    indexSpec: ESTIMATES_FIRESTORE_INDEX_SPEC,
-  };
-}
-
 /**
  * Fetches CCW Estimates from Firestore on-demand using cursor-capable batch retrieval.
  * Orders by createdAt descending with deterministic ID tie-breaker, deduplicates by Estimate ID,
@@ -4467,244 +4310,3 @@ export async function deleteCloudUser(
 
 // ----------------------------------------------------------------------------
 // 4. SHARED SKU OVERRIDES & COMMUNITY RULES (CLOUD & LOCAL SYNC)
-// ----------------------------------------------------------------------------
-const SHARED_SKU_COLLECTION = 'shared_sku_rules';
-const LOCAL_SHARED_SKU_BACKUP_KEY = 'cisco_shared_sku_rules_cache_v2';
-const LOCAL_SHARED_SKU_VAULT_KEY = 'cisco_shared_sku_permanent_vault_v1';
-const LOCAL_SHARED_SKU_LEGACY_KEY = 'cisco_shared_sku_rules_cache_v1';
-const LOCAL_SHARED_SKU_DELETED_KEY = 'cisco_shared_sku_deleted_ids_v1';
-
-export function getDeletedSharedSkuIds(): Set<string> {
-  try {
-    if (typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(LOCAL_SHARED_SKU_DELETED_KEY);
-    return raw ? new Set(JSON.parse(raw)) : new Set();
-  } catch {
-    return new Set();
-  }
-}
-
-export function addDeletedSharedSkuId(sku: string): void {
-  try {
-    if (typeof localStorage === 'undefined' || !sku) return;
-    const current = getDeletedSharedSkuIds();
-    const clean = sku.trim().toUpperCase();
-    current.add(clean);
-    localStorage.setItem(LOCAL_SHARED_SKU_DELETED_KEY, JSON.stringify(Array.from(current)));
-  } catch {}
-}
-
-export function getLocalSharedSkuCache(): SharedSkuOverrideRecord[] {
-  try {
-    if (typeof localStorage === 'undefined') return [];
-    const deletedIds = getDeletedSharedSkuIds();
-    const rawV2 = localStorage.getItem(LOCAL_SHARED_SKU_BACKUP_KEY);
-    const rawVault = localStorage.getItem(LOCAL_SHARED_SKU_VAULT_KEY);
-    const rawLegacy = localStorage.getItem(LOCAL_SHARED_SKU_LEGACY_KEY);
-
-    const listV2: SharedSkuOverrideRecord[] = rawV2 ? JSON.parse(rawV2) : [];
-    const listVault: SharedSkuOverrideRecord[] = rawVault ? JSON.parse(rawVault) : [];
-    const listLegacy: SharedSkuOverrideRecord[] = rawLegacy ? JSON.parse(rawLegacy) : [];
-
-    const map = new Map<string, SharedSkuOverrideRecord>();
-    for (const r of [...listLegacy, ...listVault, ...listV2]) {
-      if (!r || !r.sku) continue;
-      const cleanSku = r.sku.trim().toUpperCase();
-      if (deletedIds.has(cleanSku)) continue;
-      map.set(cleanSku, { ...r, sku: cleanSku });
-    }
-    return Array.from(map.values());
-  } catch (_) {
-    return [];
-  }
-}
-
-export function saveLocalSharedSkuCache(rules: SharedSkuOverrideRecord[]) {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    const deletedIds = getDeletedSharedSkuIds();
-    const cleanList = rules.filter((r) => r && r.sku && !deletedIds.has(r.sku.trim().toUpperCase()));
-    const serialized = JSON.stringify(cleanList);
-    localStorage.setItem(LOCAL_SHARED_SKU_BACKUP_KEY, serialized);
-  } catch (_) {}
-}
-
-function normalizeRuleValue(rule: any): 'equipo' | 'intangible' | 'arancel' {
-  const s = String(rule || '').trim().toLowerCase();
-  if (s === 'intangible') return 'intangible';
-  if (s === 'arancel') return 'arancel';
-  return 'equipo';
-}
-
-/**
- * Publishes/Shares SKU rules to Firestore and local backup
- */
-export async function publishSharedSkuRules(
-  rules: SharedSkuOverrideRecord[],
-  author: { username: string; fullName: string; role: string },
-  _title?: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const cleanRules: SharedSkuOverrideRecord[] = rules.map((r) => ({
-      ...r,
-      sku: r.sku.trim().toUpperCase(),
-      rule: normalizeRuleValue(r.rule),
-      previousType: r.previousType || 'Hardware',
-      author: {
-        username: author.username,
-        fullName: author.fullName,
-        role: author.role,
-      },
-      updatedAt: new Date().toISOString(),
-      createdAt: r.createdAt || new Date().toISOString(),
-    }));
-
-    // 1. Update local cache redundantly
-    const existingLocal = getLocalSharedSkuCache();
-    const cleanSkus = new Set(cleanRules.map((r) => r.sku));
-    const mergedLocal = [
-      ...cleanRules,
-      ...existingLocal.filter((e) => !cleanSkus.has(e.sku)),
-    ];
-    saveLocalSharedSkuCache(mergedLocal);
-
-    // 2. Persist to Firestore
-    const { db, isReady, error } = getFirestoreInstance();
-    if (isReady && db) {
-      for (const rule of cleanRules) {
-        const safeDocId = encodeURIComponent(rule.sku).replace(/\./g, '%2E');
-        const ruleDocRef = doc(db, SHARED_SKU_COLLECTION, safeDocId);
-        await withTimeout(setDoc(ruleDocRef, sanitizeForFirestore(rule), { merge: true }), 3500);
-      }
-    }
-
-    return {
-      success: true,
-      error: !isReady && error ? `Guardado localmente (${error})` : undefined,
-    };
-  } catch (err: any) {
-    console.warn('[Firestore Cloud Warning - publishSharedSkuRules]:', err);
-    return {
-      success: true,
-      error: `Guardado en almacenamiento local (Aviso Cloud: ${err?.message || 'Offline'})`,
-    };
-  }
-}
-
-/**
- * Retrieves all shared SKU overrides from Firestore & local backup with auto-sync
- */
-export async function getSharedSkuRules(): Promise<{
-  success: boolean;
-  data: SharedSkuOverrideRecord[];
-  error?: string;
-}> {
-  try {
-    const localCache = getLocalSharedSkuCache();
-    const deletedIds = getDeletedSharedSkuIds();
-    const { db, isReady, error } = getFirestoreInstance();
-
-    if (!isReady || !db) {
-      return { success: true, data: localCache, error: error ? `Modo local activo (${error})` : undefined };
-    }
-
-    const colRef = collection(db, SHARED_SKU_COLLECTION);
-    const snapshot = await withTimeout(getDocs(query(colRef, limit(500))), 4000);
-
-    const remoteList: SharedSkuOverrideRecord[] = [];
-    snapshot.forEach((docSnap) => {
-      const data = docSnap.data() as SharedSkuOverrideRecord;
-      let rawSku = data.sku;
-      try {
-        if (!rawSku || rawSku.includes('%')) {
-          rawSku = decodeURIComponent(docSnap.id);
-        }
-      } catch (_) {
-        rawSku = docSnap.id;
-      }
-
-      const finalSku = (rawSku || docSnap.id).toUpperCase();
-      if (deletedIds.has(finalSku)) {
-        // Purgar de Firestore si está tombstoned
-        deleteDoc(doc(db, SHARED_SKU_COLLECTION, docSnap.id)).catch(() => {});
-        return;
-      }
-
-      remoteList.push({
-        ...data,
-        id: docSnap.id,
-        sku: finalSku,
-        rule: normalizeRuleValue(data.rule),
-        previousType: data.previousType || 'Hardware',
-      });
-    });
-
-    const remoteSkus = new Set(remoteList.map((r) => r.sku));
-    const nonDuplicatedLocal = localCache.filter((l) => !remoteSkus.has(l.sku) && !deletedIds.has(l.sku));
-
-    // Auto-sincronizar reglas locales pendientes a Firestore
-    if (nonDuplicatedLocal.length > 0) {
-      for (const rule of nonDuplicatedLocal) {
-        const safeDocId = encodeURIComponent(rule.sku).replace(/\./g, '%2E');
-        setDoc(doc(db, SHARED_SKU_COLLECTION, safeDocId), sanitizeForFirestore(rule), { merge: true }).catch(() => {});
-      }
-    }
-
-    const merged = [...remoteList, ...nonDuplicatedLocal];
-    saveLocalSharedSkuCache(merged);
-
-    return { success: true, data: merged };
-  } catch (err: any) {
-    console.warn('[Firestore Cloud Warning - getSharedSkuRules]:', err);
-    return {
-      success: true,
-      data: getLocalSharedSkuCache(),
-      error: `Mostrando reglas locales (${err?.message || 'Sin conexión'})`,
-    };
-  }
-}
-
-/**
- * Deletes a shared SKU rule from Firestore & local cache with permanent tombstone tracking
- */
-export async function deleteSharedSkuRule(
-  sku: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const cleanSku = sku.trim().toUpperCase();
-    // 1. Registrar lápida (tombstone)
-    addDeletedSharedSkuId(cleanSku);
-
-    // 2. Eliminar de caché local redundante
-    const localList = getLocalSharedSkuCache().filter((r) => r.sku !== cleanSku);
-    saveLocalSharedSkuCache(localList);
-
-    // 3. Eliminar de overrides en memoria y vault
-    try {
-      if (typeof localStorage !== 'undefined') {
-        const rawOverrides = localStorage.getItem('cisco_sku_overrides_v2');
-        if (rawOverrides) {
-          const parsed = JSON.parse(rawOverrides);
-          delete parsed[cleanSku];
-          localStorage.setItem('cisco_sku_overrides_v2', JSON.stringify(parsed));
-          localStorage.setItem('cisco_sku_overrides_vault_v1', JSON.stringify(parsed));
-        }
-      }
-    } catch (_) {}
-
-    // 4. Eliminar de Firestore con docId codificado correcto
-    const { db, isReady } = getFirestoreInstance();
-    if (isReady && db) {
-      const safeDocId = encodeURIComponent(cleanSku).replace(/\./g, '%2E');
-      await withTimeout(deleteDoc(doc(db, SHARED_SKU_COLLECTION, safeDocId)), 3000);
-      if (safeDocId !== cleanSku) {
-        deleteDoc(doc(db, SHARED_SKU_COLLECTION, cleanSku)).catch(() => {});
-      }
-    }
-
-    return { success: true };
-  } catch (err: any) {
-    console.warn('[Firestore Cloud Warning - deleteSharedSkuRule]:', err);
-    return { success: false, error: err?.message || 'Error eliminando regla' };
-  }
-}

@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.39.0',
+    date: '2026-12-14',
+    commit: 'arch-phase-c-streaming-ai-modular-domains-zustand-slices',
+    title: 'Fase C de Arquitectura: Streaming SSE Gemini IA, Modularización EoL/Cloud y Slices Zustand 5',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Streaming SSE en Preventa IA (ai-proxy.ts, aiProviderManager.ts, aiBomExtractor.ts): Flujo :streamGenerateContent?alt=sse en tiempo real mostrando caracteres y SKUs detectados en progreso con fallback automático.',
+      'Descomposición Modular: Extracción de eolCatalog.ts (~1,400 líneas fuera de catalogRules.ts) y de firestoreHelpers.ts, estimatePaginationUtils.ts y sharedSkuCloudService.ts desde firestoreService.ts.',
+      'Selectores Atómicos Zustand 5 (quoterActiveStore.ts): useIsClientMode, useQuoterTotals y useQuoterProcessing integrados en SummaryCards y ExcelSheetPreview para reducir re-renders.'
+    ]
+  },
+  {
     version: '2.38.0',
     date: '2026-12-14',
     commit: 'perf-phase-b-vite8-rolldown-ts6-parallel-qa',
     title: 'Fase B de Modernización: Vite 8 (Rolldown), TypeScript 6.0.3 y Suite QA Paralela (4.6× más rápida)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Vite 8.4 + Rolldown + React Compiler (vite.config.ts): Upgrade integral del bundler y @vitejs/plugin-react v6 con @rolldown/plugin-babel, bajando el chunk inicial index-*.js de 848 KiB a ~545 KiB y el build Web a ~5s.',

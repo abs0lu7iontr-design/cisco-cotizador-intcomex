@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { INTCOMEX_LOGO_DATA_URI, CISCO_AUTOMATED_SEAL_DATA_URI } from '../core/brandingLogos';
 import { APP_DISPLAY_NAME, getFormattedAppVersion } from '../core/appVersion';
-import { useCiscoAutomatedStore } from '../core/store';
+import { useIsClientMode } from '../core/stores/quoterActiveStore';
 
 interface ExcelSheetPreviewProps {
   data?: ProcessedEstimateResult | null;
@@ -63,7 +63,7 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
   onToggleIntangible,
 }) => {
   const [showRecalculated, setShowRecalculated] = useState<boolean>(true);
-  const { isClientMode } = useCiscoAutomatedStore();
+  const isClientMode = useIsClientMode();
   const effectiveShowRecalculated = Boolean(data?.preserveSavedPrices || isClientMode || showRecalculated);
   const { showToast } = useToast();
   const [currency, setCurrency] = useState<CurrencyCode>(() => getSavedFrontendCurrency());

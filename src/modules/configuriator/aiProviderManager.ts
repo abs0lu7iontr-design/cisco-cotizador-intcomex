@@ -55,18 +55,19 @@ export function isVertexExpressGeminiKey(key: string): boolean {
 export function buildGeminiGenerateContentUrl(
   modelName: string,
   apiKey: string,
-  options?: { omitQueryKey?: boolean }
+  options?: { omitQueryKey?: boolean; stream?: boolean }
 ): string {
   const cleanKey = (apiKey || '').trim();
   const encodedModel = encodeURIComponent(modelName);
+  const methodSuffix = options?.stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
   const baseUrl = isVertexExpressGeminiKey(cleanKey)
-    ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent`
-    : `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`;
+    ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:${methodSuffix}`
+    : `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:${methodSuffix}`;
   if (options?.omitQueryKey) {
     return baseUrl;
   }
   const encodedKey = encodeURIComponent(cleanKey);
-  return `${baseUrl}?key=${encodedKey}`;
+  return `${baseUrl}${options?.stream ? '&' : '?'}key=${encodedKey}`;
 }
 
 function getScopedAiIdbKey(): string {

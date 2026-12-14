@@ -1,0 +1,246 @@
+import { collection, deleteDoc, doc, getDocs, limit, query, setDoc } from 'firebase/firestore';
+import { getFirestoreInstance } from './firebaseConfig';
+import type { SharedSkuOverrideRecord } from './types';
+import { sanitizeForFirestore, withTimeout } from './firestoreHelpers';
+
+// ----------------------------------------------------------------------------
+const SHARED_SKU_COLLECTION = 'shared_sku_rules';
+const LOCAL_SHARED_SKU_BACKUP_KEY = 'cisco_shared_sku_rules_cache_v2';
+const LOCAL_SHARED_SKU_VAULT_KEY = 'cisco_shared_sku_permanent_vault_v1';
+const LOCAL_SHARED_SKU_LEGACY_KEY = 'cisco_shared_sku_rules_cache_v1';
+const LOCAL_SHARED_SKU_DELETED_KEY = 'cisco_shared_sku_deleted_ids_v1';
+
+export function getDeletedSharedSkuIds(): Set<string> {
+  try {
+    if (typeof localStorage === 'undefined') return new Set();
+    const raw = localStorage.getItem(LOCAL_SHARED_SKU_DELETED_KEY);
+    return raw ? new Set(JSON.parse(raw)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+export function addDeletedSharedSkuId(sku: string): void {
+  try {
+    if (typeof localStorage === 'undefined' || !sku) return;
+    const current = getDeletedSharedSkuIds();
+    const clean = sku.trim().toUpperCase();
+    current.add(clean);
+    localStorage.setItem(LOCAL_SHARED_SKU_DELETED_KEY, JSON.stringify(Array.from(current)));
+  } catch {}
+}
+
+export function getLocalSharedSkuCache(): SharedSkuOverrideRecord[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const deletedIds = getDeletedSharedSkuIds();
+    const rawV2 = localStorage.getItem(LOCAL_SHARED_SKU_BACKUP_KEY);
+    const rawVault = localStorage.getItem(LOCAL_SHARED_SKU_VAULT_KEY);
+    const rawLegacy = localStorage.getItem(LOCAL_SHARED_SKU_LEGACY_KEY);
+
+    const listV2: SharedSkuOverrideRecord[] = rawV2 ? JSON.parse(rawV2) : [];
+    const listVault: SharedSkuOverrideRecord[] = rawVault ? JSON.parse(rawVault) : [];
+    const listLegacy: SharedSkuOverrideRecord[] = rawLegacy ? JSON.parse(rawLegacy) : [];
+
+    const map = new Map<string, SharedSkuOverrideRecord>();
+    for (const r of [...listLegacy, ...listVault, ...listV2]) {
+      if (!r || !r.sku) continue;
+      const cleanSku = r.sku.trim().toUpperCase();
+      if (deletedIds.has(cleanSku)) continue;
+      map.set(cleanSku, { ...r, sku: cleanSku });
+    }
+    return Array.from(map.values());
+  } catch (_) {
+    return [];
+  }
+}
+
+export function saveLocalSharedSkuCache(rules: SharedSkuOverrideRecord[]) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const deletedIds = getDeletedSharedSkuIds();
+    const cleanList = rules.filter((r) => r && r.sku && !deletedIds.has(r.sku.trim().toUpperCase()));
+    const serialized = JSON.stringify(cleanList);
+    localStorage.setItem(LOCAL_SHARED_SKU_BACKUP_KEY, serialized);
+  } catch (_) {}
+}
+
+function normalizeRuleValue(rule: any): 'equipo' | 'intangible' | 'arancel' {
+  const s = String(rule || '').trim().toLowerCase();
+  if (s === 'intangible') return 'intangible';
+  if (s === 'arancel') return 'arancel';
+  return 'equipo';
+}
+
+/**
+ * Publishes/Shares SKU rules to Firestore and local backup
+ */
+export async function publishSharedSkuRules(
+  rules: SharedSkuOverrideRecord[],
+  author: { username: string; fullName: string; role: string },
+  _title?: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const cleanRules: SharedSkuOverrideRecord[] = rules.map((r) => ({
+      ...r,
+      sku: r.sku.trim().toUpperCase(),
+      rule: normalizeRuleValue(r.rule),
+      previousType: r.previousType || 'Hardware',
+      author: {
+        username: author.username,
+        fullName: author.fullName,
+        role: author.role,
+      },
+      updatedAt: new Date().toISOString(),
+      createdAt: r.createdAt || new Date().toISOString(),
+    }));
+
+    // 1. Update local cache redundantly
+    const existingLocal = getLocalSharedSkuCache();
+    const cleanSkus = new Set(cleanRules.map((r) => r.sku));
+    const mergedLocal = [
+      ...cleanRules,
+      ...existingLocal.filter((e) => !cleanSkus.has(e.sku)),
+    ];
+    saveLocalSharedSkuCache(mergedLocal);
+
+    // 2. Persist to Firestore
+    const { db, isReady, error } = getFirestoreInstance();
+    if (isReady && db) {
+      for (const rule of cleanRules) {
+        const safeDocId = encodeURIComponent(rule.sku).replace(/\./g, '%2E');
+        const ruleDocRef = doc(db, SHARED_SKU_COLLECTION, safeDocId);
+        await withTimeout(setDoc(ruleDocRef, sanitizeForFirestore(rule), { merge: true }), 3500);
+      }
+    }
+
+    return {
+      success: true,
+      error: !isReady && error ? `Guardado localmente (${error})` : undefined,
+    };
+  } catch (err: any) {
+    console.warn('[Firestore Cloud Warning - publishSharedSkuRules]:', err);
+    return {
+      success: true,
+      error: `Guardado en almacenamiento local (Aviso Cloud: ${err?.message || 'Offline'})`,
+    };
+  }
+}
+
+/**
+ * Retrieves all shared SKU overrides from Firestore & local backup with auto-sync
+ */
+export async function getSharedSkuRules(): Promise<{
+  success: boolean;
+  data: SharedSkuOverrideRecord[];
+  error?: string;
+}> {
+  try {
+    const localCache = getLocalSharedSkuCache();
+    const deletedIds = getDeletedSharedSkuIds();
+    const { db, isReady, error } = getFirestoreInstance();
+
+    if (!isReady || !db) {
+      return { success: true, data: localCache, error: error ? `Modo local activo (${error})` : undefined };
+    }
+
+    const colRef = collection(db, SHARED_SKU_COLLECTION);
+    const snapshot = await withTimeout(getDocs(query(colRef, limit(500))), 4000);
+
+    const remoteList: SharedSkuOverrideRecord[] = [];
+    snapshot.forEach((docSnap) => {
+      const data = docSnap.data() as SharedSkuOverrideRecord;
+      let rawSku = data.sku;
+      try {
+        if (!rawSku || rawSku.includes('%')) {
+          rawSku = decodeURIComponent(docSnap.id);
+        }
+      } catch (_) {
+        rawSku = docSnap.id;
+      }
+
+      const finalSku = (rawSku || docSnap.id).toUpperCase();
+      if (deletedIds.has(finalSku)) {
+        // Purgar de Firestore si está tombstoned
+        deleteDoc(doc(db, SHARED_SKU_COLLECTION, docSnap.id)).catch(() => {});
+        return;
+      }
+
+      remoteList.push({
+        ...data,
+        id: docSnap.id,
+        sku: finalSku,
+        rule: normalizeRuleValue(data.rule),
+        previousType: data.previousType || 'Hardware',
+      });
+    });
+
+    const remoteSkus = new Set(remoteList.map((r) => r.sku));
+    const nonDuplicatedLocal = localCache.filter((l) => !remoteSkus.has(l.sku) && !deletedIds.has(l.sku));
+
+    // Auto-sincronizar reglas locales pendientes a Firestore
+    if (nonDuplicatedLocal.length > 0) {
+      for (const rule of nonDuplicatedLocal) {
+        const safeDocId = encodeURIComponent(rule.sku).replace(/\./g, '%2E');
+        setDoc(doc(db, SHARED_SKU_COLLECTION, safeDocId), sanitizeForFirestore(rule), { merge: true }).catch(() => {});
+      }
+    }
+
+    const merged = [...remoteList, ...nonDuplicatedLocal];
+    saveLocalSharedSkuCache(merged);
+
+    return { success: true, data: merged };
+  } catch (err: any) {
+    console.warn('[Firestore Cloud Warning - getSharedSkuRules]:', err);
+    return {
+      success: true,
+      data: getLocalSharedSkuCache(),
+      error: `Mostrando reglas locales (${err?.message || 'Sin conexión'})`,
+    };
+  }
+}
+
+/**
+ * Deletes a shared SKU rule from Firestore & local cache with permanent tombstone tracking
+ */
+export async function deleteSharedSkuRule(
+  sku: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const cleanSku = sku.trim().toUpperCase();
+    // 1. Registrar lápida (tombstone)
+    addDeletedSharedSkuId(cleanSku);
+
+    // 2. Eliminar de caché local redundante
+    const localList = getLocalSharedSkuCache().filter((r) => r.sku !== cleanSku);
+    saveLocalSharedSkuCache(localList);
+
+    // 3. Eliminar de overrides en memoria y vault
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const rawOverrides = localStorage.getItem('cisco_sku_overrides_v2');
+        if (rawOverrides) {
+          const parsed = JSON.parse(rawOverrides);
+          delete parsed[cleanSku];
+          localStorage.setItem('cisco_sku_overrides_v2', JSON.stringify(parsed));
+          localStorage.setItem('cisco_sku_overrides_vault_v1', JSON.stringify(parsed));
+        }
+      }
+    } catch (_) {}
+
+    // 4. Eliminar de Firestore con docId codificado correcto
+    const { db, isReady } = getFirestoreInstance();
+    if (isReady && db) {
+      const safeDocId = encodeURIComponent(cleanSku).replace(/\./g, '%2E');
+      await withTimeout(deleteDoc(doc(db, SHARED_SKU_COLLECTION, safeDocId)), 3000);
+      if (safeDocId !== cleanSku) {
+        deleteDoc(doc(db, SHARED_SKU_COLLECTION, cleanSku)).catch(() => {});
+      }
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    console.warn('[Firestore Cloud Warning - deleteSharedSkuRule]:', err);
+    return { success: false, error: err?.message || 'Error eliminando regla' };
+  }
+}

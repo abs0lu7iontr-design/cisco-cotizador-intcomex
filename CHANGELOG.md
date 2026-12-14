@@ -6,6 +6,17 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.39.0] - 2026-12-14
+
+### Mejorado (Fase C: Modularización de Dominios, Zustand 5 Selectores y Streaming SSE IA)
+- **Streaming SSE en Tiempo Real para Preventa IA (`functions/api/ai-proxy.ts`, `aiProviderManager.ts`, `aiBomExtractor.ts`):**
+  - Integrado `:streamGenerateContent?alt=sse` en `/api/ai-proxy` y el extractor Gemini con reporte progresivo en vivo de caracteres y SKUs detectados, manteniendo fallback transparente a `:generateContent` estándar ante HTTP 400/404 o respuestas JSON convencionales.
+- **Modularización de Monolitos por Dominio sin Breaking Changes:**
+  - `src/modules/configuriator/catalogRules.ts` (5,551 -> 4,156 líneas): extraído catálogo EoL/EOS y equivalencias canónicas a `src/modules/configuriator/data/eolCatalog.ts` con re-exportación transparente.
+  - `src/modules/cloud/firestoreService.ts` (4,711 -> 4,312 líneas): extraídos `firestoreHelpers.ts`, `estimatePaginationUtils.ts` y `sharedSkuCloudService.ts` por dominio sin dependencias circulares.
+- **Slice Atómico en Zustand 5 (`src/core/stores/quoterActiveStore.ts`, `store.tsx`, `SummaryCards.tsx`, `ExcelSheetPreview.tsx`):**
+  - Selectores finos (`useIsClientMode`, `useQuoterTotals`, `useQuoterProcessing`) sincronizados desde el proveedor principal para aislar re-renders en tarjetas financieras y previsualización sin romper compatibilidad.
+
 ## [v2.38.0] - 2026-12-14
 
 ### Mejorado (Fase B: Toolchain Vite 8 Rolldown, TypeScript 6 y QA Paralelo)

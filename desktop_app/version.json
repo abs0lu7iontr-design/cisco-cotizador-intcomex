@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.38.0",
-  "git_commit": "9206b88",
+  "version": "2.39.0",
+  "git_commit": "f5116a3",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-14T04:34:10.428Z",
-  "release_notes": "• Bundler Vite 8.4 (Rolldown) + React Compiler (`vite.config.ts`, `package.json`):\n• Actualizado de Vite 6 a Vite 8.4.2, `@vitejs/plugin-react` 6.3.1, `@rolldown/plugin-babel` 0.3.2, `@cloudflare/vite-plugin` 1.72.2 y `esbuild` 0.28.2.\n• Compilación Web reducida de ~64s a ~5s en frío y tamaño del chunk inicial `index-*.js` optimizado de 848 KiB a ~545 KiB (-35%).\n• TypeScript 6.0.3 + `@types/react` (`tsconfig.json`, `src/vite-env.d.ts`):\n• Actualizado compilador a TypeScript 6.0.3 manteniendo compatibilidad total con ESLint 10 (`typescript-eslint`) y corregidos errores reales de `BufferSource`, `ArrayBuffer`, `ErrorBoundary`, `EstimateDiffModal`, `FastTrackAdminModal`, `DsvModal` y fixtures de prueba. *(TypeScript 7.0 aún no es soportado por `typescript-eslint`, por lo que se adopta la ruta oficial TS 6.0.3 recomendada).*\n• Aceleración de Suite QA (`scripts/run-tests.mjs`):",
+  "build_timestamp": "2026-12-14T04:54:56.514Z",
+  "release_notes": "• Streaming SSE en Tiempo Real para Preventa IA (`functions/api/ai-proxy.ts`, `aiProviderManager.ts`, `aiBomExtractor.ts`):\n• Integrado `:streamGenerateContent?alt=sse` en `/api/ai-proxy` y el extractor Gemini con reporte progresivo en vivo de caracteres y SKUs detectados, manteniendo fallback transparente a `:generateContent` estándar ante HTTP 400/404 o respuestas JSON convencionales.\n• Modularización de Monolitos por Dominio sin Breaking Changes:\n• `src/modules/configuriator/catalogRules.ts` (5,551 -> 4,156 líneas): extraído catálogo EoL/EOS y equivalencias canónicas a `src/modules/configuriator/data/eolCatalog.ts` con re-exportación transparente.\n• `src/modules/cloud/firestoreService.ts` (4,711 -> 4,312 líneas): extraídos `firestoreHelpers.ts`, `estimatePaginationUtils.ts` y `sharedSkuCloudService.ts` por dominio sin dependencias circulares.\n• Slice Atómico en Zustand 5 (`src/core/stores/quoterActiveStore.ts`, `store.tsx`, `SummaryCards.tsx`, `ExcelSheetPreview.tsx`):",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "02846a63fcdd94102ef877804058d9a247284ca32eeffddb5cf602838120e587",
+  "desktop_bundle_sha256": "66a57514ea476a507c1c1c109c2199472eb61912c96daf5cf98b19488d7032a6",
   "release_channel": "develop"
 }
