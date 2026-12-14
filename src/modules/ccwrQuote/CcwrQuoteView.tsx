@@ -312,7 +312,10 @@ export function CcwrQuoteView() {
     } else {
       setFeedbackMessage({
         type: 'error',
-        text: `Objetivo inalcanzable: el piso mínimo a 0% de margen es $${res.achievedTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD (tus parámetros actuales no fueron modificados).`,
+        text:
+          target > res.achievedTotal
+            ? `Objetivo inalcanzable: el techo máximo al 99% de margen es $${res.achievedTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD (tus parámetros actuales no fueron modificados).`
+            : `Objetivo inalcanzable: el piso mínimo a 0% de margen es $${res.achievedTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD (tus parámetros actuales no fueron modificados).`,
       });
     }
     setTimeout(() => setFeedbackMessage(null), 5000);

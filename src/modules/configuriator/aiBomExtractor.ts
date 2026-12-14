@@ -1914,8 +1914,25 @@ export function postProcessExtractedResult(
     }
   }
 
-  const processedItems = (result.items || []).map((item, idx) => {
-    const lineContext = inputLines[idx] || '';
+  const findMatchingInputLine = (
+    item: ExtractedRequirementItem,
+    idx: number,
+    totalItemsCount: number
+  ): string => {
+    if (inputLines.length === 0) return '';
+    const rawSkuUpper = (item.rawMentionedSku || '').trim().toUpperCase();
+    if (rawSkuUpper.length >= 3) {
+      const hit = inputLines.find((l) => l.toUpperCase().includes(rawSkuUpper));
+      if (hit) return hit;
+    }
+    if (inputLines.length === totalItemsCount) {
+      return inputLines[idx] || '';
+    }
+    return '';
+  };
+
+  const processedItems = (result.items || []).map((item, idx, allItems) => {
+    const lineContext = findMatchingInputLine(item, idx, allItems.length);
     const itemContext = `${lineContext} ${item.rawMentionedSku || ''} ${item.notes || ''}`;
 
     // Detección de marcas competidoras para homologación multi-marca Preventa IA
@@ -2067,14 +2084,19 @@ export function postProcessExtractedResult(
     }
 
     // Protección de Puertos 48: Si el cliente solicitó 48 puertos, jamás debe configurarse con 24 puertos
-    if ((item.ports === 48 || contextHas48) && (suggested.includes('-24') || suggested.includes('24P') || suggested.includes('24T'))) {
-      suggested = suggested.replace(/24([PTF])/g, '48$1');
+    if ((item.ports === 48 || contextHas48) && /(?:^|[\s-])24(?:[PTF]|-HW|$)|MS(?:120|130|210|225)-24\b/i.test(suggested)) {
+      suggested = suggested
+        .replace(/24([PTF])/g, '48$1')
+        .replace(/(MS(?:120|130|210|225)-)24\b/gi, '$148');
       item.ports = 48;
       item.suggestedActiveSku = suggested;
     }
     // Protección de Puertos 24: Si el cliente solicitó 24 puertos, jamás debe configurarse con 48 puertos
-    if ((item.ports === 24 || contextHas24) && (suggested.includes('-48') || suggested.includes('48P') || suggested.includes('48T') || suggested.includes('48FP') || suggested.includes('48PF'))) {
-      suggested = suggested.replace(/48(?:PF|FP)/g, '24P').replace(/48([PT])/g, '24$1');
+    if ((item.ports === 24 || contextHas24) && /(?:^|[\s-])48(?:PF|FP|[PT]|-HW|$)|MS(?:120|130|210|225)-48\b/i.test(suggested)) {
+      suggested = suggested
+        .replace(/48(?:PF|FP)/g, '24P')
+        .replace(/48([PT])/g, '24$1')
+        .replace(/(MS(?:120|130|210|225)-)48\b/gi, '$124');
       item.ports = 24;
       item.suggestedActiveSku = suggested;
     }

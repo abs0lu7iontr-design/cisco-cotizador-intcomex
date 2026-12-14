@@ -448,6 +448,33 @@ export function validateOfficialCiscoSku(
     };
   }
 
+  // Caso AP Wi-Fi: Jamás convertir un Access Point Catalyst 91xx / CW91xx / AIR-AP con typo en un switch C9200L
+  if (/^(?:C?91\d{2}|CW91\d{2}|AIR-AP)/i.test(clean)) {
+    return {
+      isValidOfficialSku: false,
+      isNonExistentSku: true,
+      isKnownEolSku: false,
+      wasCorrectedFromClientTypo: true,
+      cleanSku: clean,
+      recommendedValidSku: 'CW9164I-MR',
+      reason: `El SKU '${clean}' corresponde a un Access Point Wi-Fi Cisco Catalyst/Meraki. Homologado a CW9164I-MR Wi-Fi 6E.`,
+      alternatives: [
+        {
+          recommendedSku: 'CW9164I-MR',
+          title: 'Cisco CW9164I-MR (Wi-Fi 6E Tri-Band Indoor AP)',
+          description: 'Access Point Catalyst/Meraki Wi-Fi 6E Tri-Band 4x4:4 oficial vigente.',
+          type: 'direct_equivalent',
+        },
+        {
+          recommendedSku: 'MR46-HW',
+          title: 'Meraki MR46-HW (Wi-Fi 6 4x4:4 Cloud AP)',
+          description: 'Alternativa Meraki Wi-Fi 6 de alto rendimiento administrada en la nube.',
+          type: 'cost_effective',
+        },
+      ],
+    };
+  }
+
   // Caso A: Error de tipeo, SKU incompleto o nombre de familia en serie Catalyst 9xxx (ej. "C9300", "C9500", "C9200-24P")
   if (/^C?9\d{2,3}/i.test(clean)) {
     const is9300Family = /^C?93/i.test(clean);
@@ -1957,6 +1984,7 @@ function buildCybersecurityRule(parentSku: string, description: string): Chassis
 
 /**
  * Regla de ensamble para Renovaciones de Contratos y Licencias (SmartNet CON-SNT, etc.)
+ * Sin sub-ítem espejo para no duplicar cantidad/costo sobre la propia fila Madre.
  */
 function buildServiceRenewalRule(parentSku: string, description: string): ChassisConfigRule {
   return {
@@ -1964,22 +1992,7 @@ function buildServiceRenewalRule(parentSku: string, description: string): Chassi
     family: 'service_renewal',
     description: description || `Renovación de Soporte y Servicios Cisco (${parentSku})`,
     officialUrl: 'https://www.cisco.com/c/en/us/services/technical/smart-net-total-care.html',
-    defaultSubItems: (opts) => {
-      const termYears = opts.termYears && opts.termYears > 0 ? opts.termYears : 1;
-      const months = termYears * 12;
-      return [
-        {
-          partNumber: parentSku,
-          qtyMultiplier: 1,
-          durationMonths: months,
-          initialTerm: months,
-          billingModel: 'Prepaid Term',
-          unitListPriceUsd: estimateReferencePriceUsd(parentSku, false),
-          description: `Servicio de Soporte y Renovación (${months} Meses)`,
-          category: 'support',
-        },
-      ];
-    },
+    defaultSubItems: () => [],
   };
 }
 
@@ -2634,6 +2647,8 @@ export function estimateReferencePriceUsd(partNumber: string, isParent: boolean)
     'DUO-ACCESS': 72,
     'DUO-SUPT-BAS': 0,
     'AC-PLS-P-3Y-S': 60,
+    'AC-PLS-SUB': 20,
+    'AC-SUPT-BAS': 0,
     // Teléfonos IP Cisco Serie 8800 / 7800 y ATA
     'CP-8841-K9': 345,
     'CP-8851-K9': 395,
@@ -2856,10 +2871,19 @@ export function computeProposalSolutionGpl(
     }
   }
 
+  const isContainerWithHardwareChild = Boolean(containerChildModel);
   const subItemsBreakdown: HomologatedProposalSubItem[] = rawSubItems.map((sub) => {
     const subQtyPerParent = sub.qtyMultiplier > 0 ? sub.qtyMultiplier : 1;
     const totalSubQty = subQtyPerParent * qty;
-    const unitGpl = estimateReferencePriceUsd(sub.partNumber, false);
+    const isPhysicalChild =
+      isContainerWithHardwareChild &&
+      sub.partNumber.trim().toUpperCase() === (containerChildModel || '').trim().toUpperCase();
+    const unitGpl =
+      isPhysicalChild && options.chassisListPriceOverrideUsd && options.chassisListPriceOverrideUsd > 0
+        ? options.chassisListPriceOverrideUsd
+        : typeof sub.unitListPriceUsd === 'number' && sub.unitListPriceUsd >= 0
+          ? sub.unitListPriceUsd
+          : estimateReferencePriceUsd(sub.partNumber, false);
     return {
       partNumber: sub.partNumber,
       qty: totalSubQty,
@@ -2871,10 +2895,9 @@ export function computeProposalSolutionGpl(
   });
 
   // En MS130-SWITCHES:MS130-xx el contenedor padre vale $0 y el switch físico ya viene como Hijo 1.1 en subItemsBreakdown
-  const isContainerWithHardwareChild = Boolean(containerChildModel);
-  const childrenUnitGplSum = rawSubItems.reduce((acc, sub) => {
-    const mult = sub.qtyMultiplier > 0 ? sub.qtyMultiplier : 1;
-    return acc + estimateReferencePriceUsd(sub.partNumber, false) * mult;
+  const childrenUnitGplSum = subItemsBreakdown.reduce((acc, subItem, sIdx) => {
+    const mult = rawSubItems[sIdx].qtyMultiplier > 0 ? rawSubItems[sIdx].qtyMultiplier : 1;
+    return acc + subItem.unitGplUsd * mult;
   }, 0);
 
   const unitSolutionGplUsd = Number(
@@ -2994,11 +3017,11 @@ export function generateHomologatedProposalsForItem(
           : 'Cable Norma Chile CAB-IT';
 
   const combinedSku = `${rawSku} ${activeSku}`;
-  const is48 = params.ports === 48 || /48(?:P|FP|LP|T|X|U|Y)/i.test(combinedSku);
-  const is8 = params.ports === 8 || /(?:-8|08)(?:P|FP|LP|T|X)/i.test(combinedSku);
+  const is48 = params.ports === 48 || /(?:^|[\s-])48(?:P|FP|LP|T|X|U|Y|-HW|$)/i.test(combinedSku) || /48(?:P|FP|LP|T|X|U|Y)/i.test(combinedSku);
+  const is8 = params.ports === 8 || /(?:-8|08)(?:P|FP|LP|T|X|-HW|$)/i.test(combinedSku);
   const isNoPoe =
     params.isPoe === false ||
-    /(?:^|[\s-])(?:24|48|8|16)T(?=$|[\s-])|MS(?:120|130|210|225)-(?:24|48|8)$/i.test(combinedSku);
+    /(?:^|[\s-])(?:24|48|8|16)T(?=$|[\s-])|MS(?:120|130|210|225)-(?:24|48|8)(?:-HW)?(?=$|[\s-])/i.test(combinedSku);
   const isFullPoe =
     params.poeBudget === 'full_poe' || /48FP|48PF|48FPD|740W/i.test(combinedSku);
   const is10G =

@@ -526,6 +526,9 @@ export async function buildAssembledCcwRows(
             ? aiMatchingSub.unitListPriceUsd
             : undefined) ??
           (isPhysicalContainerChild && ftMatch?.listPrice ? ftMatch.listPrice : undefined) ??
+          (typeof sub.unitListPriceUsd === 'number' && sub.unitListPriceUsd >= 0
+            ? sub.unitListPriceUsd
+            : undefined) ??
           estimateReferencePriceUsd(sub.partNumber, false);
         const childDiscPct =
           aiMatchingSub?.discountPct !== undefined
@@ -569,18 +572,20 @@ export async function buildAssembledCcwRows(
       const totalSolutionGplUsd = Number((unitSolutionGplUsd * qty).toFixed(2));
 
       // 1. Fila MADRE (Chasis Principal o Contenedor Oficial CCW como MS130-SWITCHES)
+      const isRenewalRow = rule.family === 'service_renewal';
+      const renewalMonths = (item.termYears && item.termYears > 0 ? item.termYears : 1) * 12;
       rows.push({
         rowId: `row-${idx}-parent`,
         parentIndex: idx,
         isParent: true,
         partNumber: rule.parentSku,
         quantity: qty,
-        durationMonths: '',
+        durationMonths: isRenewalRow ? renewalMonths : '',
         listPrice: item.unitListPriceUsd && item.unitListPriceUsd > 0 ? item.unitListPriceUsd : '',
         discountPct: itemDiscountPct > 0 ? itemDiscountPct : '',
-        initialTerm: '',
+        initialTerm: isRenewalRow ? renewalMonths : '',
         autoRenewTerm: '',
-        billingModel: '',
+        billingModel: isRenewalRow ? 'Prepaid Term' : '',
         requestedStartDate: '',
         notes: item.notes || rule.description,
         rawMentionedSku: item.rawMentionedSku,

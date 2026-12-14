@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.39.1",
-  "git_commit": "a804abc",
+  "version": "2.39.2",
+  "git_commit": "f9070e4",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-14T10:08:08.855Z",
-  "release_notes": "• PWA / Offline Shell (`scripts/prepare_deploy.js`, `public/sw.js`):\n• `PRECACHE_CHUNKS` ahora inyecta todos los chunks `.js`, `.css` y `.wasm` de `dist-pages/assets/` (priorizando `index-*`, `rolldown-*`, `vendor-react`, `vendor-firebase`, `vendor-icons`, `LoginScreen`), evitando pantalla en blanco al abrir offline tras la primera carga.\n• Streaming SSE Gemini en Producción (`src/modules/configuriator/aiBomExtractor.ts`):\n• Desacoplada la detección `isUserCustomFetch` de `safeBoundFetch` para que `:streamGenerateContent?alt=sse` se active realmente en producción; añadido flush final UTF-8 en `TextDecoder`, filtrado de partes `thought: true` en Gemini 2.5 y corte inmediato ante `API_KEY_INVALID`.\n• Pipeline Cloud Sync Guard (`src/modules/pipeline/pipelineStorage.ts`):\n• Evitada la subida automática de las 70 semillas demo (`PIPELINE_INITIAL_SEEDS`) a Firestore cuando la colección ya contiene documentos reales (`!snap.empty`).",
+  "build_timestamp": "2026-12-14T10:20:28.559Z",
+  "release_notes": "• Calculadora Rápida Unitaria (`src/components/QuickCalculator.tsx`):\n• Delegado `parseQuickNumber` en `safeParseFloat` para soportar correctamente formato numérico chileno con separador de miles y coma decimal (`1.250,50` -> `1250.5`, evitando el error de 1,000×).\n• Motor Excel (`src/core/excelEngine.ts`):\n• Eliminada capitalización de margen al re-importar suscripciones periódicas con `unitListPrice = 0` (`!isPreviouslyProcessed` en `fallbackContractNet`) y evitado el grupo fantasma `'1.0'` de `$0.00` ante filas informativas iniciales con `groupByLine: true`.\n• DSV Suscripciones vs Plazo Fijo (`src/modules/dsv/dsvSubscriptionResolver.ts`):\n• Excluidas licencias de plazo fijo (`-1Y/-3Y/-5Y/-3YR/-5YR`, `LIC-MS130-*`, `LIC-ENT-*`) cuando no traen `XAAS` ni `pricingTerm === 1`, evitando multiplicación errónea 36× en Deal BOMs clásicos.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "2546df542d94b013bb5335733dd01cbbe28a45f768a9205ab64db17a9df78721",
+  "desktop_bundle_sha256": "0b71a56a5f7ed80c930b6cbb4a4fee7bf0569df7a998bc519862b28235c1eda9",
   "release_channel": "develop"
 }

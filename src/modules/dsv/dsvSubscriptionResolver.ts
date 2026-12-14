@@ -82,6 +82,29 @@ function isCiscoServiceSku(sku: string, description: string = ''): boolean {
   return serviceKeywords.some((kw) => normDesc.includes(kw));
 }
 
+function isPrepaidTermOrLumpSumRow(row: DsvBomRowRaw): boolean {
+  const upperSku = (row.ciscoSku || '').trim().toUpperCase();
+  const normDesc = String(row.description || '').toUpperCase();
+  const normBilling = String(row.billingModelColX || '').toUpperCase();
+  const isExplicitXaas = String(row.skuIdentifierColY || '').toUpperCase().trim() === 'XAAS';
+  const isFixedTermPrepaidLicense =
+    !isExplicitXaas &&
+    row.pricingTermColAF !== 1 &&
+    (/-(?:1|3|5|7|10)YR?$/i.test(upperSku) ||
+      /^LIC-(?:MS130|ENT)-/i.test(upperSku));
+  return (
+    normBilling.includes('PREPAID') ||
+    normDesc.includes('PREPAID') ||
+    isFixedTermPrepaidLicense ||
+    ((upperSku.startsWith('C1-') || /^C1[AFP]/.test(upperSku)) && !/^C1\d{3}/.test(upperSku)) ||
+    upperSku.startsWith('DCN-') ||
+    upperSku.includes('-DNA') ||
+    upperSku.startsWith('DNA-') ||
+    upperSku.startsWith('L-') ||
+    upperSku.endsWith('=')
+  );
+}
+
 /**
  * Determina si una línea es una suscripción periódica mensualizada
  * Incluye barreras de seguridad estrictas para no alterar Hardware ni Servicios.
@@ -90,20 +113,7 @@ export function isPeriodicSubscriptionLine(row: DsvBomRowRaw): boolean {
   const sku = (row.ciscoSku || '').trim();
 
   // BARRERA DE SEGURIDAD 0: Suscripciones Prepago (Prepaid Term) y Licencias Lump-Sum
-  const upperSku = (row.ciscoSku || '').trim().toUpperCase();
-  const normDesc = String(row.description || '').toUpperCase();
-  const normBilling = String(row.billingModelColX || '').toUpperCase();
-  const isPrepaidTerm =
-    normBilling.includes('PREPAID') ||
-    normDesc.includes('PREPAID') ||
-    ((upperSku.startsWith('C1-') || /^C1[AFP]/.test(upperSku)) && !/^C1\d{3}/.test(upperSku)) ||
-    upperSku.startsWith('DCN-') ||
-    upperSku.includes('-DNA') ||
-    upperSku.startsWith('DNA-') ||
-    upperSku.startsWith('L-') ||
-    upperSku.endsWith('=');
-
-  if (isPrepaidTerm) {
+  if (isPrepaidTermOrLumpSumRow(row)) {
     return false;
   }
 
@@ -198,9 +208,7 @@ export function resolveDsvRowPrices(row: DsvBomRowRaw): DsvResolvedRowValues {
   }
 
   // CASO 2: Hardware, Servicios o Licencias Prepaid Term / Lump-Sum
-  const isPrepaidBilling =
-    String(row.billingModelColX || '').toUpperCase().includes('PREPAID') ||
-    String(row.description || '').toUpperCase().includes('PREPAID');
+  const isPrepaidBilling = isPrepaidTermOrLumpSumRow(row);
   const standardList =
     isPrepaidBilling && row.durationListPriceColAD && row.durationListPriceColAD > 0
       ? row.durationListPriceColAD

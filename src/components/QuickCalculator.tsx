@@ -4,7 +4,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { QuoteParameters } from '../core/types';
-import { calculateLineItemCosts, formatLeadTime } from '../core/calculations';
+import { calculateLineItemCosts, formatLeadTime, safeParseFloat } from '../core/calculations';
 import { Calculator, RotateCcw, Sparkles } from 'lucide-react';
 import { useUiExperience } from '../core/themeEngine';
 
@@ -23,10 +23,7 @@ interface QuickCalculatorProps {
 function parseQuickNumber(raw: string, fallback: number): number {
   const cleaned = String(raw || '').trim();
   if (!cleaned) return fallback;
-  const normalized = cleaned.includes(',') && !cleaned.includes('.')
-    ? cleaned.replace(',', '.')
-    : cleaned.replace(/,/g, '');
-  const parsed = Number.parseFloat(normalized);
+  const parsed = safeParseFloat(cleaned);
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 

@@ -1016,6 +1016,9 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
           selectedEolAlternativeSku: prop.recommendedSku,
           suggestedActiveSku: prop.recommendedSku,
           keepOriginalSku: false,
+          unitListPriceUsd: undefined,
+          unitNetPriceUsd: undefined,
+          aiSubItems: undefined,
           discountPct: isPureGplMode ? 0 : rawDisc,
           notes: `[Propuesta #${prop.priorityRank} • ${prop.compatibilityPct}% Homologación • GPL Solución US$${gplTotal.toLocaleString('en-US')}] ${prop.title}`,
         });
@@ -2742,6 +2745,9 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
                                       selectedEolAlternativeSku: prop.recommendedSku,
                                       suggestedActiveSku: prop.recommendedSku,
                                       keepOriginalSku: false,
+                                      unitListPriceUsd: undefined,
+                                      unitNetPriceUsd: undefined,
+                                      aiSubItems: undefined,
                                       discountPct: isPureGplMode ? 0 : rawDisc,
                                       deviceType:
                                         prop.recommendedSku.startsWith('A-FLEX') ||

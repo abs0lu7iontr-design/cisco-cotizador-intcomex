@@ -213,13 +213,14 @@ export function parseCcwrWorkbook(
     const sku = cleanStr(row[idxSku]);
     const extNet = safeParseFloat(row[idxExtendedNet]);
 
-    // Omitir filas en blanco al final de la hoja
-    if (!pn && !serial && !sku && extNet === 0) continue;
+    // Omitir filas en blanco o filas de resumen/total al final de la hoja (sin PN, sin Serial y sin SKU)
+    if (!pn && !serial && !sku) continue;
+    if (!serial && !sku && /^(?:grand\s+)?(?:sub)?total(?:\s|$|:)/i.test(`${pn} ${desc}`.trim())) continue;
 
     const rawQty = row[idxQty];
     const parsedQty = rawQty !== '' && rawQty !== null && rawQty !== undefined ? safeParseFloat(rawQty) : 1;
     const qty = Number.isFinite(parsedQty) && parsedQty >= 0 ? parsedQty : 1;
-    const unitNet = qty > 0 ? extNet / qty : extNet;
+    const unitNet = qty > 0 ? extNet / qty : 0;
     const custId = cleanStr(row[idxCustId]);
     const custName = cleanStr(row[idxCustName]);
     const addr1 = cleanStr(row[idxAddr1]);

@@ -1445,9 +1445,11 @@ export async function parseEstimateWorkbook(
           }
         }
 
-        // Multiplicación secuencial estricta de Precio Mensual * Meses * Qty (respaldo total contrato si list=0)
+        // Multiplicación secuencial estricta de Precio Mensual * Meses * Qty (respaldo total contrato si list=0).
+        // Al re-importar un libro ya cotizado (isPreviouslyProcessed), rawExtCost es Precio Venta con margen incluido,
+        // por lo que jamás debe usarse como costo neto base si rawNetCiscoUnit ya fue restaurado.
         const fallbackContractNet =
-          rawExtCost > 0 && qty > 0 && rawExtCost > rawNetCiscoUnit * qty * 1.05
+          !isPreviouslyProcessed && rawExtCost > 0 && qty > 0 && rawExtCost > rawNetCiscoUnit * qty * 1.05
             ? rawExtCost / qty
             : (rawNetCiscoUnit > 0 ? rawNetCiscoUnit * months : 0);
         merakiResult = calculateMerakiLicenseCosts(
@@ -1832,18 +1834,29 @@ function renderEstimateTableAndFooters(
   if (exportOptions?.groupByLine) {
     // Agrupación por Línea Madre (con Subtotales por OC)
     const motherMap = new Map<string, EstimateLineItem[]>();
-    let lastMotherKey = '1.0';
+    let lastMotherKey = '';
+    const leadingInfoRows: EstimateLineItem[] = [];
 
     for (const it of activeItems) {
       if (it.isInfoRow) {
-        if (!motherMap.has(lastMotherKey)) motherMap.set(lastMotherKey, []);
-        motherMap.get(lastMotherKey)!.push(it);
+        if (!lastMotherKey) {
+          leadingInfoRows.push(it);
+        } else {
+          if (!motherMap.has(lastMotherKey)) motherMap.set(lastMotherKey, []);
+          motherMap.get(lastMotherKey)!.push(it);
+        }
         continue;
       }
       const mKey = getMotherLineKey(it.lineNumber) || '1.0';
       lastMotherKey = mKey;
       if (!motherMap.has(mKey)) motherMap.set(mKey, []);
+      if (leadingInfoRows.length > 0) {
+        motherMap.get(mKey)!.push(...leadingInfoRows.splice(0, leadingInfoRows.length));
+      }
       motherMap.get(mKey)!.push(it);
+    }
+    if (leadingInfoRows.length > 0) {
+      motherMap.set('1.0', leadingInfoRows);
     }
 
     const sortedKeys = Array.from(motherMap.keys()).sort(

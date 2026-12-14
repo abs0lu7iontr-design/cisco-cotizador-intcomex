@@ -64,19 +64,20 @@ export function parseCcwrDateToDate(dateStr: string): Date | null {
  * Calcula con precisión los meses de vigencia del contrato a partir de las fechas de inicio y término
  */
 export function calculateContractDurationMonths(items: CcwrLineItem[]): number {
+  let maxMonths = 0;
   for (const it of items) {
     if (it.startDate && it.endDate) {
       const d1 = parseCcwrDateToDate(it.startDate);
       const d2 = parseCcwrDateToDate(it.endDate);
-      if (d1 && d2 && d2 > d1) {
+      if (d1 && d2 && d2 >= d1) {
         const diffMs = d2.getTime() - d1.getTime();
         const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24)) + 1; // Rango inclusivo
-        const months = Math.round(diffDays / 30.4375);
-        if (months > 0) return months;
+        const months = Math.max(1, Math.round(diffDays / 30.4375));
+        if (months > maxMonths) maxMonths = months;
       }
     }
   }
-  return 12; // Valor predeterminado estándar en servicios anuales
+  return maxMonths > 0 ? maxMonths : 12; // Valor predeterminado estándar en servicios anuales
 }
 
 /**
@@ -182,7 +183,7 @@ export async function generateCcwrQuoteExcel(
   row3.height = 21;
   row3.getCell(1).value = 'Product Manager:';
   row3.getCell(1).font = boldFont;
-  row3.getCell(2).value = params.sellerName || 'Mauricio Skill';
+  row3.getCell(2).value = sanitizeExcelText(params.sellerName || 'Mauricio Skill');
   row3.getCell(2).font = regularFont;
 
   // Celda C3 y D3 combinadas para "Vigencia del Servicio:" (sin ensanchar innecesariamente la columna 4)
@@ -223,7 +224,7 @@ export async function generateCcwrQuoteExcel(
   row4.height = 18;
   row4.getCell(1).value = 'Empresa:';
   row4.getCell(1).font = boldFont;
-  row4.getCell(2).value = params.companyName || 'INTCOMEX SA';
+  row4.getCell(2).value = sanitizeExcelText(params.companyName || 'INTCOMEX SA');
   row4.getCell(2).font = regularFont;
 
   worksheet.mergeCells('D4:E4');
@@ -248,7 +249,7 @@ export async function generateCcwrQuoteExcel(
   row5.height = 24;
   row5.getCell(1).value = 'Dirección:';
   row5.getCell(1).font = boldFont;
-  row5.getCell(2).value = params.companyAddress || 'Rosario Norte 615, SANTIAGO';
+  row5.getCell(2).value = sanitizeExcelText(params.companyAddress || 'Rosario Norte 615, SANTIAGO');
   row5.getCell(2).font = regularFont;
 
   worksheet.mergeCells('D5:E5');
@@ -273,7 +274,7 @@ export async function generateCcwrQuoteExcel(
   row6.height = 20;
   row6.getCell(1).value = 'Teléfono:';
   row6.getCell(1).font = boldFont;
-  row6.getCell(2).value = params.sellerPhone || 'Movil :+56 9 88226530';
+  row6.getCell(2).value = sanitizeExcelText(params.sellerPhone || 'Movil :+56 9 88226530');
   row6.getCell(2).font = regularFont;
 
   row6.getCell(4).value = 'Fecha:';
@@ -292,7 +293,7 @@ export async function generateCcwrQuoteExcel(
   row7.height = 20;
   row7.getCell(1).value = 'Quote CCW-R:';
   row7.getCell(1).font = boldFont;
-  row7.getCell(2).value = headerInfo.quoteNumber || 'S/N';
+  row7.getCell(2).value = sanitizeExcelText(headerInfo.quoteNumber || 'S/N');
   row7.getCell(2).font = { ...boldFont, size: 10.5, color: { argb: 'FF002060' } };
 
   // 3. Fila 8: Encabezados de Tabla en Plomo / Gris (13 Columnas Oficiales en Español)

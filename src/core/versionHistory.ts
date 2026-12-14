@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.39.2',
+    date: '2026-12-14',
+    commit: 'fix-block2-financial-pricing-dsv-ccwr-preventa-rules',
+    title: 'Bloque 2 Financiero (P1): Formato Chileno Calculadora, DSV LIC-3Y, CCW-R Totales y Reglas Preventa IA',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Calculadora Rápida, Excel & DSV (QuickCalculator.tsx, excelEngine.ts, dsvSubscriptionResolver.ts): Soporte exacto de formato chileno 1.250,50, no-capitalización de margen al re-importar SaaS y protección contra multiplicación 36x de licencias LIC-*-3Y.',
+      'CCW-R (ccwrParser.ts, ccwrExcelExporter.ts, CcwrQuoteView.tsx): Descarte de filas totales fantasmas, vigencia máxima multi-línea, sanitización en cabecera y mensaje exacto de techo 99% en Goal Seek.',
+      'Preventa IA (catalogRules.ts, ccwExcelGenerator.ts, ConfiguriatorView.tsx, aiBomExtractor.ts): Eliminado doble conteo 2x en renovaciones CON-SNT/LIC, precios AnyConnect/SaaS/MS130 Fast Track reales, protección de APs C91xx, limpieza de GPL al cambiar propuesta y post-proceso por SKU.'
+    ]
+  },
+  {
     version: '2.39.1',
     date: '2026-12-14',
     commit: 'fix-block1-pwa-offline-sse-pipeline-desktop-cisco-2fa',
     title: 'Bloque 1 Crítico (P0): PWA Offline Chunks, Streaming SSE Real, Pipeline Sync, Desktop Load URL & 2FA Guard',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'PWA Offline & Streaming SSE Real (prepare_deploy.js, sw.js, aiBomExtractor.ts): Precacheo completo de chunks vendor/runtime para operación offline real y activación efectiva de :streamGenerateContent?alt=sse en Gemini con flush UTF-8 y filtro thought.',

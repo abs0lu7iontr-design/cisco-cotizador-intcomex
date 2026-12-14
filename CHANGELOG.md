@@ -6,6 +6,21 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.39.2] - 2026-12-14
+
+### Corregido (Bloque 2 — Precisión Financiera, Reglas Preventa IA, DSV & CCW-R)
+- **Calculadora Rápida Unitaria (`src/components/QuickCalculator.tsx`):**
+  - Delegado `parseQuickNumber` en `safeParseFloat` para soportar correctamente formato numérico chileno con separador de miles y coma decimal (`1.250,50` -> `1250.5`, evitando el error de 1,000×).
+- **Motor Excel (`src/core/excelEngine.ts`):**
+  - Eliminada capitalización de margen al re-importar suscripciones periódicas con `unitListPrice = 0` (`!isPreviouslyProcessed` en `fallbackContractNet`) y evitado el grupo fantasma `'1.0'` de `$0.00` ante filas informativas iniciales con `groupByLine: true`.
+- **DSV Suscripciones vs Plazo Fijo (`src/modules/dsv/dsvSubscriptionResolver.ts`):**
+  - Excluidas licencias de plazo fijo (`-1Y/-3Y/-5Y/-3YR/-5YR`, `LIC-MS130-*`, `LIC-ENT-*`) cuando no traen `XAAS` ni `pricingTerm === 1`, evitando multiplicación errónea 36× en Deal BOMs clásicos.
+- **CCW-R Parser, Pricing & Export (`ccwrParser.ts`, `ccwrPricingEngine.ts`, `ccwrExcelExporter.ts`, `CcwrQuoteView.tsx`):**
+  - Filtradas filas totales/pie sin SKU/PN/Serial y ajustado `unitNet = 0` cuando `qty = 0` para cuadrar costo vs venta.
+  - Calculada la duración máxima del contrato entre todos los ítems válidos en `calculateContractDurationMonths`, sanitizadas celdas de cabecera ejecutiva con `sanitizeExcelText` y corregido el mensaje del Goal Seek para distinguir techo máximo (99%) vs piso mínimo (0%).
+- **Preventa IA, Catálogo & Homologación (`catalogRules.ts`, `ccwExcelGenerator.ts`, `ConfiguriatorView.tsx`, `aiBomExtractor.ts`):**
+  - Eliminado el doble conteo 2× en renovaciones `CON-SNT*` / `LIC-*` (`buildServiceRenewalRule`), agregados precios de referencia `AC-PLS-SUB` / `AC-SUPT-BAS`, respetados `sub.unitListPriceUsd` (SaaS/Webex/EA) y `chassisListPriceOverrideUsd` en contenedores `MS130`, corregidos regex de puertos en modelos Data sin sufijo (`MS210-48`/`MS120-8`), protegidos APs `C91xx`/`CW91xx` contra conversión a switch, limpiados precios GPL/Neto previos al cambiar propuesta homologada y alineado el emparejamiento por SKU en `postProcessExtractedResult`.
+
 ## [v2.39.1] - 2026-12-14
 
 ### Corregido (Bloque 1 — Bugs Críticos y Operativos P0)

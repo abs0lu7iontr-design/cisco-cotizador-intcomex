@@ -85,7 +85,7 @@ export function recalculateCcwrQuote(
   for (const it of activeItems) {
     totalItems++;
     totalQuantity += it.quantity;
-    totalExtendedNetCost += it.extendedNetPrice;
+    totalExtendedNetCost += it.quantity > 0 ? it.extendedNetPrice : 0;
     totalCostoArancel += it.costoArancel * it.quantity;
     totalCostoInternacion += it.costoInternacion * it.quantity;
     totalCostoGeneral += it.costoTotalUnitario * it.quantity;
