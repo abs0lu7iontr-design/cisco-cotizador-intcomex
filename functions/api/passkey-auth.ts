@@ -175,7 +175,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const attestationObjectB64 = String(body?.attestationObject || '').trim();
       if (
         !credentialId ||
-        credentialId.length > 180 ||
+        credentialId.length > 1400 ||
         !/^[A-Za-z0-9_-]+$/.test(credentialId) ||
         !publicKeySpkiB64 ||
         !challengeToken ||
@@ -230,38 +230,100 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      // Extract authData byte string from CBOR attestationObject and verify rpIdHash, UP, UV, AT and credentialId
-      const authDataKey = new TextEncoder().encode('authData');
+      // Parse root CBOR attestationObject map strictly so nested attStmt certs cannot spoof "authData"
       let authDataBytes: Uint8Array | null = null;
-      for (let i = 0; i <= attestationBytes.length - authDataKey.length - 3; i++) {
-        if (attestationBytes[i] === 0x68) { // CBOR text string length 8
-          let match = true;
-          for (let j = 0; j < 8; j++) {
-            if (attestationBytes[i + 1 + j] !== authDataKey[j]) { match = false; break; }
+      try {
+        let pos = 0;
+        const readCborLen = (ai: number): number | null => {
+          if (ai < 24) return ai;
+          if (ai === 24 && pos < attestationBytes.length) return attestationBytes[pos++];
+          if (ai === 25 && pos + 1 < attestationBytes.length) {
+            const v = (attestationBytes[pos] << 8) | attestationBytes[pos + 1];
+            pos += 2;
+            return v;
           }
-          if (match) {
-            const p = i + 9;
-            const hdr = attestationBytes[p];
-            if ((hdr & 0xe0) === 0x40) { // CBOR byte string
-              const ai = hdr & 0x1f;
-              let len = 0;
-              let start = p + 1;
-              if (ai < 24) {
-                len = ai;
-              } else if (ai === 24 && p + 1 < attestationBytes.length) {
-                len = attestationBytes[p + 1];
-                start = p + 2;
-              } else if (ai === 25 && p + 2 < attestationBytes.length) {
-                len = (attestationBytes[p + 1] << 8) | attestationBytes[p + 2];
-                start = p + 3;
-              }
-              if (len >= 55 && start + len <= attestationBytes.length) {
-                authDataBytes = attestationBytes.subarray(start, start + len);
-              }
+          if (ai === 26 && pos + 3 < attestationBytes.length) {
+            const v =
+              (attestationBytes[pos] * 16777216) +
+              ((attestationBytes[pos + 1] << 16) | (attestationBytes[pos + 2] << 8) | attestationBytes[pos + 3]);
+            pos += 4;
+            return v;
+          }
+          return null;
+        };
+        const skipCborItem = (depth = 0): boolean => {
+          if (depth > 16 || pos >= attestationBytes.length) return false;
+          const b = attestationBytes[pos++];
+          const mt = (b >> 5) & 0x07;
+          const ai = b & 0x1f;
+          if (mt <= 1) return readCborLen(ai) !== null;
+          if (mt === 2 || mt === 3) {
+            const l = readCborLen(ai);
+            if (l === null || pos + l > attestationBytes.length) return false;
+            pos += l;
+            return true;
+          }
+          if (mt === 4) {
+            const count = readCborLen(ai);
+            if (count === null) return false;
+            for (let k = 0; k < count; k++) if (!skipCborItem(depth + 1)) return false;
+            return true;
+          }
+          if (mt === 5) {
+            const pairs = readCborLen(ai);
+            if (pairs === null) return false;
+            for (let k = 0; k < pairs; k++) {
+              if (!skipCborItem(depth + 1) || !skipCborItem(depth + 1)) return false;
             }
-            break;
+            return true;
+          }
+          if (mt === 6) {
+            if (readCborLen(ai) === null) return false;
+            return skipCborItem(depth + 1);
+          }
+          if (mt === 7) {
+            if (ai < 24) return true;
+            if (ai === 24 && pos < attestationBytes.length) { pos += 1; return true; }
+            if (ai === 25 && pos + 1 < attestationBytes.length) { pos += 2; return true; }
+            if (ai === 26 && pos + 3 < attestationBytes.length) { pos += 4; return true; }
+            if (ai === 27 && pos + 7 < attestationBytes.length) { pos += 8; return true; }
+          }
+          return false;
+        };
+
+        const rootByte = attestationBytes[pos++];
+        if ((rootByte & 0xe0) === 0xa0) {
+          const mapPairs = readCborLen(rootByte & 0x1f);
+          if (mapPairs !== null) {
+            const dec = new TextDecoder();
+            for (let k = 0; k < mapPairs; k++) {
+              if (pos >= attestationBytes.length) break;
+              const kh = attestationBytes[pos++];
+              if ((kh & 0xe0) !== 0x60) {
+                pos--;
+                if (!skipCborItem(1) || !skipCborItem(1)) break;
+                continue;
+              }
+              const klen = readCborLen(kh & 0x1f);
+              if (klen === null || pos + klen > attestationBytes.length) break;
+              const keyName = dec.decode(attestationBytes.subarray(pos, pos + klen));
+              pos += klen;
+              if (keyName === 'authData') {
+                if (pos < attestationBytes.length && (attestationBytes[pos] & 0xe0) === 0x40) {
+                  const vh = attestationBytes[pos++];
+                  const vlen = readCborLen(vh & 0x1f);
+                  if (vlen !== null && vlen >= 55 && pos + vlen <= attestationBytes.length) {
+                    authDataBytes = attestationBytes.subarray(pos, pos + vlen);
+                  }
+                }
+                break;
+              }
+              if (!skipCborItem(1)) break;
+            }
           }
         }
+      } catch {
+        authDataBytes = null;
       }
       if (!authDataBytes || authDataBytes.length < 55) {
         return Response.json({ success: false, error: 'attestationObject WebAuthn inválido o sin authData.' }, { status: 403, headers: corsHeaders });
@@ -353,7 +415,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const authenticatorDataB64 = String(body?.authenticatorData || '').trim();
       const signatureB64 = String(body?.signature || '').trim();
 
-      if (!credentialId || credentialId.length > 180 || !/^[A-Za-z0-9_-]+$/.test(credentialId)) {
+      if (!credentialId || credentialId.length > 1400 || !/^[A-Za-z0-9_-]+$/.test(credentialId)) {
         return Response.json({ success: false, error: 'credentialId inválido.' }, { status: 400, headers: corsHeaders });
       }
       const parts = challengeToken.split('.');

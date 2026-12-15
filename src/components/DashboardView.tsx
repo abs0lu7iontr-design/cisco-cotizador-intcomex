@@ -15,6 +15,7 @@ import { useCiscoAutomatedStore } from '../core/store';
 import { getFormattedAppVersion } from '../core/appVersion';
 import { canUserAccessEstimate, isAdminRole } from '../utils/accessControl';
 import { formatShortUserFirstName } from '../utils/userNameUtils';
+import { getCurrentYearMonth } from '../utils/dateUtils';
 import { useToast } from '../context/ToastContext';
 import {
   TrendingUp,
@@ -94,8 +95,8 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
 
   // 2. Analytical Filter States — Default is 'month' (Mensual) so estimates are always visible upon opening
   const [periodFilter, setPeriodFilter] = useState<DashboardPeriodFilter>('month');
-  const currentYearStr = useMemo(() => String(new Date().getFullYear()), []);
-  const currentMonthStr = useMemo(() => new Date().toISOString().slice(0, 7), []);
+  const currentMonthStr = useMemo(() => getCurrentYearMonth(), []);
+  const currentYearStr = useMemo(() => currentMonthStr.slice(0, 4), [currentMonthStr]);
 
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
   const [quarterMode, setQuarterMode] = useState<QuarterMode>('rolling_3m');
@@ -449,13 +450,15 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
   };
 
   const hasCustomFilters =
-    periodFilter !== 'today' ||
+    periodFilter !== 'month' ||
+    selectedMonth !== currentMonthStr ||
     selectedCreator !== 'all' ||
     selectedPartner !== 'all' ||
     searchQuery.trim() !== '';
 
   const resetFiltersToDefaultDaily = () => {
-    setPeriodFilter('today');
+    setPeriodFilter('month');
+    setSelectedMonth(currentMonthStr);
     setSelectedCreator('all');
     setSelectedPartner('all');
     setSearchQuery('');
@@ -792,7 +795,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
                 className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 text-[11px] font-bold cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-3 h-3" />
-                <span>Volver a Diario (Hoy)</span>
+                <span>Restablecer Mes Actual</span>
               </button>
             )}
           </div>

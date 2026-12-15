@@ -1528,7 +1528,7 @@ export async function saveEstimateToCloud(
       }
 
       const remoteOwner = String(remoteData.creator?.username || '').trim().toLowerCase();
-      if (!remoteOwner || (actorUsername && remoteOwner !== actorUsername)) {
+      if (!remoteOwner || !actorUsername || remoteOwner !== actorUsername) {
         if (remoteData.isRestricted !== undefined) {
           pendingLocalRecord.isRestricted = Boolean(remoteData.isRestricted);
         }
@@ -1659,9 +1659,15 @@ export async function saveEstimateToCloud(
         const commitOnce = async (includeV0: boolean) => {
           const versionDocRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', versionTag);
           if (options?.preservePreviousVersions) {
+            const v0DocRef =
+              includeV0 && sanitizedV0BatchPayload && versionTag !== CANONICAL_V0_TAG && v0Check.status === 'CONFIRMED_ABSENT'
+                ? doc(db, ESTIMATES_COLLECTION, docId, 'versions', CANONICAL_V0_TAG)
+                : null;
             await withTimeout(runTransaction(db, async (transaction) => {
-              const [currentRoot, currentVersion] = await Promise.all([
-                transaction.get(docRef), transaction.get(versionDocRef),
+              const [currentRoot, currentVersion, currentV0] = await Promise.all([
+                transaction.get(docRef),
+                transaction.get(versionDocRef),
+                v0DocRef ? transaction.get(v0DocRef) : Promise.resolve(null),
               ]);
               const rootData = currentRoot.data();
               if (rootData?.lastOperationId === operationId && currentVersion.exists()) return;
@@ -1670,6 +1676,9 @@ export async function saveEstimateToCloud(
               }
               transaction.set(docRef, sanitizedRootPayload, { merge: true });
               transaction.set(versionDocRef, sanitizedVersionPayload);
+              if (v0DocRef && sanitizedV0BatchPayload && currentV0 && !currentV0.exists()) {
+                transaction.set(v0DocRef, sanitizedV0BatchPayload);
+              }
             }), 12000);
             return;
           }
@@ -2946,9 +2955,15 @@ export async function getCloudEstimates(
       })();
     }
 
-    const merged = Array.from(dedupMap.values()).sort(
-      compareEstimateRecordsDeterministic
-    );
+    const deletedEstimateIds = getDeletedEstimateIds();
+    const merged = Array.from(dedupMap.values())
+      .filter((est) => {
+        if (est.lifecycleState === 'ARCHIVED') return false;
+        const estKey = (est.estimateId || '').trim().toUpperCase();
+        const docKey = (est.id || '').trim().toUpperCase();
+        return !deletedEstimateIds.has(estKey) && !deletedEstimateIds.has(docKey) && !deletedEstimateIds.has(est.id || '');
+      })
+      .sort(compareEstimateRecordsDeterministic);
 
     // Hydrate isolated access_requests subcollections for restricted estimates owned/admin-managed
     const currentAuthUid = (getAuth(db.app)?.currentUser?.uid || '').trim().toLowerCase();

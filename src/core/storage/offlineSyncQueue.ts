@@ -582,20 +582,26 @@ export async function flushOfflineQueue(options?: {
             } else {
               const errMsg = res.error || 'Fallo desconocido al subir cambio offline';
               const isNonRetryableAuth = /permission-denied|permisos insuficientes|missing or insufficient permissions/i.test(errMsg);
-              item.retryCount = isNonRetryableAuth ? MAX_OFFLINE_RETRIES : item.retryCount + 1;
-              item.lastError = errMsg;
-              item.updatedAt = Date.now();
-              await idbSet(STORES.OFFLINE_QUEUE, item.id, item);
+              const latestQueued = await idbGet<OfflineQueueItem>(STORES.OFFLINE_QUEUE, item.id).catch(() => null);
+              if (latestQueued && (latestQueued.updatedAt || latestQueued.createdAt || 0) <= itemVersionTs) {
+                item.retryCount = isNonRetryableAuth ? MAX_OFFLINE_RETRIES : item.retryCount + 1;
+                item.lastError = errMsg;
+                item.updatedAt = Date.now();
+                await idbSet(STORES.OFFLINE_QUEUE, item.id, item);
+              }
               failedCount++;
               errors.push(`${item.summary || item.action}: ${errMsg}`);
             }
           } catch (err: any) {
             const errMsg = err?.message || String(err);
             const isNonRetryableAuth = /permission-denied|permisos insuficientes|missing or insufficient permissions/i.test(errMsg);
-            item.retryCount = isNonRetryableAuth ? MAX_OFFLINE_RETRIES : item.retryCount + 1;
-            item.lastError = errMsg;
-            item.updatedAt = Date.now();
-            await idbSet(STORES.OFFLINE_QUEUE, item.id, item);
+            const latestQueued = await idbGet<OfflineQueueItem>(STORES.OFFLINE_QUEUE, item.id).catch(() => null);
+            if (latestQueued && (latestQueued.updatedAt || latestQueued.createdAt || 0) <= itemVersionTs) {
+              item.retryCount = isNonRetryableAuth ? MAX_OFFLINE_RETRIES : item.retryCount + 1;
+              item.lastError = errMsg;
+              item.updatedAt = Date.now();
+              await idbSet(STORES.OFFLINE_QUEUE, item.id, item);
+            }
             failedCount++;
             errors.push(`${item.summary || item.action}: ${errMsg}`);
           }

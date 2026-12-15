@@ -20,6 +20,7 @@ interface FedExRequestPayload {
   environment?: 'PROD' | 'SANDBOX';
   apiKey?: string;
   secretKey?: string;
+  forceRefresh?: boolean;
 }
 
 interface FedExScanEventItem {
@@ -77,7 +78,8 @@ function extractIsoDate(raw?: unknown): string | undefined {
 async function mintFedExOAuthToken(
   baseUrl: string,
   apiKey: string,
-  secretKey: string
+  secretKey: string,
+  forceRefresh = false
 ): Promise<
   | { ok: true; token: string }
   | { ok: false; status: number; error: string }
@@ -85,12 +87,21 @@ async function mintFedExOAuthToken(
   const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
   const cacheUrl = `https://fedex-token-cache.internal/${await sha256Hex(`${baseUrl}:${apiKey}:${secretKey}`)}`;
 
-  if (cacheStorage) {
+  if (cacheStorage && forceRefresh) {
+    try {
+      await cacheStorage.delete(cacheUrl);
+    } catch {}
+  }
+
+  if (cacheStorage && !forceRefresh) {
     try {
       const cached = await cacheStorage.match(cacheUrl);
       if (cached) {
         const cachedData: any = await cached.json();
-        if (cachedData?.access_token) {
+        const remainingSec = cachedData?.__expires_at_ms
+          ? Math.floor((Number(cachedData.__expires_at_ms) - Date.now()) / 1000)
+          : 60;
+        if (cachedData?.access_token && remainingSec > 30) {
           return { ok: true, token: cachedData.access_token };
         }
       }
@@ -135,9 +146,10 @@ async function mintFedExOAuthToken(
   if (cacheStorage) {
     try {
       const ttl = Math.max(60, Math.min(3500, (Number(parsed.expires_in) || 3600) - 90));
+      const payloadToCache = { ...parsed, __expires_at_ms: Date.now() + ttl * 1000 };
       await cacheStorage.put(
         cacheUrl,
-        new Response(JSON.stringify(parsed), {
+        new Response(JSON.stringify(payloadToCache), {
           headers: {
             'Content-Type': 'application/json',
             'Cache-Control': `public, max-age=${ttl}`,
@@ -345,7 +357,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const authResult = await mintFedExOAuthToken(baseUrl, apiKey, secretKey);
+    const authResult = await mintFedExOAuthToken(baseUrl, apiKey, secretKey, Boolean(body.forceRefresh));
     if (!authResult.ok) {
       return new Response(
         JSON.stringify({
@@ -389,21 +401,30 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const trackRes = await fetch(`${baseUrl}/track/v1/trackingnumbers`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${authResult.token}`,
-        'Content-Type': 'application/json',
-        'X-locale': 'es_CL',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        includeDetailedScans: true,
-        trackingInfo: cleanNumbers.map((tn) => ({
-          trackingNumberInfo: { trackingNumber: tn },
-        })),
-      }),
-    });
+    const requestFedExTrack = (bearerToken: string) =>
+      fetch(`${baseUrl}/track/v1/trackingnumbers`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${bearerToken}`,
+          'Content-Type': 'application/json',
+          'X-locale': 'es_CL',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          includeDetailedScans: true,
+          trackingInfo: cleanNumbers.map((tn) => ({
+            trackingNumberInfo: { trackingNumber: tn },
+          })),
+        }),
+      });
+
+    let trackRes = await requestFedExTrack(authResult.token);
+    if (trackRes.status === 401) {
+      const refreshedAuth = await mintFedExOAuthToken(baseUrl, apiKey, secretKey, true);
+      if (refreshedAuth.ok) {
+        trackRes = await requestFedExTrack(refreshedAuth.token);
+      }
+    }
 
     const trackRawText = await trackRes.text();
     let trackJson: any = null;

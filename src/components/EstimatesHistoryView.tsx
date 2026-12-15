@@ -274,12 +274,20 @@ export function EstimatesHistoryView() {
     if (!hasCompleteEstimateDetail(selectedEstimateDetail)) {
       const ticket = versionControllerRef.current.beginRequest(estimateKey, initialTag);
       setIsLoadingVersionDetail(true);
-      void loadEstimateVersionDetail(estimateKey, initialTag).then((res) => {
-        if (isCancelled || !versionControllerRef.current.isCurrentRequest(ticket)) return;
-        if (res.success && res.data) setActiveVersionDetail(res.data);
-        else showToast(res.error ?? 'No se pudo recuperar el detalle completo de la versión.', 'error');
-        setIsLoadingVersionDetail(false);
-      });
+      void loadEstimateVersionDetail(estimateKey, initialTag)
+        .then((res) => {
+          if (isCancelled || !versionControllerRef.current.isCurrentRequest(ticket)) return;
+          if (res.success && res.data) setActiveVersionDetail(res.data);
+          else showToast(res.error ?? 'No se pudo recuperar el detalle completo de la versión.', 'error');
+        })
+        .catch(() => {
+          if (isCancelled || !versionControllerRef.current.isCurrentRequest(ticket)) return;
+          showToast('Error de red al recuperar el detalle completo de la versión.', 'error');
+        })
+        .finally(() => {
+          if (isCancelled || !versionControllerRef.current.isCurrentRequest(ticket)) return;
+          setIsLoadingVersionDetail(false);
+        });
     }
     getEstimateVersions(estimateKey).then((res) => {
       if (!isCancelled && res.success && res.data && res.data.length > 0) {

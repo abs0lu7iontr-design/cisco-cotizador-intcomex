@@ -2,7 +2,7 @@
 // CISCO AUTOMATED v2.1 - CENTRALIZED REACTIVE STATE STORE
 // ============================================================================
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import {
   QuoteParameters,
   ProcessedEstimateResult,
@@ -398,9 +398,49 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   const [currentFileName, setCurrentFileName] = useState<string>('');
   const [processedResult, setProcessedResult] = useState<ProcessedEstimateResult | null>(null);
   const recalculatedFromVersionRef = useRef<number | null>(null);
-  const [customOverrideMap, setCustomOverrideMap] = useState<Record<number, OverrideRuleType>>({});
-  const [skuOverridesMap, setSkuOverridesMap] = useState<Record<string, OverrideRuleType>>(() =>
+  const [customOverrideMap, setCustomOverrideMapState] = useState<Record<number, OverrideRuleType>>({});
+  const customOverrideMapRef = useRef<Record<number, OverrideRuleType>>({});
+  const setCustomOverrideMap = useCallback(
+    (
+      next:
+        | Record<number, OverrideRuleType>
+        | ((prev: Record<number, OverrideRuleType>) => Record<number, OverrideRuleType>)
+    ) => {
+      if (typeof next === 'function') {
+        setCustomOverrideMapState((prev) => {
+          const resolved = next(prev);
+          customOverrideMapRef.current = resolved;
+          return resolved;
+        });
+      } else {
+        customOverrideMapRef.current = next;
+        setCustomOverrideMapState(next);
+      }
+    },
+    []
+  );
+  const [skuOverridesMap, setSkuOverridesMapState] = useState<Record<string, OverrideRuleType>>(() =>
     readLocalSkuOverrides()
+  );
+  const skuOverridesMapRef = useRef<Record<string, OverrideRuleType>>(skuOverridesMap);
+  const setSkuOverridesMap = useCallback(
+    (
+      next:
+        | Record<string, OverrideRuleType>
+        | ((prev: Record<string, OverrideRuleType>) => Record<string, OverrideRuleType>)
+    ) => {
+      if (typeof next === 'function') {
+        setSkuOverridesMapState((prev) => {
+          const resolved = next(prev);
+          skuOverridesMapRef.current = resolved;
+          return resolved;
+        });
+      } else {
+        skuOverridesMapRef.current = next;
+        setSkuOverridesMapState(next);
+      }
+    },
+    []
   );
   const [isSharedSkuManagerOpen, setIsSharedSkuManagerOpen] = useState<boolean>(false);
   const [pendingSkuAuthOverrides, setPendingSkuAuthOverridesState] = useState<SharedSkuOverrideRecord[]>([]);
@@ -652,7 +692,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
         const currentMap: Record<string, OverrideRuleType> = {
           ...readLocalSkuOverrides(),
-          ...skuOverridesMap,
+          ...skuOverridesMapRef.current,
         };
 
         const partner = extractPartnerFromFilenameOrHeader(
@@ -759,6 +799,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           setParams(resolvedParams);
         }
 
+        if (currentLoadSeq !== loadSeqRef.current) return;
         const matchedOverrides = matchItemsWithSkuOverrides(rawResult?.items, currentMap);
         setCustomOverrideMap(matchedOverrides);
 
@@ -771,19 +812,22 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
               Object.keys(activeInitialParams.lineCustomParams || {}).length > 0));
 
         if (!rawResult.preserveSavedPrices && (Object.keys(matchedOverrides).length > 0 || hasCustomParams)) {
-          await recompute(
-            safeBuffer.slice(0),
+          // Recálculo directo en memoria sobre rawResult (evita re-parsear el ArrayBuffer en el worker)
+          const recomputedResult = recalculateEstimateResult(
+            rawResult,
             effectiveLoadedParams,
-            fileName,
             matchedOverrides,
             {}
           );
+          setProcessedResult(recomputedResult);
+          persistProcessedEstimateHistory(recomputedResult, fileName, currentUser);
         } else {
           setProcessedResult(rawResult);
         }
 
         try {
           const sharedRes = await getSharedSkuRules();
+          if (currentLoadSeq !== loadSeqRef.current) return;
           if (sharedRes.success && sharedRes.data && sharedRes.data.length > 0) {
             const unappliedShared = filterUnappliedSharedSkuRules(
               sharedRes.data,
@@ -844,6 +888,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
             true,
             matchedMiningName
           );
+          if (currentLoadSeq !== loadSeqRef.current) return;
           if (ftMiningAlert.shouldAlert) {
             setMiningFastTrackWarningData(ftMiningAlert);
             setIsMiningFastTrackWarningModalOpen(true);
@@ -856,6 +901,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           setIsMiningFastTrackWarningModalOpen(false);
 
           const auditRes = rawResult.preserveSavedPrices ? null : await auditEstimateWithFastTrack(rawResult.items);
+          if (currentLoadSeq !== loadSeqRef.current) return;
           if (auditRes && auditRes.hasOpportunity) {
             setPendingFastTrackAudit(auditRes);
             setIsFastTrackOpportunityModalOpen(true);
@@ -879,7 +925,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         }
       }
     },
-    [recompute, skuOverridesMap, currentUser, currentFileName]
+    [currentUser, currentFileName]
   );
 
   const applyApprovedSkuOverrides = useCallback(
@@ -961,7 +1007,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       const cleanSku = itemSku ? itemSku.trim().toUpperCase() : undefined;
 
       const updatedMap: Record<number, OverrideRuleType> = {
-        ...customOverrideMap,
+        ...customOverrideMapRef.current,
         [rowIdx]: normRule,
       };
 
@@ -985,7 +1031,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
       if (cleanSku) {
         const updated: Record<string, OverrideRuleType> = {
-          ...skuOverridesMap,
+          ...skuOverridesMapRef.current,
           [cleanSku]: normRule,
         };
         writeLocalSkuOverrides(updated);
@@ -1040,12 +1086,15 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       setErrorMessage('🔒 No tienes permisos para abrir esta cotización restringida o confidencial local.');
       return;
     }
+    const currentLoadSeq = ++loadSeqRef.current;
+    isLoadingBufferRef.current = false;
     try {
       setIsProcessing(true);
       let record = source;
       if (!hasCompleteEstimateDetail(source)) {
         const tag = source.activeVersionTag ?? (source.activeVersion === 0 ? 'v0_RAW' : `v${source.activeVersion ?? 1}`);
         const loaded = await loadEstimateVersionDetail(source.id || source.estimateId, tag);
+        if (currentLoadSeq !== loadSeqRef.current) return;
         if (!loaded.success || !loaded.data) throw new Error(loaded.error ?? 'No se recuperó el detalle completo.');
         record = {
           ...source,
@@ -1140,6 +1189,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           true,
           auditReport?.matchedAccount?.groupName || miningInspection?.matchedKeyword?.toUpperCase()
         );
+        if (currentLoadSeq !== loadSeqRef.current) return;
         if (ftMiningAlert.shouldAlert) {
           setMiningFastTrackWarningData(ftMiningAlert);
           setIsMiningFastTrackWarningModalOpen(true);
@@ -1152,11 +1202,14 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         setIsMiningFastTrackWarningModalOpen(false);
       }
     } catch (err: unknown) {
+      if (currentLoadSeq !== loadSeqRef.current) return;
       console.error('Error cargando cotización desde la nube:', err);
       const msg = err instanceof Error ? err.message : String(err ?? '');
       setErrorMessage(`Error restaurando cotización: ${msg || 'Datos corruptos'}`);
     } finally {
-      setIsProcessing(false);
+      if (currentLoadSeq === loadSeqRef.current) {
+        setIsProcessing(false);
+      }
     }
   }, [currentUser]);
 
@@ -1513,10 +1566,12 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   }, []);
 
   const clearEstimate = useCallback(() => {
+    loadSeqRef.current += 1;
     recalculatedFromVersionRef.current = null;
     computeSeqRef.current += 1;
     pendingRecomputeRef.current = null;
     isLoadingBufferRef.current = false;
+    setIsProcessing(false);
     rawV0SnapshotRef.current = null;
     setRawWorkbookBuffer(null);
     setCurrentFileName('');
@@ -1657,6 +1712,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       currentUser,
       currentView,
       params,
+      detectedPartner,
+      activePartnerProfile,
       rawWorkbookBuffer,
       currentFileName,
       processedResult,
@@ -1675,6 +1732,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       detectedAudit,
       isDetectedAuditModalOpen,
       loadPriorAuditMargins,
+      restoreOriginalUneditedEstimate,
       recalculateSavedEstimate,
       dismissDetectedAuditModal,
       miningAuditData,
@@ -1714,7 +1772,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     ]
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     useQuoterActiveStore.getState().syncQuoterSnapshot({
       isClientMode,
       isProcessing,

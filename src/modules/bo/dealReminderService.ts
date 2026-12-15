@@ -177,7 +177,23 @@ export function getLocalDealRemindersCache(): DealReminderRecord[] {
     (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
   );
 
-  return result.length > 0 ? result : inMemoryDealRemindersCache.map(normalizeLegacyDealReminderRecord);
+  return result.length > 0
+    ? result
+    : inMemoryDealRemindersCache
+        .filter((r) => r && r.id && !deletedIds.has(r.id))
+        .map(normalizeLegacyDealReminderRecord);
+}
+
+function mergeDealHistoryNotes(a?: DealHistoryNote[], b?: DealHistoryNote[]): DealHistoryNote[] {
+  const byKey = new Map<string, DealHistoryNote>();
+  for (const h of [...(a || []), ...(b || [])]) {
+    if (!h) continue;
+    const key = h.id ? `id:${h.id}` : `${h.date || ''}|${h.author || ''}|${h.action || ''}|${h.comment || ''}`;
+    if (!byKey.has(key)) byKey.set(key, h);
+  }
+  return Array.from(byKey.values()).sort(
+    (x, y) => new Date(x.date || 0).getTime() - new Date(y.date || 0).getTime()
+  );
 }
 
 export function saveLocalDealRemindersCache(records: DealReminderRecord[]): void {
@@ -418,19 +434,45 @@ export async function getDealReminders(): Promise<DealReminderRecord[]> {
           pendingSyncToCloud.push(lr);
         } else {
           // Si la versión local ya fue aprobada (APPROVED) y la nube sigue pendiente, GANA APPROVED
+          const mergedHistory = mergeDealHistoryNotes(existingCloud.history, lr.history);
           if (lr.status === 'APPROVED' && existingCloud.status !== 'APPROVED') {
-            mergedMap.set(lr.id, lr);
-            pendingSyncToCloud.push(lr);
+            const nextRec: DealReminderRecord = {
+              ...lr,
+              notes: lr.notes || existingCloud.notes,
+              history: mergedHistory,
+            };
+            mergedMap.set(lr.id, nextRec);
+            pendingSyncToCloud.push(nextRec);
           } else if (lr.status === 'CONVERTED_TO_BO' && existingCloud.status !== 'CONVERTED_TO_BO') {
-            mergedMap.set(lr.id, lr);
-            pendingSyncToCloud.push(lr);
+            const nextRec: DealReminderRecord = {
+              ...lr,
+              notes: lr.notes || existingCloud.notes,
+              history: mergedHistory,
+            };
+            mergedMap.set(lr.id, nextRec);
+            pendingSyncToCloud.push(nextRec);
           } else {
             const localTs = lr.updatedAt || lr.createdAt || '';
             const cloudTs = existingCloud.updatedAt || existingCloud.createdAt || '';
             if (localTs >= cloudTs) {
-              mergedMap.set(lr.id, lr);
-              if (localTs > cloudTs) {
-                pendingSyncToCloud.push(lr);
+              const nextRec: DealReminderRecord = {
+                ...lr,
+                notes: lr.notes || existingCloud.notes,
+                history: mergedHistory,
+              };
+              mergedMap.set(lr.id, nextRec);
+              if (localTs > cloudTs || mergedHistory.length !== (existingCloud.history?.length || 0)) {
+                pendingSyncToCloud.push(nextRec);
+              }
+            } else {
+              const mergedRec: DealReminderRecord = {
+                ...existingCloud,
+                notes: existingCloud.notes || lr.notes,
+                history: mergedHistory,
+              };
+              mergedMap.set(lr.id, mergedRec);
+              if (mergedHistory.length > (existingCloud.history?.length || 0)) {
+                pendingSyncToCloud.push(mergedRec);
               }
             }
           }

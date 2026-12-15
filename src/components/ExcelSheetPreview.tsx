@@ -118,7 +118,14 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
     );
   }
 
+  const canEditRowRules = Boolean(
+    !isClientMode &&
+      !data?.preserveSavedPrices &&
+      (onSetRowRule || onToggleRowRule || onToggleIntangible)
+  );
+
   const handleRowContextMenu = (e: React.MouseEvent, item: EstimateLineItem) => {
+    if (!canEditRowRules) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -143,7 +150,10 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
   };
 
   const handleSelectRule = (rule: OverrideRuleType) => {
-    if (!contextMenu.item) return;
+    if (!contextMenu.item || !canEditRowRules) {
+      setContextMenu({ isOpen: false, x: 0, y: 0, item: null });
+      return;
+    }
 
     const targetItem = contextMenu.item;
     if (onSetRowRule) {

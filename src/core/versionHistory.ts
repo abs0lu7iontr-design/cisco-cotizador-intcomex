@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.39.3',
+    date: '2026-12-15',
+    commit: 'fix-block3-ui-store-edge-mcp-passkeys-offline-sync',
+    title: 'Bloque 3 Integral: Estabilidad React/Zustand, Edge SSE/MCP/Passkeys, Pool IA y Sync Offline/Cloud',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'React Store & UI (store.tsx, InteractiveTable.tsx, ExcelSheetPreview.tsx, EstimatesHistoryView.tsx, DashboardView.tsx, InteractiveBiCharts.tsx): Eliminado doble parseo en processFileBuffer, carreras en setRowRule/loadCloudEstimate/rowNotes, colSpan en Modo Cliente, reglas bloqueadas en cotizaciones inmutables y filtros locales en Dashboard.',
+      'Edge Proxies, MCP & Passkeys (ai-proxy.ts, mcp.ts, passkey-auth.ts, cisco-proxy.ts, fedex-track.ts): Propagación de Retry-After, soporte notifications/initialized & ping MCP, parser CBOR raíz en WebAuthn (credentialId <= 1400) y auto-refresh OAuth en 401.',
+      'Preventa IA & Sync Offline/Cloud (aiProviderManager.ts, ConfiguriatorView.tsx, offlineSyncQueue.ts, sharedSkuCloudService.ts, firestoreService.ts, boTrackingService.ts, dealReminderService.ts, storePersistence.ts): Preservación de errores de API Key, liberación de isGenerating en Limpiar, anti-resurrección offline, fusión de notas BO/Deals y filtrado de eliminados/archivados en Cloud.'
+    ]
+  },
+  {
     version: '2.39.2',
     date: '2026-12-14',
     commit: 'fix-block2-financial-pricing-dsv-ccwr-preventa-rules',
     title: 'Bloque 2 Financiero (P1): Formato Chileno Calculadora, DSV LIC-3Y, CCW-R Totales y Reglas Preventa IA',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Calculadora Rápida, Excel & DSV (QuickCalculator.tsx, excelEngine.ts, dsvSubscriptionResolver.ts): Soporte exacto de formato chileno 1.250,50, no-capitalización de margen al re-importar SaaS y protección contra multiplicación 36x de licencias LIC-*-3Y.',

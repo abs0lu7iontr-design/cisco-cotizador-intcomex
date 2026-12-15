@@ -6,6 +6,17 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.39.3] - 2026-12-15
+
+### Corregido (Bloque 3 — UI/React/Zustand, Edge SSE/MCP/Passkeys, Preventa IA y Sync Offline/Cloud)
+- **Estado Centralizado y UI (`src/core/store.tsx`, `InteractiveTable.tsx`, `ExcelSheetPreview.tsx`, `EstimatesHistoryView.tsx`, `DashboardView.tsx`, `InteractiveBiCharts.tsx`):**
+  - Sincronizadas dependencias de `useMemo` (`detectedPartner`, `activePartnerProfile`, `restoreOriginalUneditedEstimate`), protección de carrera mediante `loadSeqRef` en `loadCloudEstimateIntoStore`/`clearEstimate`, actualización funcional vía `customOverrideMapRef` en `setRowRule` para clics rápidos consecutivos, recálculo en memoria directo en `processFileBuffer` sin doble parseo ExcelJS y sincronización inmediata `useLayoutEffect` con Zustand.
+  - Corregido `colSpan` dinámico (`isClientMode ? 7 : 11`) en filas informativas, preservación de notas locales ante resolución asíncrona de IndexedDB, bloqueo de menú contextual de reglas en Modo Cliente o cotizaciones inmutables (`preserveSavedPrices`), limpieza garantizada de `isLoadingVersionDetail` en errores `.catch/.finally`, uso de horario local Chile (`getCurrentYearMonth`) en Dashboard y traslado de asignación de `ref` dentro de `useEffect` en ECharts.
+- **Edge Proxies, MCP & WebAuthn (`functions/api/ai-proxy.ts`, `mcp.ts`, `passkey-auth.ts`, `cisco-proxy.ts`, `fedex-track.ts`):**
+  - Propagado encabezado `Retry-After` en proxy IA; soporte nativo para `notifications/initialized` (`202`) y `ping` en el servidor MCP; parser CBOR estructurado sobre el mapa raíz de `attestationObject` y ampliación de `credentialId` hasta `1400` caracteres en Passkeys; invalidación de caché OAuth y reintento único ante `401` en `cisco-proxy` y `fedex-track`.
+- **Preventa IA & Sincronización Offline/Cloud (`aiProviderManager.ts`, `ConfiguriatorView.tsx`, `offlineSyncQueue.ts`, `sharedSkuCloudService.ts`, `firestoreService.ts`, `boTrackingService.ts`, `dealReminderService.ts`, `storePersistence.ts`):**
+  - Preservado `lastStatus: 'invalid'` y `lastError` en el pool de API Keys; desbloqueo de `isGenerating` al pulsar `Limpiar`; verificación anti-resurrección de ítems editados o eliminados en `offlineSyncQueue` y respaldo offline para reglas compartidas de SKU; filtrado de eliminados/archivados antes de retornar e hidratar `getCloudEstimates`, preservación transaccional de `v0_RAW`, fusión cronológica de notas/bitácoras en Tracking BO y Deal Reminders, limpieza de acciones encoladas tras guardado/borrado online y prioridad a `headerInfo` sobre el split de nombre `Cisco_API_*`.
+
 ## [v2.39.2] - 2026-12-14
 
 ### Corregido (Bloque 2 — Precisión Financiera, Reglas Preventa IA, DSV & CCW-R)

@@ -251,15 +251,20 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
   useEffect(() => {
     const key = `cisco_pm_row_notes_${data?.fileName || 'current'}`;
     let cancelled = false;
+    let initialNotes: Record<number, string> = {};
     try {
       const localRaw = localStorage.getItem(key);
-      setRowNotes(localRaw ? JSON.parse(localRaw) : {});
+      initialNotes = localRaw ? JSON.parse(localRaw) : {};
+      setRowNotes(initialNotes);
     } catch {
       setRowNotes({});
     }
     idbGet<Record<number, string>>(STORES.ROW_NOTES, key).then((saved) => {
-      if (!cancelled) {
-        setRowNotes(saved && typeof saved === 'object' ? saved : {});
+      if (!cancelled && saved && typeof saved === 'object') {
+        setRowNotes((prev) => ({
+          ...saved,
+          ...prev,
+        }));
       }
     });
     return () => {
@@ -761,7 +766,7 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                         }`}
                       >
                         <td className="p-3 text-center font-mono text-[11px] text-slate-600"></td>
-                        <td colSpan={11} className="p-3 font-mono text-xs text-slate-400 pl-4">
+                        <td colSpan={isClientMode ? 7 : 11} className="p-3 font-mono text-xs text-slate-400 pl-4">
                           {item.description}
                         </td>
                       </tr>

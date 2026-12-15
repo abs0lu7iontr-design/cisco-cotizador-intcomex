@@ -182,8 +182,8 @@ export function sanitizeAndMigrateSettings(rawSettings: AiConfigSettings): AiCon
       ...k,
       apiKey: cleanKey,
       model,
-      lastStatus: k.lastStatus === 'invalid' ? 'untested' : k.lastStatus,
-      lastError: undefined,
+      lastStatus: k.lastStatus,
+      lastError: k.lastStatus === 'invalid' ? k.lastError : undefined,
     });
   }
 

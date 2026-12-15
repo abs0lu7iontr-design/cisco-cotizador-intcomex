@@ -34,7 +34,10 @@ import { BoLineItem } from './boTypes';
 import { sanitizeForFirestore } from '../cloud/firestoreService';
 import { detectSkuCategory } from '../dsv/dsvEngine';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
-import { enqueueOfflineAction } from '../../core/storage/offlineSyncQueue';
+import {
+  enqueueOfflineAction,
+  removeQueuedOfflineActionsByEntity,
+} from '../../core/storage/offlineSyncQueue';
 import { getEstimatesMirrorSnapshot } from '../../hooks/useEstimatesMirror';
 import {
   getCollectionRecordsSync,
@@ -561,6 +564,20 @@ const SEED_BO_ORDERS: BoOrderTrackingRecord[] = [
   },
 ];
 
+function mergeBoDailyNotes(a?: BoDailyNote[], b?: BoDailyNote[]): BoDailyNote[] {
+  const byKey = new Map<string, BoDailyNote>();
+  for (const note of [...(a || []), ...(b || [])]) {
+    if (!note) continue;
+    const key = note.id
+      ? `id:${note.id}`
+      : `${note.date || ''}|${note.author || ''}|${note.stage || ''}|${note.comment || ''}`;
+    if (!byKey.has(key)) byKey.set(key, note);
+  }
+  return Array.from(byKey.values()).sort(
+    (x, y) => new Date(x.date || 0).getTime() - new Date(y.date || 0).getTime()
+  );
+}
+
 // ----------------------------------------------------------------------------
 // Operaciones CRUD Principales
 // ----------------------------------------------------------------------------
@@ -646,8 +663,11 @@ export async function getBoTrackings(): Promise<BoOrderTrackingRecord[]> {
           const preferE1 =
             lr.bodegaDestino === 'E1' && existingCloud.bodegaDestino === 'ED';
 
+          const mergedNotes = mergeBoDailyNotes(existingCloud.notes, lr.notes);
           if (lr.currentStage === 'DELIVERED' && existingCloud.currentStage !== 'DELIVERED') {
-            const nextRec = preferE1 ? { ...lr, bodegaDestino: 'E1' as const } : lr;
+            const nextRec = preferE1
+              ? { ...lr, bodegaDestino: 'E1' as const, notes: mergedNotes }
+              : { ...lr, notes: mergedNotes };
             mergedMap.set(lr.id, nextRec);
             pendingSyncToCloudMap.set(lr.id, nextRec);
           } else {
@@ -656,23 +676,28 @@ export async function getBoTrackings(): Promise<BoOrderTrackingRecord[]> {
             if (localTs >= cloudTs) {
               const nextRec: BoOrderTrackingRecord = {
                 ...lr,
+                notes: mergedNotes,
                 bodegaDestino: preferE1 ? 'E1' : (lr.bodegaDestino || existingCloud.bodegaDestino),
                 clientPoAddedAt: lr.clientPoAddedAt || existingCloud.clientPoAddedAt,
                 ciscoSoAddedAt: lr.ciscoSoAddedAt || existingCloud.ciscoSoAddedAt,
               };
               mergedMap.set(lr.id, nextRec);
-              if (localTs > cloudTs || preferE1) {
+              if (localTs > cloudTs || preferE1 || mergedNotes.length !== (existingCloud.notes?.length || 0)) {
                 pendingSyncToCloudMap.set(lr.id, nextRec);
               }
-            } else if (preferE1) {
+            } else {
+              const needsSync = preferE1 || mergedNotes.length > (existingCloud.notes?.length || 0);
               const repairedMerge: BoOrderTrackingRecord = {
                 ...existingCloud,
-                bodegaDestino: 'E1',
+                notes: mergedNotes,
+                bodegaDestino: preferE1 ? 'E1' : existingCloud.bodegaDestino,
                 clientPoAddedAt: existingCloud.clientPoAddedAt || lr.clientPoAddedAt,
                 ciscoSoAddedAt: existingCloud.ciscoSoAddedAt || lr.ciscoSoAddedAt,
               };
               mergedMap.set(lr.id, repairedMerge);
-              pendingSyncToCloudMap.set(lr.id, repairedMerge);
+              if (needsSync) {
+                pendingSyncToCloudMap.set(lr.id, repairedMerge);
+              }
             }
           }
         }
@@ -811,7 +836,9 @@ export async function saveBoTracking(
     }
 
     const cloudRes = await pushBoTrackingToCloud(finalRecord);
-    if (!cloudRes.success) {
+    if (cloudRes.success) {
+      await removeQueuedOfflineActionsByEntity([`bo:${finalRecord.id}`]).catch(() => {});
+    } else {
       console.warn('[BoTrackingService] Sincronización nube pendiente, encolando para reintento:', cloudRes.error);
       await enqueueOfflineAction('save_bo_tracking', finalRecord, {
         entityKey: `bo:${finalRecord.id}`,
@@ -1009,7 +1036,9 @@ export async function deleteBoTracking(orderId: string): Promise<{ success: bool
     }
 
     const cloudRes = await pushBoTrackingDeleteToCloud(orderId);
-    if (!cloudRes.success) {
+    if (cloudRes.success) {
+      await removeQueuedOfflineActionsByEntity([`bo:${orderId}`]).catch(() => {});
+    } else {
       console.warn('[BoTrackingService] Eliminación en nube pendiente, encolando para reintento:', cloudRes.error);
       await enqueueOfflineAction('delete_bo_tracking', { id: orderId }, {
         entityKey: `bo:${orderId}`,

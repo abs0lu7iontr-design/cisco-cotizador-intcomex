@@ -204,9 +204,12 @@ export function persistProcessedEstimateHistory(
   fileName: string,
   currentUser: UserSession | null
 ): void {
-  const parts = fileName.split('_');
-  const partnerName = (parts[0] || 'Intcomex').replace(/\.[^/.]+$/, '').trim();
-  const clientName = (parts[1] || 'Cliente').replace(/\.[^/.]+$/, '').trim();
+  const { resolvedPartner: partnerName, resolvedClient: clientName } =
+    resolveFallbackPartnerAndClient(
+      result,
+      result.headerInfo?.companyName || '',
+      fileName
+    );
   const gananciaUsd =
     result.calculatedProductTotal -
     result.items.reduce((a, b) => a + (b.isInfoRow ? 0 : b.costoTotalUnitario * b.qty), 0);
@@ -449,7 +452,7 @@ export function resolveFallbackPartnerAndClient(
     detectedPartner || processedResult.headerInfo.companyName || 'Intcomex Partner';
   let fallbackClient = processedResult.headerInfo.customerName || 'Cliente Final';
 
-  if (currentFileName) {
+  if (currentFileName && !/^Cisco_API_/i.test(currentFileName)) {
     const clean = currentFileName.replace(/\.[^/.]+$/, '');
     const parts = clean.split(/[_.\s-]+/);
     if (parts.length >= 1 && parts[0] && !parts[0].match(/^(estimate|\d+)$/i)) {

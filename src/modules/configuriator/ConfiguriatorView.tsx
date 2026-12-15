@@ -541,6 +541,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
       aiAbortControllerRef.current.abort();
       aiAbortControllerRef.current = null;
     }
+    setIsGenerating(false);
     setInputText('');
     setPastedImage(null);
     setAttachedDocument(null);

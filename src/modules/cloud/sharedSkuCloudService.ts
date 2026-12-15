@@ -104,19 +104,49 @@ export async function publishSharedSkuRules(
     ];
     saveLocalSharedSkuCache(mergedLocal);
 
-    // 2. Persist to Firestore
+    // 2. Persist to Firestore or enqueue offline when disconnected
+    const { isAppOffline, isFlushingOfflineQueueNow } = await import('../../core/storage/offlineModeManager');
+    const enqueueRulesOffline = async () => {
+      if (isFlushingOfflineQueueNow()) return;
+      const { enqueueOfflineAction } = await import('../../core/storage/offlineSyncQueue');
+      for (const rule of cleanRules) {
+        await enqueueOfflineAction('save_sku_override', rule, {
+          entityKey: `sku:${rule.sku}`,
+          summary: `Regla SKU ${rule.sku} (${rule.rule})`,
+        });
+      }
+    };
+
+    if (isAppOffline()) {
+      await enqueueRulesOffline();
+      return {
+        success: true,
+        error: 'Modo offline activo: regla SKU encolada para sincronización en la nube.',
+      };
+    }
+
     const { db, isReady, error } = getFirestoreInstance();
     if (isReady && db) {
-      for (const rule of cleanRules) {
-        const safeDocId = encodeURIComponent(rule.sku).replace(/\./g, '%2E');
-        const ruleDocRef = doc(db, SHARED_SKU_COLLECTION, safeDocId);
-        await withTimeout(setDoc(ruleDocRef, sanitizeForFirestore(rule), { merge: true }), 3500);
+      try {
+        for (const rule of cleanRules) {
+          const safeDocId = encodeURIComponent(rule.sku).replace(/\./g, '%2E');
+          const ruleDocRef = doc(db, SHARED_SKU_COLLECTION, safeDocId);
+          await withTimeout(setDoc(ruleDocRef, sanitizeForFirestore(rule), { merge: true }), 3500);
+        }
+      } catch (cloudErr: any) {
+        await enqueueRulesOffline();
+        return {
+          success: true,
+          error: `Guardado en almacenamiento local y encolado (${cloudErr?.message || 'Sin conexión'})`,
+        };
       }
+    } else {
+      await enqueueRulesOffline();
     }
 
     return {
       success: true,
-      error: !isReady && error ? `Guardado localmente (${error})` : undefined,
+      error: !isReady && error ? `Guardado localmente y encolado (${error})` : undefined,
     };
   } catch (err: any) {
     console.warn('[Firestore Cloud Warning - publishSharedSkuRules]:', err);
@@ -138,6 +168,10 @@ export async function getSharedSkuRules(): Promise<{
   try {
     const localCache = getLocalSharedSkuCache();
     const deletedIds = getDeletedSharedSkuIds();
+    const { isAppOffline } = await import('../../core/storage/offlineModeManager');
+    if (isAppOffline()) {
+      return { success: true, data: localCache };
+    }
     const { db, isReady, error } = getFirestoreInstance();
 
     if (!isReady || !db) {

@@ -46,7 +46,8 @@ async function mintCiscoOAuthToken(
   authUrl: string,
   clientId: string,
   clientSecret: string,
-  useCache: boolean
+  useCache: boolean,
+  forceRefresh = false
 ): Promise<
   | { ok: true; status: number; data: any; token: string }
   | { ok: false; status: number; error: string }
@@ -56,7 +57,13 @@ async function mintCiscoOAuthToken(
     ? `https://cisco-token-cache.internal/${await sha256Hex(`${authUrl}:${clientId}:${clientSecret}`)}`
     : null;
 
-  if (cacheStorage && cacheUrl) {
+  if (cacheStorage && cacheUrl && forceRefresh) {
+    try {
+      await cacheStorage.delete(cacheUrl);
+    } catch {}
+  }
+
+  if (cacheStorage && cacheUrl && !forceRefresh) {
     try {
       const cached = await cacheStorage.match(cacheUrl);
       if (cached) {
@@ -318,7 +325,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
 
       let token = String(body?.token || '').trim();
-      if (!token || token === SERVER_MANAGED_TOKEN_SENTINEL) {
+      const usedManagedToken = !token || token === SERVER_MANAGED_TOKEN_SENTINEL;
+      if (usedManagedToken) {
         if (!clientId || !clientSecret) {
           return new Response(
             JSON.stringify({
@@ -331,7 +339,13 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
             }
           );
         }
-        const tokenOutcome = await mintCiscoOAuthToken(authUrl, clientId, clientSecret, usingServerCreds);
+        const tokenOutcome = await mintCiscoOAuthToken(
+          authUrl,
+          clientId,
+          clientSecret,
+          usingServerCreds,
+          Boolean(body?.forceRefresh)
+        );
         if (tokenOutcome.ok === false) {
           return new Response(
             JSON.stringify({
@@ -368,12 +382,26 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         }
       }
 
-      const apiRes = await fetch(targetUrl, {
+      let apiRes = await fetch(targetUrl, {
         method: reqMethod,
         redirect: 'error',
         headers: reqHeaders,
         body: reqBody,
       });
+
+      // Invalidar caché OAuth y reintentar 1 vez si Cisco rechaza el token cacheado con 401
+      if (apiRes.status === 401 && usedManagedToken && clientId && clientSecret) {
+        const refreshedOutcome = await mintCiscoOAuthToken(authUrl, clientId, clientSecret, usingServerCreds, true);
+        if (refreshedOutcome.ok) {
+          reqHeaders.Authorization = `Bearer ${refreshedOutcome.token}`;
+          apiRes = await fetch(targetUrl, {
+            method: reqMethod,
+            redirect: 'error',
+            headers: reqHeaders,
+            body: reqBody,
+          });
+        }
+      }
 
       const rawText = await apiRes.text();
       let parsed: any = null;

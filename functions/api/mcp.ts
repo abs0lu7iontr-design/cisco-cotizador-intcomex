@@ -371,6 +371,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
+    if (method === 'notifications/initialized' || method.startsWith('notifications/')) {
+      return new Response(null, { status: 202, headers: corsHeaders });
+    }
+
+    if (method === 'ping') {
+      return Response.json({ jsonrpc: '2.0', id, result: {} }, { status: 200, headers: corsHeaders });
+    }
+
     if (method === 'tools/list') {
       return Response.json(
         { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } },
