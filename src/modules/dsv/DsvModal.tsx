@@ -340,20 +340,22 @@ export const DsvModal: React.FC<DsvModalProps> = ({
       const { buffer } = await generateCleanDsvWorkbook(rows, outputFilename);
 
       // Desktop PyWebView vs Web Browser handling
-      const isDesktop = Boolean((window as any).pywebview?.api?.save_estimate_structured);
+      const { getDesktopApi, saveStructuredDesktopEstimate } = await import('../../core/desktopBridge');
+      const isDesktop = Boolean(getDesktopApi()?.save_estimate_structured);
 
       if (isDesktop) {
         try {
-          const res = await (window as any).pywebview.api.save_estimate_structured(
+          const res = await saveStructuredDesktopEstimate(
             'Cisco DSV',
             'Plantillas DSV',
             outputFilename,
-            Array.from(new Uint8Array(buffer))
+            buffer
           );
 
           if (res && res.success) {
-            setSuccessMessage(`✅ Archivo DSV guardado en: ${res.filepath}`);
-            if (onSuccess) onSuccess(res.filepath);
+            const savedTarget = res.filePath || outputFilename;
+            setSuccessMessage(`✅ Archivo DSV guardado en: ${savedTarget}`);
+            if (onSuccess) onSuccess(savedTarget);
           } else {
             triggerBlobDownload(buffer, outputFilename);
             setSuccessMessage(`✅ Descargado: ${outputFilename}`);

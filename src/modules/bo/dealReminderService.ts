@@ -34,7 +34,10 @@ import {
   isAppOffline,
   isFlushingOfflineQueueNow,
 } from '../../core/storage/offlineModeManager';
-import { enqueueOfflineAction } from '../../core/storage/offlineSyncQueue';
+import {
+  enqueueOfflineAction,
+  removeQueuedOfflineActionsByEntity,
+} from '../../core/storage/offlineSyncQueue';
 import {
   putCollectionRecordsBatch,
   deleteCollectionRecord,
@@ -97,7 +100,10 @@ export function normalizeLegacyDealReminderRecord(raw: DealReminderRecord): Deal
     !raw.lastReminderCopiedAt &&
     !raw.lastSentConfirmationSource
   ) {
-    const latestCopyDate = copyEvents[0]?.date || raw.lastReminderSentAt;
+    const latestCopyDate = copyEvents.reduce(
+      (latest, ev) => (!latest || new Date(ev.date || 0).getTime() > new Date(latest).getTime() ? ev.date : latest),
+      ''
+    ) || raw.lastReminderSentAt;
     return {
       ...raw,
       lastReminderCopiedAt: latestCopyDate,
@@ -192,7 +198,7 @@ function mergeDealHistoryNotes(a?: DealHistoryNote[], b?: DealHistoryNote[]): De
     if (!byKey.has(key)) byKey.set(key, h);
   }
   return Array.from(byKey.values()).sort(
-    (x, y) => new Date(x.date || 0).getTime() - new Date(y.date || 0).getTime()
+    (x, y) => new Date(y.date || 0).getTime() - new Date(x.date || 0).getTime()
   );
 }
 
@@ -423,15 +429,18 @@ export async function getDealReminders(): Promise<DealReminderRecord[]> {
       }
 
       // 2. Fusionar con registros locales (preservando aprobados y deals recientes no sincronizados)
+      const dealSeedIds = new Set(SEED_DEAL_REMINDERS.map((s) => s.id));
       const pendingSyncToCloud: DealReminderRecord[] = [];
       for (const lr of localRecords) {
         if (deletedIds.has(lr.id)) continue;
 
         const existingCloud = mergedMap.get(lr.id);
         if (!existingCloud) {
-          // Existe localmente pero no en Firestore -> PRESERVAR y auto-sincronizar
+          // Existe localmente pero no en Firestore -> PRESERVAR y auto-sincronizar (salvo semillas demo)
           mergedMap.set(lr.id, lr);
-          pendingSyncToCloud.push(lr);
+          if (!dealSeedIds.has(lr.id)) {
+            pendingSyncToCloud.push(lr);
+          }
         } else {
           // Si la versión local ya fue aprobada (APPROVED) y la nube sigue pendiente, GANA APPROVED
           const mergedHistory = mergeDealHistoryNotes(existingCloud.history, lr.history);
@@ -500,6 +509,8 @@ export async function getDealReminders(): Promise<DealReminderRecord[]> {
         saveLocalDealRemindersCache(mergedList);
         return mergedList;
       }
+      // Firestore respondió OK con 0 documentos y no hay caché local -> respetar colección vacía sin inyectar semillas
+      return [];
     }
   } catch (err) {
     console.warn('[DealReminderService] Modo offline o Firestore no disponible. Usando caché local blindada.', err);
@@ -555,7 +566,9 @@ export async function saveDealReminder(deal: DealReminderRecord): Promise<void> 
   // 2. Sincronizar en Cloud Firestore con sanitización para evitar errores de undefined
   if (isProjectContextCurrent(projectCtx)) {
     const cloudRes = await pushDealReminderToCloud(updatedDeal);
-    if (!cloudRes.success && !isFlushingOfflineQueueNow()) {
+    if (cloudRes.success) {
+      await removeQueuedOfflineActionsByEntity([`deal_reminder:${updatedDeal.id}`]).catch(() => {});
+    } else if (!isFlushingOfflineQueueNow()) {
       console.warn('[DealReminderService] Error sincronizando con Firestore (encolado offline):', cloudRes.error);
       await enqueueOfflineAction('save_deal_reminder', updatedDeal, {
         entityKey: `deal_reminder:${updatedDeal.id}`,
@@ -1080,7 +1093,9 @@ export async function deleteDealReminder(dealId: string): Promise<void> {
   }
 
   const cloudRes = await pushDealReminderDeleteToCloud(dealId);
-  if (!cloudRes.success && !isFlushingOfflineQueueNow()) {
+  if (cloudRes.success) {
+    await removeQueuedOfflineActionsByEntity([`deal_reminder:${dealId}`]).catch(() => {});
+  } else if (!isFlushingOfflineQueueNow()) {
     console.warn('[DealReminderService] Error eliminando en Firestore, encolado tombstone:', cloudRes.error);
     await enqueueOfflineAction('delete_deal_reminder', { id: dealId }, {
       entityKey: `deal_reminder:${dealId}`,

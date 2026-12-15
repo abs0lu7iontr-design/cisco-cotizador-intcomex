@@ -92,13 +92,6 @@ export function normalizePartNumberKey(pn: string): string {
   return (pn || '').trim().toUpperCase();
 }
 
-function createEmptyStructuredCatalog(): StructuredBoSkuCatalog {
-  return {
-    exactByPartNumber: {},
-    variantsByBase: {},
-  };
-}
-
 /**
  * Obtiene el catálogo estructurado (variantes exactas + índice por basePartNumber con procedencia).
  */
@@ -366,14 +359,6 @@ export function resolveSkuFromCatalog(
     variantRecords.length === 0
   ) {
     // Verificar si en el mapa plano pasado por parámetro existen variantes hermanas con distinto SKU
-    const siblingKeys = [
-      baseKey,
-      normalizePartNumberKey(formatBoPartNumber(baseKey)),
-      normalizePartNumberKey(`${baseKey} CBN`),
-      normalizePartNumberKey(`${baseKey}=`),
-      normalizePartNumberKey(`${baseKey}-RF`),
-      normalizePartNumberKey(`${baseKey}-WS`),
-    ];
     if (key === baseKey) {
       const siblingSkus = new Set<string>();
       for (const [k, v] of Object.entries(flatCatalog)) {
@@ -492,7 +477,6 @@ export async function fetchBoSkuCatalog(): Promise<{
   await hydrateBoSkuCatalogFromIndexedDb();
   const localCache = getLocalBoSkuCache();
   const structured = getStructuredBoSkuCatalog();
-  let isCloudConnected = false;
 
   // 1. Integración opcional con aplicación de escritorio nativa (SQLite pywebview)
   try {
@@ -521,7 +505,6 @@ export async function fetchBoSkuCatalog(): Promise<{
   try {
     const { db, isReady, error } = getFirestoreInstance();
     if (isReady && db) {
-      isCloudConnected = true;
       const colRef = collection(db, BO_SKU_COLLECTION);
       const snapshot = await withTimeout(getDocs(colRef), 8000);
 

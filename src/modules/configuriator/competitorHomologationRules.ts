@@ -1020,7 +1020,6 @@ export function detectCompetitorEquipment(textOrSku: string): {
     if (bp.regex.test(clean)) {
       // Deducir puertos, PoE y uplinks para armar el modelo
       const has48 = /\b48\b|48\s*(?:p|puertos|bocas|g)/i.test(clean);
-      const has24 = /\b24\b|24\s*(?:p|puertos|bocas|g)/i.test(clean) || !has48;
       const isPoe = !/\bsin\s+poe\b|\bsolo\s+datos\b|\bdata\b/i.test(clean);
       const is10G = /\b10\s*g\b|\bsfp\+\b|\b4x\b|\bfibra\b/i.test(clean);
 

@@ -422,7 +422,7 @@ export async function importEstimateIntoPipeline(
   const extracted = extractPipelineDealFromEstimate(estimate, currentUser);
 
   // Buscar coincidencia previa mediante el Motor Anti-Duplicación Multi-Vectorial
-  let match = findMatchingPipelineDeal(existingDeals, {
+  const match = findMatchingPipelineDeal(existingDeals, {
     dealId: extracted.dealId,
     sourceEstimateId: extracted.sourceEstimateId,
     partner: extracted.partner,
@@ -533,22 +533,13 @@ export async function exportPipelineToExcel(deals: PipelineDealRecord[], filenam
   XLSX.utils.book_append_sheet(wb, ws, 'Pipeline Cisco Intcomex');
 
   const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-  const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 
-  // Soporte nativo para pywebview Desktop Bridge y Navegador
-  const pyApi = (window as any).pywebview?.api;
-  if (pyApi?.save_binary_file || pyApi?.save_file) {
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const base64 = (reader.result as string).split(',')[1];
-      if (typeof pyApi.save_binary_file === 'function') {
-        await pyApi.save_binary_file(filename, base64, 'Pipeline Excel');
-      } else {
-        await pyApi.save_file(filename, base64);
-      }
-    };
-    reader.readAsDataURL(blob);
+  // Soporte nativo tipado vía Desktop Bridge (Base64) y descarga Blob en Navegador
+  const { getDesktopApi, saveDesktopBinaryFile } = await import('../../core/desktopBridge');
+  if (getDesktopApi()?.save_binary_file) {
+    await saveDesktopBinaryFile(filename, new Uint8Array(wbout), 'Pipeline Excel');
   } else {
+    const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

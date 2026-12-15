@@ -6,13 +6,13 @@
 
 export const APP_NAME = 'cisco-automated';
 export const APP_DISPLAY_NAME = 'Cisco Automated';
-export const APP_VERSION = '2.39.4';
+export const APP_VERSION = '2.40.0';
 export const APP_CHANNEL = 'develop';
 export const APP_EDITION = 'Enterprise Suite (Cloud & Desktop Ready)';
-export const APP_ENGINE_VERSION = 'ExcelJS CCW Engine v2.39';
+export const APP_ENGINE_VERSION = 'ExcelJS CCW Engine v2.40';
 
 /**
- * Returns formatted version string, e.g. "v2.39.4"
+ * Returns formatted version string, e.g. "v2.40.0"
  */
 export function getFormattedAppVersion(prefix: boolean = true): string {
   return prefix ? `v${APP_VERSION}` : APP_VERSION;
@@ -51,7 +51,7 @@ export function isNewerVersion(remoteVersion: string, currentVersion: string = A
     if (remote.minor < current.minor) return false;
 
     return remote.patch > current.patch;
-  } catch (_) {
+  } catch {
     return false;
   }
 }

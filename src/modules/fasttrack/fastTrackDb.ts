@@ -1278,7 +1278,7 @@ export async function getFastTrackItemsBatch(
   }
 
   try {
-    let rawCount = await getFastTrackRawCount();
+    const rawCount = await getFastTrackRawCount();
     if (rawCount === 0) {
       await ensureFastTrackHydrated();
     }

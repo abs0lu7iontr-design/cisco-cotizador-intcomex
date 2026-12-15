@@ -114,8 +114,13 @@ export function recalculateCcwrQuote(
 
     productGroupMap[groupKey].itemCount++;
     productGroupMap[groupKey].totalQty += it.quantity;
-    productGroupMap[groupKey].totalExtendedNetCost += it.extendedNetPrice;
+    productGroupMap[groupKey].totalExtendedNetCost += it.quantity > 0 ? it.extendedNetPrice : 0;
     productGroupMap[groupKey].totalSalePrice += it.precioVentaExtendido;
+  }
+
+  for (const grp of Object.values(productGroupMap)) {
+    grp.totalExtendedNetCost = roundFinancial(grp.totalExtendedNetCost);
+    grp.totalSalePrice = roundFinancial(grp.totalSalePrice);
   }
 
   const margenBrutoUsd = roundFinancial(totalPrecioVenta - totalCostoGeneral);
@@ -170,7 +175,6 @@ export function calculateCcwrGoalSeekMargin(
   let low = 0.0;
   let high = 99.0;
   let bestMargin = 0.0;
-  let bestTotal = 0.0;
   let minDiff = Infinity;
 
   for (let iter = 0; iter < 45; iter++) {
@@ -182,7 +186,6 @@ export function calculateCcwrGoalSeekMargin(
     if (diff < minDiff) {
       minDiff = diff;
       bestMargin = mid;
-      bestTotal = currentTotal;
     }
 
     if (diff <= 0.01) {

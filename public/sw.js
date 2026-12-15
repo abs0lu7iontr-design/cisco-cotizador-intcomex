@@ -87,7 +87,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Excluir peticiones no GET, no HTTP o cross-origin (el SW solo cachea assets same-origin)
+  // Excluir peticiones no GET, no HTTP o cross-origin (ej. firestore.googleapis.com, APIs Google/OpenRouter/FedEx)
   if (
     request.method !== 'GET' ||
     !url.protocol.startsWith('http') ||
@@ -96,16 +96,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // A. Endpoints internos /api/*, version.json, desktop_build.html y APIs Cloud -> Network Only
+  // A. Endpoints internos /api/*, version.json y desktop_build.html -> Network Only
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname === '/version.json' ||
-    url.pathname === '/desktop_build.html' ||
-    url.hostname.includes('firestore.googleapis.com') ||
-    url.hostname.includes('firebaseio.com') ||
-    url.hostname.includes('generativelanguage.googleapis.com') ||
-    url.hostname.includes('openrouter.ai') ||
-    url.hostname.includes('identitytoolkit')
+    url.pathname === '/desktop_build.html'
   ) {
     return;
   }

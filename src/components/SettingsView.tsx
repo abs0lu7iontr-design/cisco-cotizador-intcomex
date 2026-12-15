@@ -41,7 +41,7 @@ import {
 } from '../modules/security/passkeyService';
 import { APP_THEMES, getSavedThemeId, useUiExperience } from '../core/themeEngine';
 import { useAppTheme } from '../context/ThemeContext';
-import { isAdminRole, canWrite } from '../utils/accessControl';
+import { isAdminRole } from '../utils/accessControl';
 import {
   useLocalPlatformConfig,
   resetLocalPlatformConfig,
@@ -84,12 +84,11 @@ export function SettingsView({
   onOpenFastTrack,
 }: SettingsViewProps) {
   const { theme, toggleTheme } = useAppTheme();
-  const { mode: uiMode, changeMode: changeUiMode, isAesthetic } = useUiExperience();
+  const { changeMode: changeUiMode, isAesthetic } = useUiExperience();
   const localConfig = useLocalPlatformConfig();
-  const { isOffline, isManualOffline, isNavigatorOffline } = useOfflineMode();
-  const { params, setParams, currentUser } = useCiscoAutomatedStore();
+  const { isOffline, isNavigatorOffline } = useOfflineMode();
+  const { setParams, currentUser } = useCiscoAutomatedStore();
   const isAdmin = isAdminRole(currentUser);
-  const canUserWrite = canWrite(currentUser);
   const filterOwnPasskeys = (list: StoredPasskeyMeta[]) => {
     if (isAdmin) return list;
     const uname = String(currentUser?.username || '').trim().toLowerCase();

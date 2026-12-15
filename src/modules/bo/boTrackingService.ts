@@ -652,13 +652,17 @@ export async function getBoTrackings(): Promise<BoOrderTrackingRecord[]> {
         mergedMap.set(cr.id, cr);
       }
 
+      const boSeedIds = new Set(SEED_BO_ORDERS.map((s) => s.id));
       for (const lr of localRecords) {
         if (deletedIds.has(lr.id)) continue;
 
         const existingCloud = mergedMap.get(lr.id);
         if (!existingCloud) {
           mergedMap.set(lr.id, lr);
-          pendingSyncToCloudMap.set(lr.id, lr);
+          // Nunca empujar automáticamente las semillas demo hacia Firestore productivo
+          if (!boSeedIds.has(lr.id)) {
+            pendingSyncToCloudMap.set(lr.id, lr);
+          }
         } else {
           const preferE1 =
             lr.bodegaDestino === 'E1' && existingCloud.bodegaDestino === 'ED';
@@ -723,6 +727,8 @@ export async function getBoTrackings(): Promise<BoOrderTrackingRecord[]> {
         saveLocalBoTrackingCache(mergedList, scopeKey);
         return mergedList;
       }
+      // Firestore respondió OK con 0 documentos y no hay caché local -> respetar colección vacía sin inyectar semillas
+      return [];
     }
   } catch (err) {
     console.warn('[BoTrackingService] Firestore no disponible o sin conexión. Usando caché local blindada:', err);

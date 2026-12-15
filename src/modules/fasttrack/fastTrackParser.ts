@@ -259,7 +259,7 @@ export function scanFastTrackMetadata(rawRows: any[][]): {
  */
 export async function parseFastTrackExcel(
   arrayBuffer: ArrayBuffer,
-  fileName: string = 'FastTrack.xlsx'
+  _fileName: string = 'FastTrack.xlsx'
 ): Promise<{
   items: FastTrackProduct[];
   totalParsed: number;

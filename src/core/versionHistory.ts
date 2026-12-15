@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.40.0',
+    date: '2026-12-15',
+    commit: 'feat-v2.40.0-bloques-5-6-7-perf-vite8-rolldown-security-eslint0',
+    title: 'Bloques 5, 6 & 7: Estabilidad Crítica, Salto de Rendimiento (-905 KB / SQLite Singleton / PWA), Vite 8 Rolldown & ESLint 0 Warnings',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Bloque 5 (P0/P1): Empaquetado .spec sincronizado con desktop_app/index.html, Passkeys WebAuthn con verificación COSE EC2 P-256 + hash SHA-256 en KV, readBoundedJson en 5 Edge APIs, chunking multi-celda en sys_metadata (>32,767 chars), limpieza de fallback posicional DSV, guards de seeds BO/Deals y purga de cola offline + fijación Goal Seek / CCW-R.',
+      'Bloque 6 (Rendimiento Real): Carga diferida de excelEngine en worker fallback (-905 KB), singleton vivo SQLite WASM + BroadcastChannel + firma OPFS sin reinstanciar en cada lectura, eliminación de 3 INEFFECTIVE_DYNAMIC_IMPORT + 8 modales React.lazy, render móvil condicional (useIsMobile), rAF en scroll, PWA precache selectivo, IPC Base64 en DSV/Pipeline y stats O(N) en BO Tracking.',
+      'Bloque 7 (Upgrade Tecnológico): firebase@13.5.1, @google/genai@3.10.0, vite@8.4.4 con rolldownOptions.output.codeSplitting nativo, soporte Tauri build:tauri-web, nueva suite de regresiones Vitest y ESLint estricto a 0 warnings (--max-warnings 0).'
+    ]
+  },
+  {
     version: '2.39.4',
     date: '2026-12-15',
     commit: 'perf-block4-vite8-oxc-ipc-b64-fasttrack-eslint-clean',
     title: 'Bloque 4 Optimización: Vite 8 Oxc, Arranque Sin Precarga Ociosa, IPC Base64, Fast Track Paralelo & Higiene ESLint',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Build & Startup (vite.config.ts, healthService.ts): Configurado Oxc nativo de Vite 8 y diferida la descarga de ~1.3 MB de warmMasterCatalogCache fuera del monitoreo automático post-login.',

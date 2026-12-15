@@ -25,7 +25,7 @@ export const DsvExportView: React.FC<DsvExportViewProps> = ({
   value,
   onChange,
   onLearnPartnerTrigger,
-  onDownloadPlantillaDsv,
+  onDownloadPlantillaDsv: _onDownloadPlantillaDsv,
   className = '',
 }) => {
   // 1. Ejecutar búsqueda difusa (Fuzzy Matching >90%)
@@ -44,19 +44,6 @@ export const DsvExportView: React.FC<DsvExportViewProps> = ({
       onLearnPartnerTrigger(learnNewPartner);
     }
   }, [onLearnPartnerTrigger, learnNewPartner]);
-
-  // 3. Persistencia automática al descargar plantilla DSV
-  const handleDownloadPlantillaDsv = async () => {
-    const finalXcl = value.trim().toUpperCase();
-
-    if (finalXcl && originalBomName && finalXcl !== suggestedXcl) {
-      await learnNewPartner(originalBomName, finalXcl);
-    }
-
-    if (onDownloadPlantillaDsv) {
-      await onDownloadPlantillaDsv();
-    }
-  };
 
   return (
     <div className={className}>

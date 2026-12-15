@@ -4,7 +4,7 @@
 // Includes Shared Visibility, Manual Restriction Toggle & Access Request Workflow
 // ============================================================================
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   CloudEstimateRecord,
   EstimateAccessRequest,
@@ -18,7 +18,6 @@ import {
   toggleEstimateRestriction,
   requestEstimateAccess,
   resolveEstimateAccessRequest,
-  FirebaseConfigModal,
   getEstimateVersions,
   loadEstimateVersionDetail,
   EstimateVersionSummary,
@@ -27,6 +26,7 @@ import {
   compareEstimateRecordsDeterministic,
   publishLocalEstimateToCloud,
 } from '../modules/cloud';
+import { FirebaseConfigModal } from '../modules/cloud/FirebaseConfigModal';
 import { useCiscoAutomatedStore } from '../core/store';
 import { canUserAccessEstimate, canWrite, isAdminRole } from '../utils/accessControl';
 import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
@@ -213,6 +213,8 @@ export function EstimatesHistoryView() {
   // UI state
   const [isLoading, setIsLoading] = useState(false);
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
   const [cloudStatusNote, setCloudStatusNote] = useState<string | null>(null);
   const [requestingAccessKeys, setRequestingAccessKeys] = useState<Set<string>>(new Set());
 
@@ -277,11 +279,11 @@ export function EstimatesHistoryView() {
         .then((res) => {
           if (isCancelled || !controller.isCurrentRequest(ticket)) return;
           if (res.success && res.data) setActiveVersionDetail(res.data);
-          else showToast(res.error ?? 'No se pudo recuperar el detalle completo de la versión.', 'error');
+          else showToastRef.current(res.error ?? 'No se pudo recuperar el detalle completo de la versión.', 'error');
         })
         .catch(() => {
           if (isCancelled || !controller.isCurrentRequest(ticket)) return;
-          showToast('Error de red al recuperar el detalle completo de la versión.', 'error');
+          showToastRef.current('Error de red al recuperar el detalle completo de la versión.', 'error');
         })
         .finally(() => {
           if (isCancelled || !controller.isCurrentRequest(ticket)) return;
@@ -377,7 +379,7 @@ export function EstimatesHistoryView() {
 
 
   // Access evaluation helper for any Estimate row
-  const evaluateAccess = (est: CloudEstimateRecord) => {
+  const evaluateAccess = useCallback((est: CloudEstimateRecord) => {
     const myUsername = (currentUser?.username || '').trim().toLowerCase();
     const creatorUsername = (est.creator?.username || '').trim().toLowerCase();
     const isOwner = Boolean(myUsername && creatorUsername && myUsername === creatorUsername);
@@ -406,10 +408,10 @@ export function EstimatesHistoryView() {
       myRequest,
       pendingRequests,
     };
-  };
+  }, [currentUser]);
 
   // Fetch on demand function using cursor-backed full history retrieval (supports >300 records)
-  const fetchAllHistory = async (isManualRefresh: boolean = false) => {
+  const fetchAllHistory = useCallback(async (isManualRefresh: boolean = false) => {
     setIsLoading(true);
     setCloudStatusNote(null);
 
@@ -430,7 +432,7 @@ export function EstimatesHistoryView() {
       }
 
       if (isManualRefresh) {
-        showToast('Historial actualizado desde la nube.', 'success');
+        showToastRef.current('Historial actualizado desde la nube.', 'success');
       }
     } catch (e: any) {
       console.error('Error fetching history:', e);
@@ -439,11 +441,11 @@ export function EstimatesHistoryView() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchAllHistory(false);
-  }, []);
+  }, [fetchAllHistory]);
 
   // Reset pagination slice when search or filter criteria change (without re-downloading Firestore on each keystroke)
   useEffect(() => {
@@ -524,7 +526,7 @@ export function EstimatesHistoryView() {
       }
     }
     return list;
-  }, [estimates, currentUser]);
+  }, [estimates, evaluateAccess]);
 
   const hasActiveFilters =
     searchTerm.trim() !== '' ||
@@ -633,6 +635,7 @@ export function EstimatesHistoryView() {
     visibilityFilter,
     sortBy,
     currentUser,
+    evaluateAccess,
   ]);
 
   const paginatedEstimates = useMemo(() => {
@@ -650,6 +653,7 @@ export function EstimatesHistoryView() {
     estimateSize: 64,
     parentRef: estimatesContainerRef,
     minItemsToActivate: 30,
+    mountKey: activeTab,
   });
 
   useEffect(() => {
@@ -681,7 +685,7 @@ export function EstimatesHistoryView() {
       }
     }
     return count;
-  }, [estimates, currentUser]);
+  }, [estimates, currentUser?.username]);
 
   const hasMoreEstimates = visibleCount < filteredEstimates.length;
 
@@ -781,7 +785,7 @@ export function EstimatesHistoryView() {
 
       await savePipelineDeal(deal);
       showToast(`📌 Cotización #${est.estimateId} vinculada al Pipeline Comercial!`, 'success');
-    } catch (err: any) {
+    } catch {
       showToast('Error vinculando cotización al pipeline.', 'error');
     }
   };

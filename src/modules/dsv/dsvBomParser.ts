@@ -324,73 +324,18 @@ export async function parseRawDealBom(
     if (!Number.isFinite(qtyVal) || qtyVal < 0) qtyVal = 1;
 
     const durationVal = Math.round(safeParseFloat(row[colDuration]));
-    const listVal = safeParseFloat(row[colListPrice]);
-    const extListVal = safeParseFloat(
-      (colExtList !== -1 ? row[colExtList] : undefined) ??
-      row['EXTENDED LIST PRICE'] ??
-      row['Extended List Price'] ??
-      row[15] ??
-      0
-    );
-    const unitNetVal = safeParseFloat(
-      (colUnitNet !== -1 ? row[colUnitNet] : undefined) ??
-      row['UNIT NET PRICE'] ??
-      row['Unit Net Price'] ??
-      row[16] ??
-      0
-    );
-    const extNetVal = safeParseFloat(
-      (colExtNet !== -1 ? row[colExtNet] : undefined) ??
-      row['EXTENDED NET PRICE'] ??
-      row['Extended Net Price'] ??
-      row[17] ??
-      0
-    );
-    const discountVal = safeParseFloat(row[colDiscount]);
-    const billingModelVal = sanitizeTrim(
-      (colBillingModel !== -1 ? row[colBillingModel] : undefined) ??
-      row['BILLING MODEL'] ??
-      row['Billing Model'] ??
-      row[23] ??
-      ''
-    );
-    const skuIdentifierVal = sanitizeTrim(
-      (colSkuIdentifier !== -1 ? row[colSkuIdentifier] : undefined) ??
-      row['SKU IDENTIFIER'] ??
-      row['Sku Identifier'] ??
-      row[24] ??
-      ''
-    );
+    const listVal = colListPrice !== -1 ? safeParseFloat(row[colListPrice]) : 0;
+    const extListVal = colExtList !== -1 ? safeParseFloat(row[colExtList]) : 0;
+    const unitNetVal = colUnitNet !== -1 ? safeParseFloat(row[colUnitNet]) : 0;
+    const extNetVal = colExtNet !== -1 ? safeParseFloat(row[colExtNet]) : 0;
+    const discountVal = colDiscount !== -1 ? safeParseFloat(row[colDiscount]) : 0;
+    const billingModelVal = colBillingModel !== -1 ? sanitizeTrim(row[colBillingModel]) : '';
+    const skuIdentifierVal = colSkuIdentifier !== -1 ? sanitizeTrim(row[colSkuIdentifier]) : '';
 
-    const durationNetPrice = safeParseFloat(
-      (colDurationNetPrice !== -1 ? row[colDurationNetPrice] : undefined) ??
-      row['DURATION NET PRICE'] ??
-      row['Duration Net Price'] ??
-      row[30] ??
-      0
-    );
-    const durationListPrice = safeParseFloat(
-      (colDurationListPrice !== -1 ? row[colDurationListPrice] : undefined) ??
-      row['DURATION LIST PRICE'] ??
-      row['Duration List Price'] ??
-      row[29] ??
-      0
-    );
-    const pricingTermVal = Math.round(safeParseFloat(
-      (colPricingTerm !== -1 ? row[colPricingTerm] : undefined) ??
-      row['PRICING TERM'] ??
-      row['Pricing Term'] ??
-      row[31] ??
-      0
-    ));
-    const distiDiscount = safeParseFloat(
-      (colDiscount !== -1 ? row[colDiscount] : undefined) ??
-      row['DISTI DISCOUNT'] ??
-      row['Disti Discount'] ??
-      row[18] ??
-      discountVal ??
-      0
-    );
+    const durationNetPrice = colDurationNetPrice !== -1 ? safeParseFloat(row[colDurationNetPrice]) : 0;
+    const durationListPrice = colDurationListPrice !== -1 ? safeParseFloat(row[colDurationListPrice]) : 0;
+    const pricingTermVal = colPricingTerm !== -1 ? Math.round(safeParseFloat(row[colPricingTerm])) : 0;
+    const distiDiscount = discountVal;
 
     if (authStr && !globalAuthNumber) {
       globalAuthNumber = authStr;

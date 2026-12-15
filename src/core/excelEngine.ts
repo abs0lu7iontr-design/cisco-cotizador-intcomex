@@ -47,7 +47,7 @@ export type { EstimateExportGroupingOptions };
 const CISCO_ESTIMATE_LEGAL_NOTICE =
   'Price Estimate for planning and information purposes only and is not a binding offer from Cisco.';
 
-async function loadEstimateWorkbook(buffer: ArrayBuffer, fileName: string): Promise<ExcelJS.Workbook> {
+async function loadEstimateWorkbook(buffer: ArrayBuffer, _fileName: string): Promise<ExcelJS.Workbook> {
   const workbook = new ExcelJS.Workbook();
   const bytes = new Uint8Array(buffer);
   const isOpenXml = bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
@@ -681,7 +681,12 @@ export async function parseEstimateWorkbook(
   const metaSheet = workbook.getWorksheet('sys_metadata');
   if (metaSheet) {
     try {
-      const rawCell = metaSheet.getCell('A1').value?.toString() || '';
+      const chunks: string[] = [];
+      for (let r = 1; r <= Math.max(1, metaSheet.rowCount); r++) {
+        const cellVal = metaSheet.getCell(`A${r}`).value?.toString() || '';
+        if (cellVal) chunks.push(cellVal);
+      }
+      const rawCell = chunks.join('');
       let decoded = '';
       try {
         decoded = decodeBase64Utf8(rawCell);
@@ -1263,7 +1268,6 @@ export async function parseEstimateWorkbook(
     const parentGroup = hierLine ? hierLine.parentGroup : '1';
     let detectedDurationMonths = hierLine ? hierLine.detectedDurationMonths : 1;
     let isPeriodicSubscription = hierLine ? hierLine.isPeriodicSubscription : false;
-    let realUnitCost = hierLine ? hierLine.realUnitCost : rawNetCiscoUnit;
 
     // Dentro del bucle de items: Si el archivo fue previamente procesado, restaurar costos de fábrica
     const matchedShadow = shadowSnapshot[effectiveLineNumber] ?? (lineNumStr ? shadowSnapshot[lineNumStr] : undefined);
@@ -1285,7 +1289,6 @@ export async function parseEstimateWorkbook(
       unitListPrice = snap.manzana;    // List price original
       discPct = snap.cereza;           // Descuento original
       rawNetCiscoUnit = healedPera;
-      realUnitCost = healedPera;
       if (snap.mango) detectedDurationMonths = snap.mango;
       isPeriodicSubscription = healedSandia;
       if (snap.limon !== undefined && snap.limon !== '') {
@@ -1460,7 +1463,6 @@ export async function parseEstimateWorkbook(
           fallbackContractNet
         );
         isMerakiHandled = true;
-        realUnitCost = merakiResult.costoTotalUnitario;
       } catch (err) {
         console.warn('[SaaS Look-Ahead Failsafe]: Falling back to standard calculation:', err);
         isMerakiHandled = false;
@@ -2243,7 +2245,11 @@ async function writeQuoteSnapshot(
 
   const jsonString = JSON.stringify(payload);
   const encodedPayload = encodeBase64Utf8(jsonString);
-  metaSheet.getCell('A1').value = encodedPayload;
+  // Excel impone un límite estricto de 32,767 caracteres por celda: fragmentar en bloques de 30,000 en col A
+  const CHUNK_LIMIT = 30000;
+  for (let i = 0, rowIdx = 1; i < encodedPayload.length || rowIdx === 1; i += CHUNK_LIMIT, rowIdx++) {
+    metaSheet.getCell(`A${rowIdx}`).value = encodedPayload.slice(i, i + CHUNK_LIMIT);
+  }
   await metaSheet.protect('cisco-vault-hash-key', {});
 }
 

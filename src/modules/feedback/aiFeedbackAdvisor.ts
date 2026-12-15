@@ -54,7 +54,7 @@ function generateDeterministicDiagnosis(ticket: FeedbackTicket): AiTicketDiagnos
   const text = `${ticket.title} ${ticket.description}`.toLowerCase();
   const mod = ticket.module;
 
-  let isFeasible: 'YES' | 'CONDITIONAL' | 'NO' = 'YES';
+  const isFeasible: 'YES' | 'CONDITIONAL' | 'NO' = 'YES';
   let feasibilityVerdict = '✅ Totalmente Viable en la arquitectura actual';
   let rootCause = 'La funcionalidad o reporte solicitado encaja de forma natural en los flujos actuales de la aplicación.';
   let proposedSolution: string;

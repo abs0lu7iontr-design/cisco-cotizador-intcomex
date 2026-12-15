@@ -42,7 +42,6 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
     detectedPartner,
     currentFileName,
     saveCurrentEstimateToCloud,
-    estimateVersionNumber,
     currentUser,
   } = useCiscoAutomatedStore();
 
@@ -58,7 +57,6 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
   const { dialogProps, titleId } = useAccessibleModal({ isOpen: isOpen && Boolean(processedResult), onClose });
 
   const estimateId = processedResult?.headerInfo?.estimateId || 'NA';
-  const dealId = processedResult?.headerInfo?.dealId || 'NA';
 
   // Detect existing estimate and calculate next version preview
   const { existingRecord, detectedNextVersion } = useMemo(() => {

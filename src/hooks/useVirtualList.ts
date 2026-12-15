@@ -13,6 +13,7 @@ export interface UseVirtualListOptions {
   parentRef: React.RefObject<HTMLElement | null>;
   enabled?: boolean;
   minItemsToActivate?: number;
+  mountKey?: unknown;
 }
 
 export interface VirtualItem {
@@ -40,6 +41,7 @@ export function useVirtualList({
   parentRef,
   enabled = true,
   minItemsToActivate = 30,
+  mountKey,
 }: UseVirtualListOptions): UseVirtualListResult {
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(600);
@@ -106,7 +108,7 @@ export function useVirtualList({
       if (resizeObserver) resizeObserver.disconnect();
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
-  }, [parentRef, isVirtualActive]);
+  }, [parentRef, isVirtualActive, mountKey]);
 
   // Posiciones acumuladas de cada ítem
   const { offsets, totalHeight } = useMemo(() => {

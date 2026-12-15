@@ -68,7 +68,7 @@ export const BoRequestModal: React.FC<Props> = ({
   isOpen,
   initialClientName,
   initialLines,
-  assignedBodega,
+  assignedBodega: _assignedBodega,
   estimateResult,
   detectedPartner,
   currentUser,
@@ -179,13 +179,6 @@ export const BoRequestModal: React.FC<Props> = ({
       setDiscardedLines(filledDiscarded);
     });
   }, [isOpen, initialClientName, initialLines, estimateResult, detectedPartner]);
-
-  // Totales de la tabla activa completa
-  const totals = useMemo(() => {
-    const totalQty = lines.reduce((acc, l) => acc + (Number(l.qty) || 0), 0);
-    const totalExtended = lines.reduce((acc, l) => acc + (Number(l.extendedNetPrice) || 0), 0);
-    return { totalQty, totalExtended };
-  }, [lines]);
 
   // Contador de ítems activos sin SKU asignado (para alerta de calidad antes de enviar a compras)
   const missingSkuCount = useMemo(() => {

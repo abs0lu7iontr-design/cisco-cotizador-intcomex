@@ -135,7 +135,7 @@ export function isNewerVersion(remoteVersion: string, currentVersion: string = A
     if (remote.minor < current.minor) return false;
 
     return remote.patch > current.patch;
-  } catch (_) {
+  } catch {
     return false;
   }
 }

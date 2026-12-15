@@ -43,7 +43,7 @@ export function FilterPresetsBar<T extends Record<string, any>>({
   currentFilters,
   onSelectPreset,
   onPresetsChanged,
-  userPmName,
+  userPmName: _userPmName,
 }: FilterPresetsBarProps<T>) {
   const { showToast } = useToast();
   const [isSaving, setIsSaving] = useState(false);

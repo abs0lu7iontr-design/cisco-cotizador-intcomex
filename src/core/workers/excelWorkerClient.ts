@@ -6,11 +6,7 @@
 // ============================================================================
 
 import * as Comlink from 'comlink';
-import {
-  parseEstimateWorkbook,
-  generateOptimizedWorkbook,
-  type EstimateExportGroupingOptions,
-} from '../excelEngine';
+import type { EstimateExportGroupingOptions } from '../excelEngine';
 import type { OverrideRuleType, ProcessedEstimateResult, QuoteParameters } from '../types';
 import type { ExcelWorkerApi } from './excelWorker';
 import { useUiCommandStore } from '../stores/uiCommandStore';
@@ -185,6 +181,7 @@ export async function parseEstimateOffThread(
     engine: 'main-thread',
   });
   try {
+    const { parseEstimateWorkbook } = await import('../excelEngine');
     const res = await parseEstimateWorkbook(arrayBuffer, params, fileName, overrides, promoNetPrices, options);
     return { ...res, engine: 'main-thread' };
   } finally {
@@ -243,6 +240,7 @@ export async function generateOptimizedOffThread(
   }
 
   try {
+    const { generateOptimizedWorkbook } = await import('../excelEngine');
     return await generateOptimizedWorkbook(
       arrayBuffer,
       params,

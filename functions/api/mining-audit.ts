@@ -6,7 +6,7 @@
 import { runMiningAudit } from '../../src/modules/mining/miningAuditor';
 import { CustomerMatchInput } from '../../src/modules/mining/customerMatcher';
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
-import { checkEdgeRateLimit, EdgeEnv, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { checkEdgeRateLimit, EdgeEnv, readBoundedJson, verifyEdgeSessionToken } from '../lib/edgeAuth';
 
 const MAX_MINING_ITEMS = 2500;
 
@@ -51,7 +51,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const body: any = await context.request.json().catch(() => null);
+    const bodyRes = await readBoundedJson(context.request, 2 * 1024 * 1024);
+    if (bodyRes.ok === false) {
+      return new Response(
+        JSON.stringify({ success: false, error: bodyRes.error }),
+        { status: bodyRes.status, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+    const body: any = bodyRes.data;
 
     if (!body || !Array.isArray(body.items)) {
       return new Response(

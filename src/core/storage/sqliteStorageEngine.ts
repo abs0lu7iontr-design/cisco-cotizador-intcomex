@@ -59,6 +59,54 @@ let isOpfsActive = false;
 let lastKnownBytes = 0;
 let snapshotRedundancySkipped = false;
 let lastPersistWarning: string | null = null;
+let sqliteRevisionDirty = true;
+let lastOpfsMetaSignature = '';
+let sqliteSyncChannel: BroadcastChannel | null = null;
+
+function ensureSqliteSyncChannel(): BroadcastChannel | null {
+  if (sqliteSyncChannel || typeof BroadcastChannel === 'undefined') return sqliteSyncChannel;
+  try {
+    sqliteSyncChannel = new BroadcastChannel('cisco_sqlite_rev_v1');
+    sqliteSyncChannel.onmessage = () => {
+      sqliteRevisionDirty = true;
+    };
+  } catch {
+    sqliteSyncChannel = null;
+  }
+  return sqliteSyncChannel;
+}
+
+function broadcastSqliteChanged(): void {
+  try {
+    ensureSqliteSyncChannel()?.postMessage({ ts: Date.now() });
+  } catch {}
+}
+
+function bytesEqualFast(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+async function readOpfsMetaSignature(): Promise<string> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.storage ||
+    typeof navigator.storage.getDirectory !== 'function'
+  ) {
+    return '';
+  }
+  try {
+    const root = await navigator.storage.getDirectory();
+    const fileHandle = await root.getFileHandle(SQLITE_DB_FILENAME);
+    const file = await fileHandle.getFile();
+    return `${file.size}:${file.lastModified}`;
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Helper para formatear bytes en unidades humanas (KB, MB, GB).
@@ -90,6 +138,7 @@ async function readOpfsBinary(): Promise<Uint8Array | null> {
     const fileHandle = await root.getFileHandle(SQLITE_DB_FILENAME);
     const file = await fileHandle.getFile();
     if (file.size === 0) return null;
+    lastOpfsMetaSignature = `${file.size}:${file.lastModified}`;
     const buffer = await file.arrayBuffer();
     isOpfsActive = true;
     return new Uint8Array(buffer);
@@ -116,6 +165,10 @@ async function writeOpfsBinary(bytes: Uint8Array): Promise<boolean> {
       try {
         await writable.write(new Uint8Array(bytes));
         await writable.close();
+        try {
+          const savedFile = await fileHandle.getFile();
+          lastOpfsMetaSignature = `${savedFile.size}:${savedFile.lastModified}`;
+        } catch {}
       } catch (error) {
         await writable.abort().catch(() => {});
         throw error;
@@ -445,16 +498,21 @@ const isDesktopSingleWindowProtocol = () => {
 const sqliteLocks = () => typeof navigator !== 'undefined' ? navigator.locks : undefined;
 
 async function readLatestSqlite(): Promise<{ database: Database; fromOpfs: boolean }> {
+  ensureSqliteSyncChannel();
   const SQL = await getSqliteModule();
-  const opfs = await readOpfsBinary();
-  const fallback = await readSnapshotFallback();
+  const [opfs, fallback] = await Promise.all([readOpfsBinary(), readSnapshotFallback()]);
   if (!opfs && isOpfsActive) {
     throw new SqlitePersistenceError('La base principal de SQLite está temporalmente inaccesible.');
   }
+  const sources: Array<readonly [Uint8Array | null, boolean]> =
+    opfs && fallback && bytesEqualFast(opfs, fallback)
+      ? [[opfs, true]]
+      : [[opfs, true], [fallback, false]];
+
   let latest: Database | null = null;
   let highestRevision = -1;
   let fromOpfs = false;
-  for (const [bytes, physical] of [[opfs, true], [fallback, false]] as const) {
+  for (const [bytes, physical] of sources) {
     if (!bytes) continue;
     let candidate: Database | undefined;
     try {
@@ -483,6 +541,7 @@ async function readLatestSqlite(): Promise<{ database: Database; fromOpfs: boole
   if (pendingWal.length > 0) {
     replayWalEntriesIntoDb(database, pendingWal);
   }
+  sqliteRevisionDirty = false;
   return { database, fromOpfs };
 }
 
@@ -537,7 +596,16 @@ async function mutateSqlite(
       lastWriteConfirmed = true;
       return;
     }
-    const { database, fromOpfs } = await readLatestSqlite();
+    const canReuseMemory =
+      !sqliteRevisionDirty &&
+      Boolean(dbInstance) &&
+      (isDesktopSingleWindowProtocol() ||
+        (lastOpfsMetaSignature !== '' && (await readOpfsMetaSignature()) === lastOpfsMetaSignature));
+
+    const loaded = canReuseMemory && dbInstance
+      ? { database: dbInstance, fromOpfs: isOpfsActive }
+      : await readLatestSqlite();
+    const { database, fromOpfs } = loaded;
     let target = database;
     try {
       const revision = Number(database.exec('SELECT revision FROM cisco_storage_revision')[0].values[0][0]);
@@ -561,6 +629,8 @@ async function mutateSqlite(
         observedKeys.set(identity, fingerprintEntityValue(entityValue(target, entity.store, entity.key)));
       }
       setActiveDatabase(target);
+      sqliteRevisionDirty = false;
+      broadcastSqliteChanged();
       lastWriteConfirmed = true;
     } finally {
       if (database !== dbInstance) database.close();
@@ -572,8 +642,16 @@ async function mutateSqlite(
 async function readSqlite<T>(query: (database: Database) => T): Promise<T | undefined> {
   return withSqliteLock('shared', async () => {
     if (sqliteLocks() && browserHasPersistence()) {
-      const { database } = await readLatestSqlite();
-      setActiveDatabase(database);
+      ensureSqliteSyncChannel();
+      const canUseCached =
+        !sqliteRevisionDirty &&
+        Boolean(dbInstance) &&
+        (isDesktopSingleWindowProtocol() ||
+          (lastOpfsMetaSignature !== '' && (await readOpfsMetaSignature()) === lastOpfsMetaSignature));
+      if (!canUseCached) {
+        const { database } = await readLatestSqlite();
+        setActiveDatabase(database);
+      }
     }
     const database = await getSqliteDb();
     return database ? query(database) : undefined;

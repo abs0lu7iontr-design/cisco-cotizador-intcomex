@@ -23,25 +23,17 @@ import { appendWebAuditLog } from './core/webAuditLog';
 import { isPureLicensingQuote } from './core/exportUtils';
 import { getMotherLineKey } from './core/calculations';
 import { openDesktopFileDialog } from './core/desktopBridge';
-import { PriorAuditDetectedModal } from './components/PriorAuditDetectedModal';
 import { AutoUpdateBanner } from './components/AutoUpdateBanner';
-import { MiningAuditModal } from './modules/mining/MiningAuditModal';
-import { MiningAlertModal } from './modules/mining/MiningAlertModal';
-import { MiningFastTrackWarningModal } from './modules/mining/MiningFastTrackWarningModal';
 import { BoLineItem, resolveWarehouseForLines } from './modules/bo/boTypes';
 import { findSkuInCatalog, getLocalBoSkuCache } from './modules/bo/boSkuCatalogService';
 import { getBoTrackings } from './modules/bo/boTrackingService';
 import { useDealReminderAlerts } from './modules/bo/useDealReminderAlerts';
 import { AmbientMeshGlow } from './components/AmbientMeshGlow';
-import { MisroutedFileModal } from './components/MisroutedFileModal';
 import { applyTheme, getSavedThemeId } from './core/themeEngine';
 import { useSessionInactivity } from './modules/security/useSessionInactivity';
-import { SessionInactivityModal } from './modules/security/SessionInactivityModal';
-import { SkuOverrideAuthorizationModal } from './modules/skuOverrides/SkuOverrideAuthorizationModal';
 import { getFeedbackTickets } from './modules/feedback/feedbackService';
 import { getFormattedAppVersion } from './core/appVersion';
 import { MobileBottomNav, MobileStickyBar } from './components/mobile';
-import { OnlineRequirementModal } from './components/OnlineRequirementModal';
 import { useEstimatesMirror } from './hooks/useEstimatesMirror';
 import { getPendingAccessRequestsForUser } from './modules/notifications/estimateAccessNotificationService';
 import {
@@ -161,6 +153,30 @@ const CommandPaletteModal = lazy(() =>
 const PartnerQuotePortalView = lazy(() =>
   import('./components/PartnerQuotePortalView').then((m) => ({ default: m.PartnerQuotePortalView }))
 );
+const PriorAuditDetectedModal = lazy(() =>
+  import('./components/PriorAuditDetectedModal').then((m) => ({ default: m.PriorAuditDetectedModal }))
+);
+const MiningAuditModal = lazy(() =>
+  import('./modules/mining/MiningAuditModal').then((m) => ({ default: m.MiningAuditModal }))
+);
+const MiningAlertModal = lazy(() =>
+  import('./modules/mining/MiningAlertModal').then((m) => ({ default: m.MiningAlertModal }))
+);
+const MiningFastTrackWarningModal = lazy(() =>
+  import('./modules/mining/MiningFastTrackWarningModal').then((m) => ({ default: m.MiningFastTrackWarningModal }))
+);
+const MisroutedFileModal = lazy(() =>
+  import('./components/MisroutedFileModal').then((m) => ({ default: m.MisroutedFileModal }))
+);
+const SessionInactivityModal = lazy(() =>
+  import('./modules/security/SessionInactivityModal').then((m) => ({ default: m.SessionInactivityModal }))
+);
+const SkuOverrideAuthorizationModal = lazy(() =>
+  import('./modules/skuOverrides/SkuOverrideAuthorizationModal').then((m) => ({ default: m.SkuOverrideAuthorizationModal }))
+);
+const OnlineRequirementModal = lazy(() =>
+  import('./components/OnlineRequirementModal').then((m) => ({ default: m.OnlineRequirementModal }))
+);
 
 function LazyViewFallback() {
   return (
@@ -210,7 +226,6 @@ import {
 function AuthenticatedApp() {
   const {
     currentUser,
-    setCurrentUser,
     currentView,
     setCurrentView,
     params,
@@ -238,14 +253,12 @@ function AuthenticatedApp() {
     skuAuthAuthorName,
     setPendingSkuAuthOverrides,
     applyApprovedSkuOverrides,
-    setSkuOverridesMap,
     fastTrackPromoMap,
     pendingFastTrackAudit,
     isFastTrackOpportunityModalOpen,
     isFastTrackAdminModalOpen,
     setIsFastTrackOpportunityModalOpen,
     setIsFastTrackAdminModalOpen,
-    saveCurrentEstimateToCloud,
     loadCloudEstimateIntoStore,
     applyFastTrackPromos,
     skipFastTrackPromos,
@@ -267,7 +280,6 @@ function AuthenticatedApp() {
     setIsMiningFastTrackWarningModalOpen,
     misroutedFileAlert,
     setMisroutedFileAlert,
-    pendingCcwrFile,
     setPendingCcwrFile,
     isClientMode,
     toggleClientMode,
@@ -335,7 +347,6 @@ function AuthenticatedApp() {
   };
 
   // Cloud & Save States
-  const [isSavingCloud, setIsSavingCloud] = useState(false);
   const [cloudToast, setCloudToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const cloudToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showCloudToast = (message: string, type: 'success' | 'error', durationMs = 4500) => {
@@ -399,8 +410,9 @@ function AuthenticatedApp() {
     return unsubscribe;
   }, [currentView]);
 
+  const activeUsername = currentUser?.username;
   useEffect(() => {
-    if (!currentUser || isOffline) return;
+    if (!activeUsername || isOffline) return;
 
     const initialTimer = setTimeout(() => {
       triggerBackgroundHealthCheck(true).catch(() => {});
@@ -420,7 +432,7 @@ function AuthenticatedApp() {
       clearInterval(periodicTimer);
       window.removeEventListener('online', handleOnlineReconnect);
     };
-  }, [currentUser?.username, isOffline]);
+  }, [activeUsername, isOffline]);
 
   // Proactive Deal Reminder Pop-up Monitor (Midday 12:00 & End of Day 17:30)
   const {
@@ -771,11 +783,15 @@ function AuthenticatedApp() {
       )}
 
       {/* Misrouted Cisco File Detection Modal (CCW Estimate vs CCW-R Quote) */}
-      <MisroutedFileModal
-        alert={misroutedFileAlert}
-        onConfirmRedirect={handleConfirmMisroutedRedirect}
-        onCancel={() => setMisroutedFileAlert(null)}
-      />
+      {Boolean(misroutedFileAlert) && (
+        <Suspense fallback={null}>
+          <MisroutedFileModal
+            alert={misroutedFileAlert}
+            onConfirmRedirect={handleConfirmMisroutedRedirect}
+            onCancel={() => setMisroutedFileAlert(null)}
+          />
+        </Suspense>
+      )}
 
       {/* Fast Track Administration Modal */}
       {isFastTrackAdminModalOpen && (
@@ -898,53 +914,77 @@ function AuthenticatedApp() {
       )}
 
       {/* Prior Authorization Modal for Incoming/Colleague SKU Changes */}
-      <SkuOverrideAuthorizationModal
-        isOpen={pendingSkuAuthOverrides.length > 0}
-        onClose={() => setPendingSkuAuthOverrides([])}
-        proposedOverrides={pendingSkuAuthOverrides}
-        authorName={skuAuthAuthorName}
-        sourceType="cloud"
-        onAccept={applyApprovedSkuOverrides}
-      />
+      {pendingSkuAuthOverrides.length > 0 && (
+        <Suspense fallback={null}>
+          <SkuOverrideAuthorizationModal
+            isOpen={pendingSkuAuthOverrides.length > 0}
+            onClose={() => setPendingSkuAuthOverrides([])}
+            proposedOverrides={pendingSkuAuthOverrides}
+            authorName={skuAuthAuthorName}
+            sourceType="cloud"
+            onAccept={applyApprovedSkuOverrides}
+          />
+        </Suspense>
+      )}
 
       {/* 30-Min Session Inactivity Warning Modal */}
-      <SessionInactivityModal
-        isOpen={showWarning}
-        secondsRemaining={secondsRemaining}
-        onStayActive={stayActive}
-      />
+      {showWarning && (
+        <Suspense fallback={null}>
+          <SessionInactivityModal
+            isOpen={showWarning}
+            secondsRemaining={secondsRemaining}
+            onStayActive={stayActive}
+          />
+        </Suspense>
+      )}
 
       {/* ⚠️ Cotización Previamente Procesada Modal Interceptor */}
-      <PriorAuditDetectedModal
-        isOpen={isDetectedAuditModalOpen}
-        detectedAudit={detectedAudit}
-        onLoadPriorMargins={loadPriorAuditMargins}
-        onRestoreOriginal={restoreOriginalUneditedEstimate}
-        onModifyMargins={dismissDetectedAuditModal}
-      />
+      {isDetectedAuditModalOpen && (
+        <Suspense fallback={null}>
+          <PriorAuditDetectedModal
+            isOpen={isDetectedAuditModalOpen}
+            detectedAudit={detectedAudit}
+            onLoadPriorMargins={loadPriorAuditMargins}
+            onRestoreOriginal={restoreOriginalUneditedEstimate}
+            onModifyMargins={dismissDetectedAuditModal}
+          />
+        </Suspense>
+      )}
 
       {/* Mining & Industrial Conditions Audit Modal */}
-      <MiningAuditModal
-        isOpen={isMiningAuditModalOpen}
-        onClose={() => setIsMiningAuditModalOpen(false)}
-        report={miningAuditData}
-      />
+      {isMiningAuditModalOpen && (
+        <Suspense fallback={null}>
+          <MiningAuditModal
+            isOpen={isMiningAuditModalOpen}
+            onClose={() => setIsMiningAuditModalOpen(false)}
+            report={miningAuditData}
+          />
+        </Suspense>
+      )}
 
       {/* Mining Observer Modal - Daniel Peña Special Discount Alert (>= $150.000 USD) */}
-      <MiningAlertModal
-        isOpen={isMiningAlertModalOpen && Boolean(miningAlertData?.shouldAlert)}
-        totalListPrice={miningAlertData?.totalListPrice || 0}
-        initialDealId={processedResult?.headerInfo?.dealId || null}
-        mailtoUrlTemplate={miningAlertData?.mailtoUrl || ''}
-        onClose={() => setIsMiningAlertModalOpen(false)}
-      />
+      {isMiningAlertModalOpen && Boolean(miningAlertData?.shouldAlert) && (
+        <Suspense fallback={null}>
+          <MiningAlertModal
+            isOpen={isMiningAlertModalOpen && Boolean(miningAlertData?.shouldAlert)}
+            totalListPrice={miningAlertData?.totalListPrice || 0}
+            initialDealId={processedResult?.headerInfo?.dealId || null}
+            mailtoUrlTemplate={miningAlertData?.mailtoUrl || ''}
+            onClose={() => setIsMiningAlertModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Mining Observer Modal - Fast Track Usage Warning (>= 2 items with equal discount) */}
-      <MiningFastTrackWarningModal
-        isOpen={isMiningFastTrackWarningModalOpen}
-        data={miningFastTrackWarningData}
-        onClose={() => setIsMiningFastTrackWarningModalOpen(false)}
-      />
+      {isMiningFastTrackWarningModalOpen && (
+        <Suspense fallback={null}>
+          <MiningFastTrackWarningModal
+            isOpen={isMiningFastTrackWarningModalOpen}
+            data={miningFastTrackWarningData}
+            onClose={() => setIsMiningFastTrackWarningModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Back Order (BO) Request Modal for Ventas Core */}
       {isBoModalOpen && (
@@ -1118,7 +1158,7 @@ function AuthenticatedApp() {
           onDownloadClick={() => setIsDownloadModalOpen(true)}
           onSaveCloudClick={handleSaveCloud}
           onOpenEstimateHistory={() => setCurrentView('estimates')}
-          isSavingCloud={isSavingCloud}
+          isSavingCloud={false}
           onCopyEmailClick={handleCopyEmailSummary}
           isCopiedEmail={isCopiedEmail}
           onDsvClick={handleDsvClick}
@@ -1790,13 +1830,17 @@ function AuthenticatedApp() {
       />
       )}
       {/* Modal de Requerimiento de Conexión Online para funciones nube */}
-      <OnlineRequirementModal
-        isOpen={cloudRequirementTarget.isOpen}
-        onClose={() => setCloudRequirementTarget({ isOpen: false })}
-        featureName={cloudRequirementTarget.label}
-        isNavigatorOffline={isNavigatorOffline}
-        onSwitchToOnline={handleSwitchOnlineFromModal}
-      />
+      {cloudRequirementTarget.isOpen && (
+        <Suspense fallback={null}>
+          <OnlineRequirementModal
+            isOpen={cloudRequirementTarget.isOpen}
+            onClose={() => setCloudRequirementTarget({ isOpen: false })}
+            featureName={cloudRequirementTarget.label}
+            isNavigatorOffline={isNavigatorOffline}
+            onSwitchToOnline={handleSwitchOnlineFromModal}
+          />
+        </Suspense>
+      )}
 
       {/* Global Command Palette (Ctrl+K / Cmd+K) */}
       <Suspense fallback={null}>

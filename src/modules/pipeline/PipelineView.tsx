@@ -71,11 +71,11 @@ interface PipelineViewProps {
   onOpenBoTracking?: (dealId?: string) => void;
 }
 
-export function PipelineView({ onOpenQuoter, onOpenBoTracking }: PipelineViewProps) {
-  const { processedResult, currentUser, setCurrentView } = useCiscoAutomatedStore();
+export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
+  const { processedResult, currentUser } = useCiscoAutomatedStore();
 
   const [deals, setDeals] = useState<PipelineDealRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
 
@@ -196,7 +196,6 @@ export function PipelineView({ onOpenQuoter, onOpenBoTracking }: PipelineViewPro
     paddingTop,
     paddingBottom,
     isVirtualActive,
-    renderedCount,
   } = useVirtualList({
     itemsCount: filteredDeals.length,
     estimateSize: 46,
@@ -217,23 +216,6 @@ export function PipelineView({ onOpenQuoter, onOpenBoTracking }: PipelineViewPro
   const reminders = useMemo(() => {
     return generatePipelineReminders(filteredDeals);
   }, [filteredDeals]);
-
-  // Lista única de Partners y AMs para los filtros
-  const uniquePartners = useMemo(() => {
-    const set = new Set<string>();
-    deals.forEach((d) => {
-      if (d.partner && d.partner.trim()) set.add(d.partner.trim());
-    });
-    return Array.from(set).sort();
-  }, [deals]);
-
-  const uniqueAms = useMemo(() => {
-    const set = new Set<string>();
-    deals.forEach((d) => {
-      if (d.am && d.am.trim()) set.add(d.am.trim());
-    });
-    return Array.from(set).sort();
-  }, [deals]);
 
   // Handlers
   const handleSaveDeal = async (deal: PipelineDealRecord) => {

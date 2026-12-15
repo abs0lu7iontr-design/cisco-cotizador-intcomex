@@ -135,7 +135,6 @@ export function ForecastView() {
   const [isRemindersDrawerOpen, setIsRemindersDrawerOpen] = useState(false);
 
   // Cross Sync Drawer / Modal State
-  const [isCrossSyncModalOpen, setIsCrossSyncModalOpen] = useState(false);
   const [crossSyncStatus, setCrossSyncStatus] = useState<string | null>(null);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
 
@@ -201,7 +200,6 @@ export function ForecastView() {
     paddingTop,
     paddingBottom,
     isVirtualActive,
-    renderedCount,
   } = useVirtualList({
     itemsCount: filteredRecords.length,
     estimateSize: 42,

@@ -126,9 +126,6 @@ export function categorizeEstimateItems(
       totalQty += itemQty;
     }
 
-    const skuUpper = (it.partNumber || '').toUpperCase().trim();
-    const descLower = (it.description || '').toLowerCase().trim();
-
     // Detección estricta de naturaleza comercial Cisco (respetando overrides manuales it.isIntangible)
     // 1. Servicios y Soporte SmartNet (Prioridad Máxima: CON-*, SVS-*, CXS-*, SmartNet, etc.)
     const effectiveIsIntangible =

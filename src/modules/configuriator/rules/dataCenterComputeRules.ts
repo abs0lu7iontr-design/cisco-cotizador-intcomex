@@ -113,7 +113,7 @@ export const dataCenterComputeChassisRules: Record<string, ChassisConfigRule> = 
     family: 'nexus_dc',
     description: 'Nexus 9300 with 48p 100M/1/10G BASE-T and 6p 40/100G QSFP28',
     estimatedListUsd: 19800,
-    defaultSubItems: (opts) => [
+    defaultSubItems: (_opts) => [
       {
         partNumber: 'NXA-PAC-1100W-PI2',
         qtyMultiplier: 2,

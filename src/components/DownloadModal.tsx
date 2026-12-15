@@ -2,7 +2,7 @@
 // CISCO AUTOMATED v2.1 - DOWNLOAD MODAL (DESKTOP & CLEAN WEB SEPARATION)
 // ============================================================================
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Download,
   FolderOpen,
@@ -104,12 +104,11 @@ export function DownloadModal({
     saveCurrentEstimateToCloud,
     processedResult,
     estimateVersionNumber,
-    estimateVersionTag,
     isClientMode,
   } = useCiscoAutomatedStore();
   const isDesktop = isDesktopApp();
 
-  const computeCorporateFilename = (
+  const computeCorporateFilename = useCallback((
     pName?: string,
     cName?: string,
     mName?: string,
@@ -155,11 +154,32 @@ export function DownloadModal({
       params: activeParams,
       items: processedResult?.items,
     });
-  };
+  }, [
+    params,
+    isRecalculated,
+    isOnlyLicensing,
+    customOverrides,
+    estimateVersionNumber,
+    defaultModel,
+    defaultFilename,
+    defaultPartner,
+    defaultClient,
+    headerInfo?.companyName,
+    headerInfo?.customerName,
+    headerInfo?.dealId,
+    headerInfo?.estimateId,
+    processedResult?.items,
+  ]);
 
   const [partnerName, setPartnerName] = useState(defaultPartner || headerInfo?.companyName || 'Intcomex');
   const [clientName, setClientName] = useState(defaultClient || headerInfo?.customerName || 'Cliente Final');
   const [modelName, setModelName] = useState(defaultModel || 'Cisco');
+  const partnerNameRef = useRef(partnerName);
+  partnerNameRef.current = partnerName;
+  const clientNameRef = useRef(clientName);
+  clientNameRef.current = clientName;
+  const modelNameRef = useRef(modelName);
+  modelNameRef.current = modelName;
   const [filename, setFilename] = useState(() =>
     computeCorporateFilename(defaultPartner, defaultClient, defaultModel, params)
   );
@@ -213,24 +233,18 @@ export function DownloadModal({
 
   // Actualización reactiva en vivo del nombre de archivo al mover parámetros o cambiar de modo
   useEffect(() => {
-    const currentPartner = partnerName || defaultPartner || headerInfo?.companyName || 'Intcomex';
-    const currentClient = clientName || defaultClient || headerInfo?.customerName || 'Cliente Final';
-    const currentModel = modelName || defaultModel || 'Cisco';
+    const currentPartner = partnerNameRef.current || defaultPartner || headerInfo?.companyName || 'Intcomex';
+    const currentClient = clientNameRef.current || defaultClient || headerInfo?.customerName || 'Cliente Final';
+    const currentModel = modelNameRef.current || defaultModel || 'Cisco';
     setFilename(computeCorporateFilename(currentPartner, currentClient, currentModel, params));
   }, [
-    params?.internacionPct,
-    params?.margenPct,
-    params?.parameterMode,
-    params?.lineCustomParams,
-    processedResult?.items,
+    computeCorporateFilename,
+    params,
     defaultPartner,
     defaultClient,
     defaultModel,
-    headerInfo?.estimateId,
-    headerInfo?.dealId,
-    isRecalculated,
-    isOnlyLicensing,
-    estimateVersionNumber,
+    headerInfo?.companyName,
+    headerInfo?.customerName,
   ]);
 
   // Reset modal state completely every time the modal opens
@@ -270,7 +284,17 @@ export function DownloadModal({
         })
         .catch(() => {});
     }
-  }, [isOpen, defaultPartner, defaultClient, defaultModel, params, processedResult?.items, processedResult?.preserveSavedPrices]);
+  }, [
+    isOpen,
+    defaultPartner,
+    defaultClient,
+    defaultModel,
+    headerInfo?.companyName,
+    headerInfo?.customerName,
+    params,
+    processedResult?.preserveSavedPrices,
+    computeCorporateFilename,
+  ]);
 
   const handlePartnerChange = (val: string) => {
     setPartnerName(val);

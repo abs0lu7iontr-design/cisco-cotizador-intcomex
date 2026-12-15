@@ -31,7 +31,7 @@ function generateUniqueForecastId(existingRecords: ForecastRecord[]): string {
       if (n > maxNum) maxNum = n;
     }
   }
-  let candidate = `FC-${String(maxNum + 1).padStart(4, '0')}`;
+  const candidate = `FC-${String(maxNum + 1).padStart(4, '0')}`;
   if (!existingIds.has(candidate)) {
     return candidate;
   }

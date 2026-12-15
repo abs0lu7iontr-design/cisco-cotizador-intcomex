@@ -118,7 +118,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
   onToggleNavSidebar,
   onCollapseNavSidebar,
 }) => {
-  const { loadDirectEstimateIntoStore, params: quoterParams, currentUser } = useCiscoAutomatedStore();
+  const { loadDirectEstimateIntoStore, params: quoterParams } = useCiscoAutomatedStore();
 
   // Control de visibilidad del panel de Solicitud en Lenguaje Natural (Barra 1)
   const [isPromptPanelOpen, setIsPromptPanelOpen] = useState<boolean>(true);
@@ -213,10 +213,23 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
   const [aiProgressText, setAiProgressText] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const actionToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (actionToastTimerRef.current) {
+        clearTimeout(actionToastTimerRef.current);
+      }
+    };
+  }, []);
 
   const triggerActionToast = useCallback((msg: string) => {
+    if (actionToastTimerRef.current) {
+      clearTimeout(actionToastTimerRef.current);
+    }
     setActionToast(msg);
-    setTimeout(() => {
+    actionToastTimerRef.current = setTimeout(() => {
+      actionToastTimerRef.current = null;
       setActionToast((prev) => (prev === msg ? null : prev));
     }, 4200);
   }, []);
@@ -283,22 +296,8 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     };
   }, []);
 
-  // Recalcular filas ensambladas Madre-Hijo cuando cambian los ítems extraídos, modo Meraki o norma de cable
-  const refreshAssembledRows = useCallback(
-    async (
-      currentReq: ExtractedRequirementResult | null,
-      mode: 'subscription' | 'coterm',
-      cordStd: PowerCordStandard
-    ) => {
-      if (!currentReq || !currentReq.items.length) {
-        setAssembledRows([]);
-        return;
-      }
-      const rows = await buildAssembledCcwRows(currentReq, mode, cordStd);
-      setAssembledRows(rows);
-    },
-    []
-  );
+  // Filas ensambladas se sincronizan inline con buildAssembledCcwRows en cada handler
+  // Cálculo de Presupuesto PoE Entregado por Switches vs Demandado por APs / Teléfonos IP / Cámaras
 
   useEffect(() => {
     let cancelled = false;
@@ -1182,7 +1181,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     let totalPoeDemandWatts = 0;
     let poeSwitchesCount = 0;
     let firstUpgradeableSwitchIdx: number | null = null;
-    let poweredEndpointsSummary: string[] = [];
+    const poweredEndpointsSummary: string[] = [];
 
     (extractionResult?.items || []).forEach((it, idx) => {
       const qty = it.quantity > 0 ? it.quantity : 1;

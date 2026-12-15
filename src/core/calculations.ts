@@ -872,10 +872,12 @@ export function solveGoalSeekParameters(
   // Micro fine-tuning pass over +/- 0.3% in steps of 0.1% to find the exact closest discrete match
   const dIntRange = isInternacionStrictlyZero ? [0] : [-3, -2, -1, 0, 1, 2, 3];
   const dMarRange = isMargenStrictlyZero ? [0] : [-3, -2, -1, 0, 1, 2, 3];
+  const centerInt = bestInt;
+  const centerMar = bestMar;
   for (const dInt of dIntRange) {
     for (const dMar of dMarRange) {
-      const candInt = isInternacionStrictlyZero ? 0 : Math.max(0, Math.round((bestInt + dInt * 0.1) * 10) / 10);
-      const candMar = isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, Math.round((bestMar + dMar * 0.1) * 10) / 10));
+      const candInt = isInternacionStrictlyZero ? 0 : Math.max(0, Math.round((centerInt + dInt * 0.1) * 10) / 10);
+      const candMar = isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, Math.round((centerMar + dMar * 0.1) * 10) / 10));
       const candTotal = computeTotal({
         internacionPct: candInt,
         arancelPct: fixedArancel,

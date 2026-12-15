@@ -29,8 +29,8 @@ interface ComponentRenderRecord {
 
 const RENDER_HISTORY_MAX = 30;
 const renderHistory: ComponentRenderRecord[] = [];
-let activeVirtualTables = new Set<string>();
-let activeRenderStarts = new Map<string, number>();
+const activeVirtualTables = new Set<string>();
+const activeRenderStarts = new Map<string, number>();
 
 /**
  * Marca el inicio del renderizado o filtrado de una vista/tabla.

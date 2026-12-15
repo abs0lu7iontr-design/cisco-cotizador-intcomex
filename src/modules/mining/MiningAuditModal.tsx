@@ -55,7 +55,6 @@ export const MiningAuditModal: React.FC<MiningAuditModalProps> = ({
 
   const matchCount = lines.filter((l) => l.status === 'MATCH').length;
   const mismatchCount = lines.filter((l) => l.status === 'MISMATCH').length;
-  const contractCount = lines.filter((l) => l.status === 'CONTRACT_CHECK_REQUIRED').length;
   const unconfiguredCount = lines.filter((l) => l.status === 'UNCONFIGURED').length;
 
   const getStatusBadge = (status: AuditedLineItem['status']) => {

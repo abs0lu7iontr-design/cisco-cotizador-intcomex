@@ -221,7 +221,9 @@ export function TurnstileWidget({
                 },
               });
               widgetIdRef.current = id;
-            } catch (_) {}
+            } catch {
+              // ignore reset race
+            }
           }
         }
       }

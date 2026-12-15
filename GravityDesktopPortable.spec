@@ -24,8 +24,8 @@ a = Analysis(
         (os.path.join(webview_lib, 'runtimes', 'win-x64', 'native', 'WebView2Loader.dll'), 'runtimes/win-x64/native'),
     ],
     datas=[
-        ('dist/index.html', 'dist'),
-        ('dist/index.html', '.'),
+        ('desktop_app/index.html', 'dist'),
+        ('desktop_app/index.html', '.'),
         ('desktop_app/schema.sql', 'desktop_app'),
         ('desktop_app/version.json', 'desktop_app'),
         ('desktop_app/version.json', '.'),

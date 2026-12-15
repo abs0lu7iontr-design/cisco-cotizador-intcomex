@@ -10,11 +10,9 @@ import {
   convertUsdToCurrency,
   convertQuoteTotal,
   formatCurrencyAmount,
-  roundFinancial,
 } from '../core/calculations';
 import {
   OfficialChileanRatesSnapshot,
-  USD_TO_CLP_FRONTEND_SPREAD,
   fetchDailyOfficialChileanRates,
   getCachedDailyOfficialRates,
   getDefaultOfficialRatesSnapshot,
@@ -136,22 +134,6 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
     };
     setOfficialSnapshot(updatedSnap);
     setRates({ ...rates, CLP: cleanBase });
-    saveCachedDailyOfficialRates(updatedSnap);
-    notifyFrontendCurrencyChange();
-  };
-
-  const handleUpdateAppliedClpDirect = (newAppliedClp: number) => {
-    const cleanApplied = Math.max(0, newAppliedClp);
-    const inferredBase = roundFinancial(Math.max(0, cleanApplied - USD_TO_CLP_FRONTEND_SPREAD));
-    const updatedSnap: OfficialChileanRatesSnapshot = {
-      ...officialSnapshot,
-      dolarObservadoOficial: inferredBase,
-      spreadClp: USD_TO_CLP_FRONTEND_SPREAD,
-      dolarAplicadoClp: cleanApplied,
-      isManualOverride: true,
-    };
-    setOfficialSnapshot(updatedSnap);
-    setRates({ ...rates, CLP: cleanApplied });
     saveCachedDailyOfficialRates(updatedSnap);
     notifyFrontendCurrencyChange();
   };

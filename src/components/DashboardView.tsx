@@ -3,7 +3,7 @@
 // Instant 0ms Mirror Snapshot with Default Daily View & Dynamic Time-Window Filters
 // ============================================================================
 
-import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
 import {
   CloudEstimateRecord,
   getCloudEstimates,
@@ -91,6 +91,8 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
   const [isSyncingCloud, setIsSyncingCloud] = useState<boolean>(false);
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const { showToast } = useToast();
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
 
   // 2. Analytical Filter States — Default is 'month' (Mensual) so estimates are always visible upon opening
   const [periodFilter, setPeriodFilter] = useState<DashboardPeriodFilter>('month');
@@ -141,7 +143,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
         if (res.error) {
           setSyncNote(res.error);
         } else if (isManual) {
-          showToast('Espejo analítico sincronizado con Firebase Firestore.', 'success');
+          showToastRef.current('Espejo analítico sincronizado con Firebase Firestore.', 'success');
         }
       } catch (e: any) {
         console.warn('Dashboard sync warning:', e);
@@ -331,6 +333,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
     selectedPartner,
     searchQuery,
     currentUser,
+    evaluateAccess,
   ]);
 
   const accessibleFilteredEstimates = useMemo(
@@ -428,7 +431,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
       clientEntries,
       creatorEntries,
     };
-  }, [filteredEstimates]);
+  }, [filteredEstimates, evaluateAccess]);
 
   const maxPartnerRevenue = Math.max(
     ...computedAnalytics.partnerEntries.map(([, v]) => v.revenue),

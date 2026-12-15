@@ -165,7 +165,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   // Security Lockout & Countdown Timer State
   const [isLocked, setIsLocked] = useState(false);
   const [remainingLockSeconds, setRemainingLockSeconds] = useState(0);
-  const [failedCount, setFailedCount] = useState(0);
+  const [, setFailedCount] = useState(0);
 
 
   // Adaptive 2FA & Geolocation State

@@ -2,7 +2,7 @@
 // CISCO AUTOMATED - ADVANCED THEME ENGINE (13 THEMES + DUAL VIEW & LIVE STUDIO)
 // ============================================================================
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 
 export interface AppTheme {
   id: string;

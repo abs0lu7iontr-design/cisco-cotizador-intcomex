@@ -11,7 +11,6 @@
 
 import {
   loadAiSettings,
-  saveAiSettings,
   syncAiSettingsFromDesktopBridge,
   markApiKeyStatus,
   buildGeminiGenerateContentUrl,
@@ -1029,48 +1028,6 @@ async function callGeminiProvider(
   }
 
   throw new Error(lastModelError || 'No se obtuvo respuesta válida de los modelos Gemini.');
-}
-
-async function tryAutoProvisionOpenRouterKey(
-  provisioningKey: string,
-  keyId: string,
-  ctx: ProviderRuntimeContext
-): Promise<string | null> {
-  try {
-    const createRes = await executeFetchWithAbortAndBodyTimeout(
-      'https://openrouter.ai/api/v1/keys',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${provisioningKey.trim()}`,
-        },
-        body: JSON.stringify({ name: 'CiscoAutomated_ConfigurIAtor_Auto' }),
-      },
-      ctx,
-      4000
-    );
-
-    if (!createRes.ok) return null;
-    const data: any = JSON.parse(createRes.bodyText || '{}');
-    const newInferenceKey = data?.key;
-    if (newInferenceKey && typeof newInferenceKey === 'string') {
-      const current = loadAiSettings();
-      const updated = {
-        ...current,
-        keys: current.keys.map((k) =>
-          k.id === keyId
-            ? { ...k, apiKey: newInferenceKey, model: 'openrouter/auto', lastStatus: 'ok' as const }
-            : k
-        ),
-      };
-      saveAiSettings(updated);
-      return newInferenceKey;
-    }
-  } catch (err) {
-    if (err instanceof AiExtractionError) throw err;
-  }
-  return null;
 }
 
 async function callOpenAiCompatibleProvider(
@@ -2106,7 +2063,7 @@ export function postProcessExtractedResult(
       item.suggestedActiveSku = suggested;
     }
 
-    let coherentCorrectionNote =
+    const coherentCorrectionNote =
       item.coherentCorrectionNote ||
       (wasCorrectedFromClientTypo
         ? rawCheck?.reason || rawSanitized.correctionReason

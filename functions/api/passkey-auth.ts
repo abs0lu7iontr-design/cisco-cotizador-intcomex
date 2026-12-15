@@ -16,8 +16,10 @@ import {
   isEdgeSessionRevoked,
   mintEdgeSessionToken,
   mintFirebaseCustomToken,
+  readBoundedJson,
   resolveFirebaseProjectId,
   revokeEdgeSessionJti,
+  sha256Hex,
   timingSafeEqualStr,
   verifyEdgeSessionToken,
 } from '../lib/edgeAuth';
@@ -34,6 +36,111 @@ function fromBase64UrlBytes(b64url: string): Uint8Array {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+async function extractP256CoseSpkiFromAuthData(coseBytes: Uint8Array): Promise<Uint8Array | null> {
+  if (!coseBytes || coseBytes.length < 16) return null;
+  let pos = 0;
+  const readLen = (ai: number): number | null => {
+    if (ai < 24) return ai;
+    if (ai === 24 && pos < coseBytes.length) return coseBytes[pos++];
+    if (ai === 25 && pos + 1 < coseBytes.length) {
+      const v = (coseBytes[pos] << 8) | coseBytes[pos + 1];
+      pos += 2;
+      return v;
+    }
+    return null;
+  };
+  const readInt = (): number | null => {
+    if (pos >= coseBytes.length) return null;
+    const b = coseBytes[pos++];
+    const mt = (b >> 5) & 0x07;
+    const val = readLen(b & 0x1f);
+    if (val === null) return null;
+    if (mt === 0) return val;
+    if (mt === 1) return -1 - val;
+    return null;
+  };
+  const skipAny = (depth = 0): boolean => {
+    if (depth > 8 || pos >= coseBytes.length) return false;
+    const b = coseBytes[pos++];
+    const mt = (b >> 5) & 0x07;
+    const ai = b & 0x1f;
+    if (mt <= 1) return readLen(ai) !== null;
+    if (mt === 2 || mt === 3) {
+      const l = readLen(ai);
+      if (l === null || pos + l > coseBytes.length) return false;
+      pos += l;
+      return true;
+    }
+    if (mt === 4) {
+      const n = readLen(ai);
+      if (n === null) return false;
+      for (let i = 0; i < n; i++) if (!skipAny(depth + 1)) return false;
+      return true;
+    }
+    if (mt === 5) {
+      const n = readLen(ai);
+      if (n === null) return false;
+      for (let i = 0; i < n; i++) if (!skipAny(depth + 1) || !skipAny(depth + 1)) return false;
+      return true;
+    }
+    if (mt === 7 && ai < 24) return true;
+    return false;
+  };
+
+  const hdr = coseBytes[pos++];
+  if ((hdr & 0xe0) !== 0xa0) return null;
+  const pairs = readLen(hdr & 0x1f);
+  if (pairs === null) return null;
+
+  let kty: number | null = null;
+  let alg: number | null = null;
+  let crv: number | null = null;
+  let xBytes: Uint8Array | null = null;
+  let yBytes: Uint8Array | null = null;
+
+  for (let i = 0; i < pairs; i++) {
+    const key = readInt();
+    if (key === null || pos >= coseBytes.length) return null;
+    if (key === 1 || key === 3 || key === -1) {
+      const v = readInt();
+      if (v === null) return null;
+      if (key === 1) kty = v;
+      else if (key === 3) alg = v;
+      else crv = v;
+    } else if (key === -2 || key === -3) {
+      const vh = coseBytes[pos++];
+      if ((vh & 0xe0) !== 0x40) return null;
+      const l = readLen(vh & 0x1f);
+      if (l === null || pos + l > coseBytes.length) return null;
+      const slice = coseBytes.subarray(pos, pos + l);
+      pos += l;
+      if (key === -2) xBytes = slice;
+      else yBytes = slice;
+    } else if (!skipAny(1)) {
+      return null;
+    }
+  }
+
+  if (kty !== 2 || crv !== 1 || (alg !== null && alg !== -7)) return null;
+  if (!xBytes || !yBytes || xBytes.length !== 32 || yBytes.length !== 32) return null;
+
+  const jwkKey = await crypto.subtle.importKey(
+    'jwk',
+    {
+      kty: 'EC',
+      crv: 'P-256',
+      x: toBase64UrlBytes(xBytes),
+      y: toBase64UrlBytes(yBytes),
+      ext: true,
+    },
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['verify']
+  );
+  const exported = await crypto.subtle.exportKey('spki', jwkKey);
+  return new Uint8Array(exported);
 }
 
 /**
@@ -107,7 +214,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const body: any = await context.request.json().catch(() => null);
+    const bodyRes = await readBoundedJson(context.request, 64 * 1024);
+    if (bodyRes.ok === false) {
+      return Response.json({ success: false, error: bodyRes.error }, { status: bodyRes.status, headers: corsHeaders });
+    }
+    const body: any = bodyRes.data;
     const action = String(body?.action || '').trim().toLowerCase();
     const challengeSecret = await deriveScopedEdgeSecret(env, 'passkey-challenge-v1', 'EDGE_SESSION_SECRET');
     if (!challengeSecret) {
@@ -351,21 +462,27 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: 'credentialId no coincide con attestationObject.' }, { status: 403, headers: corsHeaders });
       }
 
-      // Validate SPKI key imports cleanly as ECDSA P-256
+      // Verify attested COSE EC2 P-256 public key inside authData matches client-supplied SPKI
+      if (55 + credIdLen >= authDataBytes.length) {
+        return Response.json({ success: false, error: 'attestationObject WebAuthn sin llave COSE atestiguada.' }, { status: 403, headers: corsHeaders });
+      }
+      let attestedSpkiBytes: Uint8Array | null = null;
       try {
-        await crypto.subtle.importKey(
-          'spki',
-          spkiBytes.buffer as ArrayBuffer,
-          { name: 'ECDSA', namedCurve: 'P-256' },
-          false,
-          ['verify']
-        );
+        attestedSpkiBytes = await extractP256CoseSpkiFromAuthData(authDataBytes.subarray(55 + credIdLen));
       } catch {
-        return Response.json({ success: false, error: 'Llave pública SPKI ECDSA P-256 inválida.' }, { status: 400, headers: corsHeaders });
+        attestedSpkiBytes = null;
+      }
+      if (!attestedSpkiBytes || !bytesEqualConstantTime(attestedSpkiBytes, spkiBytes)) {
+        return Response.json(
+          { success: false, error: 'La llave pública SPKI no coincide con la clave COSE atestiguada por el autenticador.' },
+          { status: 403, headers: corsHeaders }
+        );
       }
 
+      // Hash credentialId so KV key length stays strictly <= 120 bytes (Workers KV limit: 512 bytes)
+      const regCredHash = await sha256Hex(credentialId);
       await env.EDGE_SECURITY_KV.put(
-        `passkey:${session.username}:${credentialId}`,
+        `passkey:${session.username}:${regCredHash}`,
         JSON.stringify({
           username: session.username,
           credentialId,
@@ -397,11 +514,17 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       if (!credentialId) {
         return Response.json({ success: false, error: 'credentialId requerido.' }, { status: 400, headers: corsHeaders });
       }
-      const kvKey = `passkey:${session.username}:${credentialId}`;
-      if (typeof env.EDGE_SECURITY_KV.delete === 'function') {
-        await env.EDGE_SECURITY_KV.delete(kvKey);
-      } else {
-        await env.EDGE_SECURITY_KV.put(kvKey, JSON.stringify({ revoked: true }), { expirationTtl: 60 });
+      const revokeHash = await sha256Hex(credentialId);
+      const kvKeysToRevoke = [`passkey:${session.username}:${revokeHash}`];
+      if (credentialId.length <= 400) {
+        kvKeysToRevoke.push(`passkey:${session.username}:${credentialId}`);
+      }
+      for (const k of kvKeysToRevoke) {
+        if (typeof env.EDGE_SECURITY_KV.delete === 'function') {
+          await env.EDGE_SECURITY_KV.delete(k);
+        } else {
+          await env.EDGE_SECURITY_KV.put(k, JSON.stringify({ revoked: true }), { expirationTtl: 60 });
+        }
       }
       return Response.json({ success: true, revoked: true }, { status: 200, headers: corsHeaders });
     }
@@ -465,8 +588,15 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
 
       // STRICT SERVER-SIDE CREDENTIAL LOOKUP ONLY — NEVER accept caller-supplied publicKeySpki!
-      const kvKey = `passkey:${username}:${credentialId}`;
-      const kvRaw = await env.EDGE_SECURITY_KV.get(kvKey);
+      const verifyCredHash = await sha256Hex(credentialId);
+      const kvKey = `passkey:${username}:${verifyCredHash}`;
+      let kvRaw = await env.EDGE_SECURITY_KV.get(kvKey);
+      let activeKvKey = kvKey;
+      if (!kvRaw && credentialId.length <= 400) {
+        const legacyKvKey = `passkey:${username}:${credentialId}`;
+        kvRaw = await env.EDGE_SECURITY_KV.get(legacyKvKey);
+        if (kvRaw) activeKvKey = legacyKvKey;
+      }
       if (!kvRaw) {
         return Response.json(
           { success: false, error: 'Passkey no registrada o revocada en el servidor.' },
@@ -552,8 +682,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: 'Verificación criptográfica Passkey fallida.' }, { status: 403, headers: corsHeaders });
       }
 
-      // Persist updated signCount
-      if (newSignCount > prevSignCount) {
+      // Persist updated signCount (and migrate legacy key to hashed KV key when needed)
+      if (newSignCount > prevSignCount || activeKvKey !== kvKey) {
         await env.EDGE_SECURITY_KV.put(
           kvKey,
           JSON.stringify({ ...storedRecord, signCount: newSignCount, lastUsedAt: new Date().toISOString() }),

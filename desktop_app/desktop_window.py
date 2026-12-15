@@ -717,7 +717,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.39.4",
+            "version": "2.40.0",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -733,7 +733,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.39.4")
+        current_version = local_meta.get("version", "2.40.0")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 
@@ -850,11 +850,14 @@ class DesktopBridge:
         # 1. Determine persistent destination path (never write inside ephemeral _MEIPASS)
         meipass_dir = os.path.realpath(getattr(sys, "_MEIPASS", "")) if hasattr(sys, "_MEIPASS") else ""
         candidate_target = get_index_html_path()
-        is_in_meipass = bool(
-            meipass_dir
-            and candidate_target
-            and os.path.commonpath([meipass_dir, os.path.realpath(candidate_target)]) == meipass_dir
-        )
+        try:
+            is_in_meipass = bool(
+                meipass_dir
+                and candidate_target
+                and os.path.commonpath([meipass_dir, os.path.realpath(candidate_target)]) == meipass_dir
+            )
+        except ValueError:
+            is_in_meipass = False
         if getattr(sys, "frozen", False) and (is_in_meipass or not os.access(os.path.dirname(candidate_target or ""), os.W_OK)):
             target_dir = _get_persistent_bundle_dir()
             target_path = os.path.join(target_dir, "index.html")
@@ -1230,7 +1233,7 @@ class DesktopBridge:
 
         try:
             with open(target_file, 'wb') as f:
-                f.write(bytes(file_bytes))
+                f.write(self._decode_ipc_bytes(file_bytes))
 
             self._db.log_audit_event(
                 current_user,

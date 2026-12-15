@@ -149,13 +149,11 @@ export function saveLocalEstimatesCache(list: CloudEstimateRecord[], markSyncedN
 export { getEstimatesMirrorSnapshot, getMirrorLastSyncTimestamp, getDeletedEstimateIds, addDeletedEstimateId };
 
 let inMemoryDsvCache: CloudDsvRecord[] = [];
-let isDsvHydratedFromIdb = false;
 const inMemoryVersionsVaultByScope = new Map<string, Record<string, Record<string, EstimateVersionDetail>>>();
 const hydratedVersionsVaultScopes = new Set<string>();
 
 registerProjectScopedCleanup(() => {
   inMemoryDsvCache = [];
-  isDsvHydratedFromIdb = false;
   inMemoryVersionsVaultByScope.clear();
   hydratedVersionsVaultScopes.clear();
 });
@@ -214,7 +212,6 @@ export async function hydrateDsvCacheFromIndexedDb(): Promise<CloudDsvRecord[]> 
         ).catch(() => {});
       }
       inMemoryDsvCache = clean;
-      isDsvHydratedFromIdb = true;
       return clean;
     }
   } catch {}
@@ -3500,6 +3497,9 @@ export async function archiveCloudEstimate(
           );
         }
       }
+      const archKeys = [`estimate:${docId}`];
+      if (estimateId && estimateId !== 'NA') archKeys.push(`estimate:${estimateId}`);
+      await removeQueuedOfflineActionsByEntity(archKeys).catch(() => {});
     }
 
     return { success: true, lifecycleState: 'ARCHIVED' };
@@ -3678,6 +3678,15 @@ export async function deleteCloudEstimate(
     delete pendingDeletes[docId];
     saveLocalEstimateVersionsVault(updatedVault, capturedCtx.projectId);
     savePendingEstimateDeletions(pendingDeletes, capturedCtx.projectId);
+
+    const estQueueKeys = Array.from(
+      new Set([
+        `estimate:${docId}`,
+        ...Array.from(targetDocIds).map((t) => `estimate:${t}`),
+        ...(estimateId && estimateId !== 'NA' ? [`estimate:${estimateId}`] : []),
+      ])
+    );
+    await removeQueuedOfflineActionsByEntity(estQueueKeys).catch(() => {});
 
     return {
       success: true,
@@ -3941,6 +3950,7 @@ export async function deleteCloudDsv(
     if (isReady && db && !docId.startsWith('cloud-dsv-')) {
       const docRef = doc(db, DSV_COLLECTION, docId);
       await withTimeout(deleteDoc(docRef), 3000);
+      await removeQueuedOfflineActionsByEntity([`dsv:${docId}`]).catch(() => {});
     }
 
     return { success: true };

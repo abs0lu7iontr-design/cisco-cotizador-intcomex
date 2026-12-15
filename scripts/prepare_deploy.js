@@ -178,13 +178,14 @@ if (fs.existsSync(distAssetsPath) && fs.existsSync(distSwPath)) {
   const pkgJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const appVersion = String(pkgJson.version || '0.0.0').trim();
   const shortBuildHash = desktopBundleSha256.slice(0, 8);
-  const assetFiles = fs
+  // Precachear exclusivamente el shell crítico y módulo de Login (~1 MB en vez de ~8-9 MB lazy);
+  // los módulos pesados (ExcelJS, SQLite, PDF/PPTX, ECharts, Workers) se cachean en runtime al usarse.
+  const isCoreShellAsset = (name) =>
+    /^(index-|rolldown-|vendor-react|vendor-firebase|vendor-icons|LoginScreen).*\.(js|css)$/i.test(name);
+  const precacheChunks = fs
     .readdirSync(distAssetsPath)
-    .filter((f) => /\.(js|css|wasm)$/i.test(f));
-  const corePriority = (name) =>
-    /^(index-|rolldown-|vendor-react|vendor-firebase|vendor-icons|LoginScreen)/i.test(name) ? 0 : 1;
-  const precacheChunks = assetFiles
-    .sort((a, b) => corePriority(a) - corePriority(b) || a.localeCompare(b))
+    .filter(isCoreShellAsset)
+    .sort((a, b) => a.localeCompare(b))
     .map((f) => `/assets/${f}`);
 
   let swCode = fs.readFileSync(distSwPath, 'utf8');

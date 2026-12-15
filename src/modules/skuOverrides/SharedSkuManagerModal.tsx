@@ -201,7 +201,7 @@ export function SharedSkuManagerModal({
         const parsed = JSON.parse(text);
 
         let rulesToImport: SharedSkuOverrideRecord[] = [];
-        let author = parsed.author?.fullName || file.name;
+        const author = parsed.author?.fullName || file.name;
 
         if (Array.isArray(parsed.rules)) {
           rulesToImport = parsed.rules.map((r: any) => ({

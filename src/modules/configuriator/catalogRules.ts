@@ -479,7 +479,6 @@ export function validateOfficialCiscoSku(
   if (/^C?9\d{2,3}/i.test(clean)) {
     const is9300Family = /^C?93/i.test(clean);
     const is9500Family = /^C?95/i.test(clean);
-    const is9400Family = /^C?94/i.test(clean);
 
     const recAccessFixed = `C9200L-${portNum}${poeCode}-${is10G ? '4X' : '4G'}-${tierCode}`;
     const recAccessModular = `C9200-${portNum}${isNoPoe ? 'T' : 'P'}-${tierCode}`;
@@ -719,7 +718,6 @@ export function sanitizeAndValidateCcwSku(rawSku: string): {
   // 0. Revisar si coincide con un error frecuente o SKU incompleto del cliente en CLIENT_TYPO_COHERENT_MAP
   const typoMatch = CLIENT_TYPO_COHERENT_MAP[clean];
   if (typoMatch) {
-    const isEol = Boolean(typoMatch.inferredEolSku);
     return {
       sanitizedSku: typoMatch.targetSku,
       inferredLegacyEolSku: typoMatch.inferredEolSku,

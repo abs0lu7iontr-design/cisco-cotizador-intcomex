@@ -12,6 +12,7 @@ import {
   createHmacSignature,
   deriveScopedEdgeSecret,
   EdgeEnv,
+  readBoundedJson,
   timingSafeEqualStr,
   verifyEdgeSessionToken,
 } from '../lib/edgeAuth';
@@ -252,7 +253,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       return Response.json({ success: false, error: 'Secreto de firma no configurado en Cloudflare.' }, { status: 503, headers: corsHeaders });
     }
 
-    const body: any = await context.request.json().catch(() => null);
+    const bodyRes = await readBoundedJson(context.request, 64 * 1024);
+    if (bodyRes.ok === false) {
+      return Response.json({ success: false, error: bodyRes.error }, { status: bodyRes.status, headers: corsHeaders });
+    }
+    const body: any = bodyRes.data;
     const action = String(body?.action || 'create').trim().toLowerCase();
 
     // Public Partner Confirmation Action (verified by valid signed quote token)

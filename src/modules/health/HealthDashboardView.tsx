@@ -58,7 +58,7 @@ interface HealthDashboardViewProps {
   onOpenOfflineModal?: () => void;
 }
 
-export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpenOfflineModal }) => {
+export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpenOfflineModal: _onOpenOfflineModal }) => {
   const { currentUser } = useCiscoAutomatedStore();
   const isAdmin = isAdminRole(currentUser);
   const [report, setReport] = useState<SystemHealthReport | null>(null);

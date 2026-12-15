@@ -71,7 +71,6 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
   const [isNewDealModalOpen, setIsNewDealModalOpen] = useState(false);
   const [selectedDealForNotes, setSelectedDealForNotes] = useState<DealReminderRecord | null>(null);
   const [newNoteText, setNewNoteText] = useState('');
-  const [selectedDealForEdit, setSelectedDealForEdit] = useState<DealReminderRecord | null>(null);
 
   // Formulario Nuevo Deal (4 Campos Principales Requeridos)
   const [formDealId, setFormDealId] = useState('');

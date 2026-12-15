@@ -55,7 +55,7 @@ export function isCiscoServiceSku(sku: string, description: string = ''): boolea
  * Identifica de forma universal si un Part Number o descripción corresponde a
  * una Licencia, Suscripción SaaS o Term License de Cisco.
  */
-export function isCiscoLicenseSku(sku: string, description: string = '', durationMonths: number = 0): boolean {
+export function isCiscoLicenseSku(sku: string, description: string = '', _durationMonths: number = 0): boolean {
   const normSku = String(sku || '').trim().toUpperCase();
   const normDesc = String(description || '').trim().toUpperCase();
 

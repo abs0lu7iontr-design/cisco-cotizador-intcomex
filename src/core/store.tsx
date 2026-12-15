@@ -626,11 +626,20 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
   const isLoadingBufferRef = useRef<boolean>(false);
   const loadSeqRef = useRef<number>(0);
+  const processedResultRef = useRef(processedResult);
+  processedResultRef.current = processedResult;
+  const rawWorkbookBufferRef = useRef(rawWorkbookBuffer);
+  rawWorkbookBufferRef.current = rawWorkbookBuffer;
+  const currentFileNameRef = useRef(currentFileName);
+  currentFileNameRef.current = currentFileName;
+  const recomputeRef = useRef(recompute);
+  recomputeRef.current = recompute;
 
   // Recalcular en memoria al cambiar parámetros, overrides o promociones Fast Track
   useEffect(() => {
-    if (isLoadingBufferRef.current || processedResult?.preserveSavedPrices) return;
-    if (processedResult && processedResult.items && processedResult.items.length > 0) {
+    const activeResult = processedResultRef.current;
+    if (isLoadingBufferRef.current || activeResult?.preserveSavedPrices) return;
+    if (activeResult && activeResult.items && activeResult.items.length > 0) {
       // Invalida cualquier recompute() asíncrono anterior para que no pise cambios más recientes
       computeSeqRef.current += 1;
       pendingRecomputeRef.current = null;
@@ -643,8 +652,14 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           return prev;
         }
       });
-    } else if (rawWorkbookBuffer && currentFileName) {
-      recompute(rawWorkbookBuffer.slice(0), params, currentFileName, customOverrideMap, fastTrackPromoMap);
+    } else if (rawWorkbookBufferRef.current && currentFileNameRef.current) {
+      recomputeRef.current(
+        rawWorkbookBufferRef.current.slice(0),
+        params,
+        currentFileNameRef.current,
+        customOverrideMap,
+        fastTrackPromoMap
+      );
     }
   }, [params, customOverrideMap, fastTrackPromoMap]);
 
@@ -924,7 +939,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         }
       }
     },
-    [currentUser, currentFileName, setCustomOverrideMap]
+    [currentUser, currentFileName, setCustomOverrideMap, setParams]
   );
 
   const applyApprovedSkuOverrides = useCallback(
@@ -1069,7 +1084,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         }
       }
     },
-    [processedResult, skuOverridesMap, currentUser, customOverrideMap, params, fastTrackPromoMap, setCustomOverrideMap, setSkuOverridesMap]
+    [processedResult, currentUser, params, fastTrackPromoMap, setCustomOverrideMap, setSkuOverridesMap]
   );
 
   const cycleRowRule = useCallback(
@@ -1490,7 +1505,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     if (rawWorkbookBuffer) {
       await recompute(rawWorkbookBuffer, newParams, currentFileName, customOverrideMap, fastTrackPromoMap);
     }
-  }, [detectedAudit, processedResult, params, rawWorkbookBuffer, currentFileName, customOverrideMap, fastTrackPromoMap, recompute, setParams, setCustomOverrideMap]);
+  }, [detectedAudit, processedResult, params, rawWorkbookBuffer, currentFileName, customOverrideMap, fastTrackPromoMap, recompute, setParams]);
 
   const dismissDetectedAuditModal = useCallback(() => {
     setIsDetectedAuditModalOpen(false);

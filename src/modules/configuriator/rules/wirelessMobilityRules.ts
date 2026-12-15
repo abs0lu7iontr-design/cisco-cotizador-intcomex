@@ -111,7 +111,7 @@ export const wirelessMobilityChassisRules: Record<string, ChassisConfigRule> = {
     family: 'catalyst_wireless',
     description: 'Cisco Catalyst 9800-L Wireless Controller (Fiber Uplink, up to 250 APs)',
     estimatedListUsd: 4995,
-    defaultSubItems: (opts) => [
+    defaultSubItems: (_opts) => [
       {
         partNumber: 'C9800-AC-110W',
         qtyMultiplier: 1,

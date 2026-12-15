@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 
 import { MobileEstimateCardList } from './mobile/MobileEstimateCardList';
+import { useIsMobile } from '../hooks/useIsMobile';
 import { useUiExperience } from '../core/themeEngine';
 import { useCiscoAutomatedStore } from '../core/store';
 import { idbGet, idbSet, STORES } from '../core/storage/indexedDbStorage';
@@ -200,6 +201,8 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
 }) => {
   const { isAesthetic, config: studioConfig } = useUiExperience();
   const { isClientMode, toggleClientMode } = useCiscoAutomatedStore();
+  const isMobile = useIsMobile();
+  const scrollRafRef = useRef<number | null>(null);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState<InteractiveTableFilterType>('all');
   const { showToast } = useToast();
@@ -366,12 +369,26 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
     [filteredItems, virtualWindow.isVirtualized, virtualWindow.startIndex, virtualWindow.endIndex]
   );
 
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
+
   const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    const target = e.currentTarget;
-    setScrollTop(target.scrollTop);
-    if (target.clientHeight > 0 && target.clientHeight !== viewportHeight) {
-      setViewportHeight(target.clientHeight);
+    const nextScrollTop = e.currentTarget.scrollTop;
+    const nextClientHeight = e.currentTarget.clientHeight;
+    if (scrollRafRef.current !== null) {
+      cancelAnimationFrame(scrollRafRef.current);
     }
+    scrollRafRef.current = requestAnimationFrame(() => {
+      setScrollTop(nextScrollTop);
+      if (nextClientHeight > 0 && nextClientHeight !== viewportHeight) {
+        setViewportHeight(nextClientHeight);
+      }
+    });
   }, [viewportHeight]);
 
   const openContextMenuAtPosition = useCallback((clientX: number, clientY: number, item: EstimateLineItem) => {
@@ -697,28 +714,28 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
         </div>
       </div>
 
-      {/* Mobile Touch Cards View (Only rendered on screens < md) */}
-      <div className="block md:hidden p-3">
-        <MobileEstimateCardList
-          items={filteredItems}
-          formatCurrency={formatCurrency}
-          onCycleRule={isClientMode || data?.preserveSavedPrices ? undefined : onToggleRowRule}
-          onSetRule={isClientMode || data?.preserveSavedPrices ? undefined : onSetRowRule}
-        />
-      </div>
-
-      {/* Table Data (con soporte de virtualización automática para cotizaciones grandes) */}
-      <div
-        ref={scrollContainerRef}
-        onScroll={handleScroll}
-        style={{
-          ...(virtualWindow.isVirtualized
-            ? { maxHeight: `${VIRTUAL_VIEWPORT_MAX_HEIGHT_PX}px`, overflowY: 'auto' }
-            : {}),
-          ...zoomStyle,
-        }}
-        className="hidden md:block overflow-x-auto custom-scrollbar transition-all duration-200"
-      >
+      {/* Mobile Touch Cards View vs Desktop Virtualized Table (Zero hidden DOM reconciliation) */}
+      {isMobile ? (
+        <div className="p-3">
+          <MobileEstimateCardList
+            items={filteredItems}
+            formatCurrency={formatCurrency}
+            onCycleRule={isClientMode || data?.preserveSavedPrices ? undefined : onToggleRowRule}
+            onSetRule={isClientMode || data?.preserveSavedPrices ? undefined : onSetRowRule}
+          />
+        </div>
+      ) : (
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleScroll}
+          style={{
+            ...(virtualWindow.isVirtualized
+              ? { maxHeight: `${VIRTUAL_VIEWPORT_MAX_HEIGHT_PX}px`, overflowY: 'auto' }
+              : {}),
+            ...zoomStyle,
+          }}
+          className="overflow-x-auto custom-scrollbar transition-all duration-200"
+        >
         <table className={`w-full text-left border-collapse ${effectiveDensity === 'compact' ? 'text-[11px]' : 'text-xs'} ${isAesthetic ? `density-${studioConfig.density}` : ''}`}>
           <thead className={virtualWindow.isVirtualized ? 'sticky top-0 z-10' : undefined}>
             <tr className="bg-slate-950 text-slate-400 uppercase font-bold border-b border-slate-800">
@@ -967,7 +984,8 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
             )}
           </tbody>
         </table>
-      </div>
+        </div>
+      )}
 
       {/* PM Row Sticky Note Modal */}
       {editingNoteItem && (

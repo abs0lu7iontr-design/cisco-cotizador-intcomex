@@ -14,6 +14,7 @@ import {
   escapeHtml,
   fetchFirestoreUserRecord,
   mintTwoFactorProofToken,
+  readBoundedJson,
   resolveFirebaseProjectId,
   timingSafeEqualStr,
   verifyEdgeSessionToken,
@@ -232,7 +233,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
       );
     }
-    const body: any = await context.request.json().catch(() => ({}));
+    const bodyRes = await readBoundedJson(context.request, 32 * 1024);
+    if (bodyRes.ok === false) {
+      return new Response(
+        JSON.stringify({ success: false, error: bodyRes.error }),
+        { status: bodyRes.status, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+    const body: any = bodyRes.data || {};
     const action = body?.action || 'send';
     const secretKey = await deriveScopedEdgeSecret(context.env, '2fa-otp-v1', 'ADMIN_OVERRIDE_SECRET');
     if (!secretKey) {

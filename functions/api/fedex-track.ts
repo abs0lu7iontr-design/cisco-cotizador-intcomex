@@ -7,7 +7,7 @@
 // ============================================================================
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
-import { checkEdgeRateLimit, EdgeEnv, sha256Hex, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { checkEdgeRateLimit, EdgeEnv, readBoundedJson, sha256Hex, verifyEdgeSessionToken } from '../lib/edgeAuth';
 
 const FEDEX_BASE_URLS = {
   PROD: 'https://apis.fedex.com',
@@ -310,7 +310,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as FedExRequestPayload;
+    const bodyRes = await readBoundedJson(request, 64 * 1024);
+    if (bodyRes.ok === false) {
+      return new Response(
+        JSON.stringify({ success: false, error: bodyRes.error }),
+        { status: bodyRes.status, headers: jsonHeaders }
+      );
+    }
+    const body = (bodyRes.data || {}) as FedExRequestPayload;
     const action = body.action || 'track';
 
     const bodyApiKey = String(body.apiKey || '').trim();

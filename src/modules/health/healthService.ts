@@ -443,7 +443,7 @@ export function checkRuntimeEnvironment(): {
     sessionUptimeMinutes: uptimeMinutes,
   };
 
-  let status: HealthStatusLevel = 'healthy';
+  const status: HealthStatusLevel = 'healthy';
   let message = isDesktop
     ? `App de Escritorio Windows activa. Sesión activa: ${uptimeMinutes} min.`
     : `Navegador Web en ejecución. Red: ${isOnline ? 'Conectado' : 'Sin conexión'}.`;

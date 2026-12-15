@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import {
   BoOrderTrackingRecord,
+  BoStage,
   CourierProvider,
   BO_STAGES_METADATA,
   ORDERED_BO_STAGES,
@@ -276,23 +277,47 @@ export function BoTrackingView() {
     });
   }, [orders, searchTerm, stageFilter, onlyNeedsAttention]);
 
-  // Estadísticas KPI
+  const ordersByStage = useMemo(() => {
+    const map = new Map<BoStage, BoOrderTrackingRecord[]>();
+    for (const st of ORDERED_BO_STAGES) map.set(st, []);
+    for (const o of filteredOrders) {
+      const arr = map.get(o.currentStage);
+      if (arr) arr.push(o);
+      else map.set(o.currentStage, [o]);
+    }
+    return map;
+  }, [filteredOrders]);
+
+  // Estadísticas KPI en una sola pasada O(N)
   const stats = useMemo(() => {
-    const active = orders.filter((o) => o.currentStage !== 'DELIVERED');
-    const inCourier = orders.filter((o) => o.currentStage === 'SHIPPED_COURIER');
-    const inMiami = orders.filter((o) => o.currentStage === 'MIAMI_FORWARDER');
-    const inCustoms = orders.filter((o) => o.currentStage === 'CUSTOMS_CLEARANCE');
-    const inWarehouse = orders.filter((o) => o.currentStage === 'INTCOMEX_WAREHOUSE');
-    const totalPipelineUsd = active.reduce((acc, o) => acc + (o.totalSaleUsd || 0), 0);
-    const delayedCount = active.filter((o) => getOrderHealthStatus(o).status === 'delayed').length;
-    const needsReviewCount = active.filter((o) => getOrderHealthStatus(o).status === 'needs_review').length;
+    let activeCount = 0;
+    let inCourierCount = 0;
+    let inMiamiCount = 0;
+    let inCustomsCount = 0;
+    let inWarehouseCount = 0;
+    let totalPipelineUsd = 0;
+    let delayedCount = 0;
+    let needsReviewCount = 0;
+
+    for (const o of orders) {
+      if (o.currentStage === 'DELIVERED') continue;
+      activeCount++;
+      totalPipelineUsd += o.totalSaleUsd || 0;
+      if (o.currentStage === 'SHIPPED_COURIER') inCourierCount++;
+      else if (o.currentStage === 'MIAMI_FORWARDER') inMiamiCount++;
+      else if (o.currentStage === 'CUSTOMS_CLEARANCE') inCustomsCount++;
+      else if (o.currentStage === 'INTCOMEX_WAREHOUSE') inWarehouseCount++;
+      const hStatus = getOrderHealthStatus(o).status;
+      if (hStatus === 'delayed') delayedCount++;
+      else if (hStatus === 'needs_review') needsReviewCount++;
+    }
 
     return {
-      activeCount: active.length,
-      inCourierCount: inCourier.length,
-      inMiamiCount: inMiami.length,
-      inCustomsCount: inCustoms.length,
-      inWarehouseCount: inWarehouse.length,
+      activeCount,
+      inCourierCount,
+      inMiamiCount,
+      inCustomsCount,
+      inWarehouseCount,
       totalPipelineUsd,
       delayedCount,
       needsReviewCount,
@@ -842,7 +867,7 @@ export function BoTrackingView() {
           <div className="flex gap-4 overflow-x-auto pb-6 transition-all duration-200" style={zoomStyle}>
             {ORDERED_BO_STAGES.map((stageKey) => {
               const meta = BO_STAGES_METADATA[stageKey];
-              const columnOrders = filteredOrders.filter((o) => o.currentStage === stageKey);
+              const columnOrders = ordersByStage.get(stageKey) || [];
 
               return (
                 <div

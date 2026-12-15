@@ -11,11 +11,12 @@ async function runTests() {
   console.log('🧪 Iniciando Suite #10: Verificación de Code-Splitting y Lazy Loading...\n');
 
   const viteConfigCode = fs.readFileSync(path.join(rootDir, 'vite.config.ts'), 'utf8');
-  assert.ok(viteConfigCode.includes("return 'vendor-sqljs'"), 'vite.config.ts debe aislar sql.js en vendor-sqljs');
-  assert.ok(viteConfigCode.includes("return 'vendor-genai'"), 'vite.config.ts debe aislar @google/genai en vendor-genai');
-  assert.ok(viteConfigCode.includes("return 'vendor-zod'"), 'vite.config.ts debe aislar zod en vendor-zod');
+  assert.ok(viteConfigCode.includes("'vendor-sqljs'"), 'vite.config.ts debe aislar sql.js en vendor-sqljs');
+  assert.ok(viteConfigCode.includes("'vendor-genai'"), 'vite.config.ts debe aislar @google/genai en vendor-genai');
+  assert.ok(viteConfigCode.includes("'vendor-zod'"), 'vite.config.ts debe aislar zod en vendor-zod');
+  assert.ok(viteConfigCode.includes('codeSplitting'), 'vite.config.ts debe usar codeSplitting nativo de Rolldown/Vite 8');
   assert.ok(viteConfigCode.includes('isPortableSingleFile'), 'vite.config.ts debe respetar modo portable_singlefile');
-  console.log('  ✅ Reglas de manualChunks en vite.config.ts verificadas.');
+  console.log('  ✅ Reglas de codeSplitting en vite.config.ts verificadas.');
 
   const appCode = fs.readFileSync(path.join(rootDir, 'src', 'App.tsx'), 'utf8');
   const lazyTargets = [

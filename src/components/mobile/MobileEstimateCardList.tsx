@@ -17,7 +17,6 @@ interface MobileEstimateCardListProps {
 export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
   items,
   formatCurrency,
-  onCycleRule,
   onSetRule,
 }) => {
   const [selectedItem, setSelectedItem] = useState<EstimateLineItem | null>(null);

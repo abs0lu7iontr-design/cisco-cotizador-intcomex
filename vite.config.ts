@@ -4,12 +4,13 @@ import babel from '@rolldown/plugin-babel';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import path from 'path';
 import { defineConfig, PluginOption } from 'vite';
-import { cloudflare } from '@cloudflare/vite-plugin';
 
 export function resolveBuildTargetConfig(env: Record<string, string | undefined> = process.env) {
   const isPortableSingleFile = env.VITE_SINGLE_FILE === 'true';
+  const isTauriBuild = env.VITE_TAURI_BUILD === 'true';
   return {
     isPortableSingleFile,
+    isTauriBuild,
     targetMode: isPortableSingleFile ? ('portable_singlefile' as const) : ('web_chunked' as const),
   };
 }
@@ -27,8 +28,6 @@ export default defineConfig(() => {
 
   if (isPortableSingleFile) {
     plugins.push(viteSingleFile({ removeViteModuleLoader: true }));
-  } else {
-    plugins.push(cloudflare());
   }
 
   return {
@@ -57,24 +56,24 @@ export default defineConfig(() => {
               !d.includes('vendor-pptx')
           ),
       },
-      rollupOptions: isPortableSingleFile
+      rolldownOptions: isPortableSingleFile
         ? undefined
         : {
             output: {
-              manualChunks(id: string) {
-                if (!id.includes('node_modules')) return undefined;
-                if (id.includes('sql.js')) return 'vendor-sqljs';
-                if (id.includes('@google/genai')) return 'vendor-genai';
-                if (id.includes('zod')) return 'vendor-zod';
-                if (id.includes('echarts') || id.includes('zrender')) return 'vendor-echarts';
-                if (id.includes('pdf-lib') || id.includes('@pdf-lib')) return 'vendor-pdf';
-                if (id.includes('pptxgenjs')) return 'vendor-pptx';
-                if (id.includes('exceljs')) return 'vendor-exceljs';
-                if (id.includes('xlsx') || id.includes('jszip')) return 'vendor-xlsx';
-                if (id.includes('firebase')) return 'vendor-firebase';
-                if (id.includes('lucide-react')) return 'vendor-icons';
-                if (id.includes('react-dom') || id.includes('react')) return 'vendor-react';
-                return undefined;
+              codeSplitting: {
+                groups: [
+                  { name: 'vendor-sqljs', test: /node_modules[\\/]sql\.js/ },
+                  { name: 'vendor-genai', test: /node_modules[\\/]@google[\\/]genai/ },
+                  { name: 'vendor-zod', test: /node_modules[\\/]zod/ },
+                  { name: 'vendor-echarts', test: /node_modules[\\/](echarts|zrender)/ },
+                  { name: 'vendor-pdf', test: /node_modules[\\/](@?pdf-lib)/ },
+                  { name: 'vendor-pptx', test: /node_modules[\\/]pptxgenjs/ },
+                  { name: 'vendor-exceljs', test: /node_modules[\\/]exceljs/ },
+                  { name: 'vendor-xlsx', test: /node_modules[\\/](xlsx|jszip)/ },
+                  { name: 'vendor-firebase', test: /node_modules[\\/](@?firebase)/ },
+                  { name: 'vendor-icons', test: /node_modules[\\/]lucide-react/ },
+                  { name: 'vendor-react', test: /node_modules[\\/](react-dom|react)[\\/]/ },
+                ],
               },
             },
           },

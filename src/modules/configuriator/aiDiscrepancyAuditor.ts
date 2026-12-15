@@ -52,7 +52,6 @@ export function auditCustomerIntentDiscrepancies(
   extractionResult: ExtractedRequirementResult | null,
   assembledRows: CcwAssembledRow[]
 ): DiscrepancyAuditReport {
-  const text = (rawInputText || '').trim().toLowerCase();
   const discrepancies: DiscrepancyItem[] = [];
   const verifiedCompliances: string[] = [];
 
@@ -70,7 +69,6 @@ export function auditCustomerIntentDiscrepancies(
   for (let idx = 0; idx < extractionResult.items.length; idx++) {
     const item = extractionResult.items[idx];
     const parentRow = assembledRows.find((r) => r.parentIndex === idx && r.isParent);
-    const childRows = assembledRows.filter((r) => r.parentIndex === idx && !r.isParent);
     const activeSku = (parentRow?.partNumber || item.suggestedActiveSku || '').toUpperCase();
 
     // Contexto por ítem: si hay múltiples ítems en el BOM, evitar cruzar especificaciones de otros ítems
@@ -143,7 +141,6 @@ export function auditCustomerIntentDiscrepancies(
     // 1. AUDITORÍA DE PUERTOS (24 vs 48 vs 8)
     const wants48 = /\b48\s*(?:puertos|bocas|ports|p|port)\b/i.test(itemContext) || /\b48p\b/i.test(itemContext);
     const wants24 = /\b24\s*(?:puertos|bocas|ports|p|port)\b/i.test(itemContext) || /\b24p\b/i.test(itemContext);
-    const wants8 = /\b(?:8|08)\s*(?:puertos|bocas|ports|p|port)\b/i.test(itemContext);
 
     const has48InSku = activeSku.includes('-48') || activeSku.includes('48P') || activeSku.includes('48T');
     const has24InSku = activeSku.includes('-24') || activeSku.includes('24P') || activeSku.includes('24T');

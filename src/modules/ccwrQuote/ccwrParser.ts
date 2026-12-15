@@ -71,7 +71,7 @@ function cleanStr(val: any): string {
  */
 export function parseCcwrWorkbook(
   fileBuffer: ArrayBuffer | Uint8Array,
-  fileName: string = 'Cotizacion_CCWR.xlsx'
+  _fileName: string = 'Cotizacion_CCWR.xlsx'
 ): { headerInfo: CcwrHeaderInfo; items: CcwrLineItem[] } {
   const wb = XLSX.read(new Uint8Array(fileBuffer), { type: 'array' });
   const sheetName = wb.SheetNames[0];
