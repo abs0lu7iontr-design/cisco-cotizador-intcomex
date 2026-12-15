@@ -16,8 +16,6 @@ import {
   Check,
   TrendingUp,
   TrendingDown,
-  Layers,
-  Sparkles,
 } from 'lucide-react';
 
 interface EstimateDiffModalProps {

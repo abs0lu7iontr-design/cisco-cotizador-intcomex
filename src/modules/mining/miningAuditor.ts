@@ -2,7 +2,7 @@
 // CISCO AUTOMATED v2.1 - MINING & INDUSTRIAL AUDITOR ENGINE
 // ============================================================================
 
-import { AccountConditionRule, AuditedLineItem, AuditReport } from './types';
+import { AuditedLineItem, AuditReport } from './types';
 import { matchCustomerAccount, CustomerMatchInput } from './customerMatcher';
 import { classifyCiscoLine } from './serviceClassifier';
 
@@ -73,7 +73,7 @@ export function runMiningAudit(
           }
           break;
 
-        case 'PRODUCT':
+        case 'PRODUCT': {
           const tiers = (iotStatus === 'YES' && matchedRule.iotProductTiers) 
             ? matchedRule.iotProductTiers 
             : matchedRule.productTiers;
@@ -87,6 +87,7 @@ export function runMiningAudit(
             hasUnconfigured = true;
           }
           break;
+        }
 
         default:
           status = 'MANUAL_REVIEW';

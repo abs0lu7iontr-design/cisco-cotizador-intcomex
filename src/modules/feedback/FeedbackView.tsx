@@ -7,26 +7,14 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   MessageSquare,
   Sparkles,
-  Bug,
   Plus,
   RefreshCw,
   Search,
-  Filter,
   Clock,
-  CheckCircle,
-  AlertTriangle,
-  Flame,
   User,
-  ShieldCheck,
   ChevronRight,
-  TrendingUp,
   Inbox,
-  Send,
-  HelpCircle,
-  LayoutGrid,
   BarChart3,
-  Calendar,
-  FileCheck,
   Activity,
   Bot,
 } from 'lucide-react';
@@ -36,13 +24,10 @@ import {
   TicketStatus,
   TicketPriority,
   FeedbackType,
-  ModuleContext,
-  SlaStatus,
 } from './types';
 import {
   getFeedbackTickets,
   computeSlaInfo,
-  createFeedbackTicket,
   SLA_TARGET_HOURS,
 } from './feedbackService';
 import { CreateTicketModal } from './CreateTicketModal';

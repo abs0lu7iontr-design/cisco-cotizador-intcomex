@@ -314,7 +314,7 @@ export async function resolveActiveParams(
         Object.assign(cache, diskRes.profiles);
       }
     }
-  } catch (_) {}
+  } catch {}
 
   // 1. Buscar perfil del Partner específico (primero por nombre detectado y luego por companyName del BOM)
   const candidateNames = [partnerName, secondaryPartnerName]
@@ -362,7 +362,7 @@ export async function resolveActiveParams(
             }
           }
         }
-      } catch (_) {}
+      } catch {}
     }
   }
 
@@ -404,7 +404,7 @@ export async function resolveActiveParams(
           }
         }
       }
-    } catch (_) {}
+    } catch {}
   }
 
   // 3. Regla Corporativa Inmutable por Defecto: Todo Estimate nuevo parte en 7% Internación / 6% Arancel / 5% Margen

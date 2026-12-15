@@ -6,7 +6,6 @@ import React, { createContext, useContext, useState, useEffect, useLayoutEffect,
 import {
   QuoteParameters,
   ProcessedEstimateResult,
-  EstimateLineItem,
   OverrideRuleType,
   UserSession,
   DetectedAuditInfo,
@@ -65,7 +64,7 @@ import {
 } from './storePersistence';
 import { checkAndApplyUpdateOnLogout } from './autoUpdateManager';
 import { clearSessionAiKeys } from '../modules/configuriator/aiProviderManager';
-import { canUserAccessEstimate, canWrite } from '../utils/accessControl';
+import { canUserAccessEstimate } from '../utils/accessControl';
 import { useQuoterActiveStore } from './stores/quoterActiveStore';
 
 export type NavViewId =
@@ -541,7 +540,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         window.removeEventListener('pywebviewready', syncWithNativeBridge);
       }
     };
-  }, []);
+  }, [setCurrentUser, setSkuOverridesMap]);
 
   // Hidrata y renueva silenciosamente el token de Firebase Auth cuando hay sesión activa en Online
   useEffect(() => {
@@ -925,7 +924,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         }
       }
     },
-    [currentUser, currentFileName]
+    [currentUser, currentFileName, setCustomOverrideMap]
   );
 
   const applyApprovedSkuOverrides = useCallback(
@@ -966,6 +965,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       params,
       fastTrackPromoMap,
       recompute,
+      setSkuOverridesMap,
+      setCustomOverrideMap,
     ]
   );
 
@@ -1068,7 +1069,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         }
       }
     },
-    [processedResult, skuOverridesMap, currentUser, customOverrideMap, params, fastTrackPromoMap]
+    [processedResult, skuOverridesMap, currentUser, customOverrideMap, params, fastTrackPromoMap, setCustomOverrideMap, setSkuOverridesMap]
   );
 
   const cycleRowRule = useCallback(
@@ -1211,7 +1212,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         setIsProcessing(false);
       }
     }
-  }, [currentUser]);
+  }, [currentUser, setParams, setCustomOverrideMap, setCurrentView, setActiveQuoterTab]);
 
   const loadDirectEstimateIntoStore = useCallback((estimate: ProcessedEstimateResult) => {
     recalculatedFromVersionRef.current = null;
@@ -1241,7 +1242,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     setCurrentView('quoter');
     setActiveQuoterTab('table');
     setIsRecalculated(false);
-  }, []);
+  }, [setCustomOverrideMap, setCurrentView, setActiveQuoterTab]);
 
   const saveCurrentEstimateToCloud = useCallback(
     async (options?: SaveEstimateCloudOptions) => {
@@ -1489,7 +1490,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     if (rawWorkbookBuffer) {
       await recompute(rawWorkbookBuffer, newParams, currentFileName, customOverrideMap, fastTrackPromoMap);
     }
-  }, [detectedAudit, processedResult, params, rawWorkbookBuffer, currentFileName, customOverrideMap, fastTrackPromoMap, recompute]);
+  }, [detectedAudit, processedResult, params, rawWorkbookBuffer, currentFileName, customOverrideMap, fastTrackPromoMap, recompute, setParams, setCustomOverrideMap]);
 
   const dismissDetectedAuditModal = useCallback(() => {
     setIsDetectedAuditModalOpen(false);
@@ -1513,14 +1514,14 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     if (rawWorkbookBuffer) {
       await recompute(rawWorkbookBuffer, cleanParams, currentFileName, {}, fastTrackPromoMap);
     }
-  }, [processedResult, rawWorkbookBuffer, currentFileName, fastTrackPromoMap, recompute]);
+  }, [processedResult, rawWorkbookBuffer, currentFileName, fastTrackPromoMap, recompute, setParams, setCustomOverrideMap]);
 
   const setParameterMode = useCallback((mode: PricingParameterMode) => {
     setParams((prev) => ({
       ...prev,
       parameterMode: mode,
     }));
-  }, []);
+  }, [setParams]);
 
   const setLineCustomParam = useCallback(
     (motherLine: string, field: "internacionPct" | "arancelPct" | "margenPct", value: number) => {
@@ -1536,7 +1537,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         },
       }));
     },
-    []
+    [setParams]
   );
 
   const resetLineCustomParams = useCallback((motherLine?: string) => {
@@ -1555,7 +1556,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         lineCustomParams: {},
       };
     });
-  }, []);
+  }, [setParams]);
 
   const setBatchLineCustomParams = useCallback((map: LineParametersMap) => {
     setParams((prev) => ({
@@ -1563,7 +1564,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       parameterMode: "custom_lines",
       lineCustomParams: { ...map },
     }));
-  }, []);
+  }, [setParams]);
 
   const clearEstimate = useCallback(() => {
     loadSeqRef.current += 1;
@@ -1600,7 +1601,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     setParams(DEFAULT_PARAMS);
     setDetectedPartner('');
     setActivePartnerProfile(null);
-  }, []);
+  }, [setCustomOverrideMap, setParams]);
 
   const logout = useCallback(async () => {
     clearEdgeSessionToken();
@@ -1619,7 +1620,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     checkAndApplyUpdateOnLogout().catch(() => {});
     setCurrentUser(null);
     setCurrentView('dashboard');
-  }, [clearEstimate]);
+  }, [clearEstimate, setCurrentUser, setCurrentView]);
 
   const value = useMemo<CiscoAutomatedState>(
     () => ({
@@ -1766,6 +1767,15 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       loadCloudEstimateIntoStore,
       saveCurrentEstimateToCloud,
       logout,
+      setParameterMode,
+      setLineCustomParam,
+      resetLineCustomParams,
+      setBatchLineCustomParams,
+      setCurrentUser,
+      setCurrentView,
+      setParams,
+      setActiveQuoterTab,
+      setSkuOverridesMap,
       isClientMode,
       setIsClientMode,
       toggleClientMode,

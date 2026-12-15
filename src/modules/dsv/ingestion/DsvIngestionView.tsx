@@ -12,7 +12,6 @@ import {
   Clock,
   FileSpreadsheet,
   MapPin,
-  FileText,
   Play,
   RefreshCw,
   Search,

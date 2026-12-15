@@ -12,7 +12,6 @@ import {
   Download,
   Info,
   CloudDownload,
-  Sparkles,
 } from 'lucide-react';
 import { openDesktopFileDialog, isDesktopApp } from '../core/desktopBridge';
 import { useUiExperience } from '../core/themeEngine';

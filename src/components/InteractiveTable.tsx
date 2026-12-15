@@ -29,7 +29,6 @@ import {
   MessageSquare,
   ShieldAlert,
   X,
-  FileEdit,
 } from 'lucide-react';
 
 import { MobileEstimateCardList } from './mobile/MobileEstimateCardList';
@@ -251,11 +250,9 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
   useEffect(() => {
     const key = `cisco_pm_row_notes_${data?.fileName || 'current'}`;
     let cancelled = false;
-    let initialNotes: Record<number, string> = {};
     try {
       const localRaw = localStorage.getItem(key);
-      initialNotes = localRaw ? JSON.parse(localRaw) : {};
-      setRowNotes(initialNotes);
+      setRowNotes(localRaw ? JSON.parse(localRaw) : {});
     } catch {
       setRowNotes({});
     }

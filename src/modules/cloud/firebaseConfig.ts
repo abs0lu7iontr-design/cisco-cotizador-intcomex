@@ -83,7 +83,7 @@ export function getActiveFirebaseConfig(): FirebaseCustomConfig {
         }
       }
     }
-  } catch (_) {}
+  } catch {}
 
   return getEnvFirebaseConfig();
 }
@@ -114,7 +114,7 @@ export function isDefaultFirebaseProject(projectId?: string): boolean {
         return normalizeProjectScopeKey(parsed.projectId) === envPid;
       }
     }
-  } catch (_) {}
+  } catch {}
   return true;
 }
 
@@ -340,7 +340,7 @@ export function saveActiveFirebaseConfig(config: FirebaseCustomConfig) {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEY_CUSTOM_CONFIG, JSON.stringify(config));
     }
-  } catch (_) {}
+  } catch {}
 
   firebaseAppInstance = null;
   firestoreDbInstance = null;
@@ -361,7 +361,7 @@ export function resetToDefaultFirebaseConfig() {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(STORAGE_KEY_CUSTOM_CONFIG);
     }
-  } catch (_) {}
+  } catch {}
 
   firebaseAppInstance = null;
   firestoreDbInstance = null;

@@ -123,7 +123,7 @@ async function mintFedExOAuthToken(
   });
 
   const rawText = await tokenRes.text();
-  let parsed: any = null;
+  let parsed: any;
   try {
     parsed = JSON.parse(rawText);
   } catch {

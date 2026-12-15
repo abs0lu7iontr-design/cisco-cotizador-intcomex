@@ -9,7 +9,7 @@
  * 4. Notificar al solicitante cuando su solicitud fue aprobada.
  */
 
-import { CloudEstimateRecord, EstimateAccessRequest, deduplicateAccessRequests } from '../cloud/types';
+import { CloudEstimateRecord, deduplicateAccessRequests } from '../cloud/types';
 import { resolveEstimateAccessRequest } from '../cloud/firestoreService';
 
 export interface PendingAccessNotification {

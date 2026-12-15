@@ -17,19 +17,17 @@ import {
   getFirebaseAuthInstance,
   ensureFirebaseAuthSession,
 } from '../cloud/firebaseConfig';
-import { getIndexedDb, STORES, idbGet, idbSet } from '../../core/storage/indexedDbStorage';
+import { getIndexedDb, STORES, idbSet } from '../../core/storage/indexedDbStorage';
 import { getOfflineQueueSummary } from '../../core/storage/offlineSyncQueue';
 import { isAppOffline, isManualOfflineMode, isNavigatorOffline } from '../../core/storage/offlineModeManager';
 import {
   getCachedDailyOfficialRates,
   getDefaultOfficialRatesSnapshot,
-  applyFrontendUsdClpSpread,
 } from '../../core/chileanExchangeRateService';
 import { getFormattedAppVersion, APP_VERSION } from '../../core/appVersion';
 import {
   getModernStorageQuota,
   optimizeAndMigrateLocalStorage,
-  formatStorageBytes,
 } from '../../core/storage/modernStorageEngine';
 import { getSqliteMetrics } from '../../core/storage/sqliteStorageEngine';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
@@ -682,7 +680,7 @@ export async function triggerBackgroundHealthCheck(force = false): Promise<Syste
     }
   }
 
-  inFlightHealthCheck = runAllHealthChecks().finally(() => {
+  inFlightHealthCheck = runAllHealthChecks({ includeMasterCatalog: false }).finally(() => {
     inFlightHealthCheck = null;
   });
   return inFlightHealthCheck;
@@ -691,14 +689,18 @@ export async function triggerBackgroundHealthCheck(force = false): Promise<Syste
 /**
  * Runs all diagnostics concurrently and aggregates into a complete report.
  */
-export async function runAllHealthChecks(): Promise<SystemHealthReport> {
+export async function runAllHealthChecks(options?: {
+  includeMasterCatalog?: boolean;
+}): Promise<SystemHealthReport> {
   const [firestoreRes, cdnRes, storageData, masterCatalogData] = await Promise.all([
     checkFirestoreHealth(),
     checkCloudflareCdnHealth(),
     checkStorageHealth(),
-    import('../../core/cache/masterCatalogCache').then(({ warmMasterCatalogCache }) =>
-      warmMasterCatalogCache()
-    ),
+    options?.includeMasterCatalog
+      ? import('../../core/cache/masterCatalogCache').then(({ warmMasterCatalogCache }) =>
+          warmMasterCatalogCache()
+        )
+      : Promise.resolve(undefined),
   ]);
 
   const ratesData = checkExchangeRatesHealth();
@@ -807,7 +809,7 @@ export function repairStorageCache(): { clearedKeys: number; freedBytes: number 
                 idbSet(STORES.KEYVAL, `forecast_records_idb_v1::${scope}`, parsed).catch(() => {});
               }
             }
-          } catch (_) {}
+          } catch {}
           keysToClear.push(key);
         }
       }

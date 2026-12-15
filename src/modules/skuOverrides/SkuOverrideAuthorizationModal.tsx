@@ -7,13 +7,10 @@ import React, { useState, useEffect } from 'react';
 import {
   X,
   CheckCircle2,
-  AlertTriangle,
-  Layers,
   ArrowRight,
   ShieldCheck,
   User,
   Sparkles,
-  DownloadCloud,
 } from 'lucide-react';
 import { SharedSkuOverrideRecord } from '../cloud/types';
 import { OverrideRuleType } from '../../core/types';

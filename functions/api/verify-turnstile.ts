@@ -106,7 +106,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         }
       );
     }
-  } catch (err: any) {
+  } catch {
     return new Response(
       JSON.stringify({ success: false, error: 'Error interno de validación Turnstile.' }),
       {

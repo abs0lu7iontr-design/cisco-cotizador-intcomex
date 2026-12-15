@@ -76,7 +76,7 @@ export function FilterPresetsBar<T extends Record<string, any>>({
       setNewPresetName('');
       setIsSaving(false);
       onPresetsChanged();
-    } catch (err) {
+    } catch {
       showToast('Error al guardar la vista personalizada.', 'error');
     }
   };

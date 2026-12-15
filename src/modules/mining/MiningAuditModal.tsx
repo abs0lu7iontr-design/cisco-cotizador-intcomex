@@ -7,13 +7,11 @@ import {
   X,
   ShieldCheck,
   AlertTriangle,
-  Info,
   CheckCircle2,
   HelpCircle,
-  ExternalLink,
   Flame,
   Search,
-  Filter
+  Filter,
 } from 'lucide-react';
 import { AuditReport, AuditedLineItem } from './types';
 

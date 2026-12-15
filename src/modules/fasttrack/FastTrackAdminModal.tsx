@@ -10,13 +10,10 @@ import {
   Trash2,
   AlertTriangle,
   CheckCircle2,
-  FileSpreadsheet,
   RefreshCw,
   Search,
   Power,
   ShieldCheck,
-  TrendingUp,
-  Clock,
   Calendar,
   Cloud,
 } from 'lucide-react';
@@ -245,7 +242,7 @@ export function FastTrackAdminModal({
       await purgeFastTrackDb();
       await refreshData();
       setFeedbackMessage({ type: 'success', text: '🗑️ Base de datos Fast Track vaciada correctamente.' });
-    } catch (err: any) {
+    } catch {
       setFeedbackMessage({ type: 'error', text: 'Error al vaciar base de datos.' });
     } finally {
       setIsProcessing(false);

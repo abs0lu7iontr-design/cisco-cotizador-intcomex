@@ -2,7 +2,7 @@
 // CISCO AUTOMATED v2.1 - COMMERCIAL ESTIMATE EXPORT HELPER (PDF & EMAIL & SUMMARY)
 // ============================================================================
 
-import { EstimateHeaderInfo, EstimateLineItem, QuoteParameters } from '../../core/types';
+import { EstimateHeaderInfo, EstimateLineItem } from '../../core/types';
 import {
   checkIsIntangible,
   getMotherLineKey,

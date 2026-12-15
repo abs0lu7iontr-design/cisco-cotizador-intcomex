@@ -15,11 +15,9 @@ import {
   Eye,
   EyeOff,
   Clock,
-  Cloud,
   Wifi,
   WifiOff,
   HardDrive,
-  Check,
   Sparkles,
   Fingerprint,
 } from 'lucide-react';
@@ -45,15 +43,9 @@ import {
   saveLocalPlatformConfig,
 } from '../core/storage/localPlatformConfig';
 import {
-  getCloudUsers,
   saveCloudUser,
-  sha256Salted,
   authenticateCloudUser,
-  getLocalUsersCache,
-  DEFAULT_BASE_USERS,
   CloudUserRecord,
-  withTimeout,
-  FirebaseConfigModal,
 } from '../modules/cloud';
 import {
   checkGeoLocation,
@@ -68,7 +60,7 @@ import {
 
 function isLocalOrDesktopLogin(): boolean {
   if (typeof window === 'undefined') return true;
-  if (Boolean((window as any).pywebview?.api)) return true;
+  if ((window as any).pywebview?.api) return true;
   const host = (window.location?.hostname || '').toLowerCase();
   return host === 'localhost' || host === '127.0.0.1' || window.location?.protocol === 'file:';
 }
@@ -125,7 +117,7 @@ function loadSecurityState(): SecurityState {
           : [],
       };
     }
-  } catch (_) {}
+  } catch {}
   return {
     failedAttempts: 0,
     lockedUntil: 0,
@@ -137,7 +129,7 @@ function loadSecurityState(): SecurityState {
 function saveSecurityState(state: SecurityState) {
   try {
     localStorage.setItem(SECURITY_STORAGE_KEY, JSON.stringify(state));
-  } catch (_) {}
+  } catch {}
 }
 
 export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {

@@ -6,6 +6,15 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.39.4] - 2026-12-15
+
+### Optimizado y Mejorado (Bloque 4 — Rendimiento, Build Vite 8 & Calidad de Código)
+- **Vite 8 Oxc ([vite.config.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/vite.config.ts)):** Migrada la configuración obsoleta `esbuild` hacia `oxc: { drop: ['debugger'] }` en builds de producción, eliminando advertencias de doble compilador.
+- **Arranque Ligero ([healthService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/health/healthService.ts), [HealthDashboardView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/health/HealthDashboardView.tsx)):** Excluida la precarga automática de ~1.3 MB (`warmMasterCatalogCache`) en los chequeos en segundo plano post-login; se mantiene activa al abrir el panel de diagnóstico.
+- **Motor Excel & Preventa IA ([excelEngine.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/core/excelEngine.ts), [ConfiguriatorView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/configuriator/ConfiguriatorView.tsx)):** Limpieza dispersa de hojas mediante `row.eachCell({ includeEmpty: false })` en `generateOptimizedWorkbook` (evitando instanciar miles de celdas vacías) y paralelización con `Promise.all` de consultas Fast Track en IndexedDB.
+- **IPC Binario Base64 Desktop ([desktopBridge.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/core/desktopBridge.ts), [desktop_window.py](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/desktop_app/desktop_window.py)):** Unificado el transporte de exportación binaria vía `b64:` (`_decode_ipc_bytes`) y apertura por `file_base64` puro sin arreglos JSON de millones de enteros.
+- **Calidad de Código ESLint (`487` -> `83` warnings, 0 errores):** Eliminados `118` parámetros `catch` sin uso, `236` imports muertos, las `28` asignaciones redundantes (`no-useless-assignment`), dependencias faltantes en `store.tsx`, `no-case-declarations` en `miningAuditor.ts` y activado `--max-warnings 90` en `lint:eslint`.
+
 ## [v2.39.3] - 2026-12-15
 
 ### Corregido (Bloque 3 — UI/React/Zustand, Edge SSE/MCP/Passkeys, Preventa IA y Sync Offline/Cloud)

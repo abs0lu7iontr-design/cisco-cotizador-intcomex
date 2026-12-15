@@ -189,7 +189,7 @@ export async function checkItemConflict(
           };
         }
       }
-    } catch (_) {}
+    } catch {}
   }
 
   return null;

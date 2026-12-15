@@ -6,13 +6,8 @@
 import React, { useState } from 'react';
 import {
   ClipboardPaste,
-  Sparkles,
-  CheckCircle2,
-  AlertCircle,
   X,
-  Play,
   RotateCcw,
-  ArrowRight,
 } from 'lucide-react';
 
 interface ParsedIngestItem {

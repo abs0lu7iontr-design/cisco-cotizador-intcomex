@@ -36,12 +36,11 @@ import { PipelineDealRecord, MESES_ANO } from '../modules/pipeline/pipelineTypes
 import { formatShortUserFirstName } from '../utils/userNameUtils';
 import { useToast } from '../context/ToastContext';
 import { useVirtualList } from '../hooks/useVirtualList';
-import { markRenderStart, markRenderEnd, registerVirtualTable } from '../core/telemetry/performanceTelemetry';
+import { registerVirtualTable } from '../core/telemetry/performanceTelemetry';
 import {
   Search,
   RefreshCw,
   Calendar,
-  CheckCircle2,
   Filter,
   FileSpreadsheet,
   FileCheck,
@@ -62,7 +61,6 @@ import {
   Check,
   XCircle,
   Clock,
-  ShieldAlert,
   ArrowUpDown,
   RotateCcw,
   ExternalLink,
@@ -165,7 +163,7 @@ export function EstimatesHistoryView() {
     try {
       const saved = localStorage.getItem('cisco_estimates_history_density');
       if (saved === 'auto' || saved === 'compact' || saved === 'normal') return saved;
-    } catch (_) {}
+    } catch {}
     return 'auto';
   });
 
@@ -176,7 +174,7 @@ export function EstimatesHistoryView() {
         const val = parseInt(saved, 10);
         if (val >= 75 && val <= 115) return val;
       }
-    } catch (_) {}
+    } catch {}
     return 100;
   });
 
@@ -184,7 +182,7 @@ export function EstimatesHistoryView() {
     setTableDensity(density);
     try {
       localStorage.setItem('cisco_estimates_history_density', density);
-    } catch (_) {}
+    } catch {}
   };
 
   const handleSetTableZoom = (zoomVal: number) => {
@@ -192,7 +190,7 @@ export function EstimatesHistoryView() {
     setTableZoom(clamped);
     try {
       localStorage.setItem('cisco_estimates_history_zoom', String(clamped));
-    } catch (_) {}
+    } catch {}
   };
 
   const headPaddingClass = useMemo(() => {
@@ -270,22 +268,23 @@ export function EstimatesHistoryView() {
     }
 
     // Fetch versions from subcollection on demand with cancellation guard
+    const controller = versionControllerRef.current;
     let isCancelled = false;
     if (!hasCompleteEstimateDetail(selectedEstimateDetail)) {
-      const ticket = versionControllerRef.current.beginRequest(estimateKey, initialTag);
+      const ticket = controller.beginRequest(estimateKey, initialTag);
       setIsLoadingVersionDetail(true);
       void loadEstimateVersionDetail(estimateKey, initialTag)
         .then((res) => {
-          if (isCancelled || !versionControllerRef.current.isCurrentRequest(ticket)) return;
+          if (isCancelled || !controller.isCurrentRequest(ticket)) return;
           if (res.success && res.data) setActiveVersionDetail(res.data);
           else showToast(res.error ?? 'No se pudo recuperar el detalle completo de la versión.', 'error');
         })
         .catch(() => {
-          if (isCancelled || !versionControllerRef.current.isCurrentRequest(ticket)) return;
+          if (isCancelled || !controller.isCurrentRequest(ticket)) return;
           showToast('Error de red al recuperar el detalle completo de la versión.', 'error');
         })
         .finally(() => {
-          if (isCancelled || !versionControllerRef.current.isCurrentRequest(ticket)) return;
+          if (isCancelled || !controller.isCurrentRequest(ticket)) return;
           setIsLoadingVersionDetail(false);
         });
     }
@@ -297,7 +296,7 @@ export function EstimatesHistoryView() {
 
     return () => {
       isCancelled = true;
-      versionControllerRef.current.invalidate();
+      controller.invalidate();
     };
   }, [selectedEstimateDetail]);
 

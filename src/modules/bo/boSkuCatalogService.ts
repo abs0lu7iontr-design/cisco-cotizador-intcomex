@@ -120,7 +120,7 @@ export function getStructuredBoSkuCatalog(): StructuredBoSkuCatalog {
         };
       }
     }
-  } catch (_) {}
+  } catch {}
   return {
     exactByPartNumber: { ...memoryStructuredCatalog.exactByPartNumber },
     variantsByBase: { ...memoryStructuredCatalog.variantsByBase },
@@ -145,7 +145,7 @@ export function saveStructuredBoSkuCatalog(structured: StructuredBoSkuCatalog): 
     if (serialized.length <= LOCAL_BO_SKU_MAX_BYTES) {
       writeProjectScopedStorage(LOCAL_BO_SKU_STRUCTURED_KEY, serialized);
     }
-  } catch (_) {}
+  } catch {}
 }
 
 /**
@@ -170,7 +170,7 @@ export async function hydrateBoSkuCatalogFromIndexedDb(): Promise<StructuredBoSk
       }
       memoryStructuredCatalog = merged;
     }
-  } catch (_) {}
+  } catch {}
   return getStructuredBoSkuCatalog();
 }
 
@@ -281,7 +281,7 @@ export function getLocalBoSkuCache(): Record<string, string> {
     }
     if (Object.keys(mergedLegacy).length > 0) return mergedLegacy;
     return memoryBoSkuCache;
-  } catch (_) {
+  } catch {
     return memoryBoSkuCache;
   }
 }
@@ -298,7 +298,7 @@ export function saveLocalBoSkuCache(map: Record<string, string>) {
       writeProjectScopedStorage(LOCAL_BO_SKU_CACHE_KEY, serialized);
       writeProjectScopedStorage(LOCAL_BO_SKU_VAULT_KEY, serialized);
     }
-  } catch (_) {}
+  } catch {}
 }
 
 /**
@@ -515,7 +515,7 @@ export async function fetchBoSkuCatalog(): Promise<{
         }
       }
     }
-  } catch (_) {}
+  } catch {}
 
   // 2. Consulta a Firebase Firestore
   try {
@@ -651,7 +651,7 @@ export async function saveBoSkuMapping(
         pyApi.save_bo_sku(boFormattedPn, cleanSku, basePn);
       }
     }
-  } catch (_) {}
+  } catch {}
 
   // 3. Persistir en Firestore Cloud
   try {

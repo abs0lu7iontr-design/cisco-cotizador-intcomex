@@ -19,7 +19,6 @@ import { PipelineDealRecord } from '../pipeline/pipelineTypes';
 import {
   formatCommercialDate,
   formatCommercialDateHyphen,
-  parseDateBySource,
   matchesPeriodFilter,
 } from '../../utils/dateUtils';
 import { sanitizeCsvCell } from '../../utils/exportSanitizers';

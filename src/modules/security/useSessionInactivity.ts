@@ -39,7 +39,7 @@ export function useSessionInactivity({
       lastActivityRef.current = now;
       try {
         localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
-      } catch (_) {}
+      } catch {}
       setShowWarning(false);
     }
   }, [isAuthenticated]);
@@ -50,7 +50,7 @@ export function useSessionInactivity({
     lastActivityRef.current = now;
     try {
       localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
-    } catch (_) {}
+    } catch {}
     setShowWarning(false);
   }, []);
 
@@ -65,7 +65,7 @@ export function useSessionInactivity({
     lastActivityRef.current = now;
     try {
       localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
-    } catch (_) {}
+    } catch {}
 
     // Activity event listeners
     const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click', 'wheel'];
@@ -87,7 +87,7 @@ export function useSessionInactivity({
             lastActivityRef.current = parsed;
           }
         }
-      } catch (_) {}
+      } catch {}
 
       const currentNow = Date.now();
       const elapsed = currentNow - last;
@@ -98,7 +98,7 @@ export function useSessionInactivity({
         setShowWarning(false);
         try {
           localStorage.removeItem(LAST_ACTIVITY_KEY);
-        } catch (_) {}
+        } catch {}
         timeoutCallbackRef.current();
       } else if (remaining <= warningMs) {
         // Warning threshold reached

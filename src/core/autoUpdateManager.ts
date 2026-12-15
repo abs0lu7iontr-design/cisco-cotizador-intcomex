@@ -5,7 +5,7 @@
 // ============================================================================
 
 import { useSyncExternalStore } from 'react';
-import { APP_VERSION, getFormattedAppVersion } from './appVersion';
+import { APP_VERSION } from './appVersion';
 import {
   checkDesktopUpdate,
   applyDesktopUpdate,

@@ -8,20 +8,14 @@
 import React, { useState, useEffect } from 'react';
 import {
   Truck,
-  Package,
-  Calendar,
   ExternalLink,
   Search,
   CheckCircle2,
-  Clock,
   AlertTriangle,
   X,
-  Layers,
   ShieldCheck,
-  Building2,
   RefreshCw,
   Loader2,
-  Hash,
   Barcode,
   Info,
 } from 'lucide-react';

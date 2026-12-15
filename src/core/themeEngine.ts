@@ -297,7 +297,7 @@ export function getSavedThemeId(): string {
     if (saved && APP_THEMES.some((t) => t.id === saved)) {
       return saved;
     }
-  } catch (_) {}
+  } catch {}
   return 'cisco-blue';
 }
 
@@ -310,7 +310,7 @@ export function getUiExperienceMode(): UiExperienceMode {
     if (saved === 'classic' || saved === 'aesthetic') {
       return saved;
     }
-  } catch (_) {}
+  } catch {}
   return 'classic';
 }
 
@@ -328,7 +328,7 @@ export function setUiExperienceMode(mode: UiExperienceMode): void {
         })
       );
     }
-  } catch (_) {}
+  } catch {}
 }
 
 /**
@@ -341,7 +341,7 @@ export function getLiveStudioConfig(): LiveStudioConfig {
       const parsed = JSON.parse(raw);
       return { ...DEFAULT_LIVE_STUDIO_CONFIG, ...parsed };
     }
-  } catch (_) {}
+  } catch {}
   return { ...DEFAULT_LIVE_STUDIO_CONFIG };
 }
 
@@ -359,7 +359,7 @@ export function saveLiveStudioConfig(cfg: LiveStudioConfig): void {
         })
       );
     }
-  } catch (_) {}
+  } catch {}
 }
 
 /**

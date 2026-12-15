@@ -556,7 +556,7 @@ export function saveRollingEmergencyBackup(): void {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(EMERGENCY_BACKUP_KEY);
     }
-  } catch (_) {}
+  } catch {}
 }
 
 /**
@@ -862,7 +862,7 @@ export async function restoreAllDatabasesFromSnapshot(
           localStorage.removeItem('cisco_cloud_dsv_cache_v2');
         }
       }
-    } catch (_) {}
+    } catch {}
     restoredStats.dsvRecords = merged.length;
     collectionResults.dsvRecords.restoredLocally = merged.length;
 
@@ -927,7 +927,7 @@ export async function restoreAllDatabasesFromSnapshot(
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem(LOCAL_STORAGE_PARTNERS_VAULT_KEY);
       }
-    } catch (_) {}
+    } catch {}
     restoredStats.partnersXcl = merged.length;
     collectionResults.partnersXcl.restoredLocally = merged.length;
 
@@ -1019,7 +1019,7 @@ export async function restoreAllDatabasesFromSnapshot(
       } else {
         restoredFtKeys = countPopulatedFastTrackKeys(ftMeta);
       }
-    } catch (_) {}
+    } catch {}
   }
   const { isReady: fsReady } = getFirestoreInstance();
   const isBrowserOfflineForMeta =

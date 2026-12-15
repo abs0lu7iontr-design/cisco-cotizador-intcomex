@@ -10,13 +10,10 @@ import {
   Upload,
   RefreshCw,
   Search,
-  Filter,
   DollarSign,
   TrendingUp,
   Award,
   AlertTriangle,
-  Calendar,
-  Building,
   User,
   Kanban,
   Table as TableIcon,
@@ -27,13 +24,10 @@ import {
   Edit,
   Truck,
   Sparkles,
-  ExternalLink,
-  ShieldAlert,
   Bell,
   Clock,
   RotateCcw,
   Globe,
-  Zap,
 } from 'lucide-react';
 import { useTableDensityAndZoom } from '../../hooks/useTableDensityAndZoom';
 import { TableDensityZoomControls } from '../../components/TableDensityZoomControls';
@@ -285,7 +279,7 @@ export function PipelineView({ onOpenQuoter, onOpenBoTracking }: PipelineViewPro
     try {
       await exportPipelineToExcel(filteredDeals);
       setFeedback({ type: 'success', text: `Planilla Excel exportada con ${filteredDeals.length} oportunidades.` });
-    } catch (err: any) {
+    } catch {
       setFeedback({ type: 'error', text: 'Error al exportar planilla Excel.' });
     }
   };
@@ -324,7 +318,7 @@ export function PipelineView({ onOpenQuoter, onOpenBoTracking }: PipelineViewPro
         type: 'success',
         text: `Cotización de ${saved.partner} (${saved.endUser}) por $${saved.usd.toLocaleString('en-US')} USD importada al Pipeline!`,
       });
-    } catch (err: any) {
+    } catch {
       setFeedback({ type: 'error', text: 'Error importando cotización al pipeline.' });
     }
   };

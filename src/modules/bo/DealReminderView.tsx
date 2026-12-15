@@ -10,26 +10,17 @@ import {
   UserCheck,
   Zap,
   Clock,
-  AlertTriangle,
   CheckCircle2,
-  XCircle,
-  Copy,
   Mail,
   Plus,
   RefreshCw,
   Search,
-  Filter,
-  ArrowRight,
   MessageSquare,
   Building2,
   Trash2,
-  Edit2,
-  ExternalLink,
-  ChevronRight,
   FileSpreadsheet,
   Check,
   Send,
-  HelpCircle,
   Package,
 } from 'lucide-react';
 import {
@@ -39,7 +30,6 @@ import {
   DEAL_ESCALATION_METADATA,
   DEAL_STATUS_METADATA,
   calculateDealAging,
-  checkDealPopupDue,
 } from './dealReminderTypes';
 import {
   getDealReminders,
@@ -49,10 +39,9 @@ import {
   confirmDealReminderSent,
   addDealHistoryNote,
   deleteDealReminder,
-  createDealReminderFromEstimate,
   triggerOfflineEmailNotification,
 } from './dealReminderService';
-import { copyDealReminderToClipboard, getDealTimeGreeting } from './dealEmailHelper';
+import { copyDealReminderToClipboard } from './dealEmailHelper';
 import { DealReminderAlertModal } from './DealReminderAlertModal';
 import { useCiscoAutomatedStore } from '../../core/store';
 import { downloadContentSafe } from '../../utils/downloadHelper';

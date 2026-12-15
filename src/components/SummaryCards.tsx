@@ -15,7 +15,6 @@ import {
 import {
   OfficialChileanRatesSnapshot,
   USD_TO_CLP_FRONTEND_SPREAD,
-  applyFrontendUsdClpSpread,
   fetchDailyOfficialChileanRates,
   getCachedDailyOfficialRates,
   getDefaultOfficialRatesSnapshot,

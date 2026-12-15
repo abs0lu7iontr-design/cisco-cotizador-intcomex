@@ -7,12 +7,9 @@ import {
   Unlock,
   HardDrive,
   GitBranch,
-  CheckCircle2,
   AlertCircle,
-  FileSpreadsheet,
   Building2,
   Users2,
-  Sparkles,
 } from 'lucide-react';
 import { useCiscoAutomatedStore } from '../core/store';
 import { getLocalEstimatesCache } from '../modules/cloud/firestoreService';
@@ -65,7 +62,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
 
   // Detect existing estimate and calculate next version preview
   const { existingRecord, detectedNextVersion } = useMemo(() => {
-    if (!estimateId || estimateId === 'NA') {
+    if (!isOpen || !estimateId || estimateId === 'NA') {
       return { existingRecord: null, detectedNextVersion: 1 };
     }
     const localCache = getLocalEstimatesCache().filter((e) =>

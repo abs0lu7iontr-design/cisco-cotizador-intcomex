@@ -11,7 +11,6 @@ import {
   Sparkles,
   Sliders,
   Eye,
-  Maximize2,
   Grid,
   Droplet,
   Layers,
@@ -20,7 +19,6 @@ import {
 import {
   useUiExperience,
   LiveStudioConfig,
-  DEFAULT_LIVE_STUDIO_CONFIG,
   applyTheme,
   getSavedThemeId,
 } from '../core/themeEngine';

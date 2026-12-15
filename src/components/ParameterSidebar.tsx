@@ -21,18 +21,15 @@ import {
   UserCheck,
   Calendar,
   Trash2,
-  Edit2,
   Layers,
   ChevronDown,
   ChevronUp,
-  Info,
   ShieldCheck,
 } from 'lucide-react';
 import {
   QuoteParameters,
   OverrideRuleType,
   PricingParameterMode,
-  LineParametersMap,
 } from '../core/types';
 import {
   solveGoalSeekParameters,

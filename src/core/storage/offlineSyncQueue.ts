@@ -6,7 +6,6 @@
 
 import { idbSet, idbGet, idbGetAll, idbDelete, STORES } from './indexedDbStorage';
 import {
-  isAppOffline,
   isManualOfflineMode,
   isNavigatorOffline,
   setFlushingOfflineQueueNow,

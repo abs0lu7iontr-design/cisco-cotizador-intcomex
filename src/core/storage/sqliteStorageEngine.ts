@@ -15,7 +15,6 @@ import {
 let sqliteModule: Promise<{ Database: new (bytes?: Uint8Array) => Database }> | undefined;
 
 async function loadSqlJs() {
-  // @ts-ignore - sql-wasm-inline.js incluye el binario WASM embebido y se difiere para aligerar el chunk inicial web
   const mod = await import('sql.js/dist/sql-wasm-inline.js');
   return (mod.default ?? mod) as () => Promise<any>;
 }
@@ -113,7 +112,6 @@ async function writeOpfsBinary(bytes: Uint8Array): Promise<boolean> {
     try {
       const root = await navigator.storage.getDirectory();
       const fileHandle = await root.getFileHandle(SQLITE_DB_FILENAME, { create: true });
-      // @ts-ignore
       const writable = await fileHandle.createWritable();
       try {
         await writable.write(new Uint8Array(bytes));

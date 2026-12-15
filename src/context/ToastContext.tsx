@@ -11,7 +11,6 @@ import {
   AlertTriangle,
   Info,
   X,
-  Sparkles,
 } from 'lucide-react';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';

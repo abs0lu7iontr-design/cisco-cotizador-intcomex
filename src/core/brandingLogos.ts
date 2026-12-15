@@ -25,7 +25,7 @@ export function getSeasonalTheme(): SeasonalThemeId {
         return 'halloween';
       }
     }
-  } catch (_) {}
+  } catch {}
 
   const now = new Date();
   const year = now.getFullYear();

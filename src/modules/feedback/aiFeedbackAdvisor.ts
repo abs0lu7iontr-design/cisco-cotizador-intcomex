@@ -57,10 +57,10 @@ function generateDeterministicDiagnosis(ticket: FeedbackTicket): AiTicketDiagnos
   let isFeasible: 'YES' | 'CONDITIONAL' | 'NO' = 'YES';
   let feasibilityVerdict = '✅ Totalmente Viable en la arquitectura actual';
   let rootCause = 'La funcionalidad o reporte solicitado encaja de forma natural en los flujos actuales de la aplicación.';
-  let proposedSolution = '';
+  let proposedSolution: string;
   let technicalImpact = 'Bajo riesgo. No altera las fórmulas maestras de cálculo comercial.';
   const affectedModules: string[] = [];
-  let estimatedEffort: AiTicketDiagnosis['estimatedEffort'] = 'Medio (Medio día)';
+  let estimatedEffort: AiTicketDiagnosis['estimatedEffort'];
 
   if (text.includes('margen') || text.includes('arancel') || text.includes('precio') || text.includes('cálculo')) {
     rootCause = 'Relacionado con la lógica de costeo en cascada (List Price -> Descuento -> Costo Neto -> Internación 7% -> Arancel 6% -> Margen 5% -> Venta).';

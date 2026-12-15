@@ -10,14 +10,9 @@ import {
   Cloud,
   HardDrive,
   GitFork,
-  ArrowRight,
   CheckCircle2,
   X,
-  FileSpreadsheet,
-  Clock,
-  User,
   ShieldAlert,
-  ChevronRight,
 } from 'lucide-react';
 import {
   OfflineConflictItem,

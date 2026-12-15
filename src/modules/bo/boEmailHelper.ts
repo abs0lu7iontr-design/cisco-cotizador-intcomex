@@ -119,7 +119,7 @@ export function generateBoHtmlTable(
   const totalVenta = activeLines.reduce((acc, l) => acc + (Number(l.extendedNetPrice) || 0), 0);
   const totalQty = activeLines.reduce((acc, l) => acc + (Number(l.qty) || 0), 0);
 
-  let rowsHtml = '';
+  let rowsHtml: string;
 
   if (isGrouped && !selectedLine) {
     // Agrupar ítems por línea madre (ej. 1.0, 2.0...)
@@ -347,7 +347,7 @@ export function generateBoPlainTextTable(
   const totalVenta = activeLines.reduce((acc, l) => acc + (Number(l.extendedNetPrice) || 0), 0);
   const totalQty = activeLines.reduce((acc, l) => acc + (Number(l.qty) || 0), 0);
 
-  let rowsText = '';
+  let rowsText: string;
 
   if (isGrouped && !selectedLine) {
     const groupMap = new Map<string, BoLineItem[]>();

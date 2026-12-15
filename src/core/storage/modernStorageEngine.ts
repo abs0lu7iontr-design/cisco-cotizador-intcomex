@@ -4,7 +4,7 @@
 // Soporte masivo de almacenamiento tanto en Modo Online como Offline
 // ============================================================================
 
-import { commitIndexedDbBackup, getIndexedDb, STORES, idbSet, idbGet, idbDelete } from './indexedDbStorage';
+import { commitIndexedDbBackup, getIndexedDb, STORES, idbSet, idbGet } from './indexedDbStorage';
 import type { CloudEstimateRecord } from '../../modules/cloud/types';
 
 const ESTIMATES_CACHE_KEY = 'cisco_cloud_estimates_cache_v2';
@@ -287,7 +287,7 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
               clearedKeys.push(`${key} (compactado a ${ESTIMATES_CACHE_HEADER_LIMIT} registros)`);
             }
           }
-        } catch (_) {}
+        } catch {}
       } else if (
         !key.includes('cisco_sku_overrides_v2') &&
         !key.includes('cisco_partners_xcl_pending_writes_v1') &&
@@ -333,7 +333,7 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
               await idbSet(STORES.KEYVAL, `forecast_records_idb_v1::${targetScope}`, parsed);
             }
           }
-        } catch (_) {
+        } catch {
           migratedOk = false;
         }
         if (migratedOk) {

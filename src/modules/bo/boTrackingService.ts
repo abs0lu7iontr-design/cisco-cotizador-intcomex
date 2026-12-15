@@ -131,7 +131,7 @@ function findBodegaFromLocalDsvOrEstimateCaches(
         }
       }
     }
-  } catch (_) {}
+  } catch {}
 
   // 2. Buscar en caché mirror de Estimates guardados
   try {
@@ -148,7 +148,7 @@ function findBodegaFromLocalDsvOrEstimateCaches(
         return activeItems.some((it) => !it.isIntangible) ? 'E1' : 'ED';
       }
     }
-  } catch (_) {}
+  } catch {}
 
   return undefined;
 }
@@ -302,7 +302,7 @@ export function getDeletedBoTrackingIds(projectId?: string): Set<string> {
         if (Array.isArray(arr)) return new Set(arr);
       }
     }
-  } catch (_) {}
+  } catch {}
   return new Set();
 }
 
@@ -317,7 +317,7 @@ export function addDeletedBoTrackingId(id: string, projectId?: string): void {
         projectId
       );
     }
-  } catch (_) {}
+  } catch {}
 }
 
 export function getLocalBoTrackingCache(projectId?: string): BoOrderTrackingRecord[] {
@@ -370,7 +370,7 @@ export function getLocalBoTrackingCache(projectId?: string): BoOrderTrackingReco
         }
       }
     }
-  } catch (_) {}
+  } catch {}
 
   // Si hay datos en memoria del mismo scope que no están en localStorage, incluirlos
   if (inMemoryScopeKey === scopeKey) {
@@ -421,7 +421,7 @@ export function saveLocalBoTrackingCache(
       }
       writeProjectScopedStorage(LOCAL_BO_TRACKING_INIT_KEY, 'true', scopeKey);
     }
-  } catch (_) {}
+  } catch {}
 }
 
 // ----------------------------------------------------------------------------
@@ -715,7 +715,7 @@ export async function getBoTrackings(): Promise<BoOrderTrackingRecord[]> {
             setDoc(docRef, sanitized, { merge: true }).catch((errCloud) => {
               console.warn('[BoTrackingService] Auto-sincronización pendiente:', errCloud);
             });
-          } catch (_) {}
+          } catch {}
         }
       }
 

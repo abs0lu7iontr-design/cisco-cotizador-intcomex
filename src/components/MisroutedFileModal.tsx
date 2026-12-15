@@ -5,7 +5,7 @@
 // ============================================================================
 
 import React from 'react';
-import { ShieldCheck, ArrowRight, X, AlertTriangle, FileSpreadsheet } from 'lucide-react';
+import { ShieldCheck, ArrowRight, X, FileSpreadsheet } from 'lucide-react';
 import { MisroutedFileAlert } from '../core/store';
 
 interface MisroutedFileModalProps {

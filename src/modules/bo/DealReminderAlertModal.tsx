@@ -17,8 +17,6 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
-  Sparkles,
-  AlertCircle,
   Check,
 } from 'lucide-react';
 import {
@@ -80,7 +78,7 @@ export function DealReminderAlertModal({
       return;
     }
     let snoozeDate: Date;
-    let reasonText = 'Recordatorio pospuesto';
+    let reasonText: string;
 
     if (customHours && customHours > 0) {
       snoozeDate = new Date(Date.now() + customHours * 3600 * 1000);

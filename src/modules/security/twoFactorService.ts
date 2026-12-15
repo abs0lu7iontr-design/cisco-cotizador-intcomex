@@ -20,7 +20,7 @@ export interface OtpSessionState {
 
 function isLocalOrDesktopRuntime(): boolean {
   if (typeof window === 'undefined') return true;
-  if (Boolean((window as any).pywebview?.api)) return true;
+  if ((window as any).pywebview?.api) return true;
   const host = (window.location?.hostname || '').toLowerCase();
   return host === 'localhost' || host === '127.0.0.1' || window.location?.protocol === 'file:';
 }

@@ -91,6 +91,16 @@ export async function openDesktopFileDialog(): Promise<DesktopFileOpenResult | n
   }
 }
 
+function uint8ToBase64(uint8: Uint8Array): string {
+  const CHUNK_SIZE = 0x8000;
+  let binary = '';
+  for (let i = 0; i < uint8.length; i += CHUNK_SIZE) {
+    const sub = uint8.subarray(i, Math.min(i + CHUNK_SIZE, uint8.length));
+    binary += String.fromCharCode(...sub);
+  }
+  return btoa(binary);
+}
+
 /**
  * Guarda un archivo Excel directamente en el disco mediante el diálogo nativo de PyWebView.
  */
@@ -105,8 +115,8 @@ export async function saveDesktopExcelFile(
 
   try {
     const uint8 = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    const bytesList = Array.from(uint8);
-    const res = await api.download_excel_file(filename, bytesList);
+    const payload = `b64:${uint8ToBase64(uint8)}`;
+    const res = await api.download_excel_file(filename, payload);
     return {
       success: Boolean(res?.success),
       filePath: res?.filepath || res?.file_path,
@@ -138,8 +148,8 @@ export async function saveDesktopBinaryFile(
   if (typeof api.save_binary_file === 'function') {
     try {
       const uint8 = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-      const bytesList = Array.from(uint8);
-      const res = await api.save_binary_file(filename, bytesList, fileLabel || '');
+      const payload = `b64:${uint8ToBase64(uint8)}`;
+      const res = await api.save_binary_file(filename, payload, fileLabel || '');
       return {
         success: Boolean(res?.success),
         filePath: res?.filepath || res?.file_path,
@@ -179,8 +189,8 @@ export async function saveStructuredDesktopEstimate(
 
   try {
     const uint8 = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    const bytesList = Array.from(uint8);
-    const res = await api.save_estimate_structured(partnerName, clientFinalName, filename, bytesList);
+    const payload = `b64:${uint8ToBase64(uint8)}`;
+    const res = await api.save_estimate_structured(partnerName, clientFinalName, filename, payload);
     return {
       success: Boolean(res?.success),
       filePath: res?.filepath || res?.file_path,

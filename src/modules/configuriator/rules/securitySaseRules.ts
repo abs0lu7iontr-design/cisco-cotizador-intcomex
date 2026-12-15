@@ -8,7 +8,6 @@ import {
   ChassisConfigRule,
   PowerCordStandard,
   RuleModulePackage,
-  SubItemConfig,
 } from './types';
 
 function resolvePowerCord(cordStd: PowerCordStandard = 'italy_chile'): string {

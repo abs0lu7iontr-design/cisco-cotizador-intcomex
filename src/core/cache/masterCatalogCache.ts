@@ -5,7 +5,7 @@
 // ============================================================================
 
 import { idbGet, idbSet, STORES } from '../storage/indexedDbStorage';
-import { getModernStorageQuota, requestPersistentStorage, formatStorageBytes } from '../storage/modernStorageEngine';
+import { getModernStorageQuota, requestPersistentStorage } from '../storage/modernStorageEngine';
 import { getSqliteMetrics } from '../storage/sqliteStorageEngine';
 import type { DacAocCableItem } from '../../modules/configuriator/catalogRules';
 import type { PipelineDealRecord } from '../../modules/pipeline/pipelineTypes';

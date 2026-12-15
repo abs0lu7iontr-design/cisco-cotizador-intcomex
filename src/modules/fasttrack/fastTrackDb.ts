@@ -269,7 +269,7 @@ function mirrorMetadataToLocalStorage(meta: FastTrackLocalCatalogMetadata): void
     if (localStorage.getItem(STORAGE_KEY_ENABLED) === null) {
       localStorage.setItem(STORAGE_KEY_ENABLED, 'true');
     }
-  } catch (_) {}
+  } catch {}
 }
 
 /**
@@ -294,7 +294,7 @@ export function getFastTrackExpirationStatus(validUntilTimestamp?: number | null
       if (stored) validUntil = Number(stored);
       const storedFrom = localStorage.getItem(STORAGE_KEY_VALID_FROM);
       if (storedFrom) validFrom = Number(storedFrom);
-    } catch (_) {}
+    } catch {}
   }
 
   const now = Date.now();
@@ -352,7 +352,7 @@ export async function setFastTrackValidUntil(timestamp: number | null): Promise<
     } else {
       localStorage.setItem(STORAGE_KEY_VALID_UNTIL, String(timestamp));
     }
-  } catch (_) {}
+  } catch {}
 
   try {
     const db = await openFastTrackDb();
@@ -433,7 +433,7 @@ function repairLocalMetadataFallback() {
     if (localStorage.getItem(STORAGE_KEY_ENABLED) === null) {
       localStorage.setItem(STORAGE_KEY_ENABLED, 'true');
     }
-  } catch (_) {}
+  } catch {}
 }
 
 /**
@@ -1392,7 +1392,7 @@ export async function getAllFastTrackItems(limit: number = 200): Promise<FastTra
     } catch {
       return Array.from(memoryCatalogMap.values()).slice(0, limit);
     }
-  } catch (_) {
+  } catch {
     return Array.from(memoryCatalogMap.values()).slice(0, limit);
   }
 }
@@ -1416,7 +1416,7 @@ export async function getFastTrackRawCount(): Promise<number> {
         resolve(memoryCatalogMap.size);
       };
     });
-  } catch (_) {
+  } catch {
     return memoryCatalogMap.size;
   }
 }
@@ -1451,7 +1451,7 @@ export async function purgeFastTrackDb(): Promise<void> {
       localStorage.removeItem(STORAGE_KEY_GENERATION_ID);
       localStorage.removeItem(STORAGE_KEY_CHECKSUM);
     }
-  } catch (_) {}
+  } catch {}
 
   try {
     const db = await openFastTrackDb();
@@ -1480,7 +1480,7 @@ export function isFastTrackAuditEnabled(): boolean {
   try {
     const val = localStorage.getItem(STORAGE_KEY_ENABLED);
     return val === null ? true : val === 'true';
-  } catch (_) {
+  } catch {
     return true;
   }
 }
@@ -1491,7 +1491,7 @@ export function isFastTrackAuditEnabled(): boolean {
 export function setFastTrackAuditEnabled(enabled: boolean): void {
   try {
     localStorage.setItem(STORAGE_KEY_ENABLED, String(enabled));
-  } catch (_) {}
+  } catch {}
 }
 
 /**
@@ -1520,7 +1520,7 @@ export async function getFastTrackStats(): Promise<FastTrackDbStats> {
       fileName = localStorage.getItem(STORAGE_KEY_FILENAME) || undefined;
       promotionCode = localStorage.getItem(STORAGE_KEY_PROMO_CODE) || undefined;
       promotionTitle = localStorage.getItem(STORAGE_KEY_PROMO_TITLE) || undefined;
-    } catch (_) {}
+    } catch {}
   }
 
   // Si los metadatos se perdieron pero existen SKUs, reparar desde fallback
@@ -1532,7 +1532,7 @@ export async function getFastTrackStats(): Promise<FastTrackDbStats> {
       fileName = localStorage.getItem(STORAGE_KEY_FILENAME) || undefined;
       promotionCode = localStorage.getItem(STORAGE_KEY_PROMO_CODE) || undefined;
       promotionTitle = localStorage.getItem(STORAGE_KEY_PROMO_TITLE) || undefined;
-    } catch (_) {}
+    } catch {}
   }
 
   const expStatus = getFastTrackExpirationStatus(unifiedMeta?.validUntil, unifiedMeta?.validFrom);

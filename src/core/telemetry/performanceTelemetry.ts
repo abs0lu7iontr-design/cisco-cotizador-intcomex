@@ -79,7 +79,7 @@ export function getDomNodeCount(): number {
   if (typeof document === 'undefined') return 0;
   try {
     return document.getElementsByTagName('*').length;
-  } catch (err) {
+  } catch {
     return 0;
   }
 }

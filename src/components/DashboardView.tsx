@@ -40,7 +40,6 @@ import {
   Clock,
   RotateCcw,
   X,
-  CheckCircle2,
   BarChart3,
   Layers,
   ExternalLink,

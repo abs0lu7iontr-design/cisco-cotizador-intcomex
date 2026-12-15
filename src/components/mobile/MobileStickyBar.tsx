@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Share2, Download, FileCheck, Check, Sparkles } from 'lucide-react';
+import React from 'react';
+import { Share2, Download, FileCheck } from 'lucide-react';
 import { shareQuote, ShareQuoteData } from '../../utils/mobileShareHelper';
 import { useCiscoAutomatedStore } from '../../core/store';
 import { useToast } from '../../context/ToastContext';

@@ -56,7 +56,7 @@ export const MiningFastTrackWarningModal: React.FC<Props> = ({
       await navigator.clipboard.writeText(summaryText);
       setCopied(true);
       setTimeout(() => setCopied(false), 3000);
-    } catch (_) {}
+    } catch {}
   };
 
   return (

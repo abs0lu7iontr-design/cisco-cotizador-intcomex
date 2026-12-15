@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { isDesktopApp } from '../core/desktopBridge';
 
 /**
  * Hook to reactively detect if the user is on a mobile viewport (< 768px).

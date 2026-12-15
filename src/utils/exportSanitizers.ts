@@ -137,7 +137,7 @@ export function sanitizeSafeMailtoUrl(rawUrl?: string | null): string {
   const qIdx = afterScheme.indexOf('?');
   const recipient = (qIdx >= 0 ? afterScheme.slice(0, qIdx) : afterScheme).trim();
   if (recipient) {
-    let recipients: string[] = [];
+    let recipients: string[];
     try {
       recipients = recipient.split(',').map((r) => decodeURIComponent(r.trim())).filter(Boolean);
     } catch {

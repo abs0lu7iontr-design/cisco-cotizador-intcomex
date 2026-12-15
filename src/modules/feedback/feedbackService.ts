@@ -81,7 +81,7 @@ export function computeSlaInfo(ticket: FeedbackTicket): SlaInfo {
   }
 
   // Format remaining or breached time
-  let formattedRemaining = '';
+  let formattedRemaining: string;
   const absRemainingMs = Math.abs(remainingMs);
   const totalMinutes = Math.floor(absRemainingMs / (1000 * 60));
   const hours = Math.floor(totalMinutes / 60);

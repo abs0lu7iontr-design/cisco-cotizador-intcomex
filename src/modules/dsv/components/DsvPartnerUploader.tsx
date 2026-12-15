@@ -87,7 +87,7 @@ export const DsvPartnerUploader: React.FC<DsvPartnerUploaderProps> = ({
       try {
         const { db, isReady } = getFirestoreInstance();
         dbInstance = isReady && db ? db : getFirestore();
-      } catch (_) {
+      } catch {
         try {
           dbInstance = getFirestore();
         } catch (_) {}

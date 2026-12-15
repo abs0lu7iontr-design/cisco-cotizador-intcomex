@@ -7,7 +7,6 @@ import { getAuth } from 'firebase/auth';
 import { APP_VERSION } from '../../core/appVersion';
 import {
   collection,
-  addDoc,
   setDoc,
   updateDoc,
   doc,
@@ -42,8 +41,6 @@ import {
   deduplicateAccessRequests,
   CloudDsvRecord,
   CloudUserRecord,
-  SharedSkuOverrideRecord,
-  SharedSkuPackageRecord,
   EstimateVersionSummary,
   EstimateVersionDetail,
   EstimateVersionInfo,
@@ -57,8 +54,6 @@ import {
 } from '../../hooks/useEstimatesMirror';
 import {
   normalizeIsoTimestamp,
-  compareDatesUnknownLast,
-  extractYearMonth,
 } from '../../utils/dateUtils';
 import {
   isAppOffline,
@@ -222,7 +217,7 @@ export async function hydrateDsvCacheFromIndexedDb(): Promise<CloudDsvRecord[]> 
       isDsvHydratedFromIdb = true;
       return clean;
     }
-  } catch (_) {}
+  } catch {}
   return inMemoryDsvCache;
 }
 
@@ -269,7 +264,7 @@ export function getLocalDsvCache(): CloudDsvRecord[] {
       inMemoryDsvCache = result;
     }
     return result;
-  } catch (_) {
+  } catch {
     return inMemoryDsvCache.length > 0 ? inMemoryDsvCache : SEED_DSV_RECORDS;
   }
 }
@@ -316,8 +311,8 @@ function saveLocalDsvCache(list: CloudDsvRecord[]) {
       } else {
         removeProjectScopedStorage(LOCAL_DSV_BACKUP_KEY);
       }
-    } catch (_) {}
-  } catch (_) {}
+    } catch {}
+  } catch {}
 }
 
 /**
@@ -2247,7 +2242,7 @@ export async function getEstimateVersionInfo(
       if (snap.exists()) {
         remoteData = snap.data() as Partial<CloudEstimateRecord>;
       }
-    } catch (_) {}
+    } catch {}
   }
 
   const existing = remoteData || existingLocal;
@@ -4078,7 +4073,7 @@ export function getLocalUsersCache(): CloudUserRecord[] {
         }
       }
     }
-  } catch (_) {}
+  } catch {}
   return DEFAULT_BASE_USERS.map(({ password_hash: _omit, ...rest }) => rest);
 }
 
@@ -4089,7 +4084,7 @@ export function saveLocalUsersCache(list: CloudUserRecord[]) {
     const sanitized = list.map(({ password_hash: _omit, ...rest }) => rest);
     localStorage.setItem(LOCAL_USERS_BACKUP_KEY, JSON.stringify(sanitized));
     localStorage.removeItem('cisco_users_local');
-  } catch (_) {}
+  } catch {}
 }
 
 export interface CloudAuthResult {

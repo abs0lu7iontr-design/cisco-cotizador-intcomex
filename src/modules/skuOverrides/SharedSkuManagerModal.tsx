@@ -9,16 +9,12 @@ import {
   UploadCloud,
   DownloadCloud,
   Cloud,
-  FileSpreadsheet,
   CheckCircle2,
   Trash2,
-  AlertCircle,
   RefreshCw,
   Share2,
   FileCode,
   Layers,
-  ArrowRight,
-  Sparkles,
 } from 'lucide-react';
 import {
   SharedSkuOverrideRecord,
@@ -263,7 +259,7 @@ export function SharedSkuManagerModal({
     if (persistPermanently) {
       try {
         localStorage.setItem('cisco_sku_overrides_v2', JSON.stringify(nextOverrides));
-      } catch (_) {}
+      } catch {}
     }
 
     setStatusMsg({

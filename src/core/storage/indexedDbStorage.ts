@@ -10,7 +10,6 @@ import {
   sqliteDelete,
   sqliteGetAll,
   sqliteClear,
-  getSqliteDb,
   SqliteWriteConflict,
   SqlitePersistenceError,
 } from './sqliteStorageEngine';

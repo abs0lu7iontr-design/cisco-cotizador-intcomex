@@ -330,7 +330,7 @@ export async function syncAiSettingsFromDesktopBridge(): Promise<AiConfigSetting
         persistedConfigs.push(res.config as AiConfigSettings);
       }
     }
-  } catch (_) {}
+  } catch {}
 
   try {
     if (typeof indexedDB !== 'undefined') {
@@ -341,7 +341,7 @@ export async function syncAiSettingsFromDesktopBridge(): Promise<AiConfigSetting
       if (scopedCfg && Array.isArray(scopedCfg.keys)) persistedConfigs.push(scopedCfg);
       if (globalCfg && Array.isArray(globalCfg.keys)) persistedConfigs.push(globalCfg);
     }
-  } catch (_) {}
+  } catch {}
 
   // Re-leer la sesión actual DESPUÉS de las promesas async para no pisar claves añadidas mientras cargaba
   const liveLocal = loadAiSettings();

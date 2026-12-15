@@ -565,9 +565,9 @@ export function calculateMerakiLicenseCosts(
 
   // Aplicación estricta de regla manual (3-state override)
   const normOverride = normalizeOverrideRule(override);
-  let isIntangible = true;
-  let llevaArancel = false;
-  let costoInternacion = 0;
+  let isIntangible: boolean;
+  let llevaArancel: boolean;
+  let costoInternacion: number;
   let costoArancel = 0;
 
   if (normOverride === 'equipo') {

@@ -186,7 +186,7 @@ async function readDurableRecords(projectScope: string): Promise<ForecastRecord[
               break;
             }
           }
-        } catch (_) {}
+        } catch {}
       }
     }
   } catch (err) {

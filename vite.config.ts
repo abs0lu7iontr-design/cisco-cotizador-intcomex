@@ -14,9 +14,8 @@ export function resolveBuildTargetConfig(env: Record<string, string | undefined>
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(() => {
   const { isPortableSingleFile } = resolveBuildTargetConfig(process.env);
-  const isProdBuild = mode === 'production';
 
   const plugins: PluginOption[] = [
     react(),
@@ -38,12 +37,6 @@ export default defineConfig(({ mode }) => {
       __IS_SINGLE_FILE__: JSON.stringify(isPortableSingleFile),
     },
     plugins,
-    esbuild: isProdBuild
-      ? {
-          drop: ['debugger'],
-          pure: ['console.debug'],
-        }
-      : undefined,
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

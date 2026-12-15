@@ -23,12 +23,7 @@ import {
 import { useToast } from '../context/ToastContext';
 import {
   Eye,
-  MousePointerClick,
-  FileSpreadsheet,
   CheckCircle,
-  Building2,
-  Calendar,
-  Layers,
   Sparkles,
   Cpu,
   Zap,
@@ -36,7 +31,7 @@ import {
   Save,
   Check,
 } from 'lucide-react';
-import { INTCOMEX_LOGO_DATA_URI, CISCO_AUTOMATED_SEAL_DATA_URI } from '../core/brandingLogos';
+import { INTCOMEX_LOGO_DATA_URI } from '../core/brandingLogos';
 import { APP_DISPLAY_NAME, getFormattedAppVersion } from '../core/appVersion';
 import { useIsClientMode } from '../core/stores/quoterActiveStore';
 

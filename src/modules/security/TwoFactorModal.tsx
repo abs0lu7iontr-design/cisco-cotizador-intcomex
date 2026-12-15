@@ -10,7 +10,6 @@ import {
   Globe,
   Mail,
   Clock,
-  KeyRound,
   ArrowRight,
   RefreshCw,
   AlertCircle,
@@ -150,7 +149,7 @@ export function TwoFactorModal({
       } else {
         setErrorMsg(res.message);
       }
-    } catch (err: any) {
+    } catch {
       setErrorMsg('Error al reenviar el código.');
     } finally {
       setIsResending(false);
@@ -170,7 +169,7 @@ export function TwoFactorModal({
       } else {
         setErrorMsg(res.message);
       }
-    } catch (err: any) {
+    } catch {
       setErrorMsg('No se pudo contactar al administrador.');
     } finally {
       setIsNotifyingAdmin(false);

@@ -17,12 +17,10 @@ import {
   assertCommercialMargin,
   isValidCommercialMargin,
   roundQuoteAmount,
-  convertQuoteLineTotal,
   calculateMerakiLicenseCosts,
   extractInitialTermMonths,
   isInformationalRow,
   formatLeadTime,
-  suggestFileName,
   isMainLineItem,
   isCloudSubscriptionSku,
   safeParseFloat,
@@ -234,7 +232,7 @@ function parseNumericValue(val: any): number {
 function safeUnmerge(worksheet: ExcelJS.Worksheet, range: string): void {
   try {
     worksheet.unMergeCells(range);
-  } catch (e) {
+  } catch {
     // Suppress if not merged
   }
 }
@@ -461,7 +459,7 @@ function getLineNumberString(worksheet: ExcelJS.Worksheet, rowNumber: number, co
     const displayed = (cell.text || '').trim().replace(/,/g, '.');
     if (/^\d+$/.test(displayed)) return `${displayed}.0`;
     if (/^\d+(\.\d+)+$/.test(displayed)) return displayed;
-  } catch (_) {}
+  } catch {}
 
   const value = cell.value;
   if (typeof value === 'number' && !isNaN(value) && value >= 0) {
@@ -715,7 +713,7 @@ export async function parseEstimateWorkbook(
           }
         });
       }
-    } catch (err) {
+    } catch {
       console.warn('Metadatos ilegibles o archivo original sin procesar.');
     }
   }
@@ -980,7 +978,7 @@ export async function parseEstimateWorkbook(
       continue;
     }
 
-    let resolvedPreLine = '';
+    let resolvedPreLine: string;
     if (lineNum) {
       const cleanLine = normalizeCcwLineNumber(lineNum);
       if (isMainLineItem(cleanLine)) {
@@ -1182,8 +1180,8 @@ export async function parseEstimateWorkbook(
       /stock/i.test(rawLeadTimeStr) ||
       /digital/i.test(rawLeadTimeStr);
 
-    let leadTimeNum = 0;
-    let transformedLeadTime = '';
+    let leadTimeNum: number;
+    let transformedLeadTime: string;
 
     if (
       isPreviouslyProcessed &&
@@ -1228,7 +1226,7 @@ export async function parseEstimateWorkbook(
       : getDistinctColumnNumeric(worksheet, r, colMap.colDisc);
 
     // Calcular effectiveLineNumber ANTES de buscar en hierMap y shadowSnapshot
-    let effectiveLineNumber = '';
+    let effectiveLineNumber: string;
     if (lineNumStr) {
       const cleanLine = normalizeCcwLineNumber(lineNumStr);
       if (isMainLineItem(cleanLine)) {
@@ -1729,7 +1727,7 @@ function renderEstimateTableAndFooters(
       row.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
       try {
         worksheet.mergeCells(r, 2, r, 7);
-      } catch (_) {}
+      } catch {}
       const mergedCell = row.getCell(2);
       mergedCell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: false, indent: 1 };
       mergedCell.font = { name: 'Arial', size: 8.5, italic: true, color: { argb: 'FF595959' } };
@@ -2296,9 +2294,9 @@ export async function generateOptimizedWorkbook(
     for (const range of merges) {
       try {
         worksheet.unMergeCells(range);
-      } catch (_) {}
+      } catch {}
     }
-  } catch (_) {}
+  } catch {}
 
   const maxScanRow = Math.max(worksheet.rowCount, EXPORT_HEADER_ROW + items.length + 50);
   const maxScanCol = Math.max(worksheet.columnCount, 40);
@@ -2322,12 +2320,11 @@ export async function generateOptimizedWorkbook(
     }
   }
 
-  // WIPE TOTAL: Elimina cualquier rastro del CCW original desde la fila 6 hacia abajo en una sola pasada
+  // WIPE TOTAL: Elimina cualquier rastro del CCW original desde la fila 6 hacia abajo evitando instanciar celdas vacías
   for (let r = 6; r <= maxScanRow; r++) {
     const row = worksheet.getRow(r);
     row.height = 20;
-    for (let c = 1; c <= maxScanCol; c++) {
-      const cell = row.getCell(c);
+    row.eachCell({ includeEmpty: false }, (cell) => {
       cell.value = null;
       cell.style = {};
       cell.border = undefined as any;
@@ -2339,7 +2336,7 @@ export async function generateOptimizedWorkbook(
         delete (cell.model as any).richText;
         delete (cell.model as any).value;
       }
-    }
+    });
   }
 
   // Set explicit column widths for the 7 core columns and hide/zero out columns 8+

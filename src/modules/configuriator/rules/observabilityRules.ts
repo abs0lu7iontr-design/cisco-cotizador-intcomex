@@ -7,7 +7,6 @@ import {
   EolMappingEntry,
   ChassisConfigRule,
   RuleModulePackage,
-  SubItemConfig,
 } from './types';
 
 // ----------------------------------------------------------------------------

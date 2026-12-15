@@ -62,7 +62,6 @@ export async function appendOpfsWalEntry(
         ...(op === 'put' ? { payload } : {}),
       };
       const line = `${JSON.stringify(entry)}\n`;
-      // @ts-ignore - keepExistingData is standard in OPFS FileSystemFileHandle.createWritable
       const writable = await handle.createWritable({ keepExistingData: true });
       try {
         await writable.seek(file.size);
@@ -114,7 +113,6 @@ export async function compactOpfsWal(): Promise<boolean> {
     try {
       const root = await navigator.storage.getDirectory();
       const handle = await root.getFileHandle(WAL_FILENAME, { create: true });
-      // @ts-ignore
       const writable = await handle.createWritable({ keepExistingData: false });
       try {
         await writable.write('');

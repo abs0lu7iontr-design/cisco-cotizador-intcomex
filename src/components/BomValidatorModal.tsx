@@ -10,8 +10,6 @@ import {
   Info,
   Sparkles,
   X,
-  ExternalLink,
-  ChevronRight,
 } from 'lucide-react';
 import { BomValidationReport } from '../core/bomValidator';
 

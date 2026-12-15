@@ -15,7 +15,6 @@ import {
   Download,
   ExternalLink,
   Sparkles,
-  ArrowRight,
   Calendar,
   Clock,
   BookOpen,

@@ -15,13 +15,8 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Cpu,
-  Zap,
-  Plug,
   Layers,
-  Award,
   Globe,
-  Sliders,
 } from 'lucide-react';
 import { HomologationComparisonResult } from '../competitorHomologationRules';
 

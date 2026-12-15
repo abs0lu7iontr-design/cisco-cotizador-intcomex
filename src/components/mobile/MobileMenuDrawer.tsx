@@ -14,7 +14,6 @@ import {
   LogOut,
   X,
   User,
-  Sparkles,
   TrendingUp,
   ShieldCheck,
   Table,

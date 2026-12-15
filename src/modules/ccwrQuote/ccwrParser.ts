@@ -4,7 +4,7 @@
 // ============================================================================
 
 import * as XLSX from 'xlsx';
-import { CcwrHeaderInfo, CcwrLineItem, CcwrQuoteParameters } from './ccwrTypes';
+import { CcwrHeaderInfo, CcwrLineItem } from './ccwrTypes';
 import { safeParseFloat, roundFinancial } from '../../core/calculations';
 
 const SPANISH_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];

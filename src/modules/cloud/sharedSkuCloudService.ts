@@ -50,7 +50,7 @@ export function getLocalSharedSkuCache(): SharedSkuOverrideRecord[] {
       map.set(cleanSku, { ...r, sku: cleanSku });
     }
     return Array.from(map.values());
-  } catch (_) {
+  } catch {
     return [];
   }
 }
@@ -62,7 +62,7 @@ export function saveLocalSharedSkuCache(rules: SharedSkuOverrideRecord[]) {
     const cleanList = rules.filter((r) => r && r.sku && !deletedIds.has(r.sku.trim().toUpperCase()));
     const serialized = JSON.stringify(cleanList);
     localStorage.setItem(LOCAL_SHARED_SKU_BACKUP_KEY, serialized);
-  } catch (_) {}
+  } catch {}
 }
 
 function normalizeRuleValue(rule: any): 'equipo' | 'intangible' | 'arancel' {
@@ -189,7 +189,7 @@ export async function getSharedSkuRules(): Promise<{
         if (!rawSku || rawSku.includes('%')) {
           rawSku = decodeURIComponent(docSnap.id);
         }
-      } catch (_) {
+      } catch {
         rawSku = docSnap.id;
       }
 
@@ -260,7 +260,7 @@ export async function deleteSharedSkuRule(
           localStorage.setItem('cisco_sku_overrides_vault_v1', JSON.stringify(parsed));
         }
       }
-    } catch (_) {}
+    } catch {}
 
     // 4. Eliminar de Firestore con docId codificado correcto
     const { db, isReady } = getFirestoreInstance();

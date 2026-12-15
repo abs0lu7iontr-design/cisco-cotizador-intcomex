@@ -25,7 +25,7 @@ export function useTableDensityAndZoom({
     try {
       const saved = localStorage.getItem(`${storageKeyPrefix}_density`);
       if (saved === 'auto' || saved === 'compact' || saved === 'normal') return saved;
-    } catch (_) {}
+    } catch {}
     return defaultDensity;
   });
 
@@ -36,7 +36,7 @@ export function useTableDensityAndZoom({
         const val = parseInt(saved, 10);
         if (val >= 75 && val <= 115) return val;
       }
-    } catch (_) {}
+    } catch {}
     return defaultZoom;
   });
 
@@ -60,7 +60,7 @@ export function useTableDensityAndZoom({
     setTableDensity(density);
     try {
       localStorage.setItem(`${storageKeyPrefix}_density`, density);
-    } catch (_) {}
+    } catch {}
   };
 
   const handleSetTableZoom = (zoomVal: number) => {
@@ -68,7 +68,7 @@ export function useTableDensityAndZoom({
     setTableZoom(clamped);
     try {
       localStorage.setItem(`${storageKeyPrefix}_zoom`, String(clamped));
-    } catch (_) {}
+    } catch {}
   };
 
   // En modo 'auto', adopta densidad compacta en pantallas < 1440px y normal en monitores grandes

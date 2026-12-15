@@ -9,7 +9,7 @@
 // ============================================================================
 
 import { useSyncExternalStore } from 'react';
-import { QuoteParameters, PricingParameterMode } from '../types';
+import { PricingParameterMode } from '../types';
 
 export const LOCAL_PLATFORM_CONFIG_STORAGE_KEY = 'cisco_local_platform_config_v2';
 export const LOCAL_PLATFORM_CONFIG_CHANGED_EVENT = 'cisco-local-platform-config-changed';
@@ -130,7 +130,7 @@ export function getLocalPlatformConfig(): LocalPlatformConfig {
 
       return memoryConfigCache;
     }
-  } catch (_) {}
+  } catch {}
 
   memoryConfigCache = { ...FACTORY_DEFAULT_PLATFORM_CONFIG };
   return memoryConfigCache;
@@ -176,7 +176,7 @@ export function saveLocalPlatformConfig(
         localStorage.setItem('cisco_client_presentation_mode', String(partial.isClientMode));
       }
     }
-  } catch (_) {}
+  } catch {}
 
   if (typeof window !== 'undefined') {
     try {

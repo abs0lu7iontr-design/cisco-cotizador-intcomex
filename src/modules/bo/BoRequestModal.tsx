@@ -16,7 +16,6 @@ import {
   DEFAULT_BO_EMAIL_TO,
   DEFAULT_BO_EMAIL_CC,
   formatCLP,
-  copyBoTableToClipboard,
   copyBoTableWithDetail,
   getBoTimeBasedGreeting,
   BoTableExportOptions,

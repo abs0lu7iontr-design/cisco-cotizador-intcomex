@@ -22,7 +22,6 @@ import {
   roundFinancial,
   roundQuoteAmount,
 } from '../../core/calculations';
-import { categorizeEstimateItems } from './estimateExportHelper';
 
 export interface ProposalExportMetadata {
   partnerName?: string;

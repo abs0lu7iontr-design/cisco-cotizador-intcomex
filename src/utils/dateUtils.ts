@@ -420,7 +420,7 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
       return invalidResult;
     }
 
-    let iso: string | null = null;
+    let iso: string | null;
     if (tzToken) {
       if (tzToken !== 'Z') {
         const normTz = tzToken.includes(':') ? tzToken : `${tzToken.slice(0, 3)}:${tzToken.slice(3)}`;

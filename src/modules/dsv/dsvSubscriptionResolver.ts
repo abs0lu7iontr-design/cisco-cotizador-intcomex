@@ -175,7 +175,7 @@ export function resolveDsvRowPrices(row: DsvBomRowRaw): DsvResolvedRowValues {
   // CASO 1: Suscripciones Periódicas (Meraki-SUB, XAAS)
   if (isSub) {
     // List Price (Col O): Priorizar DURATION LIST PRICE del BOM si viene disponible
-    let fullUnitList = 0;
+    let fullUnitList: number;
     if (row.durationListPriceColAD && row.durationListPriceColAD > 0) {
       fullUnitList = row.durationListPriceColAD;
     } else {
@@ -183,7 +183,7 @@ export function resolveDsvRowPrices(row: DsvBomRowRaw): DsvResolvedRowValues {
     }
 
     // Net Price (Col K): Priorizar DURATION NET PRICE del BOM, o ExtNet / Qty, o UnitNet * months
-    let fullUnitNet = 0;
+    let fullUnitNet: number;
     if (row.durationNetPriceColAE && row.durationNetPriceColAE > 0) {
       fullUnitNet = row.durationNetPriceColAE;
     } else if (row.extendedNetPriceColR && row.extendedNetPriceColR > 0) {
@@ -213,7 +213,7 @@ export function resolveDsvRowPrices(row: DsvBomRowRaw): DsvResolvedRowValues {
     isPrepaidBilling && row.durationListPriceColAD && row.durationListPriceColAD > 0
       ? row.durationListPriceColAD
       : (row.unitListPriceColO || 0);
-  let standardNet = 0;
+  let standardNet: number;
 
   if (isPrepaidBilling && typeof row.durationNetPriceColAE === 'number' && row.durationNetPriceColAE > 0) {
     standardNet = row.durationNetPriceColAE;

@@ -67,7 +67,7 @@ export function getDeletedDealReminderIds(): Set<string> {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr)) return new Set(arr);
     }
-  } catch (_) {}
+  } catch {}
   return new Set();
 }
 
@@ -76,7 +76,7 @@ export function addDeletedDealReminderId(id: string): void {
     const deleted = getDeletedDealReminderIds();
     deleted.add(id);
     writeProjectScopedStorage(LOCAL_DEAL_REMINDERS_DELETED_KEY, JSON.stringify(Array.from(deleted)));
-  } catch (_) {}
+  } catch {}
 }
 
 /**
@@ -154,7 +154,7 @@ export function getLocalDealRemindersCache(): DealReminderRecord[] {
         }
       }
     }
-  } catch (_) {}
+  } catch {}
 
   // Si hay datos en memoria que no están en localStorage, incluirlos
   for (const rawMem of inMemoryDealRemindersCache) {
@@ -207,7 +207,7 @@ export function saveLocalDealRemindersCache(records: DealReminderRecord[]): void
     const json = JSON.stringify(cleanRecords);
     writeProjectScopedStorage(LOCAL_DEAL_REMINDERS_PRIMARY_KEY, json);
     writeProjectScopedStorage(LOCAL_DEAL_REMINDERS_INIT_KEY, 'true');
-  } catch (_) {
+  } catch {
     // Item 11: Si localStorage excede cuota, persiste en memoria + IndexedDB
   }
 
@@ -376,7 +376,7 @@ export async function getDealReminders(): Promise<DealReminderRecord[]> {
       );
       inMemoryDealRemindersCache = [...localRecords];
     }
-  } catch (_) {}
+  } catch {}
 
   // En modo Offline (manual o sin red), retornar caché local del PC sin consultar Firestore
   if (isAppOffline()) {
@@ -492,7 +492,7 @@ export async function getDealReminders(): Promise<DealReminderRecord[]> {
             setDoc(docRef, sanitized, { merge: true }).catch((errCloud) => {
               console.warn('[DealReminderService] Auto-sincronización pendiente:', errCloud);
             });
-          } catch (_) {}
+          } catch {}
         }
       }
 

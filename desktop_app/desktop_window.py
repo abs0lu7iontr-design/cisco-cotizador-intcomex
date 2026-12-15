@@ -375,12 +375,11 @@ class DesktopBridge:
             # Store in hierarchical folder structure: Partner / ClienteFinal / YYYY-MM / YYYY-MM-DD /
             stored_info = self._file_processor.organize_and_store_file(filepath)
 
-            # Read file bytes to pass to frontend ExcelJS processor
+            # Read file bytes to pass via Base64 directly (avoids huge JSON int-array serialization)
             with open(filepath, 'rb') as f:
                 raw_bytes = f.read()
                 import base64
                 file_base64 = base64.b64encode(raw_bytes).decode('utf-8')
-                file_bytes = list(raw_bytes)
 
             # Audit Trail Log
             self._db.log_audit_event(
@@ -396,7 +395,6 @@ class DesktopBridge:
                 "partner": partner,
                 "client": client,
                 "stored_filepath": stored_info["stored_filepath"],
-                "file_bytes": file_bytes,
                 "file_base64": file_base64
             }
         except Exception as e:
@@ -408,6 +406,14 @@ class DesktopBridge:
     # -------------------------------------------------------------------------
     # 3. DOWNLOAD & SAVE EXCEL FILE
     # -------------------------------------------------------------------------
+    @staticmethod
+    def _decode_ipc_bytes(file_bytes) -> bytes:
+        if isinstance(file_bytes, str):
+            import base64
+            payload = file_bytes[4:] if file_bytes.startswith("b64:") else file_bytes
+            return base64.b64decode(payload)
+        return bytes(file_bytes)
+
     def download_excel_file(self, filename, file_bytes):
         """Opens native desktop save dialog to download the processed Excel file."""
         current_user = self._require_authenticated_user()
@@ -428,7 +434,7 @@ class DesktopBridge:
 
         try:
             with open(target_file, 'wb') as f:
-                f.write(bytes(file_bytes))
+                f.write(self._decode_ipc_bytes(file_bytes))
 
             # Audit Log
             self._db.log_audit_event(
@@ -477,11 +483,7 @@ class DesktopBridge:
             target_file += ext
 
         try:
-            if isinstance(file_bytes, str):
-                import base64
-                raw_data = base64.b64decode(file_bytes)
-            else:
-                raw_data = bytes(file_bytes)
+            raw_data = self._decode_ipc_bytes(file_bytes)
             with open(target_file, "wb") as f:
                 f.write(raw_data)
             self._db.log_audit_event(
@@ -507,11 +509,7 @@ class DesktopBridge:
             current_user = self._require_non_viewer_user()
             if not current_user:
                 return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
-            if isinstance(file_bytes, str):
-                import base64
-                byte_data = base64.b64decode(file_bytes)
-            else:
-                byte_data = bytes(file_bytes)
+            byte_data = self._decode_ipc_bytes(file_bytes)
             res = self._file_processor.save_estimate_in_client_month_structure(
                 byte_data,
                 partner_name,
@@ -719,7 +717,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.39.3",
+            "version": "2.39.4",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -735,7 +733,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.39.3")
+        current_version = local_meta.get("version", "2.39.4")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 

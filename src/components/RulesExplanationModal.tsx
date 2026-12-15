@@ -3,7 +3,7 @@
 // ============================================================================
 
 import React from 'react';
-import { X, CheckCircle2, ShieldAlert, FileText, Truck, DollarSign, Calculator, Sparkles, Layers } from 'lucide-react';
+import { X, ShieldAlert, FileText, Truck, Sparkles, Layers } from 'lucide-react';
 import { APP_DISPLAY_NAME, getFormattedAppVersion } from '../core/appVersion';
 
 interface RulesExplanationModalProps {

@@ -13,31 +13,23 @@ import {
   Copy,
   Check,
   CheckCircle,
-  AlertTriangle,
-  Flame,
   User,
   ShieldCheck,
   Laptop,
-  Image as ImageIcon,
   MessageSquare,
   Sparkles,
-  ExternalLink,
   ChevronDown,
   ChevronUp,
   Trash2,
   Bot,
   Wrench,
   Lightbulb,
-  CheckCircle2,
 } from 'lucide-react';
 import { UserSession } from '../../core/types';
 import { sanitizeSafeMailtoUrl } from '../../utils/exportSanitizers';
 import {
   FeedbackTicket,
   TicketStatus,
-  TicketPriority,
-  SlaStatus,
-  TicketFeedbackMessage,
 } from './types';
 import {
   computeSlaInfo,
@@ -48,7 +40,7 @@ import {
   markTicketAsRead,
   saveTicketAiDiagnosis,
 } from './feedbackService';
-import { analyzeTicketWithAi, AiTicketDiagnosis } from './aiFeedbackAdvisor';
+import { analyzeTicketWithAi } from './aiFeedbackAdvisor';
 import { canWrite, isAdminRole } from '../../utils/accessControl';
 
 interface TicketDetailModalProps {

@@ -32,8 +32,6 @@ import {
   ArrowRight,
   ArrowLeftRight,
   X,
-  Globe,
-  Cpu,
   RotateCcw,
   DollarSign,
   Plug,
@@ -82,7 +80,6 @@ import {
   sanitizeAndValidateCcwSku,
   COMPATIBLE_TRANSCEIVERS_2026,
   getDacAocCables,
-  DacAocCableItem,
   PowerCordStandard,
   HomologatedProposal,
   ProposalPrioritySortMode,
@@ -98,7 +95,6 @@ import {
   PsirtAdvisory,
 } from '../ciscoApi';
 import { useCiscoAutomatedStore } from '../../core/store';
-import { formatShortUserFirstName } from '../../utils/userNameUtils';
 import { roundQuoteAmount } from '../../core/calculations';
 import { pricePreventaBom } from './pricePreventaBom';
 import { saveDesktopExcelFile, isDesktopApp } from '../../core/desktopBridge';
@@ -364,15 +360,20 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
       });
 
       const nextFtMap: Record<string, { discountPct: number; listPrice?: number }> = {};
-      for (const sku of Array.from(candidateSkus)) {
-        const match = await checkSkuInFastTrackDb(sku);
+      const skuEntries = await Promise.all(
+        Array.from(candidateSkus).map(async (sku) => ({
+          sku,
+          match: await checkSkuInFastTrackDb(sku),
+        }))
+      );
+      for (const { sku, match } of skuEntries) {
         if (match && Number(match.distributorDiscount) > 0) {
-          nextFtMap[sku] = {
+          const entry = {
             discountPct: Number(match.distributorDiscount),
             listPrice: match.listPrice && match.listPrice > 0 ? match.listPrice : undefined,
           };
-          const canonicalKey = match.partNumber.trim().toUpperCase();
-          nextFtMap[canonicalKey] = nextFtMap[sku];
+          nextFtMap[sku] = entry;
+          nextFtMap[match.partNumber.trim().toUpperCase()] = entry;
         }
       }
       if (!cancelled) {
@@ -990,7 +991,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
       triggerActionToast(
         `📋 Resumen de las ${proposals.length} propuestas con Valor GPL copiado al portapapeles`
       );
-    } catch (_) {
+    } catch {
       triggerActionToast('⚠️ No se pudo copiar automáticamente al portapapeles');
     }
   };
@@ -1260,7 +1261,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     const item = extractionResult.items[idx];
     if (!item) return;
     const currentSku = (item.selectedEolAlternativeSku || item.suggestedActiveSku || '').toUpperCase();
-    let upgradedSku = currentSku;
+    let upgradedSku: string;
     if (currentSku.startsWith('MS130-SWITCHES:MS130-48')) {
       upgradedSku = 'MS225-48FP-HW';
     } else if (currentSku.includes('C9200L-48P-')) {

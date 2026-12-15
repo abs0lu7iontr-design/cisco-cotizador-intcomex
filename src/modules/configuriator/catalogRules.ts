@@ -488,9 +488,9 @@ export function validateOfficialCiscoSku(
     const rec9300Modular = `C9300-${portNum}${isNoPoe ? 'T' : 'P'}-${tierCode}`;
     const recCore = `C9500-24Y4C-${tierCode}`;
 
-    let recommendedValidSku = recAccessFixed;
-    let chosenFamilyTitle = 'Catalyst 9200L';
-    let chosenAlternatives: EolAlternative[] = [];
+    let recommendedValidSku: string;
+    let chosenFamilyTitle: string;
+    let chosenAlternatives: EolAlternative[];
 
     if (is9300Family) {
       // Si el cliente pide C9300 modular explícito, o pide licencia Advantage, el modelo insigne es el modular C9300-XXP-A

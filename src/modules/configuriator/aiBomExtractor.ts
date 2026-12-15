@@ -35,7 +35,6 @@ import {
 } from './catalogRules';
 import {
   detectCompetitorEquipment,
-  generateHomologationComparison,
 } from './competitorHomologationRules';
 
 export interface ExtractedRequirementItem {
@@ -1686,7 +1685,7 @@ export function extractWithLocalDeterministicEngine(text: string): ExtractedRequ
       const isMerakiSwitch = /\bmeraki\b|\bms130\b|\bms225\b/i.test(seg);
 
       const tierCode = licenseTier === 'Advantage' ? 'A' : 'E';
-      let suggestedSku = '';
+      let suggestedSku: string;
       if (isMerakiSwitch) {
         if (isFullPoe && ports === 48) {
           suggestedSku = 'MS225-48FP-HW';
@@ -2040,7 +2039,7 @@ export function postProcessExtractedResult(
         !suggestedCheck?.isNonExistentSku
     );
 
-    let suggested = '';
+    let suggested: string;
     if (item.deviceType === 'license_only' && item.suggestedActiveSku) {
       suggested = item.suggestedActiveSku;
       isNonExistentSku = false;

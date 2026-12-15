@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.39.4',
+    date: '2026-12-15',
+    commit: 'perf-block4-vite8-oxc-ipc-b64-fasttrack-eslint-clean',
+    title: 'Bloque 4 Optimización: Vite 8 Oxc, Arranque Sin Precarga Ociosa, IPC Base64, Fast Track Paralelo & Higiene ESLint',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Build & Startup (vite.config.ts, healthService.ts): Configurado Oxc nativo de Vite 8 y diferida la descarga de ~1.3 MB de warmMasterCatalogCache fuera del monitoreo automático post-login.',
+      'Rendimiento Runtime & IPC Desktop (excelEngine.ts, ConfiguriatorView.tsx, desktopBridge.ts, desktop_window.py): Limpieza de hojas sin instanciar celdas vacías (eachCell), consultas Fast Track paralelas (Promise.all) y transporte binario Base64 sin arrays JSON de millones de enteros.',
+      'Calidad de Código ESLint (package.json): Reducidos los warnings de 487 a 83 (0 errores, 0 no-useless-assignment, dependencias sincronizadas en store.tsx) con guardián CI --max-warnings 90.'
+    ]
+  },
+  {
     version: '2.39.3',
     date: '2026-12-15',
     commit: 'fix-block3-ui-store-edge-mcp-passkeys-offline-sync',
     title: 'Bloque 3 Integral: Estabilidad React/Zustand, Edge SSE/MCP/Passkeys, Pool IA y Sync Offline/Cloud',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'React Store & UI (store.tsx, InteractiveTable.tsx, ExcelSheetPreview.tsx, EstimatesHistoryView.tsx, DashboardView.tsx, InteractiveBiCharts.tsx): Eliminado doble parseo en processFileBuffer, carreras en setRowRule/loadCloudEstimate/rowNotes, colSpan en Modo Cliente, reglas bloqueadas en cotizaciones inmutables y filtros locales en Dashboard.',

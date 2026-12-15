@@ -225,7 +225,7 @@ export function getEstimatesMirrorSnapshot(): CloudEstimateRecord[] {
       if (rawLegacy) {
         legacyList = JSON.parse(rawLegacy);
       }
-    } catch (_) {}
+    } catch {}
 
     const legacyMapped: CloudEstimateRecord[] = legacyList
       .filter((leg) => leg && typeof leg === 'object')
@@ -286,7 +286,7 @@ export function getEstimatesMirrorSnapshot(): CloudEstimateRecord[] {
     cachedHash = currentFingerprint;
     cachedSnapshot = merged;
     return cachedSnapshot;
-  } catch (_) {
+  } catch {
     return cachedSnapshot;
   }
 }
@@ -315,26 +315,26 @@ export function healEstimatesMirrorVaults(): void {
       try {
         localStorage.removeItem(LOCAL_ESTIMATES_VAULT_KEY);
         localStorage.removeItem(LOCAL_ESTIMATES_MIRROR_KEY);
-      } catch (_) {}
+      } catch {}
       return;
     }
 
     if (!rawPrimary || rawPrimary.length < best.length) {
       try {
         writeProjectScopedStorage(LOCAL_ESTIMATES_PRIMARY_KEY, best, scopeKey);
-      } catch (_) {}
+      } catch {}
     }
     if (!rawVault || rawVault.length < best.length) {
       try {
         writeProjectScopedStorage(LOCAL_ESTIMATES_VAULT_KEY, best, scopeKey);
-      } catch (_) {}
+      } catch {}
     }
     if (!rawMirror || rawMirror.length < best.length) {
       try {
         writeProjectScopedStorage(LOCAL_ESTIMATES_MIRROR_KEY, best, scopeKey);
-      } catch (_) {}
+      } catch {}
     }
-  } catch (_) {}
+  } catch {}
 }
 
 const SERVER_SNAPSHOT: CloudEstimateRecord[] = [];
@@ -572,7 +572,7 @@ export function getMirrorLastSyncTimestamp(projectId?: string): string | null {
   try {
     if (typeof localStorage === 'undefined') return null;
     return readProjectScopedStorage(LOCAL_MIRROR_SYNC_TS_KEY, projectId);
-  } catch (_) {
+  } catch {
     return null;
   }
 }

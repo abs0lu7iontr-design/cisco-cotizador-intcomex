@@ -25,7 +25,6 @@ import {
   Coins,
   Check,
   Printer,
-  Sparkles,
   Package,
   Presentation,
   HardDrive,

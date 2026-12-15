@@ -5,7 +5,7 @@
 // ============================================================================
 
 import React, { useState } from 'react';
-import { Sparkles, DownloadCloud, RefreshCw, X, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Sparkles, DownloadCloud, RefreshCw, X, ArrowRight } from 'lucide-react';
 import { useAutoUpdate, applyUpdateNow } from '../core/autoUpdateManager';
 import { isDesktopApp } from '../core/desktopBridge';
 

@@ -13,11 +13,8 @@ import {
   ExternalLink,
   Check,
   CheckCircle2,
-  AlertCircle,
   PackageCheck,
   ShieldCheck,
-  Layers,
-  ArrowUpRight,
   Sparkles,
   BarChart3,
   ShoppingCart,
@@ -123,7 +120,7 @@ export const DemandIntelligenceView: React.FC = () => {
   // Filtered Items based on active tab, search, and family
   const filteredItems = useMemo(() => {
     if (!summary) return [];
-    let list: SkuDemandItem[] = [];
+    let list: SkuDemandItem[];
 
     if (activeTab === 'hardware') list = summary.topHardwareItems;
     else if (activeTab === 'licenses') list = summary.topLicenseItems;

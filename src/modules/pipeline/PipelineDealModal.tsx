@@ -10,9 +10,6 @@ import {
   Calendar,
   Building,
   User,
-  ShieldCheck,
-  FileText,
-  Percent,
   Layers,
   Sparkles,
 } from 'lucide-react';

@@ -13,7 +13,6 @@ import {
   Sparkles,
   CheckCircle2,
   MapPin,
-  IdCard,
   ChevronDown,
   ChevronUp,
   Plus,
@@ -26,7 +25,6 @@ import {
   isSaasIneligibleForDsv,
   isDefaultExcludedFromDsv,
   getDsvExclusionReason,
-  getFormattedDsvDate,
   generateDsvFilename,
   DsvDiscrepancy,
 } from './dsvEngine';
@@ -361,7 +359,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
             setSuccessMessage(`✅ Descargado: ${outputFilename}`);
             if (onSuccess) onSuccess(outputFilename);
           }
-        } catch (desktopErr) {
+        } catch {
           triggerBlobDownload(buffer, outputFilename);
           setSuccessMessage(`✅ Descargado: ${outputFilename}`);
           if (onSuccess) onSuccess(outputFilename);

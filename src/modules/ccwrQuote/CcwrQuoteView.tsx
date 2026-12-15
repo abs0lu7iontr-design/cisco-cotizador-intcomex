@@ -17,17 +17,12 @@ import {
   Search,
   Sparkles,
   Sliders,
-  DollarSign,
   ShieldCheck,
-  Calendar,
   Layers,
   ArrowRight,
   Info,
-  RefreshCw,
   Eye,
   EyeOff,
-  AlertTriangle,
-  X,
   FileSpreadsheet,
   ChevronDown,
   ChevronUp,
@@ -36,7 +31,6 @@ import {
   CcwrHeaderInfo,
   CcwrLineItem,
   CcwrQuoteParameters,
-  CcwrFinancialSummary,
   ProcessedCcwrQuote,
   DEFAULT_CCWR_PARAMS,
 } from './ccwrTypes';
@@ -46,7 +40,6 @@ import { parseCcwrWorkbook } from './ccwrParser';
 import { recalculateCcwrQuote, calculateCcwrGoalSeekMargin } from './ccwrPricingEngine';
 import { generateCcwrQuoteExcel, generateCcwrEmailHtml, calculateContractDurationMonths } from './ccwrExcelExporter';
 import { saveCcwrQuoteHistory, linkCcwrToForecast, linkCcwrToPipeline } from './ccwrStorage';
-import { roundFinancial } from '../../core/calculations';
 import { useCiscoAutomatedStore } from '../../core/store';
 import { detectCiscoFileType } from '../../core/fileTypeDetector';
 
@@ -272,7 +265,7 @@ export function CcwrQuoteView() {
         setIsCopiedEmail(false);
         setFeedbackMessage(null);
       }, 4000);
-    } catch (err) {
+    } catch {
       alert('No se pudo copiar al portapapeles automáticamente.');
     }
   };

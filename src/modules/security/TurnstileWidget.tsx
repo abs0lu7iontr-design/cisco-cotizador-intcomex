@@ -185,7 +185,7 @@ export function TurnstileWidget({
       if (widgetIdRef.current && window.turnstile) {
         try {
           window.turnstile.remove(widgetIdRef.current);
-        } catch (_) {}
+        } catch {}
         widgetIdRef.current = null;
       }
     };
@@ -198,7 +198,7 @@ export function TurnstileWidget({
     if (widgetIdRef.current && window.turnstile) {
       try {
         window.turnstile.reset(widgetIdRef.current);
-      } catch (_) {
+      } catch {
         // If reset fails, re-render
         if (containerRef.current) {
           containerRef.current.replaceChildren();

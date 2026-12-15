@@ -27,7 +27,7 @@ function safeGetStorageItem(key: string): string | null {
       const val = localStorage.getItem(key);
       if (val !== null) return val;
     }
-  } catch (_) {}
+  } catch {}
   return inMemoryPresetsStorage.get(key) || null;
 }
 
@@ -37,7 +37,7 @@ function safeSetStorageItem(key: string, value: string): void {
     if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
       localStorage.setItem(key, value);
     }
-  } catch (_) {}
+  } catch {}
 }
 
 /**
@@ -259,7 +259,7 @@ export function saveCustomFilterPreset<T = Record<string, any>>(
       existingCustom = JSON.parse(stored);
       if (!Array.isArray(existingCustom)) existingCustom = [];
     }
-  } catch (err) {
+  } catch {
     existingCustom = [];
   }
 

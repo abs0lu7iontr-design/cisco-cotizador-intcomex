@@ -20,12 +20,10 @@ import {
   ExternalLink,
   Wifi,
   WifiOff,
-  CloudCheck,
   ShieldCheck,
   Sparkles,
   Download,
   Zap,
-  Gauge,
 } from 'lucide-react';
 import {
   SystemHealthReport,
@@ -80,7 +78,7 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
     setIsLoading(true);
     setRepairFeedback(null);
     try {
-      const data = await runAllHealthChecks();
+      const data = await runAllHealthChecks({ includeMasterCatalog: true });
       setReport(data);
     } catch (err: any) {
       console.error('[HealthDashboard] Error running health checks:', err);

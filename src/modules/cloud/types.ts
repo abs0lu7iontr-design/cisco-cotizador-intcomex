@@ -4,10 +4,8 @@
 
 import {
   EstimateHeaderInfo,
-  EstimateLineItem,
   QuoteParameters,
   OverrideRuleType,
-  UserSession,
   Role,
 } from '../../core/types';
 import { Dsv48LineItem, SkuCategoryType } from '../dsv/types';

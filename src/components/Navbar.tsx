@@ -5,10 +5,8 @@
 
 import React from 'react';
 import {
-  FileSpreadsheet,
   ShieldCheck,
   Download,
-  UploadCloud,
   CloudDownload,
   RefreshCw,
   Upload,

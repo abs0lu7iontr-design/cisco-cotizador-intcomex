@@ -194,7 +194,7 @@ async function readDurableDeals(projectScope: string): Promise<PipelineDealRecor
               break;
             }
           }
-        } catch (_) {}
+        } catch {}
       }
     }
   } catch (err) {

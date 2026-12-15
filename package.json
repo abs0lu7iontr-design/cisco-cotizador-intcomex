@@ -1,7 +1,7 @@
 {
   "name": "cisco-automated",
   "private": true,
-  "version": "2.39.3",
+  "version": "2.39.4",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
@@ -16,7 +16,7 @@
     "clean": "node -e \"const fs=require('fs'); for(const p of ['dist','dist-pages','server.js']){ fs.rmSync(p,{recursive:true,force:true}); }\"",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "lint:eslint": "eslint src functions",
+    "lint:eslint": "eslint src functions --max-warnings 90",
     "test": "node scripts/run-tests.mjs",
     "test:vitest": "vitest run",
     "build:tauri": "tauri build",

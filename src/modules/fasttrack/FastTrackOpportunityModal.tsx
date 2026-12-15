@@ -9,8 +9,6 @@ import {
   X,
   Check,
   Percent,
-  ArrowRight,
-  ShieldAlert,
   AlertTriangle,
 } from 'lucide-react';
 import { FastTrackAuditResult } from './types';
