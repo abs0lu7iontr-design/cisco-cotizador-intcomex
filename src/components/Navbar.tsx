@@ -29,6 +29,7 @@ import {
   HardDrive,
   Shield,
   Command,
+  Calculator,
 } from 'lucide-react';
 import { CISCO_AUTOMATED_SEAL_DATA_URI } from '../core/brandingLogos';
 import { getFormattedAppVersion } from '../core/appVersion';
@@ -69,6 +70,7 @@ interface NavbarProps {
   onOpenQuickIngest?: () => void;
   isClientMode?: boolean;
   onToggleClientMode?: () => void;
+  onQuickCalcClick?: () => void;
   pendingOfflineCount?: number;
   onToggleOfflineMode?: () => void;
   onOpenOfflineSyncModal?: () => void;
@@ -105,6 +107,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenQuickIngest,
   isClientMode = false,
   onToggleClientMode,
+  onQuickCalcClick,
   pendingOfflineCount = 0,
   onToggleOfflineMode,
   onOpenOfflineSyncModal,
@@ -236,6 +239,19 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <ClipboardPaste className="w-3.5 h-3.5 text-indigo-400" />
                 <span className="hidden sm:inline">Quick Ingest</span>
+              </button>
+            )}
+
+            {onQuickCalcClick && !isClientMode && (
+              <button
+                id="btn-navbar-quick-calc"
+                type="button"
+                onClick={onQuickCalcClick}
+                className="inline-flex items-center space-x-1.5 text-xs font-bold px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-700/40 hover:border-emerald-500/60 transition-all cursor-pointer"
+                title="Abrir Calculadora Rápida Unitaria sin necesidad de cargar un Estimate Excel"
+              >
+                <Calculator className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden sm:inline">Calc. Rápida</span>
               </button>
             )}
           </div>

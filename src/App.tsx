@@ -901,8 +901,12 @@ function AuthenticatedApp() {
             onClose={() => setIsQuickIngestOpen(false)}
             onLoadIntoQuickCalc={(item) => {
               setQuickCalcPrefill(item);
-              setCurrentView('quoter');
-              setActiveQuoterTab('calculator');
+              if (processedResult) {
+                setCurrentView('quoter');
+                setActiveQuoterTab('calculator');
+              } else {
+                setCurrentView('quick_calc');
+              }
             }}
           />
         </LazyModalBoundary>
@@ -1165,6 +1169,7 @@ function AuthenticatedApp() {
           onOpenSharedSku={() => setIsSharedSkuManagerOpen(true)}
           onOpenFastTrack={() => setIsFastTrackAdminModalOpen(true)}
           onAttemptCloudFeature={handleAttemptCloudFeature}
+          isClientMode={isClientMode}
         />
 
         </div>
@@ -1199,6 +1204,7 @@ function AuthenticatedApp() {
           hasData={Boolean(processedResult)}
           fileName={currentFileName}
           onOpenQuickIngest={() => setIsQuickIngestOpen(true)}
+          onQuickCalcClick={() => setCurrentView('quick_calc')}
           isClientMode={isClientMode}
           onToggleClientMode={toggleClientMode}
           pendingOfflineCount={pendingOfflineCount}
@@ -1376,8 +1382,74 @@ function AuthenticatedApp() {
                 <DashboardView
                   onOpenQuoter={() => setCurrentView('quoter')}
                   onOpenUpload={() => setCurrentView('upload')}
+                  onOpenQuickCalc={() => setCurrentView('quick_calc')}
                 />
               </Suspense>
+            </ErrorBoundary>
+          )}
+
+          {currentView === 'quick_calc' && (
+            <ErrorBoundary
+              fallbackTitle="Error en Calculadora Rápida"
+              resetKeys={[currentView]}
+              onReturnToSafeView={() => setCurrentView('quoter')}
+            >
+              {isClientMode ? (
+                <div className="max-w-xl mx-auto mt-10 p-6 rounded-2xl bg-slate-900 border border-emerald-500/40 text-center space-y-4">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center justify-center mx-auto">
+                    <EyeOff className="w-6 h-6" />
+                  </div>
+                  <h3 className="text-sm font-black text-white">
+                    Calculadora Rápida oculta en Modo Presentación al Cliente
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Para proteger tus márgenes internos y costos de internación/arancel, desactiva el Modo Cliente antes de simular un SKU.
+                  </p>
+                  <div className="flex items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setCurrentView('quoter')}
+                      className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                    >
+                      Volver al Cotizador
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="max-w-6xl mx-auto space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 border border-slate-800 rounded-2xl px-4 py-3 text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <Calculator className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span className="font-bold text-white">
+                        Calculadora Rápida Unitaria (Acceso Directo sin Excel)
+                      </span>
+                      <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700 font-mono text-[10px]">
+                        Parámetros globales: Int {params.internacionPct}% · Ara {params.arancelPct}% · Margen {params.margenPct}%
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleUploadClick}
+                        className="px-3 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Subir Excel CCW</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCurrentView('quoter')}
+                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold cursor-pointer transition-colors"
+                      >
+                        Ir al Cotizador CCW
+                      </button>
+                    </div>
+                  </div>
+                  <Suspense fallback={<LazyViewFallback />}>
+                    <QuickCalculator params={params} initialItem={quickCalcPrefill} />
+                  </Suspense>
+                </div>
+              )}
             </ErrorBoundary>
           )}
 
@@ -1824,6 +1896,17 @@ function AuthenticatedApp() {
                       <Upload className="w-4 h-4" />
                       <span>Subir Cotización Excel (.xlsx)</span>
                     </button>
+
+                    {!isClientMode && (
+                      <button
+                        type="button"
+                        onClick={() => setCurrentView('quick_calc')}
+                        className="px-6 py-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-bold flex items-center space-x-2 border border-emerald-500/40 shadow-lg shadow-emerald-950/30 transition-all cursor-pointer"
+                      >
+                        <Calculator className="w-4 h-4 text-emerald-400" />
+                        <span>Calculadora Rápida (Sin Excel)</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -1850,6 +1933,7 @@ function AuthenticatedApp() {
         onOpenFastTrack={() => setIsFastTrackAdminModalOpen(true)}
         isDrawerOpen={isMobileDrawerOpen}
         onToggleDrawer={setIsMobileDrawerOpen}
+        isClientMode={isClientMode}
       />
       )}
       {/* Modal de Requerimiento de Conexión Online para funciones nube */}

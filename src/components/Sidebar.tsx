@@ -7,6 +7,7 @@ import { UserSession, Role } from '../core/types';
 import {
   LayoutDashboard,
   Calculator,
+  FileSpreadsheet,
   UploadCloud,
   FileCheck,
   Bot,
@@ -62,6 +63,7 @@ interface SidebarProps {
   onOpenSharedSku?: () => void;
   onOpenFastTrack?: () => void;
   onAttemptCloudFeature?: (viewId: NavViewId, label: string) => void;
+  isClientMode?: boolean;
 }
 
 export function Sidebar({
@@ -79,6 +81,7 @@ export function Sidebar({
   onOpenSharedSku,
   onOpenFastTrack,
   onAttemptCloudFeature,
+  isClientMode = false,
 }: SidebarProps) {
   const [isSystemSubmenuOpen, setIsSystemSubmenuOpen] = React.useState(true);
   const { isOffline } = useOfflineMode();
@@ -99,10 +102,20 @@ export function Sidebar({
     {
       id: 'quoter' as NavViewId,
       label: 'Cotizador Cisco CCW',
-      icon: Calculator,
+      icon: FileSpreadsheet,
       highlight: true,
       section: 'main',
     },
+    ...(!isClientMode
+      ? [
+          {
+            id: 'quick_calc' as NavViewId,
+            label: 'Calculadora Rápida',
+            icon: Calculator,
+            section: 'main',
+          },
+        ]
+      : []),
     {
       id: 'ccwr_quote' as NavViewId,
       label: 'Cotizador CCW-R (Servicios)',

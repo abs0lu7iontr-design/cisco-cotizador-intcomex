@@ -28,6 +28,7 @@ interface MobileBottomNavProps {
   onOpenFastTrack?: () => void;
   isDrawerOpen?: boolean;
   onToggleDrawer?: (open: boolean) => void;
+  isClientMode?: boolean;
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
@@ -47,6 +48,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   onOpenFastTrack,
   isDrawerOpen,
   onToggleDrawer,
+  isClientMode = false,
 }) => {
   const [internalMenuOpen, setInternalMenuOpen] = useState(false);
   const menuVisible = isDrawerOpen !== undefined ? isDrawerOpen : internalMenuOpen;
@@ -178,6 +180,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         onOpenRules={onOpenRules}
         onOpenSharedSku={onOpenSharedSku}
         onOpenFastTrack={onOpenFastTrack}
+        isClientMode={isClientMode}
       />
     </>
   );

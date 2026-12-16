@@ -70,6 +70,7 @@ import { useQuoterActiveStore } from './stores/quoterActiveStore';
 export type NavViewId =
   | 'dashboard'
   | 'quoter'
+  | 'quick_calc'
   | 'ccwr_quote'
   | 'pipeline'
   | 'forecast'
@@ -88,6 +89,7 @@ export type NavViewId =
 export const VALID_NAV_VIEWS: NavViewId[] = [
   'dashboard',
   'quoter',
+  'quick_calc',
   'ccwr_quote',
   'pipeline',
   'forecast',

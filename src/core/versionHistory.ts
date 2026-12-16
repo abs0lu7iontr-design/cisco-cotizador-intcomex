@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.42.1',
+    date: '2026-12-15',
+    commit: 'feat-v2.42.1-quick-calc-standalone-shortcuts',
+    title: 'Acceso Directo Universal a Calculadora Rápida (Sin Necesidad de Cargar Estimate)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Vista Standalone Calculadora Rápida (store.tsx, App.tsx): Nueva ruta quick_calc en VALID_NAV_VIEWS lista para simular SKUs, internación, arancel y margen ROS de inmediato sin cargar un archivo Excel.',
+      'Accesos en 1 Clic (Sidebar.tsx, Navbar.tsx, DashboardView.tsx, CommandPaletteModal.tsx, MobileMenuDrawer.tsx): Incorporado botón directo en barra lateral, barra superior (Calc. Rápida), Dashboard, pantalla inicial del Cotizador CCW, menú móvil y buscador global Ctrl+K (protegida en Modo Cliente).'
+    ]
+  },
+  {
     version: '2.42.0',
     date: '2026-12-15',
     commit: 'feat-v2.42.0-bloques-11-12-13-boot-workers-wal-passkeys-react-compiler',
     title: 'Bloques 11, 12 & 13: Arranque Ligero sin ExcelJS, Web Workers CCW/PDF/DSV, SQLite Savepoint, Passkeys Discoverables & React Compiler 0 Warnings',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Bloque 11 (Arranque, Storage, Firestore & Edge): Extracción de dsvSkuClassifier sin ExcelJS/SheetJS, carga diferida de CommandPalette/badges, SAVEPOINT SQLite seguro tras persistSqliteToDisk, locks offline, soporte Goal Seek custom_lines, x-goog-api-key + SSE en ai-proxy y SKIP_WAITING controlado en Service Worker.',

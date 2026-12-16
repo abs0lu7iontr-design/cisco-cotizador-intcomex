@@ -6,6 +6,13 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.42.1] - 2026-12-15
+
+### Agregado y Mejorado (Acceso Directo a Calculadora Rápida)
+- **Vista Standalone `'quick_calc'` & Atajos Globales ([store.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/core/store.tsx), [App.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/App.tsx), [Sidebar.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/components/Sidebar.tsx), [Navbar.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/components/Navbar.tsx), [DashboardView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/components/DashboardView.tsx), [CommandPaletteModal.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/components/CommandPaletteModal.tsx), [MobileMenuDrawer.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/components/mobile/MobileMenuDrawer.tsx)):**
+  - Registrada la vista independiente `'quick_calc'` en `NavViewId` / `VALID_NAV_VIEWS` para usar **Calculadora Rápida Unitaria** en 1 clic sin necesidad de subir un Estimate Excel primero (manteniendo bloqueo automático en Modo Presentación al Cliente `isClientMode`).
+  - Añadido acceso directo en el menú lateral (`Sidebar`), barra superior (`Navbar` → **Calc. Rápida**), cabecera del **Dashboard Analítico**, estado vacío de **Cotizador Cisco CCW** (**Calculadora Rápida (Sin Excel)**), menú móvil (`MobileMenuDrawer`) y paleta global `Ctrl+K` (`CommandPaletteModal`).
+
 ## [v2.42.0] - 2026-12-15
 
 ### Corregido (Bloque 11 — Estabilidad Boot, Storage, Firestore, Edge & UI)
