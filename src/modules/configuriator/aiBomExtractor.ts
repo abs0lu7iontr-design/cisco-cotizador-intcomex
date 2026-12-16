@@ -703,6 +703,32 @@ export async function executeFetchWithAbortAndBodyTimeout(
   }, effectiveTimeoutMs);
 
   try {
+    const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+    if (
+      typeof window !== 'undefined' &&
+      !window.location?.protocol?.startsWith('http') &&
+      url === resolveEdgeApiUrl('/api/ai-proxy') &&
+      pyApi &&
+      typeof pyApi.edge_ai_proxy === 'function'
+    ) {
+      const bridgeRes: any = await pyApi.edge_ai_proxy(
+        'POST',
+        typeof init.body === 'string' ? init.body : JSON.stringify(init.body || {}),
+        getEdgeSessionToken() || ''
+      );
+      const status = Number(bridgeRes?._httpStatus || (bridgeRes?.success === false ? 500 : 200));
+      const bodyText =
+        typeof bridgeRes?._rawText === 'string' && bridgeRes._rawText
+          ? bridgeRes._rawText
+          : JSON.stringify(bridgeRes || {});
+      return {
+        status,
+        ok: status >= 200 && status < 300,
+        bodyText,
+        retryAfterMs: null,
+      };
+    }
+
     const fetchFn = ctx.fetchImpl;
     const fetchTarget =
       typeof window !== 'undefined'
@@ -778,12 +804,31 @@ export async function checkEdgeAiStatus(forceRefresh = false): Promise<EdgeAiSta
     return cachedEdgeAiStatus.value;
   }
 
-  if (
-    typeof window === 'undefined' ||
-    !window.location?.protocol?.startsWith('http') ||
-    !getEdgeSessionToken()
-  ) {
+  if (typeof window === 'undefined' || !getEdgeSessionToken()) {
     return { checked: false, configuredProviders: [], hasAnyConfigured: false };
+  }
+
+  const pyApi = (window as any).pywebview?.api;
+  if (!window.location?.protocol?.startsWith('http')) {
+    if (!pyApi || typeof pyApi.edge_ai_proxy !== 'function') {
+      return { checked: false, configuredProviders: [], hasAnyConfigured: false };
+    }
+    try {
+      const data: any = await pyApi.edge_ai_proxy('GET', '', getEdgeSessionToken() || '');
+      if (!data || (data._httpStatus && data._httpStatus >= 400) || !data.success) {
+        return { checked: false, configuredProviders: [], hasAnyConfigured: false };
+      }
+      const configuredProviders = Array.isArray(data?.configuredProviders) ? data.configuredProviders : [];
+      const value: EdgeAiStatusResponse = {
+        checked: true,
+        configuredProviders,
+        hasAnyConfigured: Boolean(data?.hasAnyConfigured && configuredProviders.length > 0),
+      };
+      cachedEdgeAiStatus = { at: Date.now(), value };
+      return value;
+    } catch {
+      return { checked: false, configuredProviders: [], hasAnyConfigured: false };
+    }
   }
 
   try {
@@ -894,10 +939,16 @@ async function callGeminiProvider(
     try {
       ctx.onProgress?.(`Consultando ${modelName} con Structured Outputs + Streaming SSE...`);
       const usingEdgeProxy = cleanKey === EDGE_AI_SENTINEL;
+      const usingDesktopBridge =
+        usingEdgeProxy &&
+        typeof window !== 'undefined' &&
+        !window.location?.protocol?.startsWith('http') &&
+        Boolean((window as any).pywebview?.api?.edge_ai_proxy);
       const canStream =
         typeof ctx.onProgress === 'function' &&
         typeof ReadableStream !== 'undefined' &&
-        !ctx.isUserCustomFetch;
+        !ctx.isUserCustomFetch &&
+        !usingDesktopBridge;
       const buildPayload = (includeSchema: boolean) => ({
         systemInstruction: {
           parts: [{ text: SYSTEM_INSTRUCTION }],

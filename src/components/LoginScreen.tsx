@@ -46,6 +46,7 @@ import { saveCloudUser, authenticateCloudUser } from '../modules/cloud/firestore
 import type { CloudUserRecord } from '../modules/cloud/types';
 import { checkGeoLocation, sendTwoFactorOtp, type GeoLocationInfo, type OtpSessionState } from '../modules/security/twoFactorService';
 import { requestEdgeSessionToken, clearEdgeSessionToken } from '../modules/security/edgeSessionService';
+import { isTauriRuntime } from '../utils/edgeCors';
 import { TurnstileWidget } from '../modules/security/TurnstileWidget';
 import { TwoFactorModal } from '../modules/security/TwoFactorModal';
 
@@ -407,12 +408,17 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
               ...(effectiveTurnstileToken ? { turnstileToken: effectiveTurnstileToken } : {}),
             });
             if (!edgeRes.success && !edgeRes.requires2FA && !edgeRes.isEdgeUnavailable) {
-              setErrorMsg(
-                edgeRes.error ||
-                  'No se pudo validar tu sesión con el servidor de seguridad Edge. Intenta nuevamente.'
-              );
-              setIsLoading(false);
-              return;
+              const isDesktopBridgeUnprovisioned =
+                edgeRes.status === 403 &&
+                (edgeRes.code === 'DESKTOP_SECRET_REQUIRED' || edgeRes.code === 'TURNSTILE_REQUIRED');
+              if (!isDesktopBridgeUnprovisioned) {
+                setErrorMsg(
+                  edgeRes.error ||
+                    'No se pudo validar tu sesión con el servidor de seguridad Edge. Intenta nuevamente.'
+                );
+                setIsLoading(false);
+                return;
+              }
             }
             if (edgeRes.requires2FA) {
               twoFactorChallenge = edgeRes.twoFactorChallenge;
@@ -522,29 +528,36 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             created_at: new Date().toISOString(),
           };
         } else if (!edgeRes.isEdgeUnavailable) {
-          const isCredentialRejection = edgeRes.status === 401;
-          if (isCredentialRejection) {
-            const newFailed = secState.failedAttempts + 1;
-            const willLock = newFailed >= MAX_FAILED_ATTEMPTS;
-            const lockedUntil = willLock ? now + LOCKOUT_DURATION_MS : 0;
+          const allowTauriTurnstileFallback =
+            isTauriRuntime() &&
+            edgeRes.status === 403 &&
+            edgeRes.code === 'TURNSTILE_REQUIRED' &&
+            effectiveUnavailable;
+          if (!allowTauriTurnstileFallback) {
+            const isCredentialRejection = edgeRes.status === 401;
+            if (isCredentialRejection) {
+              const newFailed = secState.failedAttempts + 1;
+              const willLock = newFailed >= MAX_FAILED_ATTEMPTS;
+              const lockedUntil = willLock ? now + LOCKOUT_DURATION_MS : 0;
 
-            saveSecurityState({
-              failedAttempts: willLock ? MAX_FAILED_ATTEMPTS : newFailed,
-              lockedUntil,
-              lastAttemptTime: now,
-              recentRequestTimestamps: recentRequests,
-            });
+              saveSecurityState({
+                failedAttempts: willLock ? MAX_FAILED_ATTEMPTS : newFailed,
+                lockedUntil,
+                lastAttemptTime: now,
+                recentRequestTimestamps: recentRequests,
+              });
 
-            setFailedCount(newFailed);
-            if (willLock) {
-              setIsLocked(true);
-              setRemainingLockSeconds(LOCKOUT_DURATION_MS / 1000);
-              setErrorMsg('⛔ Acceso restringido temporalmente por motivos de seguridad.');
-              return;
+              setFailedCount(newFailed);
+              if (willLock) {
+                setIsLocked(true);
+                setRemainingLockSeconds(LOCKOUT_DURATION_MS / 1000);
+                setErrorMsg('⛔ Acceso restringido temporalmente por motivos de seguridad.');
+                return;
+              }
             }
+            setErrorMsg(edgeRes.error || 'Usuario o contraseña incorrectos.');
+            return;
           }
-          setErrorMsg(edgeRes.error || 'Usuario o contraseña incorrectos.');
-          return;
         }
       }
 

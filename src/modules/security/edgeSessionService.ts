@@ -114,6 +114,7 @@ export interface EdgeSessionAuthResult {
   };
   firebaseCustomToken?: string;
   error?: string;
+  code?: string;
   status?: number;
   isEdgeUnavailable?: boolean;
 }
@@ -167,6 +168,7 @@ export async function requestEdgeSessionToken(
           return {
             success: false,
             error: data.error || 'Error de autenticación Edge.',
+            code: data.code,
             status: data.status,
           };
         }
@@ -225,6 +227,7 @@ export async function requestEdgeSessionToken(
     return {
       success: false,
       error: data.error || 'Error de autenticación Edge.',
+      code: data.code,
       status: res.status,
     };
   } catch {

@@ -67,17 +67,17 @@ export function verifyEdgeCsrfOrigin(request: Request): { ok: boolean; error?: s
     return { ok: true };
   }
 
-  const secFetchSite = (request.headers.get('Sec-Fetch-Site') || '').trim().toLowerCase();
-  if (secFetchSite === 'cross-site') {
-    return { ok: false, error: 'Solicitud cross-site rechazada por política anti-CSRF.' };
-  }
-
   const origin = request.headers.get('Origin');
   if (origin) {
     if (origin === 'null' || !isOriginAllowedForRequest(origin, request)) {
       return { ok: false, error: 'Origen HTTP no autorizado (CSRF).' };
     }
     return { ok: true };
+  }
+
+  const secFetchSite = (request.headers.get('Sec-Fetch-Site') || '').trim().toLowerCase();
+  if (secFetchSite === 'cross-site') {
+    return { ok: false, error: 'Solicitud cross-site rechazada por política anti-CSRF.' };
   }
 
   const referer = request.headers.get('Referer');

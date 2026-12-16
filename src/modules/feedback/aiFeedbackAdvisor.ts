@@ -165,24 +165,39 @@ Evalúa si es posible realizar lo solicitado, diagnostica la causa raíz y detal
           maxOutputTokens: 2048,
         },
       };
-      const url = canUseEdgeProxy
-        ? resolveEdgeApiUrl('/api/ai-proxy')
-        : buildGeminiGenerateContentUrl(model, activeKey!.apiKey.trim());
+      const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+      let data: any = null;
+      let isOk = false;
+      if (canUseEdgeProxy && typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_ai_proxy === 'function') {
+        data = await pyApi.edge_ai_proxy(
+          'POST',
+          JSON.stringify({ provider: 'gemini', model, payload: geminiPayload }),
+          getEdgeSessionToken() || ''
+        );
+        isOk = Boolean(data && (!data._httpStatus || data._httpStatus < 400) && data.success !== false);
+      } else {
+        const url = canUseEdgeProxy
+          ? resolveEdgeApiUrl('/api/ai-proxy')
+          : buildGeminiGenerateContentUrl(model, activeKey!.apiKey.trim());
 
-      const res = await fetch(url, {
-        method: 'POST',
-        ...(canUseEdgeProxy ? { credentials: 'same-origin' as RequestCredentials } : {}),
-        headers: {
-          'Content-Type': 'application/json',
-          ...(canUseEdgeProxy ? getEdgeSessionHeaders() : {}),
-        },
-        body: JSON.stringify(
-          canUseEdgeProxy ? { provider: 'gemini', model, payload: geminiPayload } : geminiPayload
-        ),
-      });
+        const res = await fetch(url, {
+          method: 'POST',
+          ...(canUseEdgeProxy ? { credentials: 'same-origin' as RequestCredentials } : {}),
+          headers: {
+            'Content-Type': 'application/json',
+            ...(canUseEdgeProxy ? getEdgeSessionHeaders() : {}),
+          },
+          body: JSON.stringify(
+            canUseEdgeProxy ? { provider: 'gemini', model, payload: geminiPayload } : geminiPayload
+          ),
+        });
+        isOk = res.ok;
+        if (isOk) {
+          data = await res.json();
+        }
+      }
 
-      if (res.ok) {
-        const data = (await res.json()) as any;
+      if (isOk && data) {
         const rawJsonText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
         if (rawJsonText) {
           const parsed = JSON.parse(rawJsonText);

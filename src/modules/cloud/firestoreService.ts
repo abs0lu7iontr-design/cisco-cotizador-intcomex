@@ -1630,10 +1630,15 @@ export async function saveEstimateToCloud(
             (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_ESTIMATE_BLOCKS_WRITE === 'false') {
             throw new Error('La escritura de bloques para cotizaciones grandes está deshabilitada temporalmente por configuración.');
           }
+          const remoteActiveVersion = Number(remoteData?.activeVersion ?? 0);
+          const canAutoAdvanceExisting =
+            options?.autoIncrementIfExisting !== false && remoteActiveVersion < versionNumber;
           if (!expectedCloudRevision && remote.exists() && !remoteData?.detailStaging &&
-            remoteData?.lastOperationId !== operationId) {
+            remoteData?.lastOperationId !== operationId && !canAutoAdvanceExisting) {
             throw new Error('Actualiza el historial antes de editar esta cotización desde otro cliente.');
           }
+          const resolvedExpectedRevision =
+            expectedCloudRevision ?? (remote.exists() ? estimateRevision(remoteData) : estimateRevision());
           await withTimeout(writeFirestoreEstimateBlocks({
             root: docRef,
             rootData: sanitizedRootPayload,
@@ -1648,7 +1653,7 @@ export async function saveEstimateToCloud(
               fastTrackPromoMap: sanitizedV0BatchPayload.fastTrackPromoMap,
             } } : undefined,
             operationId,
-            expected: expectedCloudRevision ?? estimateRevision(),
+            expected: resolvedExpectedRevision,
           }), 90_000);
           return;
         }

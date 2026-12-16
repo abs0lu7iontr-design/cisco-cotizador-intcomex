@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import { mintEdgeSessionToken, sha256Hex } from '../../functions/lib/edgeAuth';
+import { verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { onRequestPost as passkeyOnRequestPost } from '../../functions/api/passkey-auth';
 import { onRequestPost as sessionAuthOnRequestPost } from '../../functions/api/session-auth';
 import { onRequestPost as mcpOnRequestPost } from '../../functions/api/mcp';
@@ -186,5 +189,71 @@ describe('Cisco Automated v2.43.0 — Regresiones Bloques 14, 15 & 16', () => {
       },
     });
     expect(useQuoterActiveStore.getState().currentUser?.username).toBe('mskill');
+  });
+
+  it('verifyEdgeCsrfOrigin permite Tauri v2 con Sec-Fetch-Site: cross-site y bloquea cross-site externo o sin Origin', () => {
+    const tauriReq = new Request('https://cisco-automated.pages.dev/api/session-auth', {
+      method: 'POST',
+      headers: {
+        Origin: 'http://tauri.localhost',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+    });
+    expect(verifyEdgeCsrfOrigin(tauriReq).ok).toBe(true);
+
+    const evilReq = new Request('https://cisco-automated.pages.dev/api/session-auth', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://evil-attacker.example',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+    });
+    expect(verifyEdgeCsrfOrigin(evilReq).ok).toBe(false);
+
+    const originlessCrossSiteReq = new Request('https://cisco-automated.pages.dev/api/session-auth', {
+      method: 'POST',
+      headers: {
+        'Sec-Fetch-Site': 'cross-site',
+      },
+    });
+    expect(verifyEdgeCsrfOrigin(originlessCrossSiteReq).ok).toBe(false);
+  });
+
+  it('session-auth incluye code DESKTOP_SECRET_REQUIRED cuando falta secret en desktopClient estricto', async () => {
+    const req = new Request('https://cisco-automated.pages.dev/api/session-auth', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'CiscoAutomatedDesktop/2.43.1',
+      },
+      body: JSON.stringify({
+        username: 'mskill',
+        password: 'wrong-password',
+        desktopClient: true,
+      }),
+    });
+
+    const res = await sessionAuthOnRequestPost({
+      request: req,
+      env: {
+        EDGE_SESSION_SECRET: 'test-edge-session-secret-0123456789abcdef',
+        TURNSTILE_SECRET_KEY: 'test-turnstile-secret-0123456789abcdef',
+      },
+    } as any);
+    expect(res.status).toBe(403);
+    const json: any = await res.json();
+    expect(json.code).toBe('DESKTOP_SECRET_REQUIRED');
+  });
+
+  it('desktop_window.py y firestoreService/store exponen puentes Edge y auto-avance detail_blocks v2+', () => {
+    const desktopPy = fs.readFileSync(path.resolve('desktop_app/desktop_window.py'), 'utf8');
+    expect(desktopPy).toContain('def edge_partner_quote(');
+    expect(desktopPy).toContain('def edge_ai_proxy(');
+    expect(desktopPy).toContain('def edge_mining_audit(');
+
+    const fsCode = fs.readFileSync(path.resolve('src/modules/cloud/firestoreService.ts'), 'utf8');
+    expect(fsCode).toContain('canAutoAdvanceExisting');
+    const storeCode = fs.readFileSync(path.resolve('src/core/store.tsx'), 'utf8');
+    expect(storeCode).toContain('loadedCloudRevisionRef');
   });
 });

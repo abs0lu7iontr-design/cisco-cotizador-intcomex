@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.43.1',
+    date: '2026-12-16',
+    commit: 'fix-v2.43.1-blocks-v2-tauri-csrf-desktop-login-edge-bridges',
+    title: 'Parche Crítico P0/P1: Versiones v2+ en detail_blocks, Tauri v2 CSRF POST, Login Desktop/Tauri & Puentes Edge .exe',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Firestore detail_blocks v2+ (firestoreService.ts, store.tsx): Seguimiento de loadedCloudRevisionRef y canAutoAdvanceExisting para permitir subir nuevas versiones v2/v3 sobre cotizaciones con detailManifest sin falso bloqueo de concurrencia.',
+      'CSRF Tauri v2 & Login Desktop/Tauri (edgeCors.ts, session-auth.ts, edgeSessionService.ts, LoginScreen.tsx): Priorización de Origin autorizado en verifyEdgeCsrfOrigin para permitir POST desde tauri.localhost, más códigos DESKTOP_SECRET_REQUIRED / TURNSTILE_REQUIRED sin bloquear sesiones locales validadas en Desktop/.exe.',
+      'Puentes PyWebView Edge Desktop (desktop_window.py, DownloadModal.tsx, PartnerQuotePortalView.tsx, aiBomExtractor.ts, aiFeedbackAdvisor.ts, estimateAuditAdapter.ts): Nuevos métodos edge_partner_quote, edge_ai_proxy y edge_mining_audit para Portal Partner, Preventa IA Proxy y Auditoría Minera en .exe.'
+    ]
+  },
+  {
     version: '2.43.0',
     date: '2026-12-16',
     commit: 'feat-v2.43.0-bloques-14-15-16-security-perf-react19-wcag',
     title: 'Bloques 14, 15 & 16: Integridad Cloud/Desktop/Edge, Boot Ultra-Ligero sin Preload Firebase, Virtualización & React 19.3 + WCAG',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Bloque 14 (Bugs P0/P1/P2, Seguridad & Desktop/Tauri): Protección anti-IDOR 403 en Passkeys, DESKTOP_BRIDGE_SECRET estricto, detail_blocks por defecto sin lecturas redundantes, guardias canWrite/isLocalOnly y CSP/DLLs PyInstaller limpios.',

@@ -48,14 +48,25 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
     let active = true;
     setLoading(true);
     setError(null);
-    fetch(resolveEdgeApiUrl(`/api/partner-quote?token=${encodeURIComponent(token)}`), {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    })
-      .then(async (res) => {
-        const data: any = await res.json().catch(() => null);
+    const loadPortalQuote = async () => {
+      const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+      const isDesktopFile = typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http');
+      if (isDesktopFile && pyApi && typeof pyApi.edge_partner_quote === 'function') {
+        const data: any = await pyApi.edge_partner_quote('GET', `token=${encodeURIComponent(token)}`, '', '');
+        const ok = Boolean(data && (data._httpStatus ? data._httpStatus < 400 : true) && data.success && data.quote);
+        return { ok, data };
+      }
+      const res = await fetch(resolveEdgeApiUrl(`/api/partner-quote?token=${encodeURIComponent(token)}`), {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      const data: any = await res.json().catch(() => null);
+      return { ok: Boolean(res.ok && data?.success && data?.quote), data };
+    };
+    loadPortalQuote()
+      .then(({ ok, data }) => {
         if (!active) return;
-        if (!res.ok || !data?.success || !data?.quote) {
+        if (!ok || !data?.quote) {
           setError(data?.error || 'No se pudo validar el enlace de cotización.');
           return;
         }
@@ -85,16 +96,26 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
     setConfirming(true);
     setConfirmError(null);
     try {
-      const res = await fetch(resolveEdgeApiUrl('/api/partner-quote'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          action: 'confirm',
-          token,
-        }),
-      });
-      const data: any = await res.json().catch(() => null);
-      if (!res.ok || !data?.success) {
+      const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+      const isDesktopFile = typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http');
+      let data: any = null;
+      let ok = false;
+      if (isDesktopFile && pyApi && typeof pyApi.edge_partner_quote === 'function') {
+        data = await pyApi.edge_partner_quote('POST', '', JSON.stringify({ action: 'confirm', token }), '');
+        ok = Boolean(data && (data._httpStatus ? data._httpStatus < 400 : true) && data.success);
+      } else {
+        const res = await fetch(resolveEdgeApiUrl('/api/partner-quote'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            action: 'confirm',
+            token,
+          }),
+        });
+        data = await res.json().catch(() => null);
+        ok = Boolean(res.ok && data?.success);
+      }
+      if (!ok) {
         setConfirmError(data?.error || 'No se pudo registrar la conformidad en el servidor.');
         return;
       }

@@ -260,6 +260,7 @@ export interface CiscoAutomatedState {
     id?: string;
     versionNumber?: number;
     versionTag?: string;
+    operationId?: string;
     syncStatus?: 'SYNCED' | 'PENDING_SYNC' | 'UNCERTAIN_COMMIT' | 'LOCAL_ONLY';
     error?: string;
   }>;
@@ -399,6 +400,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   const [currentFileName, setCurrentFileName] = useState<string>('');
   const [processedResult, setProcessedResult] = useState<ProcessedEstimateResult | null>(null);
   const recalculatedFromVersionRef = useRef<number | null>(null);
+  const loadedCloudRevisionRef = useRef<{ operationId: string | null; version: number | null } | null>(null);
   const [customOverrideMap, setCustomOverrideMapState] = useState<Record<number, OverrideRuleType>>({});
   const customOverrideMapRef = useRef<Record<number, OverrideRuleType>>({});
   const setCustomOverrideMap = useCallback(
@@ -723,6 +725,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         if (currentLoadSeq !== loadSeqRef.current) return;
 
         setFastTrackPromoMap({});
+        loadedCloudRevisionRef.current = null;
         setRawWorkbookBuffer(safeBuffer);
         setCurrentFileName(fileName);
 
@@ -1154,6 +1157,12 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         };
       }
       recalculatedFromVersionRef.current = null;
+      loadedCloudRevisionRef.current = source.id
+        ? {
+            operationId: typeof source.lastOperationId === 'string' ? source.lastOperationId : null,
+            version: typeof source.activeVersion === 'number' ? source.activeVersion : null,
+          }
+        : null;
       computeSeqRef.current++;
       pendingRecomputeRef.current = null;
       rawV0SnapshotRef.current = null;
@@ -1258,6 +1267,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
   const loadDirectEstimateIntoStore = useCallback((estimate: ProcessedEstimateResult) => {
     recalculatedFromVersionRef.current = null;
+    loadedCloudRevisionRef.current = null;
     computeSeqRef.current++;
     pendingRecomputeRef.current = null;
     rawV0SnapshotRef.current = null;
@@ -1459,11 +1469,18 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         storageScope: isLocalOnly ? 'local_only' : 'cloud',
         autoIncrementIfExisting: recalculatedFromVersion === null ? options?.autoIncrementIfExisting : true,
         preservePreviousVersions: recalculatedFromVersion !== null,
+        expectedCloudRevision: loadedCloudRevisionRef.current ?? undefined,
         note: options?.note,
         rawV0Snapshot: matchingRawV0,
       });
 
       if (res.success) {
+        if (res.syncStatus === 'SYNCED') {
+          loadedCloudRevisionRef.current = {
+            operationId: res.operationId ?? null,
+            version: res.versionNumber ?? null,
+          };
+        }
         if (res.versionNumber !== undefined) {
           setEstimateVersionNumber(res.versionNumber);
         }
@@ -1612,6 +1629,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   const clearEstimate = useCallback(() => {
     loadSeqRef.current += 1;
     recalculatedFromVersionRef.current = null;
+    loadedCloudRevisionRef.current = null;
     computeSeqRef.current += 1;
     pendingRecomputeRef.current = null;
     isLoadingBufferRef.current = false;

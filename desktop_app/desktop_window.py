@@ -356,6 +356,111 @@ class DesktopBridge:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    def _forward_edge_request(
+        self,
+        method: str,
+        path_and_query: str,
+        payload_json: str = "",
+        session_token: str = "",
+        timeout: int = 15,
+    ):
+        """Forwards authenticated Edge HTTP requests on behalf of the PyWebView Desktop UI."""
+        clean_path = path_and_query if str(path_and_query).startswith("/") else f"/{path_and_query}"
+        headers = {
+            "Accept": "application/json",
+            "Origin": EDGE_BASE_URL,
+            "User-Agent": f"CiscoAutomatedDesktop/{APP_VERSION}",
+        }
+        if session_token:
+            headers["X-Session-Token"] = str(session_token).strip()
+        data_bytes = None
+        if method.upper() != "GET":
+            headers["Content-Type"] = "application/json"
+            data_bytes = (
+                payload_json.encode("utf-8")
+                if isinstance(payload_json, str)
+                else json.dumps(payload_json).encode("utf-8")
+            )
+        req = urllib.request.Request(
+            f"{EDGE_BASE_URL}{clean_path}",
+            data=data_bytes,
+            headers=headers,
+            method=method.upper(),
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                status_code = getattr(resp, "status", 200) or 200
+                try:
+                    parsed = json.loads(raw) if raw else {}
+                    if isinstance(parsed, dict):
+                        parsed.setdefault("_httpStatus", status_code)
+                        return parsed
+                    return {"_httpStatus": status_code, "_rawText": raw}
+                except Exception:
+                    return {"_httpStatus": status_code, "_rawText": raw}
+        except urllib.error.HTTPError as he:
+            raw_err = ""
+            try:
+                raw_err = he.read().decode("utf-8", errors="replace")
+                parsed_err = json.loads(raw_err)
+                if isinstance(parsed_err, dict):
+                    parsed_err.setdefault("success", False)
+                    parsed_err.setdefault("status", he.code)
+                    parsed_err["_httpStatus"] = he.code
+                    parsed_err["_rawText"] = raw_err
+                    return parsed_err
+            except Exception:
+                pass
+            return {
+                "success": False,
+                "status": he.code,
+                "_httpStatus": he.code,
+                "error": f"HTTP {he.code}",
+                "_rawText": raw_err,
+            }
+        except Exception as e:
+            return {"success": False, "status": 503, "_httpStatus": 503, "error": str(e), "_rawText": ""}
+
+    def edge_partner_quote(
+        self,
+        method: str = "GET",
+        query_string: str = "",
+        payload_json: str = "",
+        session_token: str = "",
+    ):
+        """Proxies /api/partner-quote from native Desktop."""
+        m = str(method or "GET").upper().strip()
+        if m not in ("GET", "POST"):
+            return {"success": False, "status": 405, "_httpStatus": 405, "error": "Método no permitido."}
+        if m == "POST":
+            is_confirm = False
+            try:
+                parsed_req = json.loads(payload_json) if isinstance(payload_json, str) and payload_json.strip() else payload_json
+                is_confirm = isinstance(parsed_req, dict) and parsed_req.get("action") == "confirm"
+            except Exception:
+                is_confirm = False
+            if not is_confirm and not self._require_non_viewer_user():
+                return {"success": False, "status": 403, "_httpStatus": 403, "error": "Permisos insuficientes o sesión requerida."}
+        qs = str(query_string or "").lstrip("?").strip()
+        path = f"/api/partner-quote?{qs}" if qs else "/api/partner-quote"
+        return self._forward_edge_request(m, path, payload_json, session_token, timeout=15)
+
+    def edge_ai_proxy(self, method: str = "POST", payload_json: str = "", session_token: str = ""):
+        """Proxies /api/ai-proxy (GET status / POST generation) from native Desktop."""
+        m = str(method or "POST").upper().strip()
+        if m not in ("GET", "POST"):
+            return {"success": False, "status": 405, "_httpStatus": 405, "error": "Método no permitido."}
+        if not self._require_non_viewer_user():
+            return {"success": False, "status": 403, "_httpStatus": 403, "error": "Permisos insuficientes o sesión requerida."}
+        return self._forward_edge_request(m, "/api/ai-proxy", payload_json, session_token, timeout=45)
+
+    def edge_mining_audit(self, payload_json: str = "", session_token: str = ""):
+        """Proxies /api/mining-audit from native Desktop."""
+        if not self._require_non_viewer_user():
+            return {"success": False, "status": 403, "_httpStatus": 403, "error": "Permisos insuficientes o sesión requerida."}
+        return self._forward_edge_request("POST", "/api/mining-audit", payload_json, session_token, timeout=15)
+
     def edge_logout(self, session_token: str = ""):
         """Revokes Edge session from native Desktop."""
         try:
@@ -790,7 +895,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.43.0",
+            "version": "2.43.1",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -806,7 +911,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.43.0")
+        current_version = local_meta.get("version", "2.43.1")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 

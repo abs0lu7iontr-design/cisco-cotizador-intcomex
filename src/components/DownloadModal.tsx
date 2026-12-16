@@ -1273,26 +1273,37 @@ export function DownloadModal({
                             extendedSalePriceUsd: i.precioVentaExtendido,
                             leadTime: i.transformedLeadTime,
                           }));
-                        const { resolveEdgeApiUrl } = await import('../utils/edgeCors');
-                        const res = await fetch(resolveEdgeApiUrl('/api/partner-quote'), {
-                          method: 'POST',
-                          credentials: 'same-origin',
-                          headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
-                          body: JSON.stringify({
-                            estimateId: headerInfo?.estimateId || 'N/A',
-                            dealId: headerInfo?.dealId || 'N/A',
-                            partnerName: partnerName.trim() || 'Partner Intcomex',
-                            clientName: clientName.trim() || 'Cliente Final',
-                            currency: enableClp ? 'CLP' : 'USD',
-                            usdToClp: clpExchangeRate || initialOfficialRates.CLP,
-                            ufToClp: ufExchangeRate || initialOfficialRates.UF,
-                            totalSaleUsd: solutionSummary.grandTotal,
-                            ttlDays: 14,
-                            items: activeItems,
-                          }),
-                        });
-                        const data: any = await res.json().catch(() => null);
-                        if (!res.ok || !data?.shareUrl) {
+                        const partnerPayload = {
+                          estimateId: headerInfo?.estimateId || 'N/A',
+                          dealId: headerInfo?.dealId || 'N/A',
+                          partnerName: partnerName.trim() || 'Partner Intcomex',
+                          clientName: clientName.trim() || 'Cliente Final',
+                          currency: enableClp ? 'CLP' : 'USD',
+                          usdToClp: clpExchangeRate || initialOfficialRates.CLP,
+                          ufToClp: ufExchangeRate || initialOfficialRates.UF,
+                          totalSaleUsd: solutionSummary.grandTotal,
+                          ttlDays: 14,
+                          items: activeItems,
+                        };
+                        let data: any = null;
+                        let isOk = false;
+                        const pyApi = (window as any).pywebview?.api;
+                        if (!window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_partner_quote === 'function') {
+                          const { getEdgeSessionToken } = await import('../modules/security/edgeSessionService');
+                          data = await pyApi.edge_partner_quote('POST', '', JSON.stringify(partnerPayload), getEdgeSessionToken() || '');
+                          isOk = Boolean(data && (data._httpStatus ? data._httpStatus < 400 : data.success !== false) && data.shareUrl);
+                        } else {
+                          const { resolveEdgeApiUrl } = await import('../utils/edgeCors');
+                          const res = await fetch(resolveEdgeApiUrl('/api/partner-quote'), {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
+                            body: JSON.stringify(partnerPayload),
+                          });
+                          data = await res.json().catch(() => null);
+                          isOk = Boolean(res.ok && data?.shareUrl);
+                        }
+                        if (!isOk || !data?.shareUrl) {
                           setErrorMessage(data?.error || 'No se pudo generar el enlace del Portal Partner.');
                           return;
                         }

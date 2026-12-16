@@ -5,7 +5,7 @@
 import { runMiningAudit } from './miningAuditor';
 import { CustomerMatchInput } from './customerMatcher';
 import { AuditReport } from './types';
-import { getEdgeSessionHeaders } from '../security/edgeSessionService';
+import { getEdgeSessionHeaders, getEdgeSessionToken } from '../security/edgeSessionService';
 import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 
 /**
@@ -46,6 +46,14 @@ export async function auditEstimateViaMicroservice(payload: {
   bomTotalUsd: number;
 }): Promise<AuditReport | null> {
   try {
+    const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+    if (typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_mining_audit === 'function') {
+      const data: any = await pyApi.edge_mining_audit(JSON.stringify(payload), getEdgeSessionToken() || '');
+      if (!data || (data._httpStatus && data._httpStatus >= 400) || data.success === false) {
+        return null;
+      }
+      return data.report || null;
+    }
     const res = await fetch(resolveEdgeApiUrl('/api/mining-audit'), {
       method: 'POST',
       credentials: 'same-origin',

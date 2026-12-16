@@ -218,8 +218,19 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     );
     if (mustVerifyTurnstile) {
       if (!turnstileToken) {
+        const denyCode =
+          body?.desktopClient === true && !desktopSecretOk
+            ? 'DESKTOP_SECRET_REQUIRED'
+            : 'TURNSTILE_REQUIRED';
         return new Response(
-          JSON.stringify({ success: false, error: 'Verificación Cloudflare Turnstile requerida.' }),
+          JSON.stringify({
+            success: false,
+            code: denyCode,
+            error:
+              denyCode === 'DESKTOP_SECRET_REQUIRED'
+                ? 'Autenticación Desktop Edge requiere CISCO_DESKTOP_BRIDGE_SECRET / DESKTOP_BRIDGE_SECRET o verificación Turnstile.'
+                : 'Verificación Cloudflare Turnstile requerida.',
+          }),
           { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
         );
       }
