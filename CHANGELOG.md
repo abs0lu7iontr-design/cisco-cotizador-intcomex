@@ -6,6 +6,14 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.40.1] - 2026-12-15
+
+### Corregido y Optimizado
+- **Eliminación de Falsa Alarma "Salud Degradada (94/100): Telemetría de Rendimiento" ([performanceTelemetry.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/core/telemetry/performanceTelemetry.ts), [healthService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/health/healthService.ts), [App.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/App.tsx)):**
+  - Calibrados los umbrales de puntuación en `calculatePerformanceScore` y `checkPerformanceTelemetry` acorde a aplicaciones React + Tailwind + SQLite WASM reales (`~60 FPS`, `3,390 nodos DOM` y heap V8 normal hasta `295 MB` dejan de penalizar falsamente con `-35 pts`).
+  - Filtradas las advertencias no críticas de `telemetry_performance` en `extractHealthAlertSummary` y restringidos los toasts rojos globales en `App.tsx` solo a incidentes críticos (`severity === 'critical'`) o colecciones Firestore bloqueadas.
+- **Virtualización Más Temprana en Cotizaciones Medianas ([InteractiveTable.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/components/InteractiveTable.tsx)):** Reducido `VIRTUALIZATION_ROW_THRESHOLD` de `80` a `45` filas, reduciendo la huella del árbol DOM en cotizaciones de 46 a 80 ítems.
+
 ## [v2.40.0] - 2026-12-15
 
 ### Corregido (Bloque 5 — Bugs P0/P1 Inmediatos)

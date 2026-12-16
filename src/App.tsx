@@ -398,7 +398,10 @@ function AuthenticatedApp() {
       if (lastNotifiedHealthKeyRef.current !== alertKey) {
         lastNotifiedHealthKeyRef.current = alertKey;
         setIsHealthBannerDismissed(false);
-        if (currentView !== 'health') {
+        if (
+          currentView !== 'health' &&
+          (alert.severity === 'critical' || alert.blockedCollections.length > 0)
+        ) {
           showCloudToast(
             `⚠️ ${alert.headline} — Revisa Salud del Sistema.`,
             'error',

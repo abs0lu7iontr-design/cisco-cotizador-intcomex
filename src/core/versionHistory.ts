@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.40.1',
+    date: '2026-12-15',
+    commit: 'fix-telemetry-thresholds-no-false-degraded-alert-virtual-45',
+    title: 'Calibración de Telemetría (~60 FPS sin Falsas Alertas Degradadas) & Virtualización a 45 Filas',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Telemetría Realista (performanceTelemetry.ts, healthService.ts, App.tsx): Eliminada la falsa alerta recurrente "Salud Degradada (94/100) ~60 FPS, 3390 nodos DOM" calibrando umbrales reales DOM/Heap, excluyendo avisos no críticos de telemetría del banner global y evitando toasts de error falsos.',
+      'Menos Nodos DOM (InteractiveTable.tsx): Activada la virtualización de tabla desde 45 filas (antes 80), reduciendo los nodos DOM pintados en cotizaciones medianas y grandes.'
+    ]
+  },
+  {
     version: '2.40.0',
     date: '2026-12-15',
     commit: 'feat-v2.40.0-bloques-5-6-7-perf-vite8-rolldown-security-eslint0',
     title: 'Bloques 5, 6 & 7: Estabilidad Crítica, Salto de Rendimiento (-905 KB / SQLite Singleton / PWA), Vite 8 Rolldown & ESLint 0 Warnings',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Bloque 5 (P0/P1): Empaquetado .spec sincronizado con desktop_app/index.html, Passkeys WebAuthn con verificación COSE EC2 P-256 + hash SHA-256 en KV, readBoundedJson en 5 Edge APIs, chunking multi-celda en sys_metadata (>32,767 chars), limpieza de fallback posicional DSV, guards de seeds BO/Deals y purga de cola offline + fijación Goal Seek / CCW-R.',

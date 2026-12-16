@@ -288,4 +288,27 @@ assert.ok(localStorage.getItem('cisco_local_platform_config_v1') !== null, 'Debe
 assert.equal(localStorage.getItem('cisco_fedex_live_tracking_cache_v1'), null, 'Debe liberar caché pesado de FedEx en LocalStorage');
 console.log('  ✅ Test 9: Salud CDN 100/100 con actualización pendiente y poda selectiva (> 6 KB) validados.');
 
-console.log('🎉 ¡TODAS LAS PRUEBAS DE SALUD Y DIAGNÓSTICO (v2.35.5) PASARON AL 100%!');
+// Test 10: Telemetría de rendimiento no crítica (60 FPS) nunca dispara falso banner de Salud Degradada
+const noisyTelemetryReport: SystemHealthReport = {
+  ...mockReport,
+  overallStatus: 'degraded',
+  score: 94,
+  checks: {
+    ...mockReport.checks,
+    telemetry_performance: {
+      id: 'telemetry_performance',
+      name: 'Telemetría de Rendimiento en Tiempo Real',
+      category: 'runtime',
+      status: 'degraded',
+      latencyMs: 4.5,
+      message: 'Score 65/100: Degradado (~60 FPS, 3390 nodos DOM)',
+      lastChecked: '',
+    },
+  },
+};
+const noisyTelemetryAlert = extractHealthAlertSummary(noisyTelemetryReport);
+assert.equal(noisyTelemetryAlert.severity, 'healthy', 'Telemetría degraded no crítica no debe disparar banner global');
+assert.equal(noisyTelemetryAlert.affectedIds.length, 0);
+console.log('  ✅ Test 10: Telemetría degraded filtrada de alertas globales intrusivas.');
+
+console.log('🎉 ¡TODAS LAS PRUEBAS DE SALUD Y DIAGNÓSTICO PASARON AL 100%!');

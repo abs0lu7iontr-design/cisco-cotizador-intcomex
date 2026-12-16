@@ -190,7 +190,7 @@ interface ContextMenuState {
 
 const VIRTUAL_ROW_HEIGHT_PX = 42;
 const VIRTUAL_VIEWPORT_MAX_HEIGHT_PX = 680;
-const VIRTUALIZATION_ROW_THRESHOLD = 80;
+const VIRTUALIZATION_ROW_THRESHOLD = 45;
 
 export const InteractiveTable: React.FC<InteractiveTableProps> = ({
   data,

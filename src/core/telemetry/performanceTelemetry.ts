@@ -108,28 +108,28 @@ export function calculatePerformanceScore(
 ): { score: number; rating: 'EXCELLENT' | 'GOOD' | 'WARNING'; label: string } {
   let score = 100;
 
-  // Penalización por lentitud de render (esperado < 16ms para 60 FPS)
+  // Penalización por lentitud de render (esperado <= 16.7ms para 60 FPS)
   if (avgRenderMs > 50) {
     score -= 25;
-  } else if (avgRenderMs > 25) {
+  } else if (avgRenderMs > 28) {
     score -= 12;
-  } else if (avgRenderMs > 16) {
+  } else if (avgRenderMs > 16.7) {
     score -= 5;
   }
 
-  // Penalización por sobrecarga del árbol DOM
-  if (domNodes > 4000) {
+  // Penalización por sobrecarga real del árbol DOM (SPAs empresariales operan normal entre 2,000 y 3,800 nodos)
+  if (domNodes > 8000) {
     score -= 25;
-  } else if (domNodes > 2500) {
+  } else if (domNodes > 4400) {
     score -= 15;
-  } else if (domNodes > 1500) {
+  } else if (domNodes > 3800) {
     score -= 5;
   }
 
-  // Penalización por alto consumo de heap
-  if (heapUsedMb && heapUsedMb > 250) {
+  // Penalización por consumo elevado de memoria V8 Heap (SQLite WASM + Firebase SDK consumen ~150-290 MB base)
+  if (heapUsedMb && heapUsedMb > 650) {
     score -= 20;
-  } else if (heapUsedMb && heapUsedMb > 150) {
+  } else if (heapUsedMb && heapUsedMb > 295) {
     score -= 10;
   }
 

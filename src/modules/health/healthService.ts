@@ -532,7 +532,17 @@ export function calculateOverallHealth(checks: HealthCheckResult[]): {
  */
 export function checkPerformanceTelemetry(): { result: HealthCheckResult; snapshot: PerformanceSnapshot } {
   const snapshot = getPerformanceSnapshot();
-  const status: HealthStatusLevel = snapshot.score >= 75 ? 'healthy' : snapshot.score >= 60 ? 'degraded' : 'critical';
+  const isSmoothRealtime =
+    snapshot.fpsEstimate >= 55 &&
+    snapshot.averageRenderDurationMs <= 20 &&
+    snapshot.domNodeCount <= 6500 &&
+    (snapshot.jsHeapUsedMb ?? 0) <= 600;
+  const status: HealthStatusLevel =
+    isSmoothRealtime || snapshot.score >= 75
+      ? 'healthy'
+      : snapshot.score >= 50
+      ? 'degraded'
+      : 'critical';
 
   return {
     result: {
@@ -589,6 +599,10 @@ export function extractHealthAlertSummary(report: SystemHealthReport): SystemHea
       return false;
     }
     if (check.id === 'firestore' && check.details?.mode === 'offline') {
+      return false;
+    }
+    // Telemetría de rendimiento no crítica se consulta en el panel de Salud sin bloquear ni alertar el espacio de trabajo
+    if (check.id === 'telemetry_performance' && check.status !== 'critical') {
       return false;
     }
     return true;

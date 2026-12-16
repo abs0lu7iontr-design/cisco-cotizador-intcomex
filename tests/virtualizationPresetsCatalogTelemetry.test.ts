@@ -158,6 +158,11 @@ test('6. Motor de Telemetría de Rendimiento en Tiempo Real (performanceTelemetr
   assert.strictEqual(excellentScore.rating, 'EXCELLENT');
   assert.ok(excellentScore.score >= 90);
 
+  // Scoring realista para app empresarial (60 FPS + 3390 DOM + 260 MB Heap = EXCELLENT sin falsas alarmas)
+  const enterpriseHealthy = calculatePerformanceScore(4.5, 3390, 260);
+  assert.strictEqual(enterpriseHealthy.rating, 'EXCELLENT');
+  assert.ok(enterpriseHealthy.score >= 90);
+
   const degradedScore = calculatePerformanceScore(60, 4500, 300);
   assert.strictEqual(degradedScore.rating, 'WARNING');
   assert.ok(degradedScore.score < 75);
