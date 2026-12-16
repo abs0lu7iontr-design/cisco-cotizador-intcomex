@@ -143,6 +143,14 @@ export function ForecastView() {
   const [importInput, setImportInput] = useState('');
   const [importFeedback, setImportFeedback] = useState<{ count: number; duplicates: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    };
+  }, []);
 
   // Load records
   const loadRecords = async () => {
@@ -333,7 +341,8 @@ export function ForecastView() {
       setCrossSyncStatus(
         `¡Sincronización Cloud completada! ${res.count} oportunidades consolidadas desde ${res.source === 'cloud' ? 'la Nube' : 'el almacenamiento local'}.`
       );
-      setTimeout(() => setCrossSyncStatus(null), 5000);
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = setTimeout(() => setCrossSyncStatus(null), 5000);
     } catch (err: any) {
       setCrossSyncStatus(`Error en sincronización Cloud: ${err.message || 'Error de conexión'}`);
     } finally {
@@ -365,7 +374,8 @@ export function ForecastView() {
       }
       setImportFeedback({ count: res.count, duplicates: res.duplicatesSkipped });
       if (res.count > 0 || res.duplicatesSkipped > 0) {
-        setTimeout(() => {
+        if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+        feedbackTimerRef.current = setTimeout(() => {
           setIsImportModalOpen(false);
           setImportInput('');
           setImportFeedback(null);
@@ -395,7 +405,8 @@ export function ForecastView() {
         duplicates: res.updatedCount,
       });
       if (res.addedCount > 0 || res.updatedCount > 0) {
-        setTimeout(() => {
+        if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+        feedbackTimerRef.current = setTimeout(() => {
           setIsImportModalOpen(false);
           setImportFeedback(null);
         }, 2200);

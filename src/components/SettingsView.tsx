@@ -123,6 +123,7 @@ export function SettingsView({
   const [isCheckingUpdate, setIsCheckingUpdate] = useState<boolean>(false);
   const [isApplyingUpdate, setIsApplyingUpdate] = useState<boolean>(false);
   const [updateInstallResult, setUpdateInstallResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [renderNowMs] = useState<number>(() => Date.now());
   const [showAllVersions, setShowAllVersions] = useState<boolean>(false);
   const [versionHistory, setVersionHistory] = useState<VersionHistoryItem[]>([]);
 
@@ -163,7 +164,7 @@ export function SettingsView({
   const getRelativeTime = (ts?: string) => {
     if (!ts) return '';
     try {
-      const diffMs = Date.now() - new Date(ts).getTime();
+      const diffMs = renderNowMs - new Date(ts).getTime();
       const diffSec = Math.floor(diffMs / 1000);
       if (diffSec < 60) return '(recién)';
       const diffMin = Math.floor(diffSec / 60);
@@ -240,6 +241,17 @@ export function SettingsView({
     }
   };
 
+  const transientTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (transientTimerRef.current) clearTimeout(transientTimerRef.current);
+    };
+  }, []);
+  const clearAfterDelay = (fn: () => void, ms: number) => {
+    if (transientTimerRef.current) clearTimeout(transientTimerRef.current);
+    transientTimerRef.current = setTimeout(fn, ms);
+  };
+
   useEffect(() => {
     let active = true;
     syncAiSettingsFromDesktopBridge().then((synced) => {
@@ -253,7 +265,7 @@ export function SettingsView({
     };
     window.addEventListener('cisco-ai-settings-changed', onSettingsChanged);
     checkDesktopUpdate().then((res) => {
-      if (res) setUpdateInfo(res);
+      if (active && res) setUpdateInfo(res);
     }).catch(() => {});
     return () => {
       active = false;
@@ -273,7 +285,7 @@ export function SettingsView({
     setAiKeyValue('');
     setAiKeyLabel('');
     setAiSavedMsg('API Key guardada y activada en el pool de rotación.');
-    setTimeout(() => setAiSavedMsg(null), 4000);
+    clearAfterDelay(() => setAiSavedMsg(null), 4000);
   };
 
   const handleRemoveAiKey = (id: string) => {
@@ -406,7 +418,7 @@ export function SettingsView({
                   setManualOfflineMode(true);
                   setLocalFeedbackMsg('🔒 Modo Offline fijado permanentemente en este equipo.');
                 }
-                setTimeout(() => setLocalFeedbackMsg(null), 5000);
+                clearAfterDelay(() => setLocalFeedbackMsg(null), 5000);
               }}
               className={`w-full flex items-center justify-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 isOffline
@@ -458,7 +470,7 @@ export function SettingsView({
                     lineCustomParams: {},
                   }));
                   setLocalFeedbackMsg('🔄 Parámetros restablecidos al estándar oficial (7% Internación / 6% Arancel / 5% Margen).');
-                  setTimeout(() => setLocalFeedbackMsg(null), 4000);
+                  clearAfterDelay(() => setLocalFeedbackMsg(null), 4000);
                 }}
                 className="w-full flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition-all cursor-pointer"
                 title="Restablece la cotización activa a 7% Internación, 6% Arancel y 5% Margen."

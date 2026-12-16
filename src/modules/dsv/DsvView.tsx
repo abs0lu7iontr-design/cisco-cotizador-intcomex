@@ -22,7 +22,10 @@ import {
   ChevronUp,
   Plus,
 } from 'lucide-react';
-import { parseRawDealBom, RawBomParsedResult, RawBomItem, sanitizeTrim } from './dsvBomParser';
+import type { RawBomParsedResult, RawBomItem } from './dsvBomParser';
+import { parseDsvBomOffThread } from '../../core/workers/excelWorkerClient';
+
+const sanitizeTrim = (val: unknown): string => String(val ?? '').trim();
 import { sanitizeCsvCell } from '../../utils/exportSanitizers';
 import { DsvModal } from './DsvModal';
 import {
@@ -133,7 +136,7 @@ export const DsvView: React.FC = () => {
     }
     try {
       setIsProcessing(true);
-      const parsed = await parseRawDealBom(
+      const parsed = await parseDsvBomOffThread(
         record.cisco.bomFile.fileBuffer,
         record.cisco.bomFile.fileName
       );
@@ -190,7 +193,7 @@ export const DsvView: React.FC = () => {
       if (desktopRes.success && desktopRes.buffer && desktopRes.filename) {
         setIsProcessing(true);
         try {
-          const parsed = await parseRawDealBom(desktopRes.buffer, desktopRes.filename);
+          const parsed = await parseDsvBomOffThread(desktopRes.buffer, desktopRes.filename);
           setRawBom(parsed);
           setOverrides({});
           setForceIncludedLines(new Set());
@@ -220,7 +223,7 @@ export const DsvView: React.FC = () => {
 
     try {
       const buffer = await file.arrayBuffer();
-      const parsed = await parseRawDealBom(buffer, file.name);
+      const parsed = await parseDsvBomOffThread(buffer, file.name);
       setRawBom(parsed);
       setOverrides({});
       setForceIncludedLines(new Set());
@@ -863,6 +866,7 @@ export const DsvView: React.FC = () => {
                           extendedNetPrice: item.extendedNetPrice,
                           skuIdentifier: item.skuIdentifier,
                           pricingTerm: item.pricingTerm,
+                          billingModel: item.billingModel,
                           magicKey: item.magicKey,
                         }
                       );

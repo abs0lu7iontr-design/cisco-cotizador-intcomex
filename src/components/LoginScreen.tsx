@@ -42,21 +42,12 @@ import {
   getLocalPlatformConfig,
   saveLocalPlatformConfig,
 } from '../core/storage/localPlatformConfig';
-import {
-  saveCloudUser,
-  authenticateCloudUser,
-  CloudUserRecord,
-} from '../modules/cloud';
-import {
-  checkGeoLocation,
-  sendTwoFactorOtp,
-  requestEdgeSessionToken,
-  clearEdgeSessionToken,
-  TurnstileWidget,
-  GeoLocationInfo,
-  OtpSessionState,
-  TwoFactorModal,
-} from '../modules/security';
+import { saveCloudUser, authenticateCloudUser } from '../modules/cloud/firestoreService';
+import type { CloudUserRecord } from '../modules/cloud/types';
+import { checkGeoLocation, sendTwoFactorOtp, type GeoLocationInfo, type OtpSessionState } from '../modules/security/twoFactorService';
+import { requestEdgeSessionToken, clearEdgeSessionToken } from '../modules/security/edgeSessionService';
+import { TurnstileWidget } from '../modules/security/TurnstileWidget';
+import { TwoFactorModal } from '../modules/security/TwoFactorModal';
 
 function isLocalOrDesktopLogin(): boolean {
   if (typeof window === 'undefined') return true;

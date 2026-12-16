@@ -177,14 +177,18 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     if (provider === 'gemini') {
       const wantsStream = body?.stream === true;
-      const geminiAction = wantsStream ? 'streamGenerateContent?alt=sse&' : 'generateContent?';
+      const geminiAction = wantsStream ? 'streamGenerateContent?alt=sse' : 'generateContent';
       const targetUrl = apiKey.startsWith('AQ.')
-        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:${geminiAction}key=${encodeURIComponent(apiKey)}`
-        : `${cfg.endpoint}/${encodeURIComponent(model)}:${geminiAction}key=${encodeURIComponent(apiKey)}`;
+        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:${geminiAction}`
+        : `${cfg.endpoint}/${encodeURIComponent(model)}:${geminiAction}`;
       const upstream = await fetch(targetUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(45_000),
       });
       if (upstream.status >= 500) {
         return new Response(
@@ -216,6 +220,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       });
     }
 
+    const wantsOpenAiStream = body?.stream === true;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
@@ -228,7 +233,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const upstream = await fetch(cfg.endpoint, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ ...payload, model }),
+      body: JSON.stringify({ ...payload, model, ...(wantsOpenAiStream ? { stream: true } : {}) }),
+      signal: AbortSignal.timeout(45_000),
     });
     if (upstream.status >= 500) {
       return new Response(
@@ -237,6 +243,17 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
     const retryAfter = upstream.headers.get('Retry-After');
+    if (wantsOpenAiStream && upstream.ok && upstream.body) {
+      return new Response(upstream.body, {
+        status: upstream.status,
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          ...(retryAfter ? { 'Retry-After': retryAfter } : {}),
+          ...corsHeaders,
+        },
+      });
+    }
     const respHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
       ...corsHeaders,

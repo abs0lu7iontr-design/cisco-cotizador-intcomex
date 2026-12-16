@@ -54,6 +54,7 @@ export function FeedbackView() {
   const [tickets, setTickets] = useState<FeedbackTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'all' | 'mine' | 'metrics'>('all');
+  const [visibleCount, setVisibleCount] = useState<number>(50);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [priorityFilter, setPriorityFilter] = useState<string>('ALL');
@@ -533,15 +534,14 @@ export function FeedbackView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {filteredTickets.map((t) => {
+                  {filteredTickets.slice(0, visibleCount).map((t) => {
                     const slaInfo = computeSlaInfo(t);
                     const statusConfig = STATUS_CONFIG[t.status] || STATUS_CONFIG.OPEN;
                     const priorityConfig = PRIORITY_CONFIG[t.priority] || PRIORITY_CONFIG.MEDIUM;
                     const isUnreadForMe =
                       currentUser &&
                       ((t.author.username === currentUser.username && !t.readByAuthor) ||
-                        ((currentUser.role === 'admin' || currentUser.role === 'pm') &&
-                          !t.readBySupport));
+                        (currentUser.role === 'admin' && !t.readBySupport));
 
                     return (
                       <tr
@@ -637,6 +637,18 @@ export function FeedbackView() {
                   })}
                 </tbody>
               </table>
+              {filteredTickets.length > visibleCount && (
+                <div className="px-4 py-3 bg-slate-950/70 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+                  <span>Mostrando {Math.min(visibleCount, filteredTickets.length)} de {filteredTickets.length} tickets</span>
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((c) => c + 50)}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/40 font-bold cursor-pointer"
+                  >
+                    Mostrar 50 más
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

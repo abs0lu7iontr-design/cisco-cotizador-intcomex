@@ -2670,13 +2670,20 @@ export async function getCloudEstimates(
     }
 
     await ensureFirebaseAuthSession().catch(() => false);
+    const authDiag = await getFirebaseAuthDiagnostics().catch(() => ({
+      uid: '',
+      role: '',
+      admin: false,
+      hasClaims: false,
+      matchesExpected: true,
+    }));
 
     const colRef = collection(db, ESTIMATES_COLLECTION);
     const targetMax = Math.max(limitCount || 1000, 300);
     const batchSize = 250;
     const remoteList: CloudEstimateRecord[] = [];
 
-    try {
+    const runPagedAdminQuery = async () => {
       let lastDocSnap: any = null;
       let keepPaging = true;
 
@@ -2694,7 +2701,6 @@ export async function getCloudEstimates(
 
         const snapshot = await withTimeout(getDocs(q), 8000);
         if (snapshot.empty) {
-          keepPaging = false;
           break;
         }
 
@@ -2751,9 +2757,11 @@ export async function getCloudEstimates(
           keepPaging = false;
         }
       }
-    } catch {
+    };
+
+    const runScopedQueries = async () => {
       // Fallback queries compliant with Firestore Security Rules (avoids 1 restricted doc blocking non-admin list)
-      const signedUid = (getAuth(db.app)?.currentUser?.uid || '').trim().toLowerCase();
+      const signedUid = (getAuth(db.app)?.currentUser?.uid || authDiag.uid || '').trim().toLowerCase();
       const seenIds = new Set<string>();
       const pushDoc = (docSnap: any) => {
         if (!docSnap || seenIds.has(docSnap.id)) return;
@@ -2814,18 +2822,21 @@ export async function getCloudEstimates(
           : []),
       ];
       const settled = await Promise.allSettled(scopedQueries.map((sq) => withTimeout(getDocs(sq), 8000)));
-      let anySucceeded = false;
       for (const s of settled) {
         if (s.status === 'fulfilled') {
-          anySucceeded = true;
           s.value.forEach(pushDoc);
         }
       }
-      if (!anySucceeded) {
-        const qFallback = query(colRef, limit(targetMax));
-        const snapshot = await withTimeout(getDocs(qFallback), 8000);
-        snapshot.forEach(pushDoc);
+    };
+
+    if (authDiag.admin) {
+      try {
+        await runPagedAdminQuery();
+      } catch {
+        await runScopedQueries();
       }
+    } else {
+      await runScopedQueries();
     }
 
     // Deduplicate remote list by estimateId (keep newest / deterministic docId first)
@@ -2957,15 +2968,16 @@ export async function getCloudEstimates(
       })
       .sort(compareEstimateRecordsDeterministic);
 
-    // Hydrate isolated access_requests subcollections for restricted estimates owned/admin-managed
-    const currentAuthUid = (getAuth(db.app)?.currentUser?.uid || '').trim().toLowerCase();
+    // Hydrate isolated access_requests subcollections ONLY for restricted estimates owned or admin-managed
+    const currentAuthUid = (getAuth(db.app)?.currentUser?.uid || authDiag.uid || '').trim().toLowerCase();
     if (currentAuthUid) {
       const restrictedOwned = merged.filter(
         (est) =>
           est.isRestricted &&
           est.id &&
           !est.id.startsWith('local_') &&
-          !est.id.startsWith('cloud-est-')
+          !est.id.startsWith('cloud-est-') &&
+          (authDiag.admin || (est.creator?.username || '').trim().toLowerCase() === currentAuthUid)
       );
       if (restrictedOwned.length > 0 && restrictedOwned.length <= 25) {
         await Promise.allSettled(
@@ -3593,6 +3605,7 @@ export async function deleteCloudEstimate(
 
   try {
     let deletedVersionsCount = 0;
+    let anyArchived = false;
 
     if (options?.driver) {
       let remoteVerIds: string[] = [];
@@ -3650,6 +3663,7 @@ export async function deleteCloudEstimate(
           } else {
             const archived = await archiveCloudEstimate(tDocId, estimateId, 'hard_delete_protected_v0');
             if (!archived.success) throw new Error(archived.error ?? 'No se pudo archivar la cotización.');
+            anyArchived = true;
           }
           deletedVersionsCount += mutableVerIds.length;
         }
@@ -3693,7 +3707,7 @@ export async function deleteCloudEstimate(
       completed: true,
       partialDeletePending: false,
       deletedVersionsCount,
-      lifecycleState: 'DELETED',
+      lifecycleState: anyArchived ? 'ARCHIVED' : 'DELETED',
     };
   } catch (err: any) {
     const errMsg = err?.message || 'Error eliminando cotización y sus versiones';
@@ -4214,6 +4228,21 @@ export async function getCloudUsers(): Promise<{ success: boolean; data: CloudUs
 
     if (!isReady || !db) {
       return { success: true, data: localUsers, error: error ? `Modo local (${error})` : undefined };
+    }
+
+    const authDiag = await getFirebaseAuthDiagnostics().catch(() => ({
+      uid: '',
+      role: '',
+      admin: false,
+      hasClaims: false,
+      matchesExpected: true,
+    }));
+    if (!authDiag.admin) {
+      return {
+        success: true,
+        data: localUsers,
+        error: 'Listado global de usuarios restringido a administradores.',
+      };
     }
 
     const colRef = collection(db, USERS_COLLECTION);

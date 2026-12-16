@@ -20,6 +20,9 @@ import {
   writeProjectScopedStorage,
 } from '../cloud/firebaseConfig';
 import { sanitizeForFirestore } from '../cloud/firestoreService';
+import { isAppOffline, isFlushingOfflineQueueNow } from '../../core/storage/offlineModeManager';
+import { enqueueOfflineAction } from '../../core/storage/offlineSyncQueue';
+import { isAdminRole } from '../../utils/accessControl';
 import {
   hydrateAndMigrateCollection,
   putCollectionRecordsBatch,
@@ -328,7 +331,22 @@ export async function createFeedbackTicket(
     const updated = [newTicket, ...cached.filter((t) => t.id !== newTicket.id)];
     setLocalCachedTickets(updated);
 
-    // Save to Firestore
+    // Save to Firestore (respetando Modo Offline y encolando en cola offline)
+    if (isAppOffline()) {
+      if (!isFlushingOfflineQueueNow()) {
+        await enqueueOfflineAction(
+          'save_ticket',
+          { ticket: newTicket },
+          { entityKey: `ticket:${ticketId}`, summary: `Ticket ${ticketId}: ${newTicket.title}` }
+        ).catch(() => {});
+      }
+      return {
+        success: true,
+        ticket: newTicket,
+        error: 'Modo Offline: Ticket guardado en tu PC y encolado para subir a Firestore.',
+      };
+    }
+
     try {
       const { ensureFirebaseAuthSession } = await import('../cloud/firebaseConfig');
       await ensureFirebaseAuthSession().catch(() => false);
@@ -339,11 +357,18 @@ export async function createFeedbackTicket(
         await setDoc(docRef, cleanPayload);
       }
     } catch (fsErr: any) {
-      console.warn('[feedbackService] Guardado en Firestore falló, conservado en caché local:', fsErr);
+      console.warn('[feedbackService] Guardado en Firestore falló, encolado localmente:', fsErr);
+      if (!isFlushingOfflineQueueNow()) {
+        await enqueueOfflineAction(
+          'save_ticket',
+          { ticket: newTicket },
+          { entityKey: `ticket:${ticketId}`, summary: `Ticket ${ticketId}: ${newTicket.title}` }
+        ).catch(() => {});
+      }
       return {
         success: false,
         ticket: newTicket,
-        error: `Guardado en caché local, pero falló la sincronización con la nube: ${fsErr?.message || 'Permisos o red'}`,
+        error: `Guardado en caché local y encolado, pero falló la sincronización inmediata con la nube: ${fsErr?.message || 'Permisos o red'}`,
       };
     }
 
@@ -368,12 +393,21 @@ export async function addFeedbackResponse(
     const cleanMsg = message.trim();
     if (!cleanMsg) return { success: false, error: 'El mensaje de respuesta no puede estar vacío' };
 
+    if (!isAdminRole(currentUser)) {
+      return { success: false, error: 'Solo los Administradores pueden cambiar el estado de los tickets.' };
+    }
     const tickets = await getFeedbackTickets();
     const index = tickets.findIndex((t) => t.id === ticketId);
     if (index === -1) return { success: false, error: 'Ticket no encontrado' };
 
     const currentTicket = tickets[index];
-    const isSupport = currentUser.role === 'admin' || currentUser.role === 'pm';
+    const isSupport = isAdminRole(currentUser);
+    const isAuthor = currentTicket.author.username === currentUser.username;
+    if (!isSupport && !isAuthor) {
+      return { success: false, error: 'Solo el Administrador o el autor puede responder este ticket.' };
+    }
+    const effectiveNewStatus = isSupport ? newStatus : undefined;
+    const effectiveInternalNote = isSupport ? isInternalNote : false;
 
     const responseItem: TicketFeedbackMessage = {
       id: `msg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -385,12 +419,12 @@ export async function addFeedbackResponse(
       },
       message: cleanMsg,
       createdAt: new Date().toISOString(),
-      statusChange: newStatus,
-      isInternalNote,
+      statusChange: effectiveNewStatus,
+      isInternalNote: effectiveInternalNote,
     };
 
     const updatedResponses = [...(currentTicket.responses || []), responseItem];
-    const updatedStatus = newStatus || currentTicket.status;
+    const updatedStatus = effectiveNewStatus || currentTicket.status;
     const nowIso = new Date().toISOString();
 
     let resolvedAt = currentTicket.resolvedAt;
@@ -420,6 +454,17 @@ export async function addFeedbackResponse(
     tickets[index] = updatedTicket;
     setLocalCachedTickets([...tickets]);
 
+    if (isAppOffline()) {
+      if (!isFlushingOfflineQueueNow()) {
+        await enqueueOfflineAction(
+          'save_ticket',
+          { ticket: updatedTicket },
+          { entityKey: `ticket:${ticketId}`, summary: `Respuesta en ${ticketId}` }
+        ).catch(() => {});
+      }
+      return { success: true };
+    }
+
     // Firestore sync
     try {
       const { ensureFirebaseAuthSession } = await import('../cloud/firebaseConfig');
@@ -431,9 +476,16 @@ export async function addFeedbackResponse(
       }
     } catch (fsErr: any) {
       console.warn('[feedbackService] Error sincronizando respuesta en Firestore:', fsErr);
+      if (!isFlushingOfflineQueueNow()) {
+        await enqueueOfflineAction(
+          'save_ticket',
+          { ticket: updatedTicket },
+          { entityKey: `ticket:${ticketId}`, summary: `Respuesta en ${ticketId}` }
+        ).catch(() => {});
+      }
       return {
         success: false,
-        error: `No se pudo sincronizar la respuesta con Firestore: ${fsErr?.message || 'Permisos insuficientes'}`,
+        error: `No se pudo sincronizar la respuesta con Firestore (encolada en PC): ${fsErr?.message || 'Permisos insuficientes'}`,
       };
     }
 
@@ -453,6 +505,9 @@ export async function updateFeedbackTicketStatus(
   statusNote?: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    if (!isAdminRole(currentUser)) {
+      return { success: false, error: 'Solo los Administradores pueden cambiar el estado de los tickets.' };
+    }
     const tickets = await getFeedbackTickets();
     const index = tickets.findIndex((t) => t.id === ticketId);
     if (index === -1) return { success: false, error: 'Ticket no encontrado' };
@@ -480,7 +535,7 @@ export async function updateFeedbackTicketStatus(
           username: currentUser.username,
           fullName: currentUser.full_name || currentUser.username,
           role: currentUser.role,
-          isSupportTeam: currentUser.role === 'admin' || currentUser.role === 'pm',
+          isSupportTeam: isAdminRole(currentUser),
         },
         message: statusNote.trim(),
         createdAt: nowIso,
@@ -500,6 +555,17 @@ export async function updateFeedbackTicketStatus(
     tickets[index] = updatedTicket;
     setLocalCachedTickets([...tickets]);
 
+    if (isAppOffline()) {
+      if (!isFlushingOfflineQueueNow()) {
+        await enqueueOfflineAction(
+          'save_ticket',
+          { ticket: updatedTicket },
+          { entityKey: `ticket:${ticketId}`, summary: `Estado ${newStatus} en ${ticketId}` }
+        ).catch(() => {});
+      }
+      return { success: true };
+    }
+
     try {
       const { ensureFirebaseAuthSession } = await import('../cloud/firebaseConfig');
       await ensureFirebaseAuthSession().catch(() => false);
@@ -510,9 +576,16 @@ export async function updateFeedbackTicketStatus(
       }
     } catch (fsErr: any) {
       console.warn('[feedbackService] Error actualizando estado en Firestore:', fsErr);
+      if (!isFlushingOfflineQueueNow()) {
+        await enqueueOfflineAction(
+          'save_ticket',
+          { ticket: updatedTicket },
+          { entityKey: `ticket:${ticketId}`, summary: `Estado ${newStatus} en ${ticketId}` }
+        ).catch(() => {});
+      }
       return {
         success: false,
-        error: `No se pudo actualizar el estado en Firestore: ${fsErr?.message || 'Permisos insuficientes'}`,
+        error: `No se pudo actualizar el estado en Firestore (encolado en PC): ${fsErr?.message || 'Permisos insuficientes'}`,
       };
     }
 
@@ -525,9 +598,16 @@ export async function updateFeedbackTicketStatus(
 /**
  * Permanently deletes a feedback ticket.
  */
-export async function deleteFeedbackTicket(ticketId: string): Promise<{ success: boolean; error?: string }> {
+export async function deleteFeedbackTicket(
+  ticketId: string,
+  currentUser?: { username?: string; role?: string } | null
+): Promise<{ success: boolean; error?: string }> {
   try {
     const tickets = await getFeedbackTickets();
+    const targetTicket = tickets.find((t) => t.id === ticketId);
+    if (currentUser && !isAdminRole(currentUser) && targetTicket?.author?.username !== currentUser.username) {
+      return { success: false, error: 'Solo el autor o un Administrador puede eliminar este ticket.' };
+    }
     const filtered = tickets.filter((t) => t.id !== ticketId);
     setLocalCachedTickets(filtered);
 
@@ -625,9 +705,13 @@ export function generateOutlookMailtoLink(ticket: FeedbackTicket, replyText?: st
  */
 export async function saveTicketAiDiagnosis(
   ticketId: string,
-  diagnosis: import('./aiFeedbackAdvisor').AiTicketDiagnosis
+  diagnosis: import('./aiFeedbackAdvisor').AiTicketDiagnosis,
+  currentUser?: { username?: string; role?: string } | null
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    if (currentUser && currentUser.role === 'viewer') {
+      return { success: false, error: 'Perfil Solo Lectura (Viewer) no autorizado para guardar diagnóstico IA.' };
+    }
     const tickets = await getFeedbackTickets();
     const index = tickets.findIndex((t) => t.id === ticketId);
     if (index === -1) return { success: false, error: 'Ticket no encontrado' };

@@ -21,11 +21,12 @@ import {
   X,
 } from 'lucide-react';
 import { useUiCommandStore } from '../core/stores/uiCommandStore';
-import { getLocalEstimatesCache } from '../modules/cloud';
+import { getLocalEstimatesCache, hydrateEstimatesMirrorFromIdb } from '../hooks/useEstimatesMirror';
 import type { CloudEstimateRecord } from '../modules/cloud/types';
 import type { UserSession } from '../core/types';
 import { canUserAccessEstimate, isAdminRole } from '../utils/accessControl';
 import { isAppOffline } from '../core/storage/offlineModeManager';
+import { useAccessibleModal } from '../utils/useAccessibleModal';
 
 export interface CommandPaletteAction {
   id: string;
@@ -74,9 +75,14 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [mirrorRevision, setMirrorRevision] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { dialogProps, titleId } = useAccessibleModal({
+    isOpen,
+    onClose: () => setOpen(false),
+  });
 
-  // Global Ctrl+K / Cmd+K shortcut
+  // Global Ctrl+K / Cmd+K shortcut + IDB mirror hydration on open
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -92,12 +98,18 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   }, [isOpen, setOpen, toggle]);
 
   useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      const t = setTimeout(() => inputRef.current?.focus(), 20);
-      return () => clearTimeout(t);
-    }
+    if (!isOpen) return;
+    let active = true;
+    hydrateEstimatesMirrorFromIdb()
+      .then(() => {
+        if (active) setMirrorRevision((v) => v + 1);
+      })
+      .catch(() => {});
+    const t = setTimeout(() => inputRef.current?.focus(), 20);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
   }, [isOpen]);
 
   const actions = useMemo<CommandPaletteAction[]>(() => {
@@ -156,9 +168,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
     const recentEstimates: CommandPaletteAction[] = [];
     if (onOpenEstimate) {
-      const local = getLocalEstimatesCache()
-        .filter((est) => canUserSeeCachedEstimate(est, currentUser))
-        .slice(0, 25);
+      void mirrorRevision;
+      const local = getLocalEstimatesCache().filter((est) =>
+        canUserSeeCachedEstimate(est, currentUser)
+      );
       for (const est of local) {
         recentEstimates.push({
           id: `est-${est.id || est.estimateId}`,
@@ -173,11 +186,15 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
 
     return [...quickItems, ...navItems, ...recentEstimates];
-  }, [isOpen, onNavigate, onOpenEstimate, onTriggerUpload, onTriggerDownload, hasActiveEstimate, setOpen, currentUser]);
+  }, [isOpen, mirrorRevision, onNavigate, onOpenEstimate, onTriggerUpload, onTriggerDownload, hasActiveEstimate, setOpen, currentUser]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return actions.slice(0, 14);
+    if (!q) {
+      const nonRecent = actions.filter((a) => a.group !== 'Cotizaciones Recientes');
+      const recentTop = actions.filter((a) => a.group === 'Cotizaciones Recientes').slice(0, 8);
+      return [...nonRecent, ...recentTop].slice(0, 14);
+    }
     const terms = q.split(/\s+/).filter(Boolean);
     return actions
       .filter((a) => {
@@ -202,15 +219,17 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-start justify-center pt-[10vh] p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Paleta de comandos rápidos"
       onClick={() => setOpen(false)}
     >
       <div
+        {...dialogProps}
+        aria-labelledby={titleId}
         className="w-full max-w-2xl bg-slate-900 border border-indigo-500/40 rounded-2xl shadow-2xl overflow-hidden text-slate-100"
         onClick={(e) => e.stopPropagation()}
       >
+        <h2 id={titleId} className="sr-only">
+          Paleta de comandos rápidos
+        </h2>
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-800 bg-slate-950/90">
           <Search className="w-4 h-4 text-indigo-400 shrink-0" />
           <input

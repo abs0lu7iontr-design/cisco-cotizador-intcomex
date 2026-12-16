@@ -646,6 +646,7 @@ export interface GoalSeekResult {
   newInternacionPct?: number;
   newArancelPct?: number; // Strictly fixed at 6.0% (INTOCABLE)
   newMargenPct?: number;
+  newLineCustomParams?: QuoteParameters['lineCustomParams'];
   minPossibleTotal?: number;
   isBelowMinimumCost?: boolean;
   error?: string;
@@ -797,6 +798,12 @@ export function solveGoalSeekParameters(
   }
 
   // Base parameters to scale from (respetando explícitamente 0% en internación o margen)
+  const isCustomLines =
+    currentParams.parameterMode === 'custom_lines' &&
+    Boolean(currentParams.lineCustomParams) &&
+    Object.keys(currentParams.lineCustomParams || {}).length > 0;
+  const round1 = (val: number) => Math.round(val * 10) / 10;
+
   const isInternacionStrictlyZero = currentParams.internacionPct === 0;
   const isMargenStrictlyZero = currentParams.margenPct === 0;
   const baseInternacion = isInternacionStrictlyZero
@@ -806,11 +813,47 @@ export function solveGoalSeekParameters(
     ? 0
     : (currentParams.margenPct > 0 ? currentParams.margenPct : 5.0);
 
+  const buildScaledCustomLines = (
+    scaleFactor: number,
+    deltaInt = 0,
+    deltaMar = 0
+  ): QuoteParameters['lineCustomParams'] => {
+    if (!isCustomLines || !currentParams.lineCustomParams) return undefined;
+    const next: NonNullable<QuoteParameters['lineCustomParams']> = {};
+    for (const [k, lp] of Object.entries(currentParams.lineCustomParams)) {
+      if (!lp) continue;
+      const lpInt = lp.internacionPct ?? currentParams.internacionPct;
+      const lpMar = lp.margenPct ?? currentParams.margenPct;
+      next[k] = {
+        internacionPct:
+          lpInt === 0
+            ? 0
+            : Math.max(0, round1(scaleFactor * lpInt + deltaInt)),
+        arancelPct: lp.arancelPct ?? fixedArancel,
+        margenPct:
+          lpMar === 0
+            ? 0
+            : Math.min(99, Math.max(0, round1(scaleFactor * lpMar + deltaMar))),
+      };
+    }
+    return next;
+  };
+
   // Floor validation: minimum possible total at 0% Internación and 0% Margen (preserving fixed Arancel)
+  const zeroCustomLines = isCustomLines
+    ? Object.fromEntries(
+        Object.entries(currentParams.lineCustomParams || {}).map(([k, lp]) => [
+          k,
+          { internacionPct: 0, arancelPct: lp?.arancelPct ?? fixedArancel, margenPct: 0 },
+        ])
+      )
+    : undefined;
+
   const minPossibleTotal = computeTotal({
     internacionPct: 0,
     arancelPct: fixedArancel,
     margenPct: 0,
+    ...(isCustomLines ? { parameterMode: 'custom_lines', lineCustomParams: zeroCustomLines } : {}),
   });
 
   if (targetTotal < minPossibleTotal - 0.01) {
@@ -826,6 +869,7 @@ export function solveGoalSeekParameters(
       newInternacionPct: 0,
       newArancelPct: fixedArancel,
       newMargenPct: 0,
+      ...(isCustomLines ? { newLineCustomParams: zeroCustomLines } : {}),
       error: `Objetivo inalcanzable: $${targetTotal.toFixed(2)} USD está por debajo del costo piso mínimo de $${minPossibleTotal.toFixed(2)} USD (0% Internación y 0% Margen).`,
     };
   }
@@ -842,6 +886,9 @@ export function solveGoalSeekParameters(
       internacionPct: isInternacionStrictlyZero ? 0 : Math.max(0, mid * baseInternacion),
       arancelPct: fixedArancel,
       margenPct: isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, mid * baseMargen)),
+      ...(isCustomLines
+        ? { parameterMode: 'custom_lines', lineCustomParams: buildScaledCustomLines(mid) }
+        : {}),
     };
 
     const simulatedTotal = computeTotal(testParams);
@@ -860,12 +907,14 @@ export function solveGoalSeekParameters(
   }
 
   // Candidate percentages rounded to 1 decimal place (e.g. 5.2%, 3.7%)
-  let bestInt = isInternacionStrictlyZero ? 0 : Math.max(0, Math.round(bestK * baseInternacion * 10) / 10);
-  let bestMar = isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, Math.round(bestK * baseMargen * 10) / 10));
+  let bestInt = isInternacionStrictlyZero ? 0 : Math.max(0, round1(bestK * baseInternacion));
+  let bestMar = isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, round1(bestK * baseMargen)));
+  let bestCustomLines = buildScaledCustomLines(bestK);
   let bestAchieved = computeTotal({
     internacionPct: bestInt,
     arancelPct: fixedArancel,
     margenPct: bestMar,
+    ...(isCustomLines ? { parameterMode: 'custom_lines', lineCustomParams: bestCustomLines } : {}),
   });
   let minDistance = Math.abs(bestAchieved - targetTotal);
 
@@ -876,18 +925,23 @@ export function solveGoalSeekParameters(
   const centerMar = bestMar;
   for (const dInt of dIntRange) {
     for (const dMar of dMarRange) {
-      const candInt = isInternacionStrictlyZero ? 0 : Math.max(0, Math.round((centerInt + dInt * 0.1) * 10) / 10);
-      const candMar = isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, Math.round((centerMar + dMar * 0.1) * 10) / 10));
+      const stepInt = dInt * 0.1;
+      const stepMar = dMar * 0.1;
+      const candInt = isInternacionStrictlyZero ? 0 : Math.max(0, round1(centerInt + stepInt));
+      const candMar = isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, round1(centerMar + stepMar)));
+      const candCustomLines = buildScaledCustomLines(bestK, stepInt, stepMar);
       const candTotal = computeTotal({
         internacionPct: candInt,
         arancelPct: fixedArancel,
         margenPct: candMar,
+        ...(isCustomLines ? { parameterMode: 'custom_lines', lineCustomParams: candCustomLines } : {}),
       });
       const dist = Math.abs(candTotal - targetTotal);
       if (dist < minDistance) {
         minDistance = dist;
         bestInt = candInt;
         bestMar = candMar;
+        bestCustomLines = candCustomLines;
         bestAchieved = candTotal;
       }
     }
@@ -904,6 +958,7 @@ export function solveGoalSeekParameters(
     newInternacionPct: bestInt,
     newArancelPct: fixedArancel,
     newMargenPct: bestMar,
+    ...(isCustomLines ? { newLineCustomParams: bestCustomLines } : {}),
   };
 }
 
@@ -1314,6 +1369,19 @@ export function convertQuoteTotal(
     total + (item.isInfoRow ? 0 : convertQuoteLineTotal(item, currency, rates)), 0), currency);
 }
 
+const USD_FORMATTER = new Intl.NumberFormat('es-CL', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const CLP_FORMATTER = new Intl.NumberFormat('es-CL', {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+const UF_FORMATTER = new Intl.NumberFormat('es-CL', {
+  minimumFractionDigits: quoteCurrencyPrecision.UF,
+  maximumFractionDigits: quoteCurrencyPrecision.UF,
+});
+
 /**
  * Da formato con símbolo según la divisa seleccionada.
  */
@@ -1325,19 +1393,13 @@ export function formatCurrencyAmount(
     return currency === 'UF' ? '0,0000 UF' : '$0';
   }
   if (currency === 'USD') {
-    return `$${amount.toLocaleString('es-CL', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })} USD`;
+    return `$${USD_FORMATTER.format(amount)} USD`;
   }
   if (currency === 'CLP') {
-    return `$${Math.round(amount).toLocaleString('es-CL')} CLP`;
+    return `$${CLP_FORMATTER.format(Math.round(amount))} CLP`;
   }
   if (currency === 'UF') {
-    return `${amount.toLocaleString('es-CL', {
-      minimumFractionDigits: quoteCurrencyPrecision.UF,
-      maximumFractionDigits: quoteCurrencyPrecision.UF,
-    })} UF`;
+    return `${UF_FORMATTER.format(amount)} UF`;
   }
   return String(amount);
 }

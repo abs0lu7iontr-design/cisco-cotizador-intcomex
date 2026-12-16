@@ -95,6 +95,28 @@ export function verifyEdgeCsrfOrigin(request: Request): { ok: boolean; error?: s
   return { ok: true };
 }
 
+export function isTauriRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+    return true;
+  }
+  const proto = String(window.location?.protocol || '').toLowerCase();
+  const host = String(window.location?.hostname || '').toLowerCase();
+  return proto === 'tauri:' || host === 'tauri.localhost';
+}
+
+export function resolveEdgeApiUrl(apiPath: string): string {
+  const cleanPath = String(apiPath || '').startsWith('/') ? apiPath : `/${String(apiPath || '')}`;
+  if (!isTauriRuntime()) return cleanPath;
+  const base = (
+    (typeof import.meta !== 'undefined' && (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_EDGE_API_BASE_URL) ||
+    'https://cisco-automated.pages.dev'
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  return `${base}${cleanPath}`;
+}
+
 export function buildEdgeCorsHeaders(
   request: Request | undefined | null,
   methods: string = 'GET, POST, OPTIONS',

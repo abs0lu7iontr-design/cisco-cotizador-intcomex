@@ -531,17 +531,23 @@ export async function flushOfflineQueue(options?: {
     }
 
     const flushProjectCtx = captureProjectContext();
-    const items = await getPendingOfflineActions();
-    if (items.length === 0) {
+    const initialPending = await getPendingOfflineActions();
+    if (initialPending.length === 0) {
       return { successCount: 0, failedCount: 0, remainingCount: 0, errors: [] };
     }
 
-    console.log(`[OfflineQueue] Procesando ${items.length} acciones pendientes hacia la nube (${flushProjectCtx.projectScopeKey})...`);
     let successCount = 0;
     let failedCount = 0;
     const errors: string[] = [];
 
     const runLockedFlush = async () => {
+      // Leer cola fresca ya dentro del lock exclusivo para evitar carreras multi-pestaña
+      const items = await getPendingOfflineActions();
+      if (items.length === 0) {
+        return;
+      }
+      console.log(`[OfflineQueue] Procesando ${items.length} acciones pendientes hacia la nube (${flushProjectCtx.projectScopeKey})...`);
+
       // Asegurar sesión Firebase Auth fresca antes de iniciar el envío del lote
       try {
         const { ensureFirebaseAuthSession } = await import('../../modules/cloud/firebaseConfig');
@@ -556,6 +562,11 @@ export async function flushOfflineQueue(options?: {
             break;
           }
           const item = items[idx];
+          const existsInQueue = await idbGet<OfflineQueueItem>(STORES.OFFLINE_QUEUE, item.id).catch(() => null);
+          if (!existsInQueue) {
+            options?.onProgress?.(idx + 1, items.length, item);
+            continue;
+          }
           const itemVersionTs = item.updatedAt || item.createdAt || 0;
           options?.onProgress?.(idx, items.length, item);
           if (options?.resetRetries) {

@@ -600,7 +600,9 @@ async function mutateSqlite(
       !sqliteRevisionDirty &&
       Boolean(dbInstance) &&
       (isDesktopSingleWindowProtocol() ||
-        (lastOpfsMetaSignature !== '' && (await readOpfsMetaSignature()) === lastOpfsMetaSignature));
+        (isOpfsActive
+          ? lastOpfsMetaSignature !== '' && (await readOpfsMetaSignature()) === lastOpfsMetaSignature
+          : true));
 
     const loaded = canReuseMemory && dbInstance
       ? { database: dbInstance, fromOpfs: isOpfsActive }
@@ -608,7 +610,6 @@ async function mutateSqlite(
     const { database, fromOpfs } = loaded;
     let target = database;
     let inSavepoint = false;
-    let walAppended = false;
     try {
       const revision = Number(database.exec('SELECT revision FROM cisco_storage_revision')[0].values[0][0]);
       if (entity && identity && observedKeys.has(identity) &&
@@ -625,22 +626,19 @@ async function mutateSqlite(
         target = replacement;
       }
       target.run('UPDATE cisco_storage_revision SET revision = ? WHERE id = 1', [revision + 1]);
-      if (inSavepoint && target === database) {
-        database.run('RELEASE SAVEPOINT sp_mutate_sqlite');
-        inSavepoint = false;
-      }
-      // Write-Ahead Log ONLY after in-memory mutation & revision check succeed cleanly
-      if (walOp) {
-        walAppended = await appendOpfsWalEntry(walOp.op, walOp.store, walOp.key, walOp.payload).catch(() => false);
-      }
       if (!await persistSqliteToDisk(target, fromOpfs || isOpfsActive)) {
-        if (walAppended) {
-          await compactOpfsWal().catch(() => {});
-        }
         sqliteRevisionDirty = true;
         lastPersistWarning = 'No se confirmó la escritura SQLite. Vuelve a intentar cuando el almacenamiento esté disponible.';
         if (revision > 0 || fromOpfs) throw new SqlitePersistenceError(lastPersistWarning);
         throw new Error(lastPersistWarning);
+      }
+      // Release SAVEPOINT and record WAL ONLY AFTER disk persistence is confirmed
+      if (inSavepoint && target === database) {
+        database.run('RELEASE SAVEPOINT sp_mutate_sqlite');
+        inSavepoint = false;
+      }
+      if (walOp && !(fromOpfs || isOpfsActive)) {
+        await appendOpfsWalEntry(walOp.op, walOp.store, walOp.key, walOp.payload).catch(() => false);
       }
       if (entity && identity) {
         observedKeys.set(identity, fingerprintEntityValue(entityValue(target, entity.store, entity.key)));
@@ -675,7 +673,9 @@ async function readSqlite<T>(query: (database: Database) => T): Promise<T | unde
         !sqliteRevisionDirty &&
         Boolean(dbInstance) &&
         (isDesktopSingleWindowProtocol() ||
-          (lastOpfsMetaSignature !== '' && (await readOpfsMetaSignature()) === lastOpfsMetaSignature));
+          (isOpfsActive
+            ? lastOpfsMetaSignature !== '' && (await readOpfsMetaSignature()) === lastOpfsMetaSignature
+            : true));
       if (!canUseCached) {
         const { database } = await readLatestSqlite();
         setActiveDatabase(database);

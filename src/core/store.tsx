@@ -24,28 +24,31 @@ import { formatShortUserFirstName } from '../utils/userNameUtils';
 import { auditEstimateWithFastTrack } from '../modules/fasttrack/fastTrackAuditor';
 import type { FastTrackAuditResult } from '../modules/fasttrack/types';
 import { ensureFirebaseAuthSession } from '../modules/cloud/firebaseConfig';
-import {
+import type {
   CloudEstimateRecord,
+  SharedSkuOverrideRecord,
+} from '../modules/cloud/types';
+import {
   saveEstimateToCloud,
   saveOriginalV0Estimate,
   getEstimateVersionInfo,
   loadEstimateVersionDetail,
-  SharedSkuOverrideRecord,
   getSharedSkuRules,
   publishSharedSkuRules,
-  ParamProfileRecord,
+} from '../modules/cloud/firestoreService';
+import {
   resolveActiveParams,
   extractPartnerFromFilenameOrHeader,
-} from '../modules/cloud';
+  type ParamProfileRecord,
+} from '../modules/cloud/partnerParamsService';
 import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
+import type { AuditReport } from '../modules/mining/types';
+import { executeSafeMiningAudit } from '../modules/mining/estimateAuditAdapter';
+import { inspectEstimateForMining, type MiningAlertData } from '../modules/mining/miningDetector';
 import {
-  executeSafeMiningAudit,
-  AuditReport,
-  inspectEstimateForMining,
-  MiningAlertData,
   detectMiningFastTrackUsage,
-  MiningFastTrackAlertData,
-} from '../modules/mining';
+  type MiningFastTrackAlertData,
+} from '../modules/mining/miningFastTrackDetector';
 import { clearEdgeSessionToken, logoutEdgeSession } from '../modules/security/edgeSessionService';
 import {
   getDesktopPyWebViewApi,
@@ -61,7 +64,6 @@ import {
   resolveFallbackPartnerAndClient,
 } from './storePersistence';
 import { checkAndApplyUpdateOnLogout } from './autoUpdateManager';
-import { clearSessionAiKeys } from '../modules/configuriator/aiProviderManager';
 import { canUserAccessEstimate } from '../utils/accessControl';
 import { useQuoterActiveStore } from './stores/quoterActiveStore';
 
@@ -564,6 +566,16 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     promoPrices?: Record<number, number>;
   } | null>(null);
 
+  const recomputeRef = useRef<
+    (
+      buffer: ArrayBuffer,
+      currentParams: QuoteParameters,
+      fileName: string,
+      overrides: Record<number, OverrideRuleType>,
+      promoPrices?: Record<number, number>
+    ) => Promise<void>
+  >(async () => {});
+
   const recompute = useCallback(
     async (
       buffer: ArrayBuffer,
@@ -615,7 +627,13 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         if (pendingRecomputeRef.current && seqId === computeSeqRef.current) {
           const next = pendingRecomputeRef.current;
           pendingRecomputeRef.current = null;
-          recompute(next.buffer, next.params, next.fileName, next.overrides, next.promoPrices);
+          void recomputeRef.current(
+            next.buffer,
+            next.params,
+            next.fileName,
+            next.overrides,
+            next.promoPrices
+          );
         }
       }
     },
@@ -625,13 +643,14 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   const isLoadingBufferRef = useRef<boolean>(false);
   const loadSeqRef = useRef<number>(0);
   const processedResultRef = useRef(processedResult);
-  processedResultRef.current = processedResult;
   const rawWorkbookBufferRef = useRef(rawWorkbookBuffer);
-  rawWorkbookBufferRef.current = rawWorkbookBuffer;
   const currentFileNameRef = useRef(currentFileName);
-  currentFileNameRef.current = currentFileName;
-  const recomputeRef = useRef(recompute);
-  recomputeRef.current = recompute;
+  useEffect(() => {
+    processedResultRef.current = processedResult;
+    rawWorkbookBufferRef.current = rawWorkbookBuffer;
+    currentFileNameRef.current = currentFileName;
+    recomputeRef.current = recompute;
+  });
 
   // Recalcular en memoria al cambiar parámetros, overrides o promociones Fast Track
   useEffect(() => {
@@ -672,9 +691,11 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       try {
         const safeBuffer = buffer.slice(0);
 
-        // Verificación de formato: Detección proactiva de cotizaciones CCW-R en el módulo de Estimate
-        const { detectCiscoFileType } = await import('./fileTypeDetector');
-        const detection = detectCiscoFileType(safeBuffer);
+        // Verificación de formato off-thread: Detección proactiva de cotizaciones CCW-R en el módulo de Estimate
+        const { detectCiscoFileTypeOffThread, parseEstimateOffThread } = await import(
+          './workers/excelWorkerClient'
+        );
+        const detection = await detectCiscoFileTypeOffThread(safeBuffer);
         if (currentLoadSeq !== loadSeqRef.current) return;
         if (detection.fileType === 'ccwr_quote') {
           setMisroutedFileAlert({
@@ -689,7 +710,6 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           return;
         }
 
-        const [{ parseEstimateOffThread }] = await Promise.all([import('./workers/excelWorkerClient')]);
         const { result: rawResult } = await parseEstimateOffThread(
           safeBuffer.slice(0),
           DEFAULT_PARAMS,
@@ -954,12 +974,13 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       setSkuOverridesMap(updatedSkuMap);
       setPendingSkuAuthOverridesState([]);
 
-      if (processedResult && !processedResult.preserveSavedPrices && rawWorkbookBuffer && currentFileName) {
-        const updatedCustomMap: Record<number, OverrideRuleType> = {
-          ...customOverrideMap,
-          ...matchItemsWithSkuOverrides(processedResult.items, updatedSkuMap),
-        };
-        setCustomOverrideMap(updatedCustomMap);
+      const updatedCustomMap: Record<number, OverrideRuleType> = processedResult?.items
+        ? matchItemsWithSkuOverrides(processedResult.items, updatedSkuMap)
+        : { ...customOverrideMap };
+
+      setCustomOverrideMap(updatedCustomMap);
+      // useEffect([params, customOverrideMap, fastTrackPromoMap]) recalcula en memoria en 0ms
+      if ((!processedResult || !processedResult.items?.length) && rawWorkbookBuffer && currentFileName) {
         await recompute(
           rawWorkbookBuffer.slice(0),
           params,
@@ -974,9 +995,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       processedResult,
       rawWorkbookBuffer,
       currentFileName,
-      customOverrideMap,
       params,
       fastTrackPromoMap,
+      customOverrideMap,
       recompute,
       setSkuOverridesMap,
       setCustomOverrideMap,
@@ -998,14 +1019,16 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     setPendingFastTrackAudit(null);
     setIsFastTrackOpportunityModalOpen(false);
 
-    await recompute(
-      rawWorkbookBuffer.slice(0),
-      params,
-      currentFileName,
-      customOverrideMap,
-      newPromoMap
-    );
-  }, [pendingFastTrackAudit, rawWorkbookBuffer, currentFileName, params, customOverrideMap, recompute]);
+    if ((!processedResult || !processedResult.items?.length) && rawWorkbookBuffer && currentFileName) {
+      await recompute(
+        rawWorkbookBuffer.slice(0),
+        params,
+        currentFileName,
+        customOverrideMap,
+        newPromoMap
+      );
+    }
+  }, [pendingFastTrackAudit, processedResult, rawWorkbookBuffer, currentFileName, params, customOverrideMap, recompute]);
 
   const skipFastTrackPromos = useCallback(() => {
     setPendingFastTrackAudit(null);
@@ -1500,7 +1523,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     setParams(newParams);
     setIsDetectedAuditModalOpen(false);
 
-    if (rawWorkbookBuffer) {
+    if ((!processedResult || !processedResult.items?.length) && rawWorkbookBuffer) {
       await recompute(rawWorkbookBuffer, newParams, currentFileName, customOverrideMap, fastTrackPromoMap);
     }
   }, [detectedAudit, processedResult, params, rawWorkbookBuffer, currentFileName, customOverrideMap, fastTrackPromoMap, recompute, setParams]);
@@ -1524,7 +1547,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     setIsRecalculated(false);
     setIsDetectedAuditModalOpen(false);
 
-    if (rawWorkbookBuffer) {
+    if ((!processedResult || !processedResult.items?.length) && rawWorkbookBuffer) {
       await recompute(rawWorkbookBuffer, cleanParams, currentFileName, {}, fastTrackPromoMap);
     }
   }, [processedResult, rawWorkbookBuffer, currentFileName, fastTrackPromoMap, recompute, setParams, setCustomOverrideMap]);
@@ -1618,7 +1641,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
   const logout = useCallback(async () => {
     clearEdgeSessionToken();
-    clearSessionAiKeys();
+    import('../modules/configuriator/aiProviderManager')
+      .then((m) => m.clearSessionAiKeys())
+      .catch(() => {});
     logoutEdgeSession().catch(() => {});
     clearEstimate();
     const desktopApi = getDesktopPyWebViewApi();

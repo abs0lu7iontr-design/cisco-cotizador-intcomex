@@ -2,6 +2,8 @@
 // CISCO AUTOMATED - ADAPTIVE RISK-BASED 2FA & GEOLOCATION SERVICE
 // ============================================================================
 
+import { resolveEdgeApiUrl } from '../../utils/edgeCors';
+
 export interface GeoLocationInfo {
   country: string;
   city: string;
@@ -73,7 +75,7 @@ export async function checkGeoLocation(): Promise<GeoLocationInfo> {
     }
   }
   try {
-    const res = await fetch('/api/geo-auth', {
+    const res = await fetch(resolveEdgeApiUrl('/api/geo-auth'), {
       method: 'GET',
       headers: { Accept: 'application/json' },
       signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(1500) : undefined,
@@ -116,7 +118,7 @@ async function postTwoFactorBridgeOrFetch(payload: Record<string, unknown>, extr
       data: data || { success: false, error: 'Respuesta vacía de DesktopBridge 2FA.' },
     };
   }
-  const res = await fetch('/api/send-2fa-otp', {
+  const res = await fetch(resolveEdgeApiUrl('/api/send-2fa-otp'), {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', ...(extraHeaders || {}) },

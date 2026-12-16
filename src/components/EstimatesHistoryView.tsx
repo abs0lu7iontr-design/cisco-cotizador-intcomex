@@ -130,6 +130,14 @@ export function EstimatesHistoryView() {
   const [desktopResults, setDesktopResults] = useState<DesktopSearchResult[]>([]);
   const [isSearchingDesktop, setIsSearchingDesktop] = useState(false);
 
+  // Instant 0ms Cloud Estimates Mirror via React 19 Concurrent External Store
+  const estimates = useEstimatesMirror();
+  const [dsvRecords, setDsvRecords] = useState<CloudDsvRecord[]>([]);
+
+  // Existing + Enhanced Filter States
+  const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearchTerm = useDeferredValue(searchTerm);
+
   const handleSearchDesktop = async (query: string = searchTerm) => {
     setIsSearchingDesktop(true);
     try {
@@ -141,14 +149,6 @@ export function EstimatesHistoryView() {
       setIsSearchingDesktop(false);
     }
   };
-
-  // Instant 0ms Cloud Estimates Mirror via React 19 Concurrent External Store
-  const estimates = useEstimatesMirror();
-  const [dsvRecords, setDsvRecords] = useState<CloudDsvRecord[]>([]);
-
-  // Existing + Enhanced Filter States
-  const [searchTerm, setSearchTerm] = useState('');
-  const deferredSearchTerm = useDeferredValue(searchTerm);
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getCurrentYearMonth());
   const [selectedCreator, setSelectedCreator] = useState<string>('all');
   const [selectedPartner, setSelectedPartner] = useState<string>('all');

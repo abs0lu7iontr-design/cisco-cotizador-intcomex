@@ -98,8 +98,7 @@ export function TicketDetailModal({
   const [isAnalyzingAi, setIsAnalyzingAi] = useState(false);
   const [copiedAiAnalysis, setCopiedAiAnalysis] = useState(false);
 
-  const isSupportTeam =
-    (isAdminRole(currentUser) || currentUser.role === 'pm') && canWrite(currentUser);
+  const isSupportTeam = isAdminRole(currentUser) && canWrite(currentUser);
   const isAuthor = ticket ? ticket.author.username === currentUser.username : false;
   const userCanWrite = canWrite(currentUser);
 
@@ -118,7 +117,7 @@ export function TicketDetailModal({
     setIsAnalyzingAi(true);
     try {
       const diag = await analyzeTicketWithAi(ticket);
-      await saveTicketAiDiagnosis(ticket.id, diag);
+      await saveTicketAiDiagnosis(ticket.id, diag, currentUser);
       onTicketUpdated();
     } catch (err) {
       console.warn('[TicketDetailModal] Error analizando con IA:', err);
@@ -195,7 +194,7 @@ export function TicketDetailModal({
     if (!window.confirm(`¿Estás seguro de eliminar permanentemente el ticket ${ticket.id}?`)) {
       return;
     }
-    const res = await deleteFeedbackTicket(ticket.id);
+    const res = await deleteFeedbackTicket(ticket.id, currentUser);
     if (res.success) {
       onTicketUpdated();
       onClose();

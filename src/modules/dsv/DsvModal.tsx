@@ -21,13 +21,13 @@ import { RawBomParsedResult } from './dsvBomParser';
 import { DsvModalFormData, SkuCategoryType, Dsv48LineItem } from './types';
 import {
   transformRawBomToDsv,
-  generateCleanDsvWorkbook,
   isSaasIneligibleForDsv,
   isDefaultExcludedFromDsv,
   getDsvExclusionReason,
   generateDsvFilename,
   DsvDiscrepancy,
 } from './dsvEngine';
+import { generateCleanDsvWorkbookOffThread } from '../../core/workers/excelWorkerClient';
 import { DsvDiscrepancyModal } from './DsvDiscrepancyModal';
 import { usePartnerDatabase } from '../../hooks/usePartnerDatabase';
 import { syncBoOrderFromDsvRecord, detectBodegaFromDsvRows } from '../bo/boTrackingService';
@@ -336,8 +336,8 @@ export const DsvModal: React.FC<DsvModalProps> = ({
         console.warn('[DsvModal] Error sincronizando con bo_order_tracking:', err);
       });
 
-      // Generate clean Excel with 48 columns
-      const { buffer } = await generateCleanDsvWorkbook(rows, outputFilename);
+      // Generate clean Excel with 48 columns off-thread
+      const { buffer } = await generateCleanDsvWorkbookOffThread(rows, outputFilename);
 
       // Desktop PyWebView vs Web Browser handling
       const { getDesktopApi, saveStructuredDesktopEstimate } = await import('../../core/desktopBridge');

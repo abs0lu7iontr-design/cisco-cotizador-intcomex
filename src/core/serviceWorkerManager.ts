@@ -41,10 +41,11 @@ export function registerServiceWorker(): void {
               if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
                 console.log('[PWA] Nueva actualización de la aplicación disponible en segundo plano.');
                 triggerGlobalToast(
-                  '✨ Nueva actualización disponible. Se activará al recargar la página.',
+                  '✨ Nueva actualización lista. Se activará al reabrir la pestaña o recargar.',
                   'info',
                   6000
                 );
+              } else if (newWorker.state === 'installed' && !navigator.serviceWorker.controller) {
                 newWorker.postMessage({ type: 'SKIP_WAITING' });
               }
             });

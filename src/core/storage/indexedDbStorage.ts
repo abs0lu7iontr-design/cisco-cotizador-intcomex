@@ -363,9 +363,11 @@ export async function idbGetAll<T>(storeName: StoreName): Promise<T[]> {
       if (filtered.length > 0) {
         void (async () => {
           for (const { key, value } of filtered) {
-            if (key) {
-              await sqliteSet(storeName, key, value).catch(() => {});
+            if (!key) continue;
+            if (deletedInSqliteKeys.has(deletedKeyToken(storeName, key)) || clearedInSqliteStores.has(storeName)) {
+              continue;
             }
+            await sqliteSet(storeName, key, value).catch(() => {});
           }
         })();
       }

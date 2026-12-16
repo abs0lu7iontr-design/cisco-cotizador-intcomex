@@ -3,7 +3,7 @@
 // Seguimiento de Deals Cisco escalados a AM Cisco o Velocity Hub (VF)
 // ============================================================================
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { sanitizeCsvCell } from '../../utils/exportSanitizers';
 import {
   Bell,
@@ -62,6 +62,7 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
   const [channelFilter, setChannelFilter] = useState<string>('ALL'); // 'ALL' | 'AM_CISCO' | 'VELOCITY_HUB'
   const [statusFilter, setStatusFilter] = useState<string>('ALL'); // 'ALL' | 'PENDING' | 'OVERDUE' | 'APPROVED'
   const [copiedDealId, setCopiedDealId] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState<number>(50);
   const [sendingEmailDealId, setSendingEmailDealId] = useState<string | null>(null);
   const [isTestingOfflineCron, setIsTestingOfflineCron] = useState(false);
   const { showToast } = useToast();
@@ -117,6 +118,13 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
       setIsNewDealModalOpen(true);
     }
   };
+
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   // Abrir modal de nuevo deal
   const handleOpenNewDealModal = () => {
@@ -216,7 +224,8 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
 
     if (result.success) {
       setCopiedDealId(deal.id);
-      setTimeout(() => setCopiedDealId(null), 4000);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopiedDealId(null), 4000);
       await recordDealReminderCopied(deal.id, author);
       await loadData();
       showToast(
@@ -332,6 +341,8 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
       return matchesSearch && matchesChannel && matchesStatus;
     });
   }, [deals, searchTerm, channelFilter, statusFilter]);
+
+  const visibleDeals = useMemo(() => filteredDeals.slice(0, visibleCount), [filteredDeals, visibleCount]);
 
   // Estadísticas KPI
   const stats = useMemo(() => {
@@ -616,7 +627,7 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
             </button>
           </div>
         ) : (
-          filteredDeals.map((deal) => {
+          visibleDeals.map((deal) => {
             const aging = calculateDealAging(deal);
             const isVF = deal.escalationChannel === 'VELOCITY_HUB';
             const channelMeta =
@@ -828,6 +839,18 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
               </div>
             );
           })
+        )}
+        {filteredDeals.length > visibleDeals.length && (
+          <div className="pt-2 flex items-center justify-between text-xs text-slate-400">
+            <span>Mostrando {visibleDeals.length} de {filteredDeals.length} deals</span>
+            <button
+              type="button"
+              onClick={() => setVisibleCount((c) => c + 50)}
+              className="px-3.5 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/40 font-bold cursor-pointer"
+            >
+              Mostrar 50 más
+            </button>
+          </div>
         )}
       </div>
 

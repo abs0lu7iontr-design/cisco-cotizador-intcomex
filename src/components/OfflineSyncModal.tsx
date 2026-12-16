@@ -25,6 +25,7 @@ import {
   OfflineQueueItem,
 } from '../core/storage/offlineSyncQueue';
 import {
+  isManualOfflineMode,
   isNavigatorOffline,
   setManualOfflineMode,
 } from '../core/storage/offlineModeManager';
@@ -32,6 +33,7 @@ import {
   detectAllOfflineConflicts,
   OfflineConflictItem,
 } from '../core/storage/offlineConflictDetector';
+import { useAccessibleModal } from '../utils/useAccessibleModal';
 import { OfflineConflictModal } from './OfflineConflictModal';
 
 interface OfflineSyncModalProps {
@@ -59,10 +61,16 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
     total: 0,
   });
   const [errors, setErrors] = useState<string[]>([]);
-  const [acknowledgedRisk, setAcknowledgedRisk] = useState(true);
+  const [acknowledgedRisk, setAcknowledgedRisk] = useState(false);
   const [isConfirmingClear, setIsConfirmingClear] = useState(false);
   const [detectedConflicts, setDetectedConflicts] = useState<OfflineConflictItem[]>([]);
   const [isConflictModalOpen, setIsConflictModalOpen] = useState(false);
+  const { dialogProps, titleId } = useAccessibleModal({
+    isOpen: isOpen && !isConflictModalOpen,
+    onClose: () => {
+      if (!isUploading) onClose();
+    },
+  });
 
   const loadSummary = async () => {
     setIsLoadingSummary(true);
@@ -78,6 +86,7 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      setAcknowledgedRisk(false);
       loadSummary();
     }
   }, [isOpen]);
@@ -95,6 +104,7 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
 
     setIsUploading(true);
     setErrors([]);
+    const wasManualOffline = isManualOfflineMode();
 
     try {
       // Leer siempre la cola actualizada desde IndexedDB (evita usar estado React obsoleto tras resolver conflictos)
@@ -121,9 +131,17 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
         label: 'Verificando conflictos y estado remoto en la nube...',
       });
 
+      // Salir temporalmente de Offline manual antes de consultar conflictos vivos en Firestore
+      if (wasManualOffline) {
+        setManualOfflineMode(false);
+      }
+
       // 1. Detección preventiva de conflictos concurrentes (con pre-carga única)
       const conflicts = await detectAllOfflineConflicts(freshItems);
       if (conflicts.length > 0) {
+        if (wasManualOffline) {
+          setManualOfflineMode(true);
+        }
         setDetectedConflicts(conflicts);
         setIsConflictModalOpen(true);
         setIsUploading(false);
@@ -153,6 +171,9 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
         });
         onClose();
       } else {
+        if (wasManualOffline) {
+          setManualOfflineMode(true);
+        }
         setErrors(
           result.errors.length > 0
             ? result.errors
@@ -166,6 +187,11 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
           remainingCount: result.remainingCount,
         });
       }
+    } catch (err: any) {
+      if (wasManualOffline) {
+        setManualOfflineMode(true);
+      }
+      setErrors([err?.message || 'Error inesperado verificando o sincronizando cambios con la nube.']);
     } finally {
       setIsUploading(false);
     }
@@ -196,7 +222,11 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-      <div className="bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl">
+      <div
+        {...dialogProps}
+        aria-labelledby={titleId}
+        className="bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl"
+      >
         {/* Header */}
         <div className="px-6 py-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center space-x-3">
@@ -204,7 +234,7 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
               <Wifi className="w-5 h-5 text-indigo-400" />
             </div>
             <div>
-              <h3 className="text-sm font-black text-white">
+              <h3 id={titleId} className="text-sm font-black text-white">
                 Pasar a Modo Online y Sincronizar Cambios del PC
               </h3>
               <p className="text-[11px] text-slate-400">

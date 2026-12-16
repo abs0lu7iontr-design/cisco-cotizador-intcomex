@@ -350,13 +350,26 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
     );
   }, [targetInput, goalMode, items, params, overrides]);
 
+  const feedbackTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleApplyGoalSeek = () => {
     if (!goalSeekResult || !goalSeekResult.success || !notifyChange) return;
 
+    const hasScaledCustomLines =
+      Boolean(goalSeekResult.newLineCustomParams) &&
+      Object.keys(goalSeekResult.newLineCustomParams || {}).length > 0;
+
     notifyChange({
       ...params,
-      parameterMode: 'standard',
-      lineCustomParams: {},
+      parameterMode: hasScaledCustomLines ? 'custom_lines' : 'standard',
+      lineCustomParams: hasScaledCustomLines ? goalSeekResult.newLineCustomParams : {},
       internacionPct: goalSeekResult.newInternacionPct ?? params.internacionPct,
       arancelPct: goalSeekResult.newArancelPct ?? params.arancelPct,
       margenPct: goalSeekResult.newMargenPct ?? params.margenPct,
@@ -371,7 +384,8 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
       `¡Aplicado con éxito! Total ajustado a ${diffText} (Int: ${goalSeekResult.newInternacionPct}%, Margen: ${goalSeekResult.newMargenPct}%).`
     );
     setTargetInput('');
-    setTimeout(() => setAppliedFeedback(null), 5000);
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = setTimeout(() => setAppliedFeedback(null), 5000);
   };
 
   const formatUsd = (val: number) =>

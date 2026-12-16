@@ -12,6 +12,7 @@ import {
   deleteField,
   query,
   orderBy,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   getFirestoreInstance,
@@ -31,6 +32,7 @@ import {
 } from './dealReminderTypes';
 import { ProcessedEstimateResult } from '../../core/types';
 import { getEdgeSessionHeaders } from '../security/edgeSessionService';
+import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 import { sanitizeForFirestore } from '../cloud/firestoreService';
 import {
   isAppOffline,
@@ -497,11 +499,16 @@ export async function getDealReminders(): Promise<DealReminderRecord[]> {
 
       // Auto-reparación / Auto-sincronización con la nube para Deals locales pendientes
       if (pendingSyncToCloud.length > 0 && isProjectContextCurrent(projectCtx)) {
-        for (const item of pendingSyncToCloud) {
+        for (let i = 0; i < pendingSyncToCloud.length; i += 400) {
+          const chunk = pendingSyncToCloud.slice(i, i + 400);
           try {
-            const docRef = doc(db, DEAL_REMINDERS_COLLECTION, item.id);
-            const sanitized = sanitizeForFirestore(item);
-            setDoc(docRef, sanitized, { merge: true }).catch((errCloud) => {
+            const batch = writeBatch(db);
+            for (const item of chunk) {
+              batch.set(doc(db, DEAL_REMINDERS_COLLECTION, item.id), sanitizeForFirestore(item), {
+                merge: true,
+              });
+            }
+            batch.commit().catch((errCloud) => {
               console.warn('[DealReminderService] Auto-sincronización pendiente:', errCloud);
             });
           } catch {}
@@ -991,7 +998,7 @@ export async function triggerOfflineEmailNotification(
   recipientEmail: string = 'mauricio.skill@intcomex.com'
 ): Promise<{ success: boolean; message: string }> {
   try {
-    const res = await fetch('/api/deal-reminder-cron', {
+    const res = await fetch(resolveEdgeApiUrl('/api/deal-reminder-cron'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
       body: JSON.stringify({

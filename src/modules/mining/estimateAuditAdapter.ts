@@ -6,6 +6,7 @@ import { runMiningAudit } from './miningAuditor';
 import { CustomerMatchInput } from './customerMatcher';
 import { AuditReport } from './types';
 import { getEdgeSessionHeaders } from '../security/edgeSessionService';
+import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 
 /**
  * Adaptador seguro para aislar errores del motor auditor.
@@ -45,7 +46,7 @@ export async function auditEstimateViaMicroservice(payload: {
   bomTotalUsd: number;
 }): Promise<AuditReport | null> {
   try {
-    const res = await fetch('/api/mining-audit', {
+    const res = await fetch(resolveEdgeApiUrl('/api/mining-audit'), {
       method: 'POST',
       credentials: 'same-origin',
       headers: {

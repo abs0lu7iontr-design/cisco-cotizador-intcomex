@@ -84,7 +84,8 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
     setConfirming(true);
     setConfirmError(null);
     try {
-      const res = await fetch('/api/partner-quote', {
+      const { resolveEdgeApiUrl } = await import('../utils/edgeCors');
+      const res = await fetch(resolveEdgeApiUrl('/api/partner-quote'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({

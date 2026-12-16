@@ -5,6 +5,7 @@
 // ============================================================================
 
 import { signInFirebaseWithCustomToken, signOutFirebaseAuth } from '../cloud/firebaseConfig';
+import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 
 const EDGE_SESSION_STORAGE_KEY = 'cisco_edge_session_v1';
 
@@ -81,7 +82,7 @@ export async function logoutEdgeSession(): Promise<void> {
     return;
   }
   try {
-    await fetch('/api/session-auth', {
+    await fetch(resolveEdgeApiUrl('/api/session-auth'), {
       method: 'POST',
       credentials: 'same-origin',
       headers: {
@@ -170,7 +171,7 @@ export async function requestEdgeSessionToken(
     return { success: false, isEdgeUnavailable: true };
   }
   try {
-    const res = await fetch('/api/session-auth', {
+    const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },

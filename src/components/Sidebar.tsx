@@ -36,6 +36,8 @@ import { CISCO_AUTOMATED_SEAL_DATA_URI } from '../core/brandingLogos';
 import { NavViewId } from '../core/store';
 import { getFormattedAppVersion } from '../core/appVersion';
 import { useOfflineMode } from '../core/storage/offlineModeManager';
+import { useEstimatesMirror } from '../hooks/useEstimatesMirror';
+import { getPendingAccessRequestsForUser } from '../modules/notifications/estimateAccessNotificationService';
 import type { SystemHealthAlertSummary } from '../modules/health/healthService';
 
 const CLOUD_ONLY_VIEWS = new Set<NavViewId>([
@@ -81,6 +83,11 @@ export function Sidebar({
   const [isSystemSubmenuOpen, setIsSystemSubmenuOpen] = React.useState(true);
   const { isOffline } = useOfflineMode();
   const isAdmin = currentUser.role === 'admin';
+  const mirrorEstimates = useEstimatesMirror();
+  const resolvedPendingAccessCount =
+    pendingAccessCount !== undefined
+      ? pendingAccessCount
+      : getPendingAccessRequestsForUser(mirrorEstimates, currentUser?.username).length;
 
   const navItems = [
     {
@@ -142,7 +149,7 @@ export function Sidebar({
       id: 'estimates' as NavViewId,
       label: 'Historial Estimates',
       icon: History,
-      badge: pendingAccessCount !== undefined && pendingAccessCount > 0 ? pendingAccessCount : undefined,
+      badge: resolvedPendingAccessCount > 0 ? resolvedPendingAccessCount : undefined,
       section: 'main',
     },
     {

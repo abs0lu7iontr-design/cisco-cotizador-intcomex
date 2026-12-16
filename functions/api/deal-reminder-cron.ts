@@ -53,7 +53,7 @@ function buildReminderHtml(deal: {
   vfTicketNumber?: string;
   notes?: string;
   estimatedTotalUsd?: number;
-}): string {
+}, appUrl?: string): string {
   const greeting = getChileGreeting();
   const isVF = deal.escalationChannel === 'VELOCITY_HUB';
   const channelLabel = isVF ? '⚡ Cisco Velocity Hub (VF)' : '👤 AM Cisco (Account Manager)';
@@ -65,6 +65,8 @@ function buildReminderHtml(deal: {
   const safeVf = deal.vfTicketNumber ? escapeHtml(deal.vfTicketNumber) : '';
   const safeNotes = deal.notes ? escapeHtml(deal.notes) : '';
 
+  const rawAppUrl = String(appUrl || 'https://cisco-automated.pages.dev').trim();
+  const safeAppUrl = /^https?:\/\//i.test(rawAppUrl) ? escapeHtml(rawAppUrl) : 'https://cisco-automated.pages.dev';
   return `<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
@@ -112,7 +114,7 @@ function buildReminderHtml(deal: {
       ${safeNotes ? `<tr style="background-color: #ffffff;"><td style="padding: 8px 14px; font-weight: bold; color: #475569; font-size: 12px; vertical-align: top;">Notas:</td><td style="padding: 8px 14px; color: #475569; font-style: italic; font-size: 12px;">${safeNotes}</td></tr>` : ''}
     </table>
     <div style="text-align: center; margin: 24px 0 16px 0;">
-      <a href="https://develop.cisco-automated.pages.dev" target="_blank" style="background-color: #0284c7; color: #ffffff; padding: 11px 22px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 13px; display: inline-block;">
+      <a href="${safeAppUrl}" target="_blank" style="background-color: #0284c7; color: #ffffff; padding: 11px 22px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 13px; display: inline-block;">
         Abrir Cisco Automated y Actualizar Estado
       </a>
     </div>
@@ -207,7 +209,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const url = new URL(context.request.url);
       body = {
         dealId: url.searchParams.get('dealId') || 'DEAL-GENERAL',
-        recipientEmail: url.searchParams.get('recipientEmail') || 'mauricio.skill@intcomex.com',
+        recipientEmail: url.searchParams.get('recipientEmail') || context.env.DEFAULT_REMINDER_EMAIL || '',
         partnerName: url.searchParams.get('partnerName') || 'Partner Intcomex',
         endCustomerName: url.searchParams.get('endCustomerName') || 'Cliente Final',
         escalationChannel: url.searchParams.get('escalationChannel') || 'AM_CISCO',
@@ -220,7 +222,16 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       };
     }
 
-    const targetEmail = String(body.recipientEmail || 'mauricio.skill@intcomex.com').trim();
+    const targetEmail = String(body.recipientEmail || context.env.DEFAULT_REMINDER_EMAIL || '').trim();
+    if (!targetEmail) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: 'Destinatario requerido (especifica recipientEmail o configura DEFAULT_REMINDER_EMAIL).',
+        }),
+        { status: 400, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
     if (!isAllowedReminderRecipient(targetEmail, context.env)) {
       return new Response(
         JSON.stringify({
@@ -244,7 +255,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       vfTicketNumber: body.vfTicketNumber,
       notes: body.notes,
       estimatedTotalUsd: body.estimatedTotalUsd,
-    });
+    }, context.env.PUBLIC_APP_URL);
 
     const sendResult = await sendEmail(targetEmail, subject, htmlContent, context.env);
     if (!sendResult.success) {

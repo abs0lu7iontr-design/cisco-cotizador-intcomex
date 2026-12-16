@@ -23,7 +23,7 @@ import {
   resolvePowerCordSubItem,
   resolveSmartNetSubItem,
   estimateReferencePriceUsd,
-  checkSkuInFastTrackDb,
+  checkSkusInFastTrackDbBatch,
   normalizeCiscoDnaTermYears,
   sanitizeAndValidateCcwSku,
   SubItemConfig,
@@ -33,6 +33,19 @@ import {
   generateHomologatedProposalsForItem,
 } from './catalogRules';
 import { FastTrackProduct } from '../fasttrack/types';
+
+function toExactArrayBuffer(data: ArrayBuffer | ArrayBufferLike | ArrayBufferView): ArrayBuffer {
+  if (data instanceof ArrayBuffer) return data;
+  if (ArrayBuffer.isView(data)) {
+    const out = new Uint8Array(data.byteLength);
+    out.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+    return out.buffer;
+  }
+  const view = new Uint8Array(data);
+  const out = new Uint8Array(view.byteLength);
+  out.set(view);
+  return out.buffer;
+}
 
 export interface CcwAssembledRow {
   rowId: string;
@@ -461,14 +474,19 @@ export async function buildAssembledCcwRows(
   defaultPowerCordStandard: PowerCordStandard = 'italy_chile'
 ): Promise<CcwAssembledRow[]> {
   const rows: CcwAssembledRow[] = [];
+  const resolvedTargets = (req.items || []).map((item) => resolveTargetSkuForItem(item));
+  const targetLookupSkus = resolvedTargets.map(({ targetSku }) =>
+    targetSku.includes(':') ? targetSku.split(':')[1] : targetSku
+  );
+  const ftBatchMap = await checkSkusInFastTrackDbBatch(targetLookupSkus);
 
   for (let idx = 0; idx < (req.items || []).length; idx++) {
     const item = req.items[idx];
     const qty = item.quantity > 0 ? item.quantity : 1;
-    const { targetSku, wasReplacedFromEol, eolReason, officialCiscoUrl } = resolveTargetSkuForItem(item);
+    const { targetSku, wasReplacedFromEol, eolReason, officialCiscoUrl } = resolvedTargets[idx];
 
     const containerChildModel = targetSku.includes(':') ? targetSku.split(':')[1] : undefined;
-    const ftMatch = await checkSkuInFastTrackDb(containerChildModel || targetSku);
+    const ftMatch = ftBatchMap[containerChildModel || targetSku] || null;
     const rule = resolveChassisRule(targetSku);
     const effectiveCordStd = item.powerCordStandard || defaultPowerCordStandard || 'italy_chile';
     const effectiveMerakiMode = item.merakiLicenseMode || merakiLicenseMode;
@@ -795,9 +813,17 @@ export async function generateCcwUploadWorkbook(
     .replace(/[^A-Za-z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '');
 
+function toExactArrayBuffer(raw: unknown): ArrayBuffer {
+  if (raw instanceof ArrayBuffer) return raw;
+  if (ArrayBuffer.isView(raw)) {
+    return raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
+  }
+  return new ArrayBuffer(0);
+}
+
   const filename = `CCW_BOM_Upload_${clientTag || 'Cliente'}.xlsx`;
   const rawBuffer = await workbook.xlsx.writeBuffer();
-  const buffer = rawBuffer as ArrayBuffer;
+  const buffer = toExactArrayBuffer(rawBuffer);
 
   return {
     buffer,
@@ -964,7 +990,7 @@ export async function generateProposalsComparisonWorkbook(params: {
   const filename = `Comparativo_3_Propuestas_GPL_${clientTag || 'Cliente'}.xlsx`;
   const rawBuffer = await workbook.xlsx.writeBuffer();
   return {
-    buffer: rawBuffer as ArrayBuffer,
+    buffer: toExactArrayBuffer(rawBuffer),
     filename,
   };
 }

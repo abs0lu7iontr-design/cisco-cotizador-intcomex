@@ -67,11 +67,17 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
   );
 
   useEffect(() => {
-    return subscribeFrontendCurrencyChange(() => {
+    const syncCurrencyState = () => {
       setCurrency(getSavedFrontendCurrency());
       const snap = getCachedDailyOfficialRates(false) || getDefaultOfficialRatesSnapshot();
       setRates(snapshotToConversionRates(snap));
-    });
+    };
+    const timer = setTimeout(syncCurrencyState, 0);
+    const unsubscribe = subscribeFrontendCurrencyChange(syncCurrencyState);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
   }, []);
 
   const [contextMenu, setContextMenu] = useState<ContextMenuState>({

@@ -115,8 +115,8 @@ export const ExecutiveSlideModal: React.FC<ExecutiveSlideModalProps> = ({
     setExportingKind('pdf');
     setExportNotice(null);
     try {
-      const { generateCommercialPdfBuffer } = await import('../modules/estimate/nativeProposalExporter');
-      const { bytes, filename, pageCount } = await generateCommercialPdfBuffer(result, params, {
+      const { generateCommercialPdfOffThread } = await import('../core/workers/excelWorkerClient');
+      const { bytes, filename, pageCount } = await generateCommercialPdfOffThread(result, params, {
         partnerName,
         clientName,
         currency: exportCurrency,

@@ -45,6 +45,11 @@ def get_resource_path(relative_path: str) -> str:
 
     return os.path.abspath(candidate_paths[0])
 
+EDGE_BASE_URL = (os.environ.get("CISCO_AUTOMATED_EDGE_URL", "https://cisco-automated.pages.dev") or "https://cisco-automated.pages.dev").rstrip("/")
+EDGE_FALLBACK_URL = "https://develop.cisco-automated.pages.dev"
+MAX_DESKTOP_UPDATE_BYTES = 32 * 1024 * 1024
+
+
 class DesktopBridge:
     """
     Python-to-JavaScript Bridge exposed to the desktop WebEngine/WebView.
@@ -155,7 +160,7 @@ class DesktopBridge:
             if bridge_secret:
                 req_headers["X-Desktop-Bridge-Secret"] = bridge_secret
             req = urllib.request.Request(
-                "https://develop.cisco-automated.pages.dev/api/session-auth",
+                f"{EDGE_BASE_URL}/api/session-auth",
                 data=json.dumps(payload).encode("utf-8"),
                 headers=req_headers,
                 method="POST",
@@ -183,11 +188,11 @@ class DesktopBridge:
             if not tok:
                 return {"success": False, "error": "Sesión Edge requerida."}
             req = urllib.request.Request(
-                "https://develop.cisco-automated.pages.dev/api/session-auth",
+                f"{EDGE_BASE_URL}/api/session-auth",
                 data=json.dumps({"action": "firebase_token"}).encode("utf-8"),
                 headers={
                     "Content-Type": "application/json",
-                    "Origin": "https://develop.cisco-automated.pages.dev",
+                    "Origin": EDGE_BASE_URL,
                     "X-Session-Token": tok,
                     "User-Agent": "CiscoAutomatedDesktop/2.35",
                 },
@@ -223,7 +228,7 @@ class DesktopBridge:
             if session_token:
                 headers["X-Session-Token"] = str(session_token).strip()
             req = urllib.request.Request(
-                "https://develop.cisco-automated.pages.dev/api/send-2fa-otp",
+                f"{EDGE_BASE_URL}/api/send-2fa-otp",
                 data=body_bytes,
                 headers=headers,
                 method="POST",
@@ -255,7 +260,40 @@ class DesktopBridge:
             if session_token:
                 headers["X-Session-Token"] = str(session_token).strip()
             req = urllib.request.Request(
-                "https://develop.cisco-automated.pages.dev/api/fedex-track",
+                f"{EDGE_BASE_URL}/api/fedex-track",
+                data=body_bytes,
+                headers=headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                return json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as he:
+            try:
+                return json.loads(he.read().decode("utf-8", errors="replace"))
+            except Exception:
+                return {"success": False, "status": he.code, "error": f"HTTP {he.code}"}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def edge_deal_reminder(self, payload_json: str, session_token: str = ""):
+        """Proxies /api/deal-reminder-cron from native Desktop."""
+        try:
+            if not self._require_non_viewer_user():
+                return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
+            body_bytes = (
+                payload_json.encode("utf-8")
+                if isinstance(payload_json, str)
+                else json.dumps(payload_json).encode("utf-8")
+            )
+            headers = {
+                "Content-Type": "application/json",
+                "Origin": EDGE_BASE_URL,
+                "User-Agent": "CiscoAutomatedDesktop/2.42.0",
+            }
+            if session_token:
+                headers["X-Session-Token"] = str(session_token).strip()
+            req = urllib.request.Request(
+                f"{EDGE_BASE_URL}/api/deal-reminder-cron",
                 data=body_bytes,
                 headers=headers,
                 method="POST",
@@ -274,7 +312,7 @@ class DesktopBridge:
         """Checks connection geolocation via Cloudflare Edge from native Desktop."""
         try:
             req = urllib.request.Request(
-                "https://develop.cisco-automated.pages.dev/api/geo-auth",
+                f"{EDGE_BASE_URL}/api/geo-auth",
                 headers={
                     "Accept": "application/json",
                     "User-Agent": "CiscoAutomatedDesktop/2.39.0",
@@ -303,7 +341,7 @@ class DesktopBridge:
             if session_token:
                 headers["X-Session-Token"] = str(session_token).strip()
             req = urllib.request.Request(
-                "https://develop.cisco-automated.pages.dev/api/cisco-proxy",
+                f"{EDGE_BASE_URL}/api/cisco-proxy",
                 data=body_bytes,
                 headers=headers,
                 method="POST",
@@ -328,7 +366,7 @@ class DesktopBridge:
             if session_token:
                 headers["X-Session-Token"] = str(session_token).strip()
             req = urllib.request.Request(
-                "https://develop.cisco-automated.pages.dev/api/session-auth",
+                f"{EDGE_BASE_URL}/api/session-auth",
                 data=json.dumps({"action": "logout"}).encode("utf-8"),
                 headers=headers,
                 method="POST",
@@ -597,7 +635,7 @@ class DesktopBridge:
             curr_is_admin = self._auth.is_admin()
 
             db_estimates = (
-                self._db.get_estimates_list(user_id=curr_uid, is_admin=curr_is_admin)
+                self._db.get_estimates_list(user_id=curr_uid, is_admin=curr_is_admin, limit=250)
                 if (curr_uid or curr_is_admin)
                 else []
             )
@@ -607,54 +645,80 @@ class DesktopBridge:
                 if est.get("stored_filepath")
             }
 
-            # Candidate directories to discover stored Excel files (non-admins only see files owned in DB)
-            candidate_dirs = [self._file_processor.base_storage_dir]
-            if not getattr(sys, 'frozen', False):
-                candidate_dirs.append(os.path.join(os.getcwd(), "gravity_storage"))
-            if getattr(sys, 'frozen', False):
-                exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-                candidate_dirs.append(os.path.join(exe_dir, "gravity_storage"))
-
             seen_paths = set()
             found_files = []
 
-            for base_dir in candidate_dirs:
-                if not base_dir or not os.path.exists(base_dir):
-                    continue
-                for root, dirs, files in os.walk(base_dir):
-                    for file in files:
-                        if not file.lower().endswith(('.xlsx', '.xls')):
-                            continue
-                        full_path = os.path.realpath(os.path.join(root, file))
-                        if full_path in seen_paths:
-                            continue
-                        if not curr_is_admin and full_path not in allowed_owned_paths:
-                            continue
-                        seen_paths.add(full_path)
+            def _append_matched_file(full_path: str, base_root: str):
+                nonlocal found_files
+                if full_path in seen_paths:
+                    return
+                seen_paths.add(full_path)
+                file = os.path.basename(full_path)
+                root = os.path.dirname(full_path)
+                rel_path = os.path.relpath(full_path, os.path.realpath(base_root))
+                path_parts = rel_path.split(os.sep)
+                partner = path_parts[0] if len(path_parts) > 1 else ""
+                client = path_parts[1] if len(path_parts) > 2 else ""
+                month = path_parts[2] if len(path_parts) > 3 else ""
 
-                        rel_path = os.path.relpath(full_path, os.path.realpath(base_dir))
-                        path_parts = rel_path.split(os.sep)
-                        partner = path_parts[0] if len(path_parts) > 1 else ""
-                        client = path_parts[1] if len(path_parts) > 2 else ""
-                        month = path_parts[2] if len(path_parts) > 3 else ""
+                if not q or (q in file.lower() or q in rel_path.lower() or q in partner.lower() or q in client.lower()):
+                    try:
+                        stat = os.stat(full_path)
+                        found_files.append({
+                            "filename": file,
+                            "filepath": full_path,
+                            "folder": os.path.abspath(root),
+                            "partner": partner,
+                            "client": client,
+                            "month": month,
+                            "size_bytes": stat.st_size,
+                            "mtime": stat.st_mtime,
+                            "modified_at": datetime.fromtimestamp(stat.st_mtime).isoformat()
+                        })
+                    except Exception:
+                        pass
 
-                        # If q is empty, match all files; otherwise filter by q
-                        if not q or (q in file.lower() or q in rel_path.lower() or q in partner.lower() or q in client.lower()):
-                            try:
-                                stat = os.stat(full_path)
-                                found_files.append({
-                                    "filename": file,
-                                    "filepath": full_path,
-                                    "folder": os.path.abspath(root),
-                                    "partner": partner,
-                                    "client": client,
-                                    "month": month,
-                                    "size_bytes": stat.st_size,
-                                    "mtime": stat.st_mtime,
-                                    "modified_at": datetime.fromtimestamp(stat.st_mtime).isoformat()
-                                })
-                            except Exception:
-                                pass
+            # Non-admins can only view their own DB-tracked files: avoid full filesystem walk
+            if not curr_is_admin:
+                base_root = self._file_processor.base_storage_dir or os.getcwd()
+                for owned_path in allowed_owned_paths:
+                    if owned_path and owned_path.lower().endswith(('.xlsx', '.xls')) and os.path.isfile(owned_path):
+                        _append_matched_file(owned_path, base_root)
+                        if len(found_files) >= 150:
+                            break
+            else:
+                # Candidate directories to discover stored Excel files (bounded scan)
+                candidate_dirs = [self._file_processor.base_storage_dir]
+                if not getattr(sys, 'frozen', False):
+                    candidate_dirs.append(os.path.join(os.getcwd(), "gravity_storage"))
+                if getattr(sys, 'frozen', False):
+                    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+                    candidate_dirs.append(os.path.join(exe_dir, "gravity_storage"))
+
+                scanned_count = 0
+                max_scanned = 1500
+                max_matches = 150
+                for base_dir in candidate_dirs:
+                    if not base_dir or not os.path.exists(base_dir):
+                        continue
+                    stop_walk = False
+                    for root, _dirs, files in os.walk(base_dir):
+                        for file in files:
+                            scanned_count += 1
+                            if scanned_count > max_scanned:
+                                stop_walk = True
+                                break
+                            if not file.lower().endswith(('.xlsx', '.xls')):
+                                continue
+                            full_path = os.path.realpath(os.path.join(root, file))
+                            _append_matched_file(full_path, base_dir)
+                            if len(found_files) >= max_matches:
+                                stop_walk = True
+                                break
+                        if stop_walk:
+                            break
+                    if scanned_count > max_scanned or len(found_files) >= max_matches:
+                        break
 
             # Sort files by newest modification time
             found_files.sort(key=lambda x: x.get("mtime", 0), reverse=True)
@@ -717,13 +781,13 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.41.0",
+            "version": "2.42.0",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
             "release_notes": "Versión base integrada",
-            "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
-            "channel": "develop"
+            "download_url": f"{EDGE_BASE_URL}/desktop_build.html",
+            "channel": "production" if "develop." not in EDGE_BASE_URL else "develop"
         }
 
     def check_for_updates(self):
@@ -733,12 +797,13 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.41.0")
+        current_version = local_meta.get("version", "2.42.0")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 
         remote_urls = [
-            "https://develop.cisco-automated.pages.dev/version.json",
+            f"{EDGE_BASE_URL}/version.json",
+            f"{EDGE_FALLBACK_URL}/version.json",
             "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/public/version.json",
         ]
 
@@ -769,7 +834,7 @@ class DesktopBridge:
             latest_commit = str(remote_data.get("git_commit", current_commit))
             latest_timestamp = str(remote_data.get("build_timestamp", ""))
             release_notes = remote_data.get("release_notes", "Mejoras generales y correcciones.")
-            download_url = remote_data.get("download_url", "https://develop.cisco-automated.pages.dev/desktop_build.html")
+            download_url = remote_data.get("download_url", f"{EDGE_BASE_URL}/desktop_build.html")
             fallback_url = remote_data.get("fallback_url", "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html")
 
             has_update = False
@@ -791,7 +856,7 @@ class DesktopBridge:
                 "latest_timestamp": latest_timestamp,
                 "download_url": download_url,
                 "fallback_url": fallback_url,
-                "release_url": "https://develop.cisco-automated.pages.dev",
+                "release_url": EDGE_BASE_URL,
                 "release_notes": release_notes,
                 "channel": remote_data.get("channel", "develop")
             }
@@ -805,8 +870,8 @@ class DesktopBridge:
             "latest_commit": current_commit,
             "current_timestamp": current_timestamp,
             "latest_timestamp": current_timestamp,
-            "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
-            "release_url": "https://develop.cisco-automated.pages.dev",
+            "download_url": f"{EDGE_BASE_URL}/desktop_build.html",
+            "release_url": EDGE_BASE_URL,
             "release_notes": "La aplicación está en su versión más reciente (al día)."
         }
 
@@ -879,7 +944,8 @@ class DesktopBridge:
             return {"success": False, "error": "URL de actualización rechazada: origen no confiable."}
 
         urls_to_try.extend([
-            "https://develop.cisco-automated.pages.dev/desktop_build.html",
+            f"{EDGE_BASE_URL}/desktop_build.html",
+            f"{EDGE_FALLBACK_URL}/desktop_build.html",
             "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
         ])
 
@@ -887,7 +953,8 @@ class DesktopBridge:
         expected_sig_ed25519 = None
         verified_version_bytes = None
         version_manifest_urls = [
-            "https://develop.cisco-automated.pages.dev/version.json",
+            f"{EDGE_BASE_URL}/version.json",
+            f"{EDGE_FALLBACK_URL}/version.json",
             "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/public/version.json",
         ]
         for v_url in version_manifest_urls:
@@ -928,7 +995,11 @@ class DesktopBridge:
                 )
                 with urllib.request.urlopen(req, timeout=30) as resp:
                     if resp.status == 200:
-                        content = resp.read()
+                        raw_bytes = resp.read(MAX_DESKTOP_UPDATE_BYTES + 1)
+                        if len(raw_bytes) > MAX_DESKTOP_UPDATE_BYTES:
+                            last_error = f"Bundle descargado desde {u} excede límite máximo de {MAX_DESKTOP_UPDATE_BYTES // (1024 * 1024)} MB"
+                            continue
+                        content = raw_bytes
 
                 if content:
                     if not expected_sha256:

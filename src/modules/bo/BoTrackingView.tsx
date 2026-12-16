@@ -102,6 +102,7 @@ export function BoTrackingView() {
     getCachedFedExStatuses()
   );
   const [fedexBanner, setFedexBanner] = useState<{ type: 'info' | 'warn'; text: string } | null>(null);
+  const [visibleCount, setVisibleCount] = useState<number>(50);
 
   // Formulario nueva orden
   const [newOrderForm, setNewOrderForm] = useState({
@@ -200,9 +201,12 @@ export function BoTrackingView() {
   // Auto-sincronización periódica (al abrir con guías activas + cada 15 min) si FedEx API está configurada
   const autoSyncedInitialRef = React.useRef(false);
   const handleSyncFedExRef = React.useRef(handleSyncFedEx);
-  handleSyncFedExRef.current = handleSyncFedEx;
+  React.useEffect(() => {
+    handleSyncFedExRef.current = handleSyncFedEx;
+  });
 
   useEffect(() => {
+    let active = true;
     if (orders.length === 0 || activeFedExGuidesCount === 0) return;
     const cfg = loadFedExConfig();
     if (!cfg.autoSyncEnabled) return;
@@ -210,10 +214,10 @@ export function BoTrackingView() {
     if (!autoSyncedInitialRef.current) {
       autoSyncedInitialRef.current = true;
       checkFedExEdgeStatus().then((st) => {
-        if (st.configured) {
+        if (active && st.configured) {
           handleSyncFedExRef.current({ silentIfUnconfigured: true });
         }
-      });
+      }).catch(() => {});
     }
 
     const intervalId = setInterval(() => {
@@ -222,7 +226,10 @@ export function BoTrackingView() {
       }
     }, 15 * 60 * 1000);
 
-    return () => clearInterval(intervalId);
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+    };
   }, [orders.length, activeFedExGuidesCount]);
 
   const newOrderPrefillSourceRef = useRef<'estimate' | 'deal'>('estimate');
@@ -1142,7 +1149,7 @@ export function BoTrackingView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800 text-slate-300">
-                  {filteredOrders.map((order) => {
+                  {filteredOrders.slice(0, visibleCount).map((order) => {
                     const health = getOrderHealthStatus(order);
                     const meta = BO_STAGES_METADATA[order.currentStage];
 
@@ -1297,6 +1304,18 @@ export function BoTrackingView() {
                   })}
                 </tbody>
               </table>
+              {filteredOrders.length > visibleCount && (
+                <div className="px-4 py-3 bg-slate-950/70 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+                  <span>Mostrando {Math.min(visibleCount, filteredOrders.length)} de {filteredOrders.length} órdenes</span>
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((c) => c + 50)}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/40 font-bold cursor-pointer"
+                  >
+                    Mostrar 50 más
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}

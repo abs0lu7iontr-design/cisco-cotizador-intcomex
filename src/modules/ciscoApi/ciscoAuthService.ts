@@ -6,6 +6,7 @@
 
 import { CiscoOAuthTokenResponse, CiscoApiConfig } from './types';
 import { getEdgeSessionHeaders, getEdgeSessionToken } from '../security/edgeSessionService';
+import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 
 const LEGACY_TOKEN_CACHE_KEY = 'cisco_oauth_token_v2';
 const CONFIG_CACHE_KEY = 'cisco_api_config_v2';
@@ -121,9 +122,11 @@ export interface CachedTokenRecord {
 }
 
 let memoryToken: CachedTokenRecord | null = null;
+let inFlightTokenPromise: Promise<CachedTokenRecord> | null = null;
 
 export function clearCiscoTokenCache(): void {
   memoryToken = null;
+  inFlightTokenPromise = null;
   if (typeof localStorage !== 'undefined') {
     try {
       localStorage.removeItem(LEGACY_TOKEN_CACHE_KEY);
@@ -138,7 +141,11 @@ export async function getCiscoAccessTokenWithMeta(
   if (!forceRefresh && memoryToken && memoryToken.expiresAt > now + 60000) {
     return memoryToken;
   }
+  if (!forceRefresh && inFlightTokenPromise) {
+    return inFlightTokenPromise;
+  }
 
+  const runFetchToken = async (): Promise<CachedTokenRecord> => {
   const cfg = getCiscoConfig();
 
   // 1. Modo Desktop Portable (.exe via PyWebView Python Bridge)
@@ -200,7 +207,7 @@ export async function getCiscoAccessTokenWithMeta(
     const hasCompleteCustomCreds = Boolean(cfg.clientId && cfg.clientSecret);
     let proxyRes: Response;
     try {
-      proxyRes = await fetch('/api/cisco-proxy', {
+      proxyRes = await fetch(resolveEdgeApiUrl('/api/cisco-proxy'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
         body: JSON.stringify({
@@ -278,6 +285,16 @@ export async function getCiscoAccessTokenWithMeta(
 
   memoryToken = record;
   return record;
+  };
+
+  if (forceRefresh) {
+    return runFetchToken();
+  }
+
+  inFlightTokenPromise = runFetchToken().finally(() => {
+    inFlightTokenPromise = null;
+  });
+  return inFlightTokenPromise;
 }
 
 export async function getCiscoAccessToken(forceRefresh = false): Promise<string> {

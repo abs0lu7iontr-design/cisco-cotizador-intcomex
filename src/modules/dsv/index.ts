@@ -4,6 +4,7 @@
 
 export * from './types';
 export * from './dsvBomParser';
+export * from './dsvSkuClassifier';
 export * from './dsvEngine';
 export * from './DsvModal';
 export * from './DsvDiscrepancyModal';

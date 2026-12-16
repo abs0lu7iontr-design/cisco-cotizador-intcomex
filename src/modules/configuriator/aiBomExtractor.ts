@@ -19,6 +19,7 @@ import {
   EDGE_AI_SENTINEL,
 } from './aiProviderManager';
 import { getEdgeSessionHeaders, getEdgeSessionToken } from '../security/edgeSessionService';
+import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 import {
   EOL_CATALOG_2026,
   saveLearnedCiscoSku,
@@ -786,7 +787,7 @@ export async function checkEdgeAiStatus(forceRefresh = false): Promise<EdgeAiSta
   }
 
   try {
-    const res = await window.fetch('/api/ai-proxy', {
+    const res = await window.fetch(resolveEdgeApiUrl('/api/ai-proxy'), {
       method: 'GET',
       credentials: 'same-origin',
       headers: {

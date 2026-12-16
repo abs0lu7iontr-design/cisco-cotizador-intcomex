@@ -38,6 +38,12 @@ async function precacheChunksResiliently(cache, chunkUrls) {
   }
 }
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
 // 1. Instalación del Service Worker: Pre-cacheo de shell mínimo + chunks divididos (Code-Splitting Offline)
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -46,9 +52,6 @@ self.addEventListener('install', (event) => {
       .then(async (cache) => {
         await cache.addAll(PRECACHE_ASSETS);
         await precacheChunksResiliently(cache, PRECACHE_CHUNKS);
-      })
-      .then(() => {
-        return self.skipWaiting();
       })
       .catch((err) => {
         console.warn('[ServiceWorker] Falló pre-cacheo parcial:', err);

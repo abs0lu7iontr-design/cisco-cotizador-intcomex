@@ -26,9 +26,11 @@ export function useSessionInactivity({
   const [showWarning, setShowWarning] = useState(false);
   const [secondsRemaining, setSecondsRemaining] = useState(0);
 
-  const lastActivityRef = useRef<number>(Date.now());
+  const lastActivityRef = useRef<number>(0);
   const timeoutCallbackRef = useRef(onTimeout);
-  timeoutCallbackRef.current = onTimeout;
+  useEffect(() => {
+    timeoutCallbackRef.current = onTimeout;
+  });
 
   // Record user activity
   const recordActivity = useCallback(() => {

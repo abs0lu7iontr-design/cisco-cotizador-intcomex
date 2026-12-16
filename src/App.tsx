@@ -25,17 +25,13 @@ import { getMotherLineKey } from './core/calculations';
 import { openDesktopFileDialog } from './core/desktopBridge';
 import { AutoUpdateBanner } from './components/AutoUpdateBanner';
 import { BoLineItem, resolveWarehouseForLines } from './modules/bo/boTypes';
-import { findSkuInCatalog, getLocalBoSkuCache } from './modules/bo/boSkuCatalogService';
-import { getBoTrackings } from './modules/bo/boTrackingService';
 import { useDealReminderAlerts } from './modules/bo/useDealReminderAlerts';
 import { AmbientMeshGlow } from './components/AmbientMeshGlow';
 import { applyTheme, getSavedThemeId } from './core/themeEngine';
 import { useSessionInactivity } from './modules/security/useSessionInactivity';
-import { getFeedbackTickets } from './modules/feedback/feedbackService';
 import { getFormattedAppVersion } from './core/appVersion';
 import { MobileBottomNav, MobileStickyBar } from './components/mobile';
-import { useEstimatesMirror } from './hooks/useEstimatesMirror';
-import { getPendingAccessRequestsForUser } from './modules/notifications/estimateAccessNotificationService';
+import { useUiCommandStore } from './core/stores/uiCommandStore';
 import {
   useOfflineMode,
   setManualOfflineMode,
@@ -43,7 +39,7 @@ import {
   OFFLINE_SYNC_COMPLETED_EVENT,
 } from './core/storage/offlineModeManager';
 import { getOfflineQueueSummary } from './core/storage/offlineSyncQueue';
-import { hasActiveCloudUploads } from './modules/cloud';
+import { hasActiveCloudUploads } from './modules/cloud/firestoreService';
 import { joinEstimatePresence } from './modules/cloud/estimatePresenceService';
 import { canWrite, isAdminRole } from './utils/accessControl';
 import {
@@ -365,6 +361,12 @@ function AuthenticatedApp() {
     };
   }, []);
   const [isCopiedEmail, setIsCopiedEmail] = useState(false);
+  const copiedEmailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copiedEmailTimerRef.current) clearTimeout(copiedEmailTimerRef.current);
+    };
+  }, []);
 
   // Offline / Online Mode & Local PC Sync Queue
   const { isOffline, isManualOffline, isNavigatorOffline } = useOfflineMode();
@@ -482,38 +484,56 @@ function AuthenticatedApp() {
     }
     lastBadgeFetchRef.current = now;
 
-    getBoTrackings()
-      .then((records) => {
+    Promise.all([
+      import('./modules/bo/boTrackingService').then((m) => m.getBoTrackings()),
+      !isOffline
+        ? import('./modules/feedback/feedbackService').then((m) => m.getFeedbackTickets())
+        : Promise.resolve(null),
+    ])
+      .then(([records, tickets]) => {
         if (!active) return;
         const count = records.filter((r) => r.currentStage !== 'DELIVERED').length;
         setActiveBoCount(count);
-      })
-      .catch(() => {});
-
-    if (!isOffline) {
-      getFeedbackTickets()
-        .then((tickets) => {
-          if (!active || !currentUser) return;
-          const isSupport = currentUser.role === 'admin' || currentUser.role === 'pm';
+        if (tickets && currentUser) {
+          const isSupport = currentUser.role === 'admin';
           const unread = tickets.filter((t) => {
             if (isSupport && !t.readBySupport) return true;
             if (t.author.username === currentUser.username && !t.readByAuthor) return true;
             return false;
           }).length;
           setUnreadFeedbackCount(unread);
-        })
-        .catch(() => {});
-    }
+        }
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
     };
   }, [currentView, currentUser, isOffline]);
 
-  const mirrorEstimates = useEstimatesMirror();
-  const pendingAccessCount = useMemo(
-    () => getPendingAccessRequestsForUser(mirrorEstimates, currentUser?.username).length,
-    [mirrorEstimates, currentUser?.username]
-  );
+  const [isBoModalOpen, setIsBoModalOpen] = useState(false);
+
+  const [boCatalogHelpers, setBoCatalogHelpers] = useState<{
+    findSkuInCatalog: (pn: string, catalog: Record<string, string>) => string;
+    catalog: Record<string, string>;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isBoModalOpen) return;
+    let active = true;
+    import('./modules/bo/boSkuCatalogService')
+      .then((m) => {
+        if (!active) return;
+        setBoCatalogHelpers({
+          findSkuInCatalog: m.findSkuInCatalog,
+          catalog: m.getLocalBoSkuCache(),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isBoModalOpen]);
 
   const handleToggleOfflineMode = () => {
     if (!isManualOffline) {
@@ -574,18 +594,16 @@ function AuthenticatedApp() {
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
   const [isLiveStudioOpen, setIsLiveStudioOpen] = useState(false);
   const [isQuickIngestOpen, setIsQuickIngestOpen] = useState(false);
-  const [isBoModalOpen, setIsBoModalOpen] = useState(false);
   const [isDiffModalOpen, setIsDiffModalOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Prepare Back Order (BO) lines with dynamic warehouse assignment (E1 vs ED) only when modal is open
   const boLines: BoLineItem[] = React.useMemo(() => {
-    if (!isBoModalOpen || !processedResult?.items) return [];
+    if (!isBoModalOpen || !processedResult?.items || !boCatalogHelpers) return [];
     const validItems = processedResult.items.filter(
       (it) => it.partNumber && !it.isInfoRow && it.qty > 0
     );
-    const localCatalog = getLocalBoSkuCache();
     return resolveWarehouseForLines(
       validItems.map((it) => ({
         partNumber: it.partNumber,
@@ -597,9 +615,9 @@ function AuthenticatedApp() {
         lineNumber: it.lineNumber,
         motherLine: it.inheritedFromMotherLine || (it.lineNumber ? getMotherLineKey(it.lineNumber) : '1.0'),
       })),
-      (pn) => findSkuInCatalog(pn, localCatalog)
+      (pn) => boCatalogHelpers.findSkuInCatalog(pn, boCatalogHelpers.catalog)
     );
-  }, [isBoModalOpen, processedResult?.items]);
+  }, [isBoModalOpen, processedResult, boCatalogHelpers]);
 
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
 
@@ -630,7 +648,8 @@ function AuthenticatedApp() {
           'success',
           4500
         );
-        setTimeout(() => setIsCopiedEmail(false), 3000);
+        if (copiedEmailTimerRef.current) clearTimeout(copiedEmailTimerRef.current);
+        copiedEmailTimerRef.current = setTimeout(() => setIsCopiedEmail(false), 3000);
       } else {
         showCloudToast(
           `No se pudo copiar el resumen al portapapeles: ${res.error || res.message}`,
@@ -759,7 +778,7 @@ function AuthenticatedApp() {
     }
 
     return { partner, client, model };
-  }, [processedResult?.headerInfo?.companyName, processedResult?.headerInfo?.customerName, currentFileName]);
+  }, [processedResult, currentFileName]);
 
   return (
     <div className="flex h-screen bg-slate-950 text-slate-100 font-sans overflow-hidden relative">
@@ -1003,7 +1022,8 @@ function AuthenticatedApp() {
             onClose={() => setIsBoModalOpen(false)}
             onRegisterTracking={() => setCurrentView('bo_tracking')}
             onOrderSynced={() => {
-              getBoTrackings()
+              import('./modules/bo/boTrackingService')
+                .then(({ getBoTrackings }) => getBoTrackings())
                 .then((records) => {
                   const count = records.filter((r) => r.currentStage !== 'DELIVERED').length;
                   setActiveBoCount(count);
@@ -1039,9 +1059,10 @@ function AuthenticatedApp() {
                 'success',
                 4000
               );
-              getFeedbackTickets()
+              import('./modules/feedback/feedbackService')
+                .then(({ getFeedbackTickets }) => getFeedbackTickets())
                 .then((tickets) => {
-                  const isSupport = currentUser.role === 'admin' || currentUser.role === 'pm';
+                  const isSupport = currentUser.role === 'admin';
                   const unread = tickets.filter((t) => {
                     if (isSupport && !t.readBySupport) return true;
                     if (t.author.username === currentUser.username && !t.readByAuthor) return true;
@@ -1139,7 +1160,6 @@ function AuthenticatedApp() {
           onToggleOpen={() => setIsNavSidebarOpen((prev) => !prev)}
           activeBoCount={activeBoCount}
           unreadFeedbackCount={unreadFeedbackCount}
-          pendingAccessCount={pendingAccessCount}
           healthAlert={systemHealthAlert}
           onOpenRules={() => setIsRulesModalOpen(true)}
           onOpenSharedSku={() => setIsSharedSkuManagerOpen(true)}
@@ -1845,32 +1865,88 @@ function AuthenticatedApp() {
         </Suspense>
       )}
 
-      {/* Global Command Palette (Ctrl+K / Cmd+K) */}
-      <Suspense fallback={null}>
-        <CommandPaletteModal
-          currentUser={currentUser}
-          onNavigate={(view) => {
-            const cloudOnlyViews = ['configuriator', 'feedback', 'users', 'audit', 'health'];
-            if (isOffline && cloudOnlyViews.includes(view)) {
-              handleAttemptCloudFeature(view, view);
-              return;
-            }
-            if ((view === 'health' || view === 'users' || view === 'audit') && !isAdminRole(currentUser)) {
-              showCloudToast('🔒 Vista restringida a Administradores.', 'error', 3500);
-              return;
-            }
-            setCurrentView(view as any);
-          }}
-          onOpenEstimate={(record) => {
-            void loadCloudEstimateIntoStore(record);
-            setCurrentView('quoter');
-          }}
-          onTriggerUpload={handleUploadClick}
-          onTriggerDownload={() => setIsDownloadModalOpen(true)}
-          hasActiveEstimate={Boolean(processedResult)}
-        />
-      </Suspense>
+      {/* Global Command Palette (Ctrl+K / Cmd+K) — Listener en App, chunk lazy solo al abrir */}
+      <CommandPaletteHost
+        currentUser={currentUser}
+        isOffline={isOffline}
+        onBlockedCloudFeature={handleAttemptCloudFeature}
+        onUnauthorizedAdmin={() => showCloudToast('🔒 Vista restringida a Administradores.', 'error', 3500)}
+        onNavigate={(view) => setCurrentView(view as any)}
+        onOpenEstimate={(record) => {
+          void loadCloudEstimateIntoStore(record);
+          setCurrentView('quoter');
+        }}
+        onTriggerUpload={handleUploadClick}
+        onTriggerDownload={() => setIsDownloadModalOpen(true)}
+        hasActiveEstimate={Boolean(processedResult)}
+      />
     </div>
+  );
+}
+
+interface CommandPaletteHostProps {
+  currentUser: ReturnType<typeof useCiscoAutomatedStore>['currentUser'];
+  isOffline: boolean;
+  onBlockedCloudFeature: (viewId: any, label: string) => void;
+  onUnauthorizedAdmin: () => void;
+  onNavigate: (view: string) => void;
+  onOpenEstimate: (record: any) => void;
+  onTriggerUpload: () => void;
+  onTriggerDownload: () => void;
+  hasActiveEstimate: boolean;
+}
+
+function CommandPaletteHost({
+  currentUser,
+  isOffline,
+  onBlockedCloudFeature,
+  onUnauthorizedAdmin,
+  onNavigate,
+  onOpenEstimate,
+  onTriggerUpload,
+  onTriggerDownload,
+  hasActiveEstimate,
+}: CommandPaletteHostProps) {
+  const isCommandPaletteOpen = useUiCommandStore((s) => s.isCommandPaletteOpen);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        useUiCommandStore.getState().toggleCommandPalette();
+      } else if (e.key === 'Escape' && useUiCommandStore.getState().isCommandPaletteOpen) {
+        e.preventDefault();
+        useUiCommandStore.getState().setCommandPaletteOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  if (!isCommandPaletteOpen) return null;
+
+  return (
+    <Suspense fallback={null}>
+      <CommandPaletteModal
+        currentUser={currentUser}
+        onNavigate={(view) => {
+          const cloudOnlyViews = ['configuriator', 'feedback', 'users', 'audit', 'health'];
+          if (isOffline && cloudOnlyViews.includes(view)) {
+            onBlockedCloudFeature(view, view);
+            return;
+          }
+          if ((view === 'health' || view === 'users' || view === 'audit') && !isAdminRole(currentUser)) {
+            onUnauthorizedAdmin();
+            return;
+          }
+          onNavigate(view);
+        }}
+        onOpenEstimate={onOpenEstimate}
+        onTriggerUpload={onTriggerUpload}
+        onTriggerDownload={onTriggerDownload}
+        hasActiveEstimate={hasActiveEstimate}
+      />
+    </Suspense>
   );
 }
 

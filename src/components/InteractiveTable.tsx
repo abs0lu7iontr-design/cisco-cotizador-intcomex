@@ -232,11 +232,17 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
   );
 
   useEffect(() => {
-    return subscribeFrontendCurrencyChange(() => {
+    const syncCurrencyState = () => {
       setCurrency(getSavedFrontendCurrency());
       const snap = getCachedDailyOfficialRates(false) || getDefaultOfficialRatesSnapshot();
       setRates(snapshotToConversionRates(snap));
-    });
+    };
+    const timer = setTimeout(syncCurrencyState, 0);
+    const unsubscribe = subscribeFrontendCurrencyChange(syncCurrencyState);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
   }, []);
 
   const [isBomModalOpen, setIsBomModalOpen] = useState(false);
@@ -303,6 +309,11 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
 
   const menuRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const scrollTopRef = useRef<number>(0);
+  const prevSearchFilterRef = useRef<{ search: string; filterType: InteractiveTableFilterType }>({
+    search,
+    filterType,
+  });
 
   // Close context menu on outside click or escape
   useEffect(() => {
@@ -341,11 +352,20 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
     [items, deferredSearch, filterType]
   );
 
-  // Resetear scroll al cambiar búsqueda o filtro
+  // Resetear scroll solo cuando cambia búsqueda/filtro; preservar posición bajo <Activity mode="hidden">
   useEffect(() => {
-    setScrollTop(0);
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = 0;
+    const prev = prevSearchFilterRef.current;
+    if (prev.search !== search || prev.filterType !== filterType) {
+      prevSearchFilterRef.current = { search, filterType };
+      scrollTopRef.current = 0;
+      const t = setTimeout(() => setScrollTop(0), 0);
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
+      return () => clearTimeout(t);
+    }
+    if (scrollContainerRef.current && scrollTopRef.current > 0) {
+      scrollContainerRef.current.scrollTop = scrollTopRef.current;
     }
   }, [search, filterType]);
 
@@ -380,6 +400,7 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
 
   const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const nextScrollTop = e.currentTarget.scrollTop;
+    scrollTopRef.current = nextScrollTop;
     const nextClientHeight = e.currentTarget.clientHeight;
     if (scrollRafRef.current !== null) {
       cancelAnimationFrame(scrollRafRef.current);

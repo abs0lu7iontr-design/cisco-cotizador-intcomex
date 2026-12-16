@@ -36,12 +36,15 @@ import {
 } from './ccwrTypes';
 import { useTableDensityAndZoom } from '../../hooks/useTableDensityAndZoom';
 import { TableDensityZoomControls } from '../../components/TableDensityZoomControls';
-import { parseCcwrWorkbook } from './ccwrParser';
 import { recalculateCcwrQuote, calculateCcwrGoalSeekMargin } from './ccwrPricingEngine';
-import { generateCcwrQuoteExcel, generateCcwrEmailHtml, calculateContractDurationMonths } from './ccwrExcelExporter';
+import { generateCcwrEmailHtml, calculateContractDurationMonths } from './ccwrExcelExporter';
 import { saveCcwrQuoteHistory, linkCcwrToForecast, linkCcwrToPipeline } from './ccwrStorage';
 import { useCiscoAutomatedStore } from '../../core/store';
-import { detectCiscoFileType } from '../../core/fileTypeDetector';
+import {
+  detectCiscoFileTypeOffThread,
+  parseCcwrQuoteOffThread,
+  generateCcwrExcelOffThread,
+} from '../../core/workers/excelWorkerClient';
 
 export function CcwrQuoteView() {
   const { pendingCcwrFile, setPendingCcwrFile, processFileBuffer, setCurrentView } = useCiscoAutomatedStore();
@@ -87,10 +90,13 @@ export function CcwrQuoteView() {
 
   // Ingesta automática si el archivo fue redirigido desde el módulo CCW Estimate
   useEffect(() => {
-    if (pendingCcwrFile) {
+    if (!pendingCcwrFile) return;
+    let active = true;
+    (async () => {
       try {
         setIsLoading(true);
-        const parsed = parseCcwrWorkbook(pendingCcwrFile.buffer, pendingCcwrFile.fileName);
+        const parsed = await parseCcwrQuoteOffThread(pendingCcwrFile.buffer, pendingCcwrFile.fileName);
+        if (!active) return;
         setHeaderInfo(parsed.headerInfo);
         setItems(parsed.items);
         setFileName(pendingCcwrFile.fileName);
@@ -99,15 +105,21 @@ export function CcwrQuoteView() {
           text: `✅ Cotización CCW-R #${parsed.headerInfo.quoteNumber || ''} abierta y procesada con margen inicial del 5%.`,
         });
       } catch (err: any) {
+        if (!active) return;
         setFeedbackMessage({
           type: 'error',
           text: `Error al abrir cotización CCW-R: ${err?.message || 'Error desconocido'}`,
         });
       } finally {
-        setIsLoading(false);
-        setPendingCcwrFile(null);
+        if (active) {
+          setIsLoading(false);
+          setPendingCcwrFile(null);
+        }
       }
-    }
+    })();
+    return () => {
+      active = false;
+    };
   }, [pendingCcwrFile, setPendingCcwrFile]);
 
   // Recalcular finanzas en vivo (con resguardo ante valores temporales inválidos en inputs)
@@ -160,8 +172,8 @@ export function CcwrQuoteView() {
       setIsLoading(true);
       const buffer = await file.arrayBuffer();
 
-      // Verificación de formato: Si el usuario subió por error un Price Estimate en el módulo CCW-R
-      const detection = detectCiscoFileType(buffer);
+      // Verificación de formato off-thread: Si el usuario subió por error un Price Estimate en el módulo CCW-R
+      const detection = await detectCiscoFileTypeOffThread(buffer);
       if (detection.fileType === 'ccw_estimate') {
         setMisroutedEstimate({
           isOpen: true,
@@ -174,7 +186,7 @@ export function CcwrQuoteView() {
         return;
       }
 
-      const parsed = parseCcwrWorkbook(buffer, file.name);
+      const parsed = await parseCcwrQuoteOffThread(buffer, file.name);
       const initialRecalc = recalculateCcwrQuote(parsed.items, params, onlyServicesWithCost);
 
       setHeaderInfo(parsed.headerInfo);
@@ -214,7 +226,7 @@ export function CcwrQuoteView() {
     if (items.length === 0) return;
     try {
       setIsLoading(true);
-      const buffer = await generateCcwrQuoteExcel(calculatedItems, headerInfo, params, summary, onlyServicesWithCost);
+      const buffer = await generateCcwrExcelOffThread(calculatedItems, headerInfo, params, summary, onlyServicesWithCost);
 
       const blob = new Blob([buffer], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

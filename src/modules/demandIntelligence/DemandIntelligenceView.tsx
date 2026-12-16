@@ -170,6 +170,9 @@ export const DemandIntelligenceView: React.FC = () => {
     }
   };
 
+  const [pageSize, setPageSize] = useState(50);
+  const visibleItems = useMemo(() => filteredItems.slice(0, pageSize), [filteredItems, pageSize]);
+
   return (
     <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-6 max-w-7xl mx-auto w-full animate-fade-in">
       {/* Top Banner & Header */}
@@ -453,7 +456,7 @@ export const DemandIntelligenceView: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  filteredItems.map((item, idx) => {
+                  visibleItems.map((item, idx) => {
                     const badge = getPriorityBadge(item.stockRecommendation.priority, item.isMegadealOutlier);
                     return (
                       <tr
@@ -554,6 +557,18 @@ export const DemandIntelligenceView: React.FC = () => {
                 )}
               </tbody>
             </table>
+            {filteredItems.length > visibleItems.length && (
+              <div className="px-4 py-3 bg-slate-950/70 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+                <span>Mostrando {visibleItems.length} de {filteredItems.length} productos</span>
+                <button
+                  type="button"
+                  onClick={() => setPageSize((p) => p + 50)}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/40 font-bold cursor-pointer"
+                >
+                  Mostrar 50 más
+                </button>
+              </div>
+            )}
           </div>
         )}
 

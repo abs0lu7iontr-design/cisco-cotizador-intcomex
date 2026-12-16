@@ -5,6 +5,7 @@
 // ============================================================================
 
 import { getEdgeSessionHeaders } from './edgeSessionService';
+import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 import { logTelemetry } from '../../core/telemetryLogger';
 
 const PASSKEY_REGISTRY_KEY = 'cisco_automated_passkey_registry_v1';
@@ -79,7 +80,7 @@ export async function removeRegisteredPasskey(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     if (typeof window !== 'undefined' && window.location?.protocol?.startsWith('http')) {
-      const res = await fetch('/api/passkey-auth', {
+      const res = await fetch(resolveEdgeApiUrl('/api/passkey-auth'), {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
@@ -115,7 +116,7 @@ export async function registerUserPasskey(
   }
   const cleanUser = username.trim().toLowerCase();
   try {
-    const chRes = await fetch('/api/passkey-auth', {
+    const chRes = await fetch(resolveEdgeApiUrl('/api/passkey-auth'), {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
@@ -140,7 +141,8 @@ export async function registerUserPasskey(
         },
         pubKeyCredParams: [{ alg: -7, type: 'public-key' }], // ES256 (P-256)
         authenticatorSelection: {
-          residentKey: 'preferred',
+          residentKey: 'required',
+          requireResidentKey: true,
           userVerification: 'required',
         },
         timeout: 60000,
@@ -166,7 +168,7 @@ export async function registerUserPasskey(
     const clientDataJSON = toBase64Url(attestation.clientDataJSON);
     const attestationObject = toBase64Url(attestation.attestationObject);
 
-    const regRes = await fetch('/api/passkey-auth', {
+    const regRes = await fetch(resolveEdgeApiUrl('/api/passkey-auth'), {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
@@ -215,16 +217,10 @@ export async function loginWithPasskey(username: string): Promise<{
     return { success: false, error: 'Passkeys no soportadas en este entorno.' };
   }
   const cleanUser = username.trim().toLowerCase();
-  const localKeys = getRegisteredPasskeys().filter((k) => k.username === cleanUser);
-  if (localKeys.length === 0) {
-    return {
-      success: false,
-      error: `No hay Passkey registrada en este equipo para '${cleanUser}'. Inicia con contraseña y actívala en Configuración.`,
-    };
-  }
+  const localKeys = cleanUser ? getRegisteredPasskeys().filter((k) => k.username === cleanUser) : [];
 
   try {
-    const chRes = await fetch('/api/passkey-auth', {
+    const chRes = await fetch(resolveEdgeApiUrl('/api/passkey-auth'), {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
@@ -239,10 +235,14 @@ export async function loginWithPasskey(username: string): Promise<{
       publicKey: {
         challenge: fromBase64Url(chData.challenge).buffer as ArrayBuffer,
         rpId: chData.rpId || window.location.hostname,
-        allowCredentials: localKeys.map((k) => ({
-          id: fromBase64Url(k.credentialId).buffer as ArrayBuffer,
-          type: 'public-key' as const,
-        })),
+        ...(localKeys.length > 0
+          ? {
+              allowCredentials: localKeys.map((k) => ({
+                id: fromBase64Url(k.credentialId).buffer as ArrayBuffer,
+                type: 'public-key' as const,
+              })),
+            }
+          : {}),
         userVerification: 'required',
         timeout: 60000,
       },
@@ -255,7 +255,7 @@ export async function loginWithPasskey(username: string): Promise<{
     const resp = assertion.response as AuthenticatorAssertionResponse;
     const credentialId = toBase64Url(assertion.rawId);
 
-    const verifyRes = await fetch('/api/passkey-auth', {
+    const verifyRes = await fetch(resolveEdgeApiUrl('/api/passkey-auth'), {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },

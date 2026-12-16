@@ -13,6 +13,7 @@ from typing import Dict, Any, List, Optional, Tuple, Callable
 
 _WAL_INIT_LOCK = threading.Lock()
 _WAL_INITIALIZED_PATHS: set = set()
+_SCHEMA_VERIFIED_PATHS: set = set()
 
 
 class ManagedSQLiteConnection:
@@ -257,10 +258,10 @@ class DatabaseManager:
                         if f.startswith("gravity_database_backup_") and f.endswith(".db")
                     ])
 
-                    # Política consciente del tamaño: evitar 10x copias bloqueantes en DBs multi-GB
+                    # Política consciente del tamaño: evitar copias bloqueantes en cada arranque
                     if db_size_bytes <= 100 * 1024 * 1024:
                         max_backups = 10
-                        min_interval_sec = 0
+                        min_interval_sec = 12 * 3600
                     elif db_size_bytes <= 500 * 1024 * 1024:
                         max_backups = 3
                         min_interval_sec = 24 * 3600
@@ -296,12 +297,15 @@ class DatabaseManager:
             except Exception as b_err:
                 print(f"[DB Backup Warning]: {b_err}")
 
+            norm_canonical = os.path.normpath(os.path.abspath(canonical_path))
+            external_sources = [p for p in valid_candidates if p != norm_canonical]
+            if not external_sources:
+                return
+
             with ManagedSQLiteConnection(canonical_path, enforce_foreign_keys=False) as target_conn:
                 target_cur = target_conn.cursor()
 
-                for src_path in valid_candidates:
-                    if src_path == os.path.normpath(os.path.abspath(canonical_path)):
-                        continue
+                for src_path in external_sources:
                     try:
                         with ManagedSQLiteConnection(src_path, enforce_foreign_keys=False) as src_conn:
                             src_cur = src_conn.cursor()
@@ -737,6 +741,10 @@ class DatabaseManager:
         Each migration executes inside an explicit transaction (`BEGIN IMMEDIATE ... COMMIT`)
         so an interrupted or failing migration rolls back cleanly without partial schema corruption.
         """
+        db_key = os.path.abspath(self.db_path) if self.db_path and self.db_path != ":memory:" else self.db_path
+        if not stop_before_version and db_key != ":memory:" and db_key in _SCHEMA_VERIFIED_PATHS:
+            return []
+
         migrations = [
             ("V001", "baseline_core_tables", self._migration_v001_baseline_core_tables),
             ("V002", "users_roles_and_pm_upgrade", self._migration_v002_users_roles_and_pm_upgrade),
@@ -796,8 +804,11 @@ class DatabaseManager:
                     raise
 
         if not stop_before_version:
-            self._ensure_users_role_viewer_support()
-            self._ensure_scalability_indexes()
+            if newly_applied or "V005" not in applied_map or db_key == ":memory:":
+                self._ensure_users_role_viewer_support()
+                self._ensure_scalability_indexes()
+            if db_key != ":memory:":
+                _SCHEMA_VERIFIED_PATHS.add(db_key)
         return newly_applied
 
     def _ensure_scalability_indexes(self):
@@ -1460,18 +1471,10 @@ class DatabaseManager:
                         ),
                     )
 
-                for item in items:
-                    item_id = str(item.get("id") or f"itm-{uuid.uuid4().hex}")
-                    cursor.execute(
-                        """
-                        INSERT INTO estimate_items (
-                            id, estimate_id, line_number, part_number, description, qty,
-                            net_cisco_unit, is_intangible, lleva_arancel, costo_internacion,
-                            costo_arancel, precio_venta_unitario, precio_venta_extendido
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
+                if items:
+                    item_rows = [
                         (
-                            item_id,
+                            str(item.get("id") or f"itm-{uuid.uuid4().hex}"),
                             est_id,
                             item.get("lineNumber", "1.0"),
                             item.get("partNumber", ""),
@@ -1484,7 +1487,18 @@ class DatabaseManager:
                             item.get("costoArancel", 0.0),
                             item.get("precioVentaUnitario", 0.0),
                             item.get("precioVentaExtendido", 0.0),
-                        ),
+                        )
+                        for item in items
+                    ]
+                    cursor.executemany(
+                        """
+                        INSERT INTO estimate_items (
+                            id, estimate_id, line_number, part_number, description, qty,
+                            net_cisco_unit, is_intangible, lleva_arancel, costo_internacion,
+                            costo_arancel, precio_venta_unitario, precio_venta_extendido
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        item_rows,
                     )
 
                 conn.commit()

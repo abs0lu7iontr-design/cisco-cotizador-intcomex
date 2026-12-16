@@ -6,6 +6,7 @@
 // ============================================================================
 
 import { getEdgeSessionHeaders, getEdgeSessionToken } from '../security/edgeSessionService';
+import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 import {
   BO_STAGES_METADATA,
   BoDailyNote,
@@ -94,9 +95,9 @@ export function isAutofilledUsernamePollutingFedEx(
 
 function getFedExEndpointUrl(): string {
   if (typeof window !== 'undefined' && window.location?.protocol?.startsWith('http')) {
-    return '/api/fedex-track';
+    return resolveEdgeApiUrl('/api/fedex-track');
   }
-  return 'https://develop.cisco-automated.pages.dev/api/fedex-track';
+  return 'https://cisco-automated.pages.dev/api/fedex-track';
 }
 
 export function loadFedExConfig(activeUsername?: string | null): FedExApiClientConfig {

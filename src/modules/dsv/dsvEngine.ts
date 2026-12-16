@@ -5,9 +5,11 @@
 import ExcelJS from 'exceljs';
 import { RawBomItem, RawBomParsedResult, sanitizeTrim, normalizeLineNumber } from './dsvBomParser';
 import { DsvModalFormData, Dsv48LineItem, DsvTransformationSummary, SkuCategoryType } from './types';
-import { isCiscoLicenseSku, isCiscoServiceSku } from '../../core/ciscoTaxonomy';
+import { isCiscoServiceSku } from '../../core/ciscoTaxonomy';
 import { roundQuoteAmount } from '../../core/calculations';
 import { sanitizeExcelText } from '../../utils/exportSanitizers';
+import { detectSkuCategory } from './dsvSkuClassifier';
+export { detectSkuCategory };
 import { resolveDsvRowPrices, DsvBomRowRaw } from './dsvSubscriptionResolver';
 
 /**
@@ -38,27 +40,7 @@ export function parseCellNumericId(val: any): number | string {
   return str;
 }
 
-/**
- * Clasificación automática de SKUs por defecto:
- * - Servicios: CON-SNT, CON-SNTP, CON-OSP, CON-PRE, CON-ECDN, CON-SAU, CON-SU1..4, etc.
- * - Suscripciones/Licencias: L-DNA-, LIC-, SUB-, S-, etc.
- * - Hardware: Todo lo demás
- */
-export function detectSkuCategory(sku: string): SkuCategoryType {
-  const upper = sanitizeTrim(sku).toUpperCase();
-
-  // 1. Detección unificada de servicios Cisco (SmartNet / CX / SVS)
-  if (isCiscoServiceSku(upper)) {
-    return 'service';
-  }
-
-  // 2. Detección unificada de Licencias / Suscripciones (Meraki, Cisco ONE, DNA, Term, etc.)
-  if (isCiscoLicenseSku(upper)) {
-    return 'subscription';
-  }
-
-  return 'hardware';
-}
+// Clasificación automática delegada a dsvSkuClassifier.ts (re-exportado arriba para compatibilidad)
 
 /**
  * FASE 1: Filtro Estricto de Valor Cero

@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.42.0',
+    date: '2026-12-15',
+    commit: 'feat-v2.42.0-bloques-11-12-13-boot-workers-wal-passkeys-react-compiler',
+    title: 'Bloques 11, 12 & 13: Arranque Ligero sin ExcelJS, Web Workers CCW/PDF/DSV, SQLite Savepoint, Passkeys Discoverables & React Compiler 0 Warnings',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Bloque 11 (Arranque, Storage, Firestore & Edge): Extracción de dsvSkuClassifier sin ExcelJS/SheetJS, carga diferida de CommandPalette/badges, SAVEPOINT SQLite seguro tras persistSqliteToDisk, locks offline, soporte Goal Seek custom_lines, x-goog-api-key + SSE en ai-proxy y SKIP_WAITING controlado en Service Worker.',
+      'Bloque 12 (Rendimiento & Batching): Offloading de exportación Excel/ERP/PDF/DSV/CCW-R a Web Workers, checkSkusInFastTrackDbBatch, writeBatch en BO/Deals/SharedSKU, paginación de 50 filas en vistas densas, Intl.NumberFormat cacheado y executemany() en db_manager.py.',
+      'Bloque 13 (Passkeys, Tauri v2 & React Compiler): Passkeys discoverables con índice inverso KV, enrutamiento resolveEdgeApiUrl y capabilities en Tauri v2, build paralelo Web/Portable y reglas React Compiler (refs, purity, immutability, memoization) activas con 0 warnings.'
+    ]
+  },
+  {
     version: '2.41.0',
     date: '2026-12-15',
     commit: 'feat-v2.41.0-bloques-8-9-10-bugs-p0p1-boot-perf-react19-security',
     title: 'Bloques 8, 9 & 10: Fix 2FA/PWA/SQLite/RBAC, -1.38 MB Arranque Inicial, React 19.3 <Activity>/useEffectEvent, Gzip sys_metadata & pptxgenjs v4',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Bloque 8 (Bugs P0/P1): 2FA internacional con twoFactorChallenge, precache PWA dinámico de todos los ES modules de arranque, SAVEPOINT/rollback SQLite, openCursor IDB, limpieza sys_metadata, fix Convert Deal -> BO, scroll Pipeline Kanban<->Tabla, RBAC completo y soporte Tauri CORS/CSP.',

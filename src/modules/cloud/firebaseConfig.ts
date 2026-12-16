@@ -7,6 +7,7 @@ import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
 import { getFirestore, Firestore } from 'firebase/firestore';
 import { getAuth, signInWithCustomToken, signOut, Auth } from 'firebase/auth';
 import { FirebaseCustomConfig } from './types';
+import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 
 export const STORAGE_KEY_CUSTOM_CONFIG = 'cisco_firebase_custom_config';
 
@@ -606,7 +607,7 @@ export async function ensureFirebaseAuthSession(
         return Boolean(auth.currentUser && !isUserMismatch && hasValidClaims);
       }
 
-      const res = await fetch('/api/session-auth', {
+      const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', ...edgeHeaders },

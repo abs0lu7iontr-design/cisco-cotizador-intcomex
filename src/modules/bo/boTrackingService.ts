@@ -9,6 +9,7 @@ import {
   getDocs,
   setDoc,
   deleteDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   getFirestoreInstance,
@@ -33,7 +34,7 @@ import {
 import { ProcessedEstimateResult } from '../../core/types';
 import { BoLineItem } from './boTypes';
 import { sanitizeForFirestore } from '../cloud/firestoreService';
-import { detectSkuCategory } from '../dsv/dsvEngine';
+import { detectSkuCategory } from '../dsv/dsvSkuClassifier';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
 import {
   enqueueOfflineAction,
@@ -714,11 +715,17 @@ export async function getBoTrackings(): Promise<BoOrderTrackingRecord[]> {
       );
 
       if (pendingSyncToCloudMap.size > 0) {
-        for (const item of pendingSyncToCloudMap.values()) {
+        const pendingItems = Array.from(pendingSyncToCloudMap.values());
+        for (let i = 0; i < pendingItems.length; i += 400) {
+          const chunk = pendingItems.slice(i, i + 400);
           try {
-            const docRef = doc(db, BO_TRACKING_COLLECTION, item.id);
-            const sanitized = sanitizeForFirestore(item);
-            setDoc(docRef, sanitized, { merge: true }).catch((errCloud) => {
+            const batch = writeBatch(db);
+            for (const item of chunk) {
+              batch.set(doc(db, BO_TRACKING_COLLECTION, item.id), sanitizeForFirestore(item), {
+                merge: true,
+              });
+            }
+            batch.commit().catch((errCloud) => {
               console.warn('[BoTrackingService] Auto-sincronización pendiente:', errCloud);
             });
           } catch {}
@@ -1168,11 +1175,12 @@ export async function syncBoOrderFromEstimateModal(
       totalSale > 0 && grossProfit > 0 ? Number(((grossProfit / totalSale) * 100).toFixed(1)) : 0;
 
     const existingRecords = await getBoTrackings();
-    // Buscar si ya existe una orden de seguimiento para este Estimate o Deal
+    const isRealDealId = Boolean(dealId && !/^(?:N\/?A|DEAL-N\/?A|-)$/i.test(dealId.trim()));
+    // Buscar si ya existe una orden de seguimiento para este Estimate o Deal real
     const existingOrder = existingRecords.find(
       (r) =>
         (estimateId && r.estimateId === estimateId) ||
-        (dealId && r.dealId && r.dealId === dealId)
+        (isRealDealId && r.dealId && r.dealId === dealId)
     );
 
     const nowIso = new Date().toISOString();

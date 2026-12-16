@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { execSync, execFileSync } from 'child_process';
+import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -9,26 +9,44 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 const viteCliPath = path.join(rootDir, 'node_modules', 'vite', 'bin', 'vite.js');
 
+function runNodeScript(scriptArgs, extraEnv = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, scriptArgs, {
+      cwd: rootDir,
+      stdio: 'inherit',
+      env: { ...process.env, ...extraEnv },
+    });
+    child.on('error', reject);
+    child.on('exit', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`Proceso finalizado con código ${code}: ${scriptArgs.join(' ')}`));
+    });
+  });
+}
+
 console.log('🚀 [deploy-prep] Iniciando preparación de artefactos de despliegue y auto-update...');
 
-// 1. Generar metadatos version.json
+// 1. Generar metadatos version.json antes del compilado Vite
 console.log('📦 [deploy-prep] 1/4 Generando metadatos de versión y Git...');
-execFileSync(process.execPath, [path.join(rootDir, 'scripts', 'generate_build_info.js')], {
-  cwd: rootDir,
-  stdio: 'inherit',
-});
+await runNodeScript([path.join(rootDir, 'scripts', 'generate_build_info.js')]);
 
-// 2. Compilar paquete portable single-file para Desktop (desktop_build.html)
-console.log('⚡ [deploy-prep] 2/4 Compilando bundle portable single-file para la aplicación de escritorio...');
-execFileSync(process.execPath, [viteCliPath, 'build'], {
-  cwd: rootDir,
-  stdio: 'inherit',
-  env: { ...process.env, VITE_SINGLE_FILE: 'true' },
-});
+// 2 & 3. Compilar bundle portable single-file (dist-portable/) y versión web chunked (dist/) EN PARALELO
+const distPortableDir = path.join(rootDir, 'dist-portable');
+console.log('⚡🌐 [deploy-prep] 2-3/4 Compilando bundle portable y build web Cloudflare en paralelo...');
+await Promise.all([
+  runNodeScript([viteCliPath, 'build'], {
+    VITE_SINGLE_FILE: 'true',
+    VITE_OUT_DIR: 'dist-portable',
+  }),
+  runNodeScript([viteCliPath, 'build'], {
+    VITE_SINGLE_FILE: 'false',
+    VITE_OUT_DIR: 'dist',
+  }),
+]);
 
-const portableHtmlPath = path.join(rootDir, 'dist', 'index.html');
+const portableHtmlPath = path.join(distPortableDir, 'index.html');
 if (!fs.existsSync(portableHtmlPath)) {
-  throw new Error('No se generó dist/index.html tras compilar single-file');
+  throw new Error('No se generó dist-portable/index.html tras compilar single-file');
 }
 
 const portableBundleBuffer = fs.readFileSync(portableHtmlPath);
@@ -96,13 +114,7 @@ for (const target of desktopTargets) {
   }
 }
 
-// 3. Compilar versión web chunked optimizada para Cloudflare Pages
-console.log('🌐 [deploy-prep] 3/4 Compilando versión web optimizada para Cloudflare Pages...');
-execFileSync(process.execPath, [viteCliPath, 'build'], {
-  cwd: rootDir,
-  stdio: 'inherit',
-  env: { ...process.env, VITE_SINGLE_FILE: 'false' },
-});
+// El build web chunked a dist/ ya se ejecutó en paralelo en el paso 2-3.
 
 // 4. Armar directorio dist-pages para Cloudflare Pages
 console.log('📁 [deploy-prep] 4/4 Estructurando dist-pages para CDN de Cloudflare Pages...');

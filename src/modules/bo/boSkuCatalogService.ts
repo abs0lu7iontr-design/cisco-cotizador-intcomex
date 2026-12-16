@@ -9,6 +9,7 @@ import {
   doc,
   getDocs,
   setDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   getFirestoreInstance,
@@ -700,21 +701,102 @@ export async function saveBoSkuMapping(
 }
 
 /**
- * Guarda un lote de Part Numbers y SKUs en una sola operación
+ * Guarda un lote de Part Numbers y SKUs en una sola operación (O(N) local + writeBatch Firestore)
  */
 export async function batchSaveBoSkuMappings(
   items: Array<{ partNumber: string; sku: string }>,
   user?: string,
   source: BoSkuMappingProvenance = 'MANUAL'
 ): Promise<{ success: boolean; count: number }> {
-  let count = 0;
-  for (const item of items) {
-    if (item.partNumber && item.sku) {
-      await saveBoSkuMapping(item.partNumber, item.sku, user, source);
-      count++;
+  const validItems = items.filter((it) => it.partNumber?.trim() && it.sku?.trim());
+  if (validItems.length === 0) return { success: true, count: 0 };
+
+  const projectCtx = captureProjectContext();
+  const structured = getStructuredBoSkuCatalog();
+  const now = new Date().toISOString();
+  const pendingDocs = new Map<string, BoSkuCatalogRecord>();
+  const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+
+  for (const item of validItems) {
+    const cleanPn = item.partNumber.trim();
+    const cleanSku = item.sku.trim().toUpperCase();
+    const basePn = normalizeBasePartNumber(cleanPn);
+    const boFormattedPn = formatBoPartNumber(cleanPn);
+
+    const exactRecord: BoSkuCatalogRecord = {
+      partNumber: cleanPn,
+      basePartNumber: basePn,
+      sku: cleanSku,
+      updatedAt: now,
+      updatedBy: user || 'usuario',
+      source,
+      isExactVariant: true,
+    };
+    registerStructuredSkuRecord(structured, exactRecord);
+    pendingDocs.set(cleanPn.toUpperCase(), exactRecord);
+
+    if (basePn && basePn.toUpperCase() !== cleanPn.toUpperCase()) {
+      const baseRecord: BoSkuCatalogRecord = {
+        partNumber: basePn,
+        basePartNumber: basePn,
+        sku: cleanSku,
+        updatedAt: now,
+        updatedBy: user || 'usuario',
+        source,
+        isExactVariant: false,
+      };
+      registerStructuredSkuRecord(structured, baseRecord);
+      if (!pendingDocs.has(basePn.toUpperCase())) {
+        pendingDocs.set(basePn.toUpperCase(), baseRecord);
+      }
+    }
+
+    if (boFormattedPn && boFormattedPn.toUpperCase() !== cleanPn.toUpperCase()) {
+      const boRecord: BoSkuCatalogRecord = {
+        partNumber: boFormattedPn,
+        basePartNumber: basePn,
+        sku: cleanSku,
+        updatedAt: now,
+        updatedBy: user || 'usuario',
+        source,
+        isExactVariant: true,
+      };
+      registerStructuredSkuRecord(structured, boRecord);
+      pendingDocs.set(boFormattedPn.toUpperCase(), boRecord);
+    }
+
+    if (pyApi && typeof pyApi.save_bo_sku === 'function') {
+      try {
+        pyApi.save_bo_sku(cleanPn, cleanSku, basePn);
+      } catch {}
     }
   }
-  return { success: true, count };
+
+  saveStructuredBoSkuCatalog(structured);
+  const currentLocal = deriveFlatCatalogFromStructured(structured, getLocalBoSkuCache());
+  saveLocalBoSkuCache(currentLocal);
+
+  try {
+    const { db, isReady } = getFirestoreInstance();
+    if (isReady && db && isProjectContextCurrent(projectCtx)) {
+      const docEntries = Array.from(pendingDocs.entries());
+      for (let i = 0; i < docEntries.length; i += 400) {
+        const chunk = docEntries.slice(i, i + 400);
+        const batch = writeBatch(db);
+        for (const [pnUpper, rec] of chunk) {
+          const safeDocId = encodeURIComponent(pnUpper).replace(/\./g, '%2E');
+          batch.set(doc(db, BO_SKU_COLLECTION, safeDocId), sanitizeForFirestore(rec), {
+            merge: true,
+          });
+        }
+        await withTimeout(batch.commit(), 8000);
+      }
+    }
+  } catch (err) {
+    console.warn('[BoSkuCatalog - batchSaveBoSkuMappings error]:', err);
+  }
+
+  return { success: true, count: validItems.length };
 }
 
 /**

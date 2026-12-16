@@ -42,6 +42,7 @@ export default defineConfig(() => {
       },
     },
     build: {
+      outDir: process.env.VITE_OUT_DIR || 'dist',
       sourcemap: false,
       emptyOutDir: true,
       modulePreload: {
@@ -62,6 +63,7 @@ export default defineConfig(() => {
             output: {
               codeSplitting: {
                 groups: [
+                  { name: 'vendor-preload', test: /preload-helper/ },
                   { name: 'vendor-sqljs', test: /node_modules[\\/]sql\.js/ },
                   { name: 'vendor-genai', test: /node_modules[\\/]@google[\\/]genai/ },
                   { name: 'vendor-zod', test: /node_modules[\\/]zod/ },

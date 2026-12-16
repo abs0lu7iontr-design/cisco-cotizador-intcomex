@@ -66,6 +66,7 @@ export const FedExApiConfigModal: React.FC<FedExApiConfigModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    let active = true;
     const cfg = loadFedExConfig(activeUsername);
     const sanitizedKey = isAutofilledUsernamePollutingFedEx(cfg.apiKey, activeUsername)
       ? ''
@@ -79,6 +80,7 @@ export const FedExApiConfigModal: React.FC<FedExApiConfigModalProps> = ({
     setStatusBanner(null);
 
     checkFedExEdgeStatus().then((st) => {
+      if (!active) return;
       const serverActive = Boolean(st.hasServerSecrets);
       setHasServerSecrets(serverActive);
       if (st.configured && serverActive) {
@@ -90,7 +92,10 @@ export const FedExApiConfigModal: React.FC<FedExApiConfigModalProps> = ({
           text: `Secretos FEDEX_API_KEY / FEDEX_SECRET_KEY activos en el servidor Edge (${st.environment || 'PROD'}).`,
         });
       }
-    });
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [isOpen, activeUsername]);
 
   if (!isOpen) return null;

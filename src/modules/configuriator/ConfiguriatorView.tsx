@@ -61,7 +61,6 @@ import { auditCustomerIntentDiscrepancies } from './aiDiscrepancyAuditor';
 import {
   buildAssembledCcwRows,
   generateCcwUploadWorkbook,
-  generateProposalsComparisonWorkbook,
   generateNetformxCsv,
   CcwAssembledRow,
 } from './ccwExcelGenerator';
@@ -84,7 +83,7 @@ import {
   HomologatedProposal,
   ProposalPrioritySortMode,
   generateHomologatedProposalsForItem,
-  checkSkuInFastTrackDb,
+  checkSkusInFastTrackDbBatch,
 } from './catalogRules';
 import {
   CiscoApiStatusModal,
@@ -248,8 +247,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     if (!extractionResult || extractionResult.items.length === 0) return;
     setIsAuditingAllApis(true);
     try {
-      const nextMap: Record<number, PsirtAdvisory[]> = {};
-      const skusToAudit: string[] = [];
+      const skuByIdx: Array<{ idx: number; sku: string }> = [];
       for (let i = 0; i < extractionResult.items.length; i++) {
         const parentRow = assembledRows.find((r) => r.parentIndex === i && r.isParent);
         const skuToAudit =
@@ -258,18 +256,28 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
           extractionResult.items[i].suggestedActiveSku ||
           '';
         if (skuToAudit) {
-          skusToAudit.push(skuToAudit);
-          const adv = await checkPsirtForProduct(skuToAudit, 3);
-          nextMap[i] = adv;
+          skuByIdx.push({ idx: i, sku: skuToAudit });
         }
       }
-      setPsirtByIndex(nextMap);
 
-      if (skusToAudit.length > 0) {
-        const eoxRes = await fetchCiscoEoXByProductIds(skusToAudit);
-        setEoxBySku((prev) => ({ ...prev, ...eoxRes.records }));
-        setEoxAuditSource(eoxRes.source);
+      const uniqueSkus = Array.from(new Set(skuByIdx.map((entry) => entry.sku)));
+      if (uniqueSkus.length === 0) return;
+
+      const [psirtEntries, eoxRes] = await Promise.all([
+        Promise.all(
+          uniqueSkus.map(async (sku) => [sku, await checkPsirtForProduct(sku, 3)] as const)
+        ),
+        fetchCiscoEoXByProductIds(uniqueSkus),
+      ]);
+
+      const psirtBySku = new Map<string, PsirtAdvisory[]>(psirtEntries);
+      const nextMap: Record<number, PsirtAdvisory[]> = {};
+      for (const { idx, sku } of skuByIdx) {
+        nextMap[idx] = psirtBySku.get(sku) || [];
       }
+      setPsirtByIndex(nextMap);
+      setEoxBySku((prev) => ({ ...prev, ...eoxRes.records }));
+      setEoxAuditSource(eoxRes.source);
     } finally {
       setIsAuditingAllApis(false);
     }
@@ -359,13 +367,8 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
       });
 
       const nextFtMap: Record<string, { discountPct: number; listPrice?: number }> = {};
-      const skuEntries = await Promise.all(
-        Array.from(candidateSkus).map(async (sku) => ({
-          sku,
-          match: await checkSkuInFastTrackDb(sku),
-        }))
-      );
-      for (const { sku, match } of skuEntries) {
+      const batchMatches = await checkSkusInFastTrackDbBatch(Array.from(candidateSkus));
+      for (const [sku, match] of Object.entries(batchMatches)) {
         if (match && Number(match.distributorDiscount) > 0) {
           const entry = {
             discountPct: Number(match.distributorDiscount),
@@ -879,7 +882,8 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
         ...extractionResult,
         clientName: clientName || extractionResult.clientName || 'Cliente',
       };
-      const { buffer, filename } = await generateProposalsComparisonWorkbook({
+      const { generateProposalsComparisonOffThread } = await import('../../core/workers/excelWorkerClient');
+      const { buffer, filename } = await generateProposalsComparisonOffThread({
         req: updatedReq,
         proposalsByItemIdx,
         sortMode: proposalSortMode,

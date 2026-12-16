@@ -30,8 +30,7 @@ import {
   HardDrive,
   Shield,
 } from 'lucide-react';
-import { synthesizeOfficialEstimateWorkbook } from '../core/excelEngine';
-import { generateErpTemplateWorkbook } from '../core/erpExportHelper';
+import type { EstimateExportGroupingOptions } from '../core/excelEngine';
 import { ExecutiveSlideModal } from './ExecutiveSlideModal';
 import { EmailSignatureSettingsModal } from './EmailSignatureSettingsModal';
 import { Settings } from 'lucide-react';
@@ -56,7 +55,6 @@ import {
 } from '../core/desktopBridge';
 import { copyHtmlAndTextToClipboard } from '../core/emailClipboardHelper';
 import {
-  EstimateExportGroupingOptions,
   categorizeEstimateItems,
   generateCommercialPdfHtml,
   generatePartnerEmailDraft,
@@ -175,11 +173,13 @@ export function DownloadModal({
   const [clientName, setClientName] = useState(defaultClient || headerInfo?.customerName || 'Cliente Final');
   const [modelName, setModelName] = useState(defaultModel || 'Cisco');
   const partnerNameRef = useRef(partnerName);
-  partnerNameRef.current = partnerName;
   const clientNameRef = useRef(clientName);
-  clientNameRef.current = clientName;
   const modelNameRef = useRef(modelName);
-  modelNameRef.current = modelName;
+  useEffect(() => {
+    partnerNameRef.current = partnerName;
+    clientNameRef.current = clientName;
+    modelNameRef.current = modelName;
+  });
   const [filename, setFilename] = useState(() =>
     computeCorporateFilename(defaultPartner, defaultClient, defaultModel, params)
   );
@@ -247,8 +247,21 @@ export function DownloadModal({
     headerInfo?.customerName,
   ]);
 
+  const emailNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (emailNoticeTimerRef.current) clearTimeout(emailNoticeTimerRef.current);
+    };
+  }, []);
+  const showTransientEmailNotice = (msg: string, ms: number) => {
+    setEmailNotice(msg);
+    if (emailNoticeTimerRef.current) clearTimeout(emailNoticeTimerRef.current);
+    emailNoticeTimerRef.current = setTimeout(() => setEmailNotice(null), ms);
+  };
+
   // Reset modal state completely every time the modal opens
   useEffect(() => {
+    let active = true;
     if (isOpen) {
       setSaveSuccess(null);
       setErrorMessage(null);
@@ -276,7 +289,7 @@ export function DownloadModal({
       }
       fetchDailyOfficialChileanRates(false)
         .then((snap) => {
-          if (snap) {
+          if (active && snap) {
             const conv = snapshotToConversionRates(snap);
             setClpExchangeRate(conv.CLP);
             setUfExchangeRate(conv.UF);
@@ -284,6 +297,9 @@ export function DownloadModal({
         })
         .catch(() => {});
     }
+    return () => {
+      active = false;
+    };
   }, [
     isOpen,
     defaultPartner,
@@ -358,7 +374,8 @@ export function DownloadModal({
     }
     // Síntesis oficial para cotizaciones de la nube o con opciones de agrupación/CLP
     if (processedResult) {
-      return await synthesizeOfficialEstimateWorkbook(
+      const { synthesizeOfficialWorkbookOffThread } = await import('../core/workers/excelWorkerClient');
+      return await synthesizeOfficialWorkbookOffThread(
         processedResult,
         params,
         customOverrides,
@@ -540,8 +557,8 @@ export function DownloadModal({
     try {
       if (processedResult) {
         setIsSaving(true);
-        const { generateCommercialPdfBuffer } = await import('../modules/estimate/nativeProposalExporter');
-        const { bytes, filename, pageCount } = await generateCommercialPdfBuffer(processedResult, params, {
+        const { generateCommercialPdfOffThread } = await import('../core/workers/excelWorkerClient');
+        const { bytes, filename, pageCount } = await generateCommercialPdfOffThread(processedResult, params, {
           partnerName: partnerName.trim() || 'Intcomex',
           clientName: clientName.trim() || 'Cliente Final',
           currency: enableClp ? 'CLP' : 'USD',
@@ -596,11 +613,10 @@ export function DownloadModal({
       const openedInDesktop = await openDesktopEmailClient('', '', subject, bodyText);
       if (!openedInDesktop) {
         const mailtoUrl = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
-        window.location.href = mailtoUrl;
+        window.location.assign(mailtoUrl);
       }
 
-      setEmailNotice('¡Borrador abierto en Outlook y formato enriquecido copiado al portapapeles!');
-      setTimeout(() => setEmailNotice(null), 5000);
+      showTransientEmailNotice('¡Borrador abierto en Outlook y formato enriquecido copiado al portapapeles!', 5000);
     } catch (err: any) {
       console.error('Error al redactar correo:', err);
       setErrorMessage('Error al preparar el correo: ' + (err?.message || 'Error desconocido'));
@@ -644,7 +660,8 @@ export function DownloadModal({
     if (!processedResult?.items) return;
     try {
       setIsSaving(true);
-      const erpBuffer = await generateErpTemplateWorkbook(
+      const { generateErpTemplateOffThread } = await import('../core/workers/excelWorkerClient');
+      const erpBuffer = await generateErpTemplateOffThread(
         processedResult.items,
         processedResult.headerInfo,
         partnerName.trim() || 'Intcomex',
@@ -1258,7 +1275,8 @@ export function DownloadModal({
                             extendedSalePriceUsd: i.precioVentaExtendido,
                             leadTime: i.transformedLeadTime,
                           }));
-                        const res = await fetch('/api/partner-quote', {
+                        const { resolveEdgeApiUrl } = await import('../utils/edgeCors');
+                        const res = await fetch(resolveEdgeApiUrl('/api/partner-quote'), {
                           method: 'POST',
                           credentials: 'same-origin',
                           headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
@@ -1281,8 +1299,7 @@ export function DownloadModal({
                           return;
                         }
                         await navigator.clipboard?.writeText(data.shareUrl).catch(() => {});
-                        setEmailNotice(`🔗 Enlace Portal Partner (solo venta, 14 días) copiado: ${data.shareUrl}`);
-                        setTimeout(() => setEmailNotice(null), 7000);
+                        showTransientEmailNotice(`🔗 Enlace Portal Partner (solo venta, 14 días) copiado: ${data.shareUrl}`, 7000);
                       } catch (err: any) {
                         setErrorMessage(`Error generando Portal Partner: ${err?.message || 'Error de red'}`);
                       } finally {

@@ -34,6 +34,18 @@ export const AccessNotificationsDropdown: React.FC<AccessNotificationsDropdownPr
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [toastFeedback, setToastFeedback] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    };
+  }, []);
+
+  const scheduleToastClear = (ms: number) => {
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = setTimeout(() => setToastFeedback(null), ms);
+  };
 
   const pendingRequests = getPendingAccessRequestsForUser(mirrorEstimates, currentUser?.username);
   const myResolutions = getMyAccessResolutionNotices(mirrorEstimates, currentUser?.username);
@@ -77,14 +89,14 @@ export const AccessNotificationsDropdown: React.FC<AccessNotificationsDropdownPr
             ? `✅ Acceso concedido a @${item.requesterUsername}`
             : `❌ Solicitud rechazada`
         );
-        setTimeout(() => setToastFeedback(null), 3000);
+        scheduleToastClear(3000);
       } else {
         setToastFeedback(`Error: ${res.error || 'No se pudo procesar'}`);
-        setTimeout(() => setToastFeedback(null), 3500);
+        scheduleToastClear(3500);
       }
     } catch (err: any) {
       setToastFeedback(`Error: ${err?.message || 'Fallo de red'}`);
-      setTimeout(() => setToastFeedback(null), 3500);
+      scheduleToastClear(3500);
     } finally {
       setResolvingId(null);
     }
@@ -94,7 +106,7 @@ export const AccessNotificationsDropdown: React.FC<AccessNotificationsDropdownPr
     const key = `${notice.docId}::${notice.status}::${notice.resolvedAt || ''}`;
     dismissAccessResolutionNotice(key);
     setToastFeedback('Notificación archivada');
-    setTimeout(() => setToastFeedback(null), 2000);
+    scheduleToastClear(2000);
   };
 
   return (

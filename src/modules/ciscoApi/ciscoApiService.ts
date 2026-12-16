@@ -17,6 +17,7 @@ import {
   getCiscoConfig,
 } from './ciscoAuthService';
 import { getEdgeSessionHeaders, getEdgeSessionToken } from '../security/edgeSessionService';
+import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 import {
   PsirtAdvisory,
   PoeBudgetInfo,
@@ -126,7 +127,7 @@ export async function callCiscoGateway(
   // 2. Navegador Web -> Cloudflare Pages Function (/api/cisco-proxy)
   if (typeof window !== 'undefined' && window.location?.protocol?.startsWith('http')) {
     try {
-      const proxyRes = await fetch('/api/cisco-proxy', {
+      const proxyRes = await fetch(resolveEdgeApiUrl('/api/cisco-proxy'), {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
@@ -528,64 +529,78 @@ function setCachedPsirt(cacheKey: string, data: PsirtAdvisory[]): void {
   }
 }
 
+const inFlightPsirtRequests = new Map<string, Promise<PsirtAdvisory[]>>();
+
 /**
  * Consulta vulnerabilidades conocidas en Cisco PSIRT openVuln API v2 (https://apix.cisco.com)
- * Con capa de caché instantánea (0 ms) para prevenir rate-limiting y saturación de API.
+ * Con capa de caché instantánea (0 ms) y coalescencia de solicitudes en vuelo.
  */
 export async function checkPsirtForProduct(
   productNameOrSku: string,
   maxResults = 5
 ): Promise<PsirtAdvisory[]> {
-  try {
-    const cleanInput = (productNameOrSku || '').trim().toUpperCase();
-    if (!cleanInput) return [];
+  const cleanInput = (productNameOrSku || '').trim().toUpperCase();
+  if (!cleanInput) return [];
 
-    if (!GENERAL_FAMILY_SEARCH_TERMS.has(cleanInput)) {
-      const validation = validateOfficialCiscoSku(cleanInput);
-      if (validation.isNonExistentSku) {
+  if (!GENERAL_FAMILY_SEARCH_TERMS.has(cleanInput)) {
+    const validation = validateOfficialCiscoSku(cleanInput);
+    if (validation.isNonExistentSku) {
+      return [];
+    }
+  }
+
+  const searchTerm = mapSkuToPsirtSearchTerm(productNameOrSku);
+  const cacheKey = `${searchTerm.toUpperCase()}_${maxResults}`;
+  const cached = getCachedPsirt(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const existing = inFlightPsirtRequests.get(cacheKey);
+  if (existing) {
+    return existing;
+  }
+
+  const requestPromise = (async (): Promise<PsirtAdvisory[]> => {
+    try {
+      await getCiscoAccessToken();
+      const cleanProduct = encodeURIComponent(searchTerm);
+      const url = `https://apix.cisco.com/security/advisories/v2/product?product=${cleanProduct}&pageIndex=1&pageSize=${maxResults}`;
+
+      const res = await callCiscoGateway(url, 'GET');
+      if (res.httpStatus === 401 || res.httpStatus === 403) {
+        console.warn(`[CiscoPSIRT] Error de autenticación HTTP ${res.httpStatus} consultando ${searchTerm}`);
         return [];
       }
-    }
+      if (!res.success || !res.data?.advisories) {
+        return [];
+      }
 
-    const searchTerm = mapSkuToPsirtSearchTerm(productNameOrSku);
-    const cacheKey = `${searchTerm.toUpperCase()}_${maxResults}`;
-    const cached = getCachedPsirt(cacheKey);
-    if (cached) {
-      return cached;
-    }
+      const result = (res.data.advisories as any[]).slice(0, maxResults).map((adv: any) => ({
+        advisoryId: adv.advisoryId || '',
+        advisoryTitle: adv.advisoryTitle || '',
+        sir: adv.sir || 'Medium',
+        cves: Array.isArray(adv.cves) ? adv.cves.filter((c: string) => c && c !== 'NA') : [],
+        bugIDs: Array.isArray(adv.bugIDs) ? adv.bugIDs.filter((b: string) => b && b !== 'NA') : [],
+        publicationUrl: adv.publicationUrl || '',
+        firstPublished: adv.firstPublished || '',
+        lastUpdated: adv.lastUpdated || '',
+        summary: adv.summary ? String(adv.summary).replace(/<[^>]+>/g, '').slice(0, 280) : '',
+        productNames: Array.isArray(adv.productNames) ? adv.productNames.slice(0, 4) : [],
+      }));
 
-    await getCiscoAccessToken();
-    const cleanProduct = encodeURIComponent(searchTerm);
-    const url = `https://apix.cisco.com/security/advisories/v2/product?product=${cleanProduct}&pageIndex=1&pageSize=${maxResults}`;
-
-    const res = await callCiscoGateway(url, 'GET');
-    if (res.httpStatus === 401 || res.httpStatus === 403) {
-      console.warn(`[CiscoPSIRT] Error de autenticación HTTP ${res.httpStatus} consultando ${searchTerm}`);
+      setCachedPsirt(cacheKey, result);
+      return result;
+    } catch (err) {
+      console.warn('[CiscoPSIRT] Error consultando advisories:', err);
       return [];
+    } finally {
+      inFlightPsirtRequests.delete(cacheKey);
     }
-    if (!res.success || !res.data?.advisories) {
-      return [];
-    }
+  })();
 
-    const result = (res.data.advisories as any[]).slice(0, maxResults).map((adv: any) => ({
-      advisoryId: adv.advisoryId || '',
-      advisoryTitle: adv.advisoryTitle || '',
-      sir: adv.sir || 'Medium',
-      cves: Array.isArray(adv.cves) ? adv.cves.filter((c: string) => c && c !== 'NA') : [],
-      bugIDs: Array.isArray(adv.bugIDs) ? adv.bugIDs.filter((b: string) => b && b !== 'NA') : [],
-      publicationUrl: adv.publicationUrl || '',
-      firstPublished: adv.firstPublished || '',
-      lastUpdated: adv.lastUpdated || '',
-      summary: adv.summary ? String(adv.summary).replace(/<[^>]+>/g, '').slice(0, 280) : '',
-      productNames: Array.isArray(adv.productNames) ? adv.productNames.slice(0, 4) : [],
-    }));
-
-    setCachedPsirt(cacheKey, result);
-    return result;
-  } catch (err) {
-    console.warn('[CiscoPSIRT] Error consultando advisories:', err);
-    return [];
-  }
+  inFlightPsirtRequests.set(cacheKey, requestPromise);
+  return requestPromise;
 }
 
 /**

@@ -26,6 +26,9 @@ export interface EdgeEnv {
   VITE_FIREBASE_PROJECT_ID?: string;
   FIREBASE_SERVICE_ACCOUNT_JSON?: string;
   ALLOWED_REMINDER_DOMAINS?: string;
+  DEFAULT_REMINDER_EMAIL?: string;
+  ADMIN_ALERT_EMAIL?: string;
+  PUBLIC_APP_URL?: string;
   PARTNER_QUOTE_SECRET?: string;
   MCP_API_KEY?: string;
   /** Optional Cloudflare native Rate Limiting binding (wrangler ratelimits) */

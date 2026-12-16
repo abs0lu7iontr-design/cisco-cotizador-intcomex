@@ -244,10 +244,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    // 1. Issue signed single-use WebAuthn challenge
+    // 1. Issue signed single-use WebAuthn challenge (supports explicit username OR discoverable resident passkey login)
     if (action === 'challenge') {
       const username = String(body?.username || '').trim().toLowerCase();
-      if (!username || !/^[a-z0-9._-]{2,64}$/.test(username)) {
+      if (username && !/^[a-z0-9._-]{2,64}$/.test(username)) {
         return Response.json({ success: false, error: 'Usuario inválido.' }, { status: 400, headers: corsHeaders });
       }
       const rawNonce = new Uint8Array(32);
@@ -255,7 +255,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const challengeB64Url = toBase64UrlBytes(rawNonce);
       const exp = Math.floor(Date.now() / 1000) + 120;
       const payloadStr = toBase64UrlBytes(
-        new TextEncoder().encode(JSON.stringify({ u: username, c: challengeB64Url, exp }))
+        new TextEncoder().encode(JSON.stringify({ u: username || '__discoverable__', c: challengeB64Url, exp }))
       );
       const sig = await createHmacSignature(payloadStr, challengeSecret);
       return Response.json(
@@ -480,18 +480,24 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
 
       // Hash credentialId so KV key length stays strictly <= 120 bytes (Workers KV limit: 512 bytes)
+      // Also store reverse credentialId -> username index for passwordless discoverable logins
       const regCredHash = await sha256Hex(credentialId);
-      await env.EDGE_SECURITY_KV.put(
-        `passkey:${session.username}:${regCredHash}`,
-        JSON.stringify({
-          username: session.username,
-          credentialId,
-          publicKeySpki: publicKeySpkiB64,
-          signCount: 0,
-          createdAt: new Date().toISOString(),
+      await Promise.all([
+        env.EDGE_SECURITY_KV.put(
+          `passkey:${session.username}:${regCredHash}`,
+          JSON.stringify({
+            username: session.username,
+            credentialId,
+            publicKeySpki: publicKeySpkiB64,
+            signCount: 0,
+            createdAt: new Date().toISOString(),
+          }),
+          { expirationTtl: 60 * 60 * 24 * 365 }
+        ),
+        env.EDGE_SECURITY_KV.put(`passkey-cid:${regCredHash}`, session.username, {
+          expirationTtl: 60 * 60 * 24 * 365,
         }),
-        { expirationTtl: 60 * 60 * 24 * 365 }
-      );
+      ]);
 
       return Response.json(
         {
@@ -515,7 +521,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: 'credentialId requerido.' }, { status: 400, headers: corsHeaders });
       }
       const revokeHash = await sha256Hex(credentialId);
-      const kvKeysToRevoke = [`passkey:${session.username}:${revokeHash}`];
+      const kvKeysToRevoke = [
+        `passkey:${session.username}:${revokeHash}`,
+        `passkey-cid:${revokeHash}`,
+      ];
       if (credentialId.length <= 400) {
         kvKeysToRevoke.push(`passkey:${session.username}:${credentialId}`);
       }
@@ -531,7 +540,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     // 4. Verify Passkey assertion and mint Edge session + Firebase Custom Token
     if (action === 'verify') {
-      const username = String(body?.username || '').trim().toLowerCase();
+      let username = String(body?.username || '').trim().toLowerCase();
       const challengeToken = String(body?.challengeToken || '').trim();
       const credentialId = String(body?.credentialId || '').trim();
       const clientDataJSONB64 = String(body?.clientDataJSON || '').trim();
@@ -564,8 +573,17 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       } catch {
         return Response.json({ success: false, error: 'Aserción WebAuthn malformada.' }, { status: 400, headers: corsHeaders });
       }
+      const verifyCredHash = await sha256Hex(credentialId);
+      if (!username || challengeObj.u === '__discoverable__') {
+        const mappedOwner = await env.EDGE_SECURITY_KV.get(`passkey-cid:${verifyCredHash}`);
+        if (mappedOwner) {
+          username = String(mappedOwner).trim().toLowerCase();
+        }
+      }
       const nowSec = Math.floor(Date.now() / 1000);
-      if (challengeObj.u !== username || Number(challengeObj.exp) <= nowSec) {
+      const challengeUserOk =
+        challengeObj.u === '__discoverable__' ? Boolean(username) : Boolean(username && challengeObj.u === username);
+      if (!challengeUserOk || Number(challengeObj.exp) <= nowSec) {
         return Response.json({ success: false, error: 'Desafío Passkey expirado.' }, { status: 403, headers: corsHeaders });
       }
 
@@ -588,7 +606,6 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
 
       // STRICT SERVER-SIDE CREDENTIAL LOOKUP ONLY — NEVER accept caller-supplied publicKeySpki!
-      const verifyCredHash = await sha256Hex(credentialId);
       const kvKey = `passkey:${username}:${verifyCredHash}`;
       let kvRaw = await env.EDGE_SECURITY_KV.get(kvKey);
       let activeKvKey = kvKey;

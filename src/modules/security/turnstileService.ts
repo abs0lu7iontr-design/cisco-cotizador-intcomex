@@ -3,6 +3,8 @@
 // Client-side authentication service - Strictly exports Public SITE KEY only
 // ============================================================================
 
+import { resolveEdgeApiUrl } from '../../utils/edgeCors';
+
 export const TURNSTILE_SITE_KEY = '0x4AAAAAAEiYjVTtwve543Tg';
 
 /**
@@ -22,7 +24,7 @@ export async function verifyTurnstileToken(
 
   // Pure Serverless Cloudflare Pages Function endpoint delegation (/api/verify)
   try {
-    const res = await fetch('/api/verify', {
+    const res = await fetch(resolveEdgeApiUrl('/api/verify'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

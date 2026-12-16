@@ -1,4 +1,4 @@
-import { collection, deleteDoc, doc, getDocs, limit, query, setDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, limit, query, writeBatch } from 'firebase/firestore';
 import { getFirestoreInstance } from './firebaseConfig';
 import type { SharedSkuOverrideRecord } from './types';
 import { sanitizeForFirestore, withTimeout } from './firestoreHelpers';
@@ -128,10 +128,16 @@ export async function publishSharedSkuRules(
     const { db, isReady, error } = getFirestoreInstance();
     if (isReady && db) {
       try {
-        for (const rule of cleanRules) {
-          const safeDocId = encodeURIComponent(rule.sku).replace(/\./g, '%2E');
-          const ruleDocRef = doc(db, SHARED_SKU_COLLECTION, safeDocId);
-          await withTimeout(setDoc(ruleDocRef, sanitizeForFirestore(rule), { merge: true }), 3500);
+        for (let i = 0; i < cleanRules.length; i += 400) {
+          const chunk = cleanRules.slice(i, i + 400);
+          const batch = writeBatch(db);
+          for (const rule of chunk) {
+            const safeDocId = encodeURIComponent(rule.sku).replace(/\./g, '%2E');
+            batch.set(doc(db, SHARED_SKU_COLLECTION, safeDocId), sanitizeForFirestore(rule), {
+              merge: true,
+            });
+          }
+          await withTimeout(batch.commit(), 5000);
         }
       } catch (cloudErr: any) {
         await enqueueRulesOffline();
@@ -212,11 +218,20 @@ export async function getSharedSkuRules(): Promise<{
     const remoteSkus = new Set(remoteList.map((r) => r.sku));
     const nonDuplicatedLocal = localCache.filter((l) => !remoteSkus.has(l.sku) && !deletedIds.has(l.sku));
 
-    // Auto-sincronizar reglas locales pendientes a Firestore
+    // Auto-sincronizar reglas locales pendientes a Firestore en lote
     if (nonDuplicatedLocal.length > 0) {
-      for (const rule of nonDuplicatedLocal) {
-        const safeDocId = encodeURIComponent(rule.sku).replace(/\./g, '%2E');
-        setDoc(doc(db, SHARED_SKU_COLLECTION, safeDocId), sanitizeForFirestore(rule), { merge: true }).catch(() => {});
+      for (let i = 0; i < nonDuplicatedLocal.length; i += 400) {
+        const chunk = nonDuplicatedLocal.slice(i, i + 400);
+        try {
+          const batch = writeBatch(db);
+          for (const rule of chunk) {
+            const safeDocId = encodeURIComponent(rule.sku).replace(/\./g, '%2E');
+            batch.set(doc(db, SHARED_SKU_COLLECTION, safeDocId), sanitizeForFirestore(rule), {
+              merge: true,
+            });
+          }
+          batch.commit().catch(() => {});
+        } catch {}
       }
     }
 

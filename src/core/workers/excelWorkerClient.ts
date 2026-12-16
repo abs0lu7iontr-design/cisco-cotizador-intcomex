@@ -7,7 +7,26 @@
 
 import * as Comlink from 'comlink';
 import type { EstimateExportGroupingOptions } from '../excelEngine';
-import type { OverrideRuleType, ProcessedEstimateResult, QuoteParameters } from '../types';
+import type { CiscoFileDetectionResult } from '../fileTypeDetector';
+import type { RawBomParsedResult } from '../../modules/dsv/dsvBomParser';
+import type { Dsv48LineItem } from '../../modules/dsv/types';
+import type {
+  CcwrHeaderInfo,
+  CcwrLineItem,
+  CcwrQuoteParameters,
+  CcwrFinancialSummary,
+} from '../../modules/ccwrQuote/ccwrTypes';
+import type { ProposalExportMetadata } from '../../modules/estimate/nativeProposalExporter';
+import type { HomologatedProposal, ProposalPrioritySortMode } from '../../modules/configuriator/catalogRules';
+import type { CcwAssembledRow } from '../../modules/configuriator/ccwExcelGenerator';
+import type { ExtractedRequirementResult } from '../../modules/configuriator/aiBomExtractor';
+import type {
+  EstimateHeaderInfo,
+  EstimateLineItem,
+  OverrideRuleType,
+  ProcessedEstimateResult,
+  QuoteParameters,
+} from '../types';
 import type { ExcelWorkerApi } from './excelWorker';
 import { useUiCommandStore } from '../stores/uiCommandStore';
 import { logTelemetry } from '../telemetryLogger';
@@ -107,7 +126,7 @@ function isWorkerTransportError(err: unknown): boolean {
   const msg = String(err instanceof Error ? err.message : err || '');
   const name = err instanceof Error ? err.name : '';
   if (name === 'RangeError') return false;
-  if (/ccw-r|no contiene ninguna hoja|central directory|margen comercial inv[aá]lido/i.test(msg)) {
+  if (/ccw-r|no contiene ninguna hoja|central directory|margen comercial inv[aá]lido|dsv|bom|encabezado/i.test(msg)) {
     return false;
   }
   return /worker|timeout|messageerror|datacloneerror|network|import|script|terminated/i.test(msg);
@@ -187,6 +206,198 @@ export async function parseEstimateOffThread(
   } finally {
     store.resetExcelWorkerProgress();
   }
+}
+
+async function runOffThreadWithFallback<T>(
+  label: string,
+  progressText: string,
+  workerCall: (proxy: Comlink.Remote<ExcelWorkerApi>) => Promise<T>,
+  fallbackCall: () => Promise<T>
+): Promise<T> {
+  const store = useUiCommandStore.getState();
+  const proxy = getExcelWorkerProxy();
+  if (proxy) {
+    try {
+      store.setExcelWorkerProgress({
+        active: true,
+        label: progressText,
+        percent: 45,
+        engine: 'worker',
+      });
+      const out = await runWithWorkerGuards(workerCall(proxy), label);
+      store.resetExcelWorkerProgress();
+      return out;
+    } catch (err) {
+      if (!isWorkerTransportError(err)) {
+        store.resetExcelWorkerProgress();
+        throw err;
+      }
+      logTelemetry('warn', 'ExcelWorker', `Worker ${label} failed; falling back to main thread`, err);
+      workerDisabled = true;
+      terminateExcelWorker(`Excel Web Worker ${label} fallback`);
+    }
+  }
+
+  store.setExcelWorkerProgress({
+    active: true,
+    label: progressText,
+    percent: 55,
+    engine: 'main-thread',
+  });
+  try {
+    return await fallbackCall();
+  } finally {
+    store.resetExcelWorkerProgress();
+  }
+}
+
+export async function synthesizeOfficialWorkbookOffThread(
+  result: ProcessedEstimateResult,
+  params: QuoteParameters,
+  overrides?: Record<number, OverrideRuleType>,
+  exportOptions?: EstimateExportGroupingOptions
+): Promise<ArrayBuffer> {
+  const slimResult = { ...result, workbookBuffer: undefined };
+  return runOffThreadWithFallback(
+    'synthesizeOfficialWorkbook',
+    'Generando Excel oficial CCW...',
+    (proxy) => proxy.synthesizeOfficialWorkbook(slimResult, params, overrides, exportOptions),
+    async () => {
+      const { synthesizeOfficialEstimateWorkbook } = await import('../excelEngine');
+      return synthesizeOfficialEstimateWorkbook(result, params, overrides, exportOptions);
+    }
+  );
+}
+
+export async function generateErpTemplateOffThread(
+  items: readonly EstimateLineItem[],
+  headerInfo?: EstimateHeaderInfo,
+  partnerName?: string,
+  clientName?: string
+): Promise<ArrayBuffer> {
+  return runOffThreadWithFallback(
+    'generateErpTemplate',
+    'Generando plantilla ERP Intcomex...',
+    (proxy) => proxy.generateErpTemplate(items, headerInfo, partnerName, clientName),
+    async () => {
+      const { generateErpTemplateWorkbook } = await import('../erpExportHelper');
+      return generateErpTemplateWorkbook(items, headerInfo, partnerName, clientName);
+    }
+  );
+}
+
+export async function generateCommercialPdfOffThread(
+  result: ProcessedEstimateResult,
+  params: QuoteParameters,
+  meta?: ProposalExportMetadata
+): Promise<{ bytes: Uint8Array; filename: string; pageCount: number }> {
+  const slimResult = { ...result, workbookBuffer: undefined };
+  return runOffThreadWithFallback(
+    'generateCommercialPdf',
+    'Generando PDF comercial vectorial...',
+    (proxy) => proxy.generateCommercialPdf(slimResult, params, meta),
+    async () => {
+      const { generateCommercialPdfBuffer } = await import('../../modules/estimate/nativeProposalExporter');
+      return generateCommercialPdfBuffer(result, params, meta);
+    }
+  );
+}
+
+export async function detectCiscoFileTypeOffThread(
+  buffer: ArrayBuffer
+): Promise<CiscoFileDetectionResult> {
+  const copy = buffer.slice(0);
+  return runOffThreadWithFallback(
+    'detectFileType',
+    'Inspeccionando formato de archivo...',
+    (proxy) => proxy.detectFileType(Comlink.transfer(copy, [copy])),
+    async () => {
+      const { detectCiscoFileType } = await import('../fileTypeDetector');
+      return detectCiscoFileType(buffer);
+    }
+  );
+}
+
+export async function parseDsvBomOffThread(
+  buffer: ArrayBuffer,
+  fileName: string
+): Promise<RawBomParsedResult> {
+  const copy = buffer.slice(0);
+  return runOffThreadWithFallback(
+    'parseDsvBom',
+    `Procesando BOM DSV (${fileName})...`,
+    (proxy) => proxy.parseDsvBom(Comlink.transfer(copy, [copy]), fileName),
+    async () => {
+      const { parseRawDealBom } = await import('../../modules/dsv/dsvBomParser');
+      return parseRawDealBom(buffer, fileName);
+    }
+  );
+}
+
+export async function generateCleanDsvWorkbookOffThread(
+  dsvRows: Dsv48LineItem[],
+  customFilename?: string
+): Promise<{ buffer: ArrayBuffer; fileName: string }> {
+  return runOffThreadWithFallback(
+    'generateCleanDsvWorkbook',
+    'Generando Excel DSV (48 columnas)...',
+    (proxy) => proxy.generateCleanDsvWorkbook(dsvRows, customFilename),
+    async () => {
+      const { generateCleanDsvWorkbook } = await import('../../modules/dsv/dsvEngine');
+      return generateCleanDsvWorkbook(dsvRows, customFilename);
+    }
+  );
+}
+
+export async function parseCcwrQuoteOffThread(buffer: ArrayBuffer, fileName: string) {
+  const copy = buffer.slice(0);
+  return runOffThreadWithFallback(
+    'parseCcwrQuote',
+    `Analizando CCW-R (${fileName})...`,
+    (proxy) => proxy.parseCcwrQuote(Comlink.transfer(copy, [copy]), fileName),
+    async () => {
+      const { parseCcwrWorkbook } = await import('../../modules/ccwrQuote/ccwrParser');
+      return parseCcwrWorkbook(buffer, fileName);
+    }
+  );
+}
+
+export async function generateCcwrExcelOffThread(
+  items: CcwrLineItem[],
+  headerInfo: CcwrHeaderInfo,
+  params: CcwrQuoteParameters,
+  summary: CcwrFinancialSummary,
+  onlyServicesWithCost: boolean
+): Promise<ArrayBuffer> {
+  return runOffThreadWithFallback(
+    'generateCcwrExcel',
+    'Exportando Excel oficial CCW-R...',
+    (proxy) => proxy.generateCcwrExcel(items, headerInfo, params, summary, onlyServicesWithCost),
+    async () => {
+      const { generateCcwrQuoteExcel } = await import('../../modules/ccwrQuote/ccwrExcelExporter');
+      return generateCcwrQuoteExcel(items, headerInfo, params, summary, onlyServicesWithCost);
+    }
+  );
+}
+
+export async function generateProposalsComparisonOffThread(payload: {
+  req: ExtractedRequirementResult;
+  proposalsByItemIdx: Record<number, HomologatedProposal[]>;
+  sortMode: ProposalPrioritySortMode;
+  assembledRows: CcwAssembledRow[];
+  pureGplMode?: boolean;
+}): Promise<{ buffer: ArrayBuffer; filename: string }> {
+  return runOffThreadWithFallback(
+    'generateProposalsComparison',
+    'Generando comparativo GPL en Excel...',
+    (proxy) => proxy.generateProposalsComparison(payload),
+    async () => {
+      const { generateProposalsComparisonWorkbook } = await import(
+        '../../modules/configuriator/ccwExcelGenerator'
+      );
+      return generateProposalsComparisonWorkbook(payload);
+    }
+  );
 }
 
 export async function generateOptimizedOffThread(

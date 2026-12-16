@@ -5,7 +5,7 @@
 // ============================================================================
 
 import {
-  getFastTrackItem,
+  getFastTrackItemsBatch,
   getAllFastTrackItems,
   ensureFastTrackHydrated,
   isFastTrackAuditEnabled,
@@ -846,6 +846,14 @@ export function sanitizeAndValidateCcwSku(rawSku: string): {
 // 2. BASE DE CONOCIMIENTO DINÁMICA AUTO-APRENDIZAJE (LOCALSTORAGE / INDEXEDDB)
 // ============================================================================
 const DYNAMIC_SKU_STORAGE_KEY = 'cisco_configuriator_dynamic_skus_v1';
+let learnedSkusMemoryCache: Record<string, LearnedCiscoSkuRecord> | null = null;
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (evt) => {
+    if (evt.key === DYNAMIC_SKU_STORAGE_KEY) {
+      learnedSkusMemoryCache = null;
+    }
+  });
+}
 
 export interface LearnedCiscoSkuRecord {
   sku: string;
@@ -860,10 +868,12 @@ export interface LearnedCiscoSkuRecord {
 }
 
 export function getLearnedCiscoSkus(): Record<string, LearnedCiscoSkuRecord> {
+  if (learnedSkusMemoryCache !== null) return learnedSkusMemoryCache;
   if (typeof localStorage === 'undefined') return {};
   try {
     const raw = localStorage.getItem(DYNAMIC_SKU_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
+    learnedSkusMemoryCache = raw ? JSON.parse(raw) : {};
+    return learnedSkusMemoryCache!;
   } catch {
     return {};
   }
@@ -877,7 +887,7 @@ export function saveLearnedCiscoSku(record: LearnedCiscoSkuRecord): void {
     const check = validateOfficialCiscoSku(candidate);
     if (check.isNonExistentSku) return;
 
-    const current = getLearnedCiscoSkus();
+    const current = { ...getLearnedCiscoSkus() };
     const safeOfficialUrl = sanitizeSafeHttpUrl(record.officialUrl, ['cisco.com']) || undefined;
     current[candidate] = {
       ...record,
@@ -885,6 +895,7 @@ export function saveLearnedCiscoSku(record: LearnedCiscoSkuRecord): void {
       sku: candidate,
       updatedAt: new Date().toISOString(),
     };
+    learnedSkusMemoryCache = current;
     localStorage.setItem(DYNAMIC_SKU_STORAGE_KEY, JSON.stringify(current));
   } catch (err) {
     console.warn('[ConfigurIAtor] Error guardando SKU aprendido:', err);
@@ -2689,27 +2700,62 @@ export function estimateReferencePriceUsd(partNumber: string, isParent: boolean)
 }
 
 /**
+ * Cruza un lote de SKUs contra la base de datos local Fast Track (IndexedDB) en una sola transacción.
+ */
+export async function checkSkusInFastTrackDbBatch(
+  skus: string[]
+): Promise<Record<string, FastTrackProduct | null>> {
+  const result: Record<string, FastTrackProduct | null> = {};
+  if (!skus || skus.length === 0) return result;
+  if (!isFastTrackAuditEnabled() || getFastTrackExpirationStatus().isExpired) {
+    for (const s of skus) result[s] = null;
+    return result;
+  }
+  await ensureFastTrackHydrated().catch(() => {});
+
+  const candidatesBySku = new Map<string, string[]>();
+  const allCandidates: string[] = [];
+
+  for (const sku of skus) {
+    if (!sku) {
+      result[sku] = null;
+      continue;
+    }
+    const rawClean = sku.trim().toUpperCase();
+    const clean = rawClean.includes(':') ? rawClean.split(':')[1] : rawClean;
+    const cands = [
+      clean,
+      ...(clean !== rawClean ? [rawClean] : []),
+      ...(!clean.endsWith('-E') ? [`${clean}-E`] : []),
+      ...(!clean.endsWith('-A') ? [`${clean}-A`] : []),
+      ...(!clean.endsWith('-HW') ? [`${clean}-HW`] : []),
+    ];
+    candidatesBySku.set(sku, cands);
+    allCandidates.push(...cands);
+  }
+
+  const batchMap = await getFastTrackItemsBatch(allCandidates);
+  for (const sku of skus) {
+    const cands = candidatesBySku.get(sku) || [];
+    let matched: FastTrackProduct | null = null;
+    for (const cand of cands) {
+      if (batchMap[cand]) {
+        matched = batchMap[cand];
+        break;
+      }
+    }
+    result[sku] = matched;
+  }
+  return result;
+}
+
+/**
  * Cruza un SKU contra la base de datos local Fast Track (IndexedDB)
  */
 export async function checkSkuInFastTrackDb(sku: string): Promise<FastTrackProduct | null> {
   if (!sku) return null;
-  if (!isFastTrackAuditEnabled()) return null;
-  if (getFastTrackExpirationStatus().isExpired) return null;
-  await ensureFastTrackHydrated().catch(() => {});
-  const rawClean = sku.trim().toUpperCase();
-  const clean = rawClean.includes(':') ? rawClean.split(':')[1] : rawClean;
-  const candidates = [
-    clean,
-    ...(clean !== rawClean ? [rawClean] : []),
-    ...(!clean.endsWith('-E') ? [`${clean}-E`] : []),
-    ...(!clean.endsWith('-A') ? [`${clean}-A`] : []),
-    ...(!clean.endsWith('-HW') ? [`${clean}-HW`] : []),
-  ];
-  for (const cand of candidates) {
-    const match = await getFastTrackItem(cand);
-    if (match) return match;
-  }
-  return null;
+  const res = await checkSkusInFastTrackDbBatch([sku]);
+  return res[sku] || null;
 }
 
 /**

@@ -82,9 +82,11 @@ export function TurnstileWidget({
   const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
   const onExpireRef = useRef(onExpire);
-  onSuccessRef.current = onSuccess;
-  onErrorRef.current = onError;
-  onExpireRef.current = onExpire;
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+    onErrorRef.current = onError;
+    onExpireRef.current = onExpire;
+  });
 
   const [isLoaded, setIsLoaded] = useState(false);
   const [isVerified, setIsVerified] = useState(false);

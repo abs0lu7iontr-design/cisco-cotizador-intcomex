@@ -374,7 +374,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const fullSig = await createHmacSignature(adminCodePayload, secretKey);
       const tempAdminCode = fullSig.slice(0, 8).toUpperCase();
 
-      const adminEmail = 'mauricio.skill@intcomex.com';
+      const adminEmail = String(
+        context.env.ADMIN_ALERT_EMAIL ||
+          context.env.DEFAULT_REMINDER_EMAIL ||
+          'mauricio.skill@intcomex.com'
+      ).trim();
       const adminSubject = `🚨 [URGENTE 2FA] Solicitud de Desbloqueo Internacional: ${username} (${country})`;
       const adminHtml = buildAdminAlertHtml(
         username,
