@@ -455,7 +455,7 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean;
       if (!isReady || !db) {
         return { ok: false, error: 'Firestore aún no disponible para eliminar ticket' };
       }
-      const { doc, deleteDoc } = await import('firebase/firestore');
+      const { doc, deleteDoc } = await import('../../modules/cloud/edgeFirestoreClient');
       await deleteDoc(doc(db, 'app_feedback_tickets', String(ticketId)));
       return { ok: true };
     }
@@ -470,7 +470,7 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean;
       if (!isReady || !db) {
         return { ok: false, error: 'Firestore aún no disponible para Feedback/Tickets' };
       }
-      const { doc, setDoc } = await import('firebase/firestore');
+      const { doc, setDoc } = await import('../../modules/cloud/edgeFirestoreClient');
       const { sanitizeForFirestore } = await import('../../modules/cloud/firestoreService');
       await setDoc(doc(db, 'app_feedback_tickets', String(ticket.id)), sanitizeForFirestore(ticket), {
         merge: true,

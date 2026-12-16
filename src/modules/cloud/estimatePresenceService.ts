@@ -11,7 +11,7 @@ import {
   onSnapshot,
   setDoc,
   type Unsubscribe,
-} from 'firebase/firestore';
+} from './edgeFirestoreClient';
 import { useUiCommandStore, type ActivePresencePeer } from '../../core/stores/uiCommandStore';
 import {
   getFirestoreInstance,

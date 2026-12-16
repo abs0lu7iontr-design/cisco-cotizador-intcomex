@@ -1,11 +1,15 @@
 import {
   Bytes, collection, doc, getDocFromServer, getDocsFromServer, runTransaction, writeBatch,
   type DocumentData, type DocumentReference,
-} from 'firebase/firestore';
+} from './edgeFirestoreClient';
 import {
   ESTIMATE_BLOCK_MAX_BYTES, estimateDocumentBytes, packEstimateDetail, unpackEstimateDetail,
   validEstimateManifest, type EstimateDetail, type EstimateDetailManifest,
 } from './estimateDetailBlocks';
+
+export type CompatDocRef =
+  | DocumentReference
+  | { readonly id: string; readonly path: string; readonly firestore: any };
 
 type Revision = { operationId: string | null; version: number | null };
 export const estimateRevision = (data?: DocumentData): Revision => ({
@@ -16,12 +20,12 @@ const sameRevision = (left: Revision, right: Revision) =>
   left.operationId === right.operationId && left.version === right.version;
 const isOriginal = (tag: string) => tag === 'v0' || tag === 'v0_RAW';
 
-function blockRef(root: DocumentReference, generation: string, index: number) {
-  return doc(root, 'detail_blocks', `${generation}_${index}`);
+function blockRef(root: CompatDocRef, generation: string, index: number) {
+  return doc(root as DocumentReference, 'detail_blocks', `${generation}_${index}`);
 }
 
 export async function readFirestoreEstimateBlocks(
-  root: DocumentReference,
+  root: CompatDocRef,
   version: string,
   manifest: EstimateDetailManifest
 ): Promise<EstimateDetail> {
@@ -44,7 +48,7 @@ export async function readFirestoreEstimateBlocks(
 }
 
 export async function writeFirestoreEstimateBlocks(options: {
-  root: DocumentReference;
+  root: CompatDocRef;
   rootData: DocumentData;
   version: { tag: string; metadata: DocumentData; detail: EstimateDetail };
   original?: { metadata: DocumentData; detail: EstimateDetail };
@@ -52,7 +56,8 @@ export async function writeFirestoreEstimateBlocks(options: {
   expected: Revision;
   publish?: boolean;
 }): Promise<void> {
-  const { root, rootData, version, original, operationId, expected, publish = true } = options;
+  const { root: rawRoot, rootData, version, original, operationId, expected, publish = true } = options;
+  const root = rawRoot as DocumentReference;
   const db = root.firestore;
   const versionRef = doc(root, 'versions', version.tag);
   const v0Ref = doc(root, 'versions', 'v0_RAW');
@@ -177,7 +182,8 @@ export async function writeFirestoreEstimateBlocks(options: {
   }
 }
 
-export async function deleteMutableEstimateBlocks(root: DocumentReference): Promise<void> {
+export async function deleteMutableEstimateBlocks(rawRoot: CompatDocRef): Promise<void> {
+  const root = rawRoot as DocumentReference;
   const listed = await getDocsFromServer(collection(root, 'detail_blocks'));
   const hasOriginal = (await Promise.all(['v0_RAW', 'v0'].map((tag) =>
     getDocFromServer(doc(root, 'versions', tag))

@@ -12,7 +12,7 @@ import {
   query,
   orderBy,
   limit,
-} from 'firebase/firestore';
+} from '../cloud/edgeFirestoreClient';
 import {
   getFirestoreInstance,
   registerProjectScopedCleanup,

@@ -13,7 +13,7 @@ import {
   setDoc,
   deleteDoc,
   writeBatch,
-} from 'firebase/firestore';
+} from '../cloud/edgeFirestoreClient';
 import {
   getFirestoreInstance,
   getActiveProjectScopeKey,

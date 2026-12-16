@@ -1061,15 +1061,9 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                       setEdgeSessionToken(
                         res.token,
                         res.expiresAt || Date.now() + 12 * 60 * 60 * 1000,
-                        res.user.username
+                        res.user.username,
+                        res.user.role
                       );
-                    }
-                    if (res.firebaseCustomToken) {
-                      await import('../modules/cloud/firebaseConfig')
-                        .then(({ signInFirebaseWithCustomToken }) =>
-                          signInFirebaseWithCustomToken(res.firebaseCustomToken!)
-                        )
-                        .catch(() => {});
                     }
                     onLoginSuccess({
                       username: res.user.username,

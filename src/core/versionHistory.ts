@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.46.0',
+    date: '2026-12-16',
+    commit: 'feat-v2.46.0-edge-cloud-db-bff-remove-client-firebase-sdk',
+    title: 'Etapa 1 BFF Edge Cloud DB: Fin de "Sesión Firebase Auth Pendiente", -586 KB del Bundle & Multi-Pestaña Sincronizada',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'API Única Cloudflare Pages BFF (functions/api/cloud-db.ts, functions/lib/firestoreRest.ts, functions/api/session-auth.ts): Todo el acceso nube pasa por /api/cloud-db autenticado con sesión Edge única y Service Account en servidor, con RBAC, redacción password_hash, protección v0_RAW/v0 y transacciones ACID.',
+      'Cliente Zero-Firebase SDK (edgeFirestoreClient.ts, firebaseConfig.ts, firestoreService.ts, firestoreEstimateBlocks.ts y 13 servicios): Eliminación total de firebase/app, firebase/firestore y firebase/auth del cliente (-586 KB vendor-firebase) + puente nativo edge_cloud_db en desktop_window.py.',
+      'Salud & Cierre Multi-Pestaña (healthService.ts, edgeSessionService.ts, store.tsx): Sondeo unificado health_probe en servidor sin bloqueos falsos por tokens de 1h y sincronización instantánea de logout entre pestañas vía BroadcastChannel.'
+    ]
+  },
+  {
     version: '2.45.0',
     date: '2026-12-16',
     commit: 'feat-v2.45.0-full-5-domain-hardening-saas-storage-rbac-downloads',
     title: 'Endurecimiento Integral 5 Dominios: Auth/Tauri, Precios SaaS, Almacenamiento/Cola Offline, Goal Seek & RBAC',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Auth, Desktop & Tauri v2 (LoginScreen, autoUpdateManager, AutoUpdateBanner, store, desktop_window.py): Validación fail-closed de 2FA internacional en login online, verificación remota de versión en Tauri v2, ejecución de update pre-logout y permisos standard/preventa para actualizaciones.',

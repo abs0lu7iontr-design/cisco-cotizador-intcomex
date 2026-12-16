@@ -3,11 +3,14 @@
 // Consumes environment variables dynamically with per-project instance & cache isolation
 // ============================================================================
 
-import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
-import { getFirestore, Firestore } from 'firebase/firestore';
-import { getAuth, signInWithCustomToken, signOut, Auth } from 'firebase/auth';
+import { createEdgeFirestore, type Firestore } from './edgeFirestoreClient';
 import { FirebaseCustomConfig } from './types';
-import { resolveEdgeApiUrl } from '../../utils/edgeCors';
+import {
+  clearEdgeSessionToken,
+  getActiveEdgeSessionUser,
+  getEdgeSessionToken,
+  verifyActiveEdgeSessionOnServer,
+} from '../security/edgeSessionService';
 
 export const STORAGE_KEY_CUSTOM_CONFIG = 'cisco_firebase_custom_config';
 
@@ -20,14 +23,13 @@ export interface ProjectExecutionContext {
 
 type ProjectCleanupCallback = (prevProjectId: string, nextProjectId: string) => void;
 
-let firebaseAppInstance: FirebaseApp | null = null;
 let firestoreDbInstance: Firestore | null = null;
 let activeConfigFingerprint: string | null = null;
 let activeProjectEpoch = 1;
 
 const projectInstancesByFingerprint = new Map<
   string,
-  { app: FirebaseApp; db: Firestore; config: FirebaseCustomConfig }
+  { db: Firestore; config: FirebaseCustomConfig }
 >();
 const activeListenersRegistry = new Map<string, () => void>();
 const cleanupCallbacksRegistry = new Set<ProjectCleanupCallback>();
@@ -347,7 +349,6 @@ export function saveActiveFirebaseConfig(config: FirebaseCustomConfig) {
     }
   } catch {}
 
-  firebaseAppInstance = null;
   firestoreDbInstance = null;
   activeConfigFingerprint = null;
 
@@ -368,7 +369,6 @@ export function resetToDefaultFirebaseConfig() {
     }
   } catch {}
 
-  firebaseAppInstance = null;
   firestoreDbInstance = null;
   activeConfigFingerprint = null;
 
@@ -412,7 +412,6 @@ export function getFirestoreInstance(): {
 
     const cached = projectInstancesByFingerprint.get(fingerprint);
     if (cached) {
-      firebaseAppInstance = cached.app;
       firestoreDbInstance = cached.db;
       activeConfigFingerprint = fingerprint;
       return {
@@ -424,24 +423,9 @@ export function getFirestoreInstance(): {
       };
     }
 
-    const scopeKey = normalizeProjectScopeKey(config.projectId);
-    const appName = isDefaultFirebaseProject(config.projectId)
-      ? '[DEFAULT]'
-      : `cisco-automated-proj-${scopeKey}`;
-
-    const existingApps = getApps();
-    const matchingApp = existingApps.find((a) => a.name === appName);
-
-    firebaseAppInstance = matchingApp
-      ? matchingApp
-      : appName === '[DEFAULT]'
-      ? initializeApp(config)
-      : initializeApp(config, appName);
-
-    firestoreDbInstance = getFirestore(firebaseAppInstance);
+    firestoreDbInstance = createEdgeFirestore(config.projectId);
     activeConfigFingerprint = fingerprint;
     projectInstancesByFingerprint.set(fingerprint, {
-      app: firebaseAppInstance,
       db: firestoreDbInstance,
       config,
     });
@@ -454,7 +438,7 @@ export function getFirestoreInstance(): {
       epoch: activeProjectEpoch,
     };
   } catch (err: any) {
-    console.warn('[Firebase Cloud Layer Note]: Initializing Firestore fallback:', err?.message || err);
+    console.warn('[Firebase Cloud Layer Note]: Initializing Firestore BFF fallback:', err?.message || err);
     return {
       db: null,
       isReady: false,
@@ -464,38 +448,53 @@ export function getFirestoreInstance(): {
   }
 }
 
-export function getFirebaseAuthInstance(): Auth | null {
+export interface EdgeCompatAuthUser {
+  uid: string;
+  getIdToken: (forceRefresh?: boolean) => Promise<string>;
+  getIdTokenResult: (forceRefresh?: boolean) => Promise<{ claims: Record<string, any> }>;
+}
+
+export interface EdgeCompatAuth {
+  currentUser: EdgeCompatAuthUser | null;
+  authStateReady: () => Promise<void>;
+}
+
+export function getFirebaseAuthInstance(): EdgeCompatAuth | null {
   try {
-    if (!firebaseAppInstance) {
-      getFirestoreInstance();
+    const activeUser = getActiveEdgeSessionUser();
+    if (!activeUser) {
+      return {
+        currentUser: null,
+        authStateReady: async () => {},
+      };
     }
-    if (!firebaseAppInstance) return null;
-    return getAuth(firebaseAppInstance);
+    const token = getEdgeSessionToken() || 'edge-cookie';
+    const role = activeUser.role || 'standard';
+    return {
+      currentUser: {
+        uid: activeUser.username,
+        getIdToken: async () => token,
+        getIdTokenResult: async () => ({
+          claims: {
+            role,
+            admin: role === 'admin',
+            username: activeUser.username,
+          },
+        }),
+      },
+      authStateReady: async () => {},
+    };
   } catch {
     return null;
   }
 }
 
-export async function signInFirebaseWithCustomToken(customToken: string): Promise<boolean> {
-  if (!customToken || !customToken.trim()) return false;
-  try {
-    const auth = getFirebaseAuthInstance();
-    if (!auth) return false;
-    await signInWithCustomToken(auth, customToken.trim());
-    return true;
-  } catch (err: any) {
-    console.warn('[Firebase Auth] Error aplicando Custom Token:', err?.message || err);
-    return false;
-  }
+export async function signInFirebaseWithCustomToken(_customToken: string): Promise<boolean> {
+  return Boolean(getActiveEdgeSessionUser());
 }
 
 export async function signOutFirebaseAuth(): Promise<void> {
-  try {
-    const auth = getFirebaseAuthInstance();
-    if (auth?.currentUser) {
-      await signOut(auth);
-    }
-  } catch {}
+  clearEdgeSessionToken();
 }
 
 export interface FirebaseAuthDiagnostics {
@@ -509,31 +508,22 @@ export interface FirebaseAuthDiagnostics {
 export async function getFirebaseAuthDiagnostics(
   expectedUsername?: string
 ): Promise<FirebaseAuthDiagnostics> {
-  try {
-    const auth = getFirebaseAuthInstance();
-    if (!auth?.currentUser) {
-      return { uid: '', role: '', admin: false, hasClaims: false, matchesExpected: false };
-    }
-    const uid = (auth.currentUser.uid || '').trim().toLowerCase();
-    const expected = (expectedUsername || '').trim().toLowerCase();
-    const matchesExpected = !expected || uid === expected;
-    const tokenRes = await auth.currentUser.getIdTokenResult(false).catch(() => null);
-    const claims = (tokenRes?.claims || {}) as Record<string, any>;
-    const role = typeof claims.role === 'string' ? claims.role.trim() : '';
-    const admin = claims.admin === true || role.toLowerCase() === 'admin' || role.toLowerCase() === 'administrador';
-    const hasClaims = Boolean(role || claims.admin === true || claims.username);
-    return { uid, role, admin, hasClaims, matchesExpected };
-  } catch {
+  const activeUser = getActiveEdgeSessionUser();
+  if (!activeUser) {
     return { uid: '', role: '', admin: false, hasClaims: false, matchesExpected: false };
   }
+  const uid = activeUser.username.trim().toLowerCase();
+  const expected = (expectedUsername || '').trim().toLowerCase();
+  const matchesExpected = !expected || uid === expected;
+  const role = activeUser.role || 'standard';
+  const admin = role === 'admin' || role === 'administrador';
+  return { uid, role, admin, hasClaims: true, matchesExpected };
 }
 
 let pendingAuthEnsurePromise: Promise<boolean> | null = null;
 
 /**
- * Ensures Firebase Auth has completed initial persistence hydration (`authStateReady`)
- * and silently refreshes Firebase Custom Token via Edge session if `currentUser` is null,
- * mismatched, missing claims, or expired (`forceRefresh`).
+ * Ensures the active Edge BFF session is verified (via in-memory/sessionStorage token or HttpOnly cookie).
  */
 export async function ensureFirebaseAuthSession(
   options?: boolean | { forceRefresh?: boolean; expectedUsername?: string }
@@ -545,102 +535,30 @@ export async function ensureFirebaseAuthSession(
       ? options.expectedUsername.trim().toLowerCase()
       : '';
 
-  const auth = getFirebaseAuthInstance();
-  if (!auth) return false;
+  const checkLocal = (): boolean => {
+    const active = getActiveEdgeSessionUser();
+    if (!active) return false;
+    if (expectedUsername && active.username !== expectedUsername) return false;
+    return true;
+  };
+
+  if (!forceRefresh && checkLocal()) {
+    return true;
+  }
+
+  if (typeof window === 'undefined' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return checkLocal();
+  }
 
   if (pendingAuthEnsurePromise && !forceRefresh) {
     return pendingAuthEnsurePromise;
   }
 
   const runEnsure = async (): Promise<boolean> => {
-    try {
-      const anyAuth = auth as any;
-      if (typeof anyAuth.authStateReady === 'function') {
-        await anyAuth.authStateReady();
-      }
-
-      const currentUid = (auth.currentUser?.uid || '').trim().toLowerCase();
-      const isUserMismatch = Boolean(
-        expectedUsername && currentUid && currentUid !== expectedUsername
-      );
-
-      let hasValidClaims = false;
-      if (auth.currentUser && !isUserMismatch) {
-        const tokenRes = await auth.currentUser.getIdTokenResult(false).catch(() => null);
-        const claims = (tokenRes?.claims || {}) as Record<string, any>;
-        hasValidClaims = Boolean(claims.role || claims.admin === true || claims.username);
-        if (!forceRefresh && hasValidClaims) {
-          return true;
-        }
-      }
-
-      if (typeof window === 'undefined' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
-        return Boolean(auth.currentUser && !isUserMismatch && hasValidClaims);
-      }
-
-      let edgeToken = '';
-      let edgeHeaders: Record<string, string> = {};
-      try {
-        const raw =
-          typeof sessionStorage !== 'undefined'
-            ? sessionStorage.getItem('cisco_edge_session_v1')
-            : null;
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed?.token && Number(parsed.expiresAt) > Date.now() + 30_000) {
-            edgeToken = String(parsed.token);
-            edgeHeaders = { 'X-Session-Token': edgeToken };
-          }
-        }
-      } catch {}
-
-      if (!window.location?.protocol?.startsWith('http')) {
-        const pyApi = (window as any).pywebview?.api;
-        if (edgeToken && pyApi && typeof pyApi.refresh_firebase_token === 'function') {
-          const pyRes: any = await pyApi.refresh_firebase_token(edgeToken).catch(() => null);
-          if (pyRes?.success && pyRes?.firebaseCustomToken) {
-            return await signInFirebaseWithCustomToken(pyRes.firebaseCustomToken);
-          }
-        }
-        if (auth.currentUser && !isUserMismatch && hasValidClaims) {
-          try {
-            await auth.currentUser.getIdToken(true);
-            return true;
-          } catch {}
-        }
-        return Boolean(auth.currentUser && !isUserMismatch && hasValidClaims);
-      }
-
-      const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', ...edgeHeaders },
-        body: JSON.stringify({ action: 'firebase_token' }),
-      }).catch(() => null);
-
-      if (res && res.ok) {
-        const data: any = await res.json().catch(() => null);
-        if (data?.success && data?.firebaseCustomToken) {
-          return await signInFirebaseWithCustomToken(data.firebaseCustomToken);
-        }
-      }
-
-      if (auth.currentUser && !isUserMismatch) {
-        try {
-          await auth.currentUser.getIdToken(true);
-          const refreshedRes = await auth.currentUser.getIdTokenResult(false).catch(() => null);
-          const refreshedClaims = (refreshedRes?.claims || {}) as Record<string, any>;
-          return Boolean(
-            refreshedClaims.role || refreshedClaims.admin === true || refreshedClaims.username
-          );
-        } catch {
-          return false;
-        }
-      }
-      return false;
-    } catch {
-      return false;
-    }
+    const res = await verifyActiveEdgeSessionOnServer();
+    if (!res.authenticated || !res.username) return false;
+    if (expectedUsername && res.username !== expectedUsername) return false;
+    return true;
   };
 
   if (forceRefresh) {

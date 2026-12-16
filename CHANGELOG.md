@@ -6,6 +6,21 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.46.0] - 2026-12-16
+
+### Arquitectura & Seguridad (Etapa 1 — Backend-for-Frontend en Cloudflare Pages sobre Firestore REST, Sin Firebase Auth ni SDK en Cliente)
+- **API Unificada `/api/cloud-db` y Traductor Firestore REST v1 ([cloud-db.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/functions/api/cloud-db.ts), [firestoreRest.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/functions/lib/firestoreRest.ts), [session-auth.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/functions/api/session-auth.ts)):**
+  - Implementado punto único autenticado mediante sesión HMAC Edge (`EDGE_SESSION_SECRET`) y Service Account en servidor (`FIREBASE_SERVICE_ACCOUNT_JSON`) con soporte completo para `get_doc`, `query_docs` paginado y `runQuery` (`startAfter`/`orderBy`/`where`/`limit`), `commit_ops` atómico (`writeBatch`), transacciones ACID (`begin_tx`/`commit`/`rollback_tx`), `Bytes`, `Timestamp` y `deleteField`.
+  - Aplicada matriz de autorización RBAC en servidor (bloqueo estricto de escritura para `viewer`, protección anti-borrado en `users` y versiones inmutables `v0`/`v0_RAW`, redacción automática de `password_hash`, restricción de colecciones administrativas y aislamiento de cotizaciones confidenciales `isLocalOnly`/`isRestricted`).
+  - Agregada acción `check` en `/api/session-auth` para validar sesiones multi-pestaña vía cookie `HttpOnly`.
+- **Cliente BFF Cero-Firebase SDK en Navegador & Desktop ([edgeFirestoreClient.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/cloud/edgeFirestoreClient.ts), [firebaseConfig.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/cloud/firebaseConfig.ts), [firestoreService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/cloud/firestoreService.ts), [firestoreEstimateBlocks.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/cloud/firestoreEstimateBlocks.ts), [desktop_window.py](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/desktop_app/desktop_window.py)):**
+  - Migrados los 18 servicios y módulos cliente hacia `edgeFirestoreClient`, eliminando por completo las importaciones de `firebase/app`, `firebase/firestore` y `firebase/auth` del bundle frontend (`-586 KB` del antiguo chunk `vendor-firebase`).
+  - Agregado método nativo `edge_cloud_db` en Desktop PyWebView (`desktop_window.py`) para operar `/api/cloud-db` sin bloqueos `file://`.
+- **Erradicación de "Sesión Firebase Auth Pendiente", Multi-Pestaña & Salud BFF ([edgeSessionService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/security/edgeSessionService.ts), [store.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/core/store.tsx), [healthService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/health/healthService.ts), [LoginScreen.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/components/LoginScreen.tsx)):**
+  - Eliminada la dependencia de `firebaseCustomToken` / `signInWithCustomToken` como condición de acceso a Firestore, resolviendo el error `Score 55/100 · Sesión Firebase Auth pendiente o expirada`.
+  - Agregado `BroadcastChannel('cisco_edge_auth_channel')` para sincronizar el cierre de sesión entre pestañas abiertas y evitar ventanas colgadas con sesiones inválidas.
+  - Actualizado `checkFirestoreHealth()` para sondear las 4 colecciones críticas en una única llamada servidor `health_probe` vía `/api/cloud-db`.
+
 ## [v2.45.0] - 2026-12-16
 
 ### Corregido y Endurecido (Auditoría Integral 5 Dominios — Auth/Tauri, Precios SaaS/IA, Almacenamiento/Cola, Excel/CCW-R & RBAC/Descargas)

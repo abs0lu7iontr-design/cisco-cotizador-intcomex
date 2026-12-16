@@ -4,7 +4,7 @@
 // validity and dual persistence (Firestore Cloud + LocalStorage Offline Backup)
 // ============================================================================
 
-import { doc, setDoc, getDoc, deleteDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, deleteDoc } from './edgeFirestoreClient';
 import { QuoteParameters } from '../../core/types';
 import { getPartnerDocId } from '../../utils/partnerDbUtils';
 import { getFirestoreInstance, readProjectScopedStorage, writeProjectScopedStorage } from './firebaseConfig';

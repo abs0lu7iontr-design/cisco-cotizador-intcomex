@@ -30,7 +30,7 @@ import {
   optimizeAndMigrateLocalStorage,
 } from '../../core/storage/modernStorageEngine';
 import { getSqliteMetrics } from '../../core/storage/sqliteStorageEngine';
-import { collection, getDocs, limit, query, where } from 'firebase/firestore';
+import { probeCloudDbHealth } from '../cloud/edgeFirestoreClient';
 import { getPerformanceSnapshot, PerformanceSnapshot } from '../../core/telemetry/performanceTelemetry';
 
 const SESSION_START_TIME = Date.now();
@@ -101,70 +101,48 @@ export async function checkFirestoreHealth(): Promise<HealthCheckResult> {
 
   try {
     const authStart = performance.now();
-    await ensureFirebaseAuthSession();
+    const edgeAuthOk = await ensureFirebaseAuthSession();
     const authLatencyMs = Math.round(performance.now() - authStart);
 
-    // Quick parallel probe to test connection and permissions on key collections
-    const collectionsToTest = [
-      'cisco_pipeline_deals',
-      'cisco_forecast_records',
-      'estimates',
-      'bo_order_tracking',
-    ];
+    if (!edgeAuthOk && !getFirebaseAuthInstance()?.currentUser) {
+      return {
+        id: 'firestore',
+        name: 'Cloud Firestore (Vía Edge BFF)',
+        category: 'cloud',
+        status: 'degraded',
+        latencyMs: authLatencyMs,
+        message: 'Sesión Edge no vinculada aún (modo local o sesión expirada). Inicia sesión online para activar sincronización Cloud.',
+        details: { projectId: config.projectId, authReady: false, authLatencyMs },
+        lastChecked: new Date().toISOString(),
+      };
+    }
 
-    const collectionResults: Record<string, 'ok' | 'denied' | 'error'> = {};
-    let hasPermissionError = false;
-
-    const probeStart = performance.now();
-    await Promise.all(
-      collectionsToTest.map(async (colName) => {
-        try {
-          const colRef = collection(instance.db!, colName);
-          const q =
-            colName === 'estimates'
-              ? query(colRef, where('isRestricted', '==', false), limit(1))
-              : query(colRef, limit(1));
-          await getDocs(q);
-          collectionResults[colName] = 'ok';
-        } catch (colErr: any) {
-          const msg = String(colErr?.message || colErr?.code || '');
-          if (msg.includes('permission-denied') || colErr?.code === 'permission-denied') {
-            collectionResults[colName] = 'denied';
-            hasPermissionError = true;
-          } else {
-            collectionResults[colName] = 'error';
-          }
-        }
-      })
-    );
-
-    const latencyMs = Math.round(performance.now() - probeStart);
+    const probe = await probeCloudDbHealth(instance.db);
+    const collectionResults = probe.collections;
+    const deniedCollections = Object.entries(collectionResults)
+      .filter(([, state]) => state === 'denied')
+      .map(([col]) => col);
+    const hasPermissionError = deniedCollections.length > 0;
+    const latencyMs = probe.latencyMs;
 
     if (hasPermissionError) {
-      const hasFirebaseUser = Boolean(getFirebaseAuthInstance()?.currentUser);
-      const deniedCollections = Object.entries(collectionResults)
-        .filter(([, state]) => state === 'denied')
-        .map(([col]) => col);
-      const allBlocked = deniedCollections.length >= collectionsToTest.length;
+      const hasEdgeUser = Boolean(getFirebaseAuthInstance()?.currentUser);
+      const allBlocked = deniedCollections.length >= Object.keys(collectionResults).length;
 
       return {
         id: 'firestore',
-        name: 'Cloud Firestore (Base de Datos)',
+        name: 'Cloud Firestore (Vía Edge BFF)',
         category: 'cloud',
         status: allBlocked ? 'critical' : 'degraded',
         latencyMs,
         message: allBlocked
-          ? hasFirebaseUser
-            ? `Todas las colecciones críticas (${deniedCollections.length}/${collectionsToTest.length}) están bloqueadas por permisos en Firestore.`
-            : 'Sesión Firebase Auth pendiente o expirada: todas las colecciones Firestore reportan acceso denegado.'
-          : hasFirebaseUser
-            ? 'Conectado a Firestore pero una o más colecciones reportan permisos restringidos.'
-            : 'Sesión Firebase Auth pendiente o expirada en este navegador. Cierra sesión y vuelve a ingresar para activar permisos en Firestore.',
+          ? `Todas las colecciones críticas (${deniedCollections.length}/${Object.keys(collectionResults).length}) están bloqueadas.`
+          : 'Conectado a Cloud BFF pero una o más colecciones reportan permisos restringidos.',
         details: {
           projectId: config.projectId,
           collections: collectionResults,
           deniedCollections,
-          authReady: hasFirebaseUser,
+          authReady: hasEdgeUser,
           authLatencyMs,
         },
         lastChecked: new Date().toISOString(),
@@ -173,24 +151,28 @@ export async function checkFirestoreHealth(): Promise<HealthCheckResult> {
 
     return {
       id: 'firestore',
-      name: 'Cloud Firestore (Base de Datos)',
+      name: 'Cloud Firestore (Vía Edge BFF)',
       category: 'cloud',
       status: 'healthy',
       latencyMs,
-      message: `Conexión fluida con Firebase (${latencyMs} ms). Todas las colecciones verificadas en paralelo.`,
+      message: `Conexión fluida vía Edge BFF (${latencyMs} ms). Todas las colecciones verificadas sin SDK cliente.`,
       details: { projectId: config.projectId, collections: collectionResults, authLatencyMs },
       lastChecked: new Date().toISOString(),
     };
   } catch (err: any) {
     const latencyMs = Math.round(performance.now() - start);
+    const errCode = String(err?.code || '');
+    const isUnauth = errCode === 'unauthenticated' || /unauthenticated|sesión edge requerida/i.test(String(err?.message || ''));
     return {
       id: 'firestore',
-      name: 'Cloud Firestore (Base de Datos)',
+      name: 'Cloud Firestore (Vía Edge BFF)',
       category: 'cloud',
-      status: 'critical',
+      status: isUnauth ? 'degraded' : 'critical',
       latencyMs,
-      message: `Error de conexión con Firestore: ${err?.message || 'Tiempo de espera agotado'}`,
-      details: { error: err?.message, projectId: config.projectId },
+      message: isUnauth
+        ? 'Sesión Edge expirada o no vinculada en esta ventana. Reingresa para reactivar sincronización Cloud.'
+        : `Error de conexión con Cloud DB BFF: ${err?.message || 'Tiempo de espera agotado'}`,
+      details: { error: err?.message, projectId: config.projectId, authReady: !isUnauth },
       lastChecked: new Date().toISOString(),
     };
   }

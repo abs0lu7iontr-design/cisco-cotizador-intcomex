@@ -4,7 +4,7 @@
 // ============================================================================
 
 import React, { useRef, useState } from 'react';
-import { getFirestore, writeBatch, doc } from 'firebase/firestore';
+import { getFirestore, writeBatch, doc } from '../../cloud/edgeFirestoreClient';
 import { getFirestoreInstance, ensureFirebaseAuthSession } from '../../cloud/firebaseConfig';
 import { getPartnerDocId } from '../../../utils/partnerDbUtils';
 import { useCurrentUserSession } from '../../../core/stores/quoterActiveStore';

@@ -12,7 +12,7 @@ import {
   doc,
   getDoc,
   setDoc,
-} from 'firebase/firestore';
+} from '../cloud/edgeFirestoreClient';
 import { getFirestoreInstance } from '../cloud/firebaseConfig';
 import { sanitizeForFirestore, withTimeout } from '../cloud/firestoreService';
 import {

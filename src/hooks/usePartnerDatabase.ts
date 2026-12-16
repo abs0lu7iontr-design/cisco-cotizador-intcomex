@@ -4,7 +4,7 @@
 // ============================================================================
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { doc, setDoc, collection, onSnapshot, Firestore } from 'firebase/firestore';
+import { doc, setDoc, collection, onSnapshot, type Firestore } from '../modules/cloud/edgeFirestoreClient';
 import { getSimilarityScore } from '../utils/fuzzyMatch';
 import { getPartnerDocId } from '../utils/partnerDbUtils';
 import {

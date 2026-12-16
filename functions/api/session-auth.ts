@@ -95,6 +95,24 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       });
     }
 
+    if (action === 'check') {
+      const current = await verifyEdgeSessionToken(context.request, context.env);
+      if (!current.valid || !current.username) {
+        return new Response(
+          JSON.stringify({ success: false, authenticated: false, error: current.error || 'Sesión Edge no activa.' }),
+          { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          authenticated: true,
+          user: { username: current.username, role: normalizeRoleName(current.role) },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+      );
+    }
+
     if (action === 'firebase_token') {
       const current = await verifyEdgeSessionToken(context.request, context.env);
       if (!current.valid || !current.username) {

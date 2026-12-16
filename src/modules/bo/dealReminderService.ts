@@ -13,7 +13,7 @@ import {
   query,
   orderBy,
   writeBatch,
-} from 'firebase/firestore';
+} from '../cloud/edgeFirestoreClient';
 import {
   getFirestoreInstance,
   ensureFirebaseAuthSession,

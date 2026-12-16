@@ -3,7 +3,6 @@
 // Pure Fetch-on-Demand (NO onSnapshot realtime listeners) with Local Failsafe
 // ============================================================================
 
-import { getAuth } from 'firebase/auth';
 import { APP_VERSION } from '../../core/appVersion';
 import {
   collection,
@@ -21,7 +20,7 @@ import {
   limit,
   startAfter,
   type Firestore,
-} from 'firebase/firestore';
+} from './edgeFirestoreClient';
 import {
   getFirestoreInstance,
   captureProjectContext,
@@ -1591,7 +1590,12 @@ export async function saveEstimateToCloud(
       });
     } else {
       const { db, isReady, error, projectId } = options?.firestore
-        ? { db: options.firestore, isReady: true, error: '', projectId: options.firestore.app.options.projectId }
+        ? {
+            db: options.firestore,
+            isReady: true,
+            error: '',
+            projectId: options.firestore.projectId || options.firestore.app?.options?.projectId,
+          }
         : getFirestoreInstance();
       if (projectId) activeCloudProjectId = projectId;
       if (isManualOrNetworkOffline) {
@@ -2386,7 +2390,7 @@ export async function getEstimateVersions(
 export async function loadEstimateVersionDetail(
   docIdOrEstimateId: string,
   versionId: string,
-  firestore?: Firestore
+  firestore?: Firestore | { type: string; [key: string]: any }
 ): Promise<{ success: boolean; data?: EstimateVersionDetail; error?: string }> {
   const docId = docIdOrEstimateId.startsWith('est_')
     ? docIdOrEstimateId
@@ -2397,7 +2401,7 @@ export async function loadEstimateVersionDetail(
   let remoteFailure: string | undefined;
 
   try {
-    const { db, isReady } = firestore ? { db: firestore, isReady: true } : getFirestoreInstance();
+    const { db, isReady } = firestore ? { db: firestore as Firestore, isReady: true } : getFirestoreInstance();
     if (isReady && db) {
       for (const candidateId of candidateIds) {
         const vRef = doc(db, ESTIMATES_COLLECTION, docId, 'versions', candidateId);
@@ -2832,7 +2836,7 @@ export async function getCloudEstimates(
 
     const runScopedQueries = async () => {
       // Fallback queries compliant with Firestore Security Rules (avoids 1 restricted doc blocking non-admin list)
-      const rawSignedUid = (getAuth(db.app)?.currentUser?.uid || authDiag.uid || '').trim();
+      const rawSignedUid = (getFirebaseAuthInstance()?.currentUser?.uid || authDiag.uid || '').trim();
       const signedUid = rawSignedUid.toLowerCase();
       const seenIds = new Set<string>();
       const pushDoc = (docSnap: any) => {
@@ -3057,7 +3061,7 @@ export async function getCloudEstimates(
       .sort(compareEstimateRecordsDeterministic);
 
     // Hydrate isolated access_requests subcollections ONLY for restricted estimates owned or admin-managed
-    const currentAuthUid = (getAuth(db.app)?.currentUser?.uid || authDiag.uid || '').trim().toLowerCase();
+    const currentAuthUid = (getFirebaseAuthInstance()?.currentUser?.uid || authDiag.uid || '').trim().toLowerCase();
     if (currentAuthUid) {
       const restrictedOwned = merged.filter(
         (est) =>
@@ -3330,7 +3334,7 @@ export async function requestEstimateAccess(
       const targetDocId = docId.startsWith('cloud-est-')
         ? buildEstimateDocId(estimateId)
         : docId;
-      const authUid = getAuth(db.app)?.currentUser?.uid;
+      const authUid = getFirebaseAuthInstance()?.currentUser?.uid;
       const requesterId = (authUid || normUsername).trim();
       const accessReqRef = doc(db, ESTIMATES_COLLECTION, targetDocId, 'access_requests', requesterId);
       await withTimeout(

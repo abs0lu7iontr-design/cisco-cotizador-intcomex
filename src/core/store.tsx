@@ -31,7 +31,11 @@ import type { AuditReport } from '../modules/mining/types';
 import { executeSafeMiningAudit } from '../modules/mining/estimateAuditAdapter';
 import { inspectEstimateForMining, type MiningAlertData } from '../modules/mining/miningDetector';
 import type { MiningFastTrackAlertData } from '../modules/mining/miningFastTrackDetector';
-import { clearEdgeSessionToken, logoutEdgeSession } from '../modules/security/edgeSessionService';
+import {
+  clearEdgeSessionToken,
+  logoutEdgeSession,
+  subscribeEdgeAuthEvents,
+} from '../modules/security/edgeSessionService';
 import {
   getDesktopPyWebViewApi,
   readLocalSkuOverrides,
@@ -528,7 +532,15 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     };
   }, [setCurrentUser, setSkuOverridesMap]);
 
-  // Hidrata y renueva silenciosamente el token de Firebase Auth cuando hay sesión activa en Online
+  // Hidrata y renueva silenciosamente la sesión Cloud Edge y sincroniza cierre de sesión entre pestañas
+  useEffect(() => {
+    const unsub = subscribeEdgeAuthEvents(() => {
+      setCurrentUser(null);
+      setCurrentView('dashboard');
+    });
+    return unsub;
+  }, [setCurrentUser, setCurrentView]);
+
   useEffect(() => {
     if (!currentUser || isAppOffline()) return;
     import('../modules/cloud/firebaseConfig')

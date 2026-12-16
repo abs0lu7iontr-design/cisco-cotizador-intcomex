@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  buildCommitWriteObject,
+  buildStructuredQueryPayload,
+  collectUpdateMaskPaths,
+  decodeFirestoreFields,
+  encodeFirestoreFields,
+  normalizeSafeFirestorePath,
+} from '../../functions/lib/firestoreRest';
+import {
+  Bytes,
+  collection,
+  createEdgeFirestore,
+  deleteField,
+  doc,
+  limit,
+  orderBy,
+  query,
+  startAfter,
+  where,
+} from '../../src/modules/cloud/edgeFirestoreClient';
+
+const rootDir = path.resolve(__dirname, '../..');
+
+function walkFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkFiles(full));
+    } else if (/\.(ts|tsx)$/.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+describe('Cisco Automated v2.46.0 — Etapa 1 BFF Edge Cloud DB (Sin Firebase Auth / SDK en Cliente)', () => {
+  it('src/ no contiene ningún import del SDK cliente firebase/* en navegador', () => {
+    const srcFiles = walkFiles(path.join(rootDir, 'src'));
+    const offenders = srcFiles.filter((file) => {
+      const text = fs.readFileSync(file, 'utf8');
+      return /from\s+['"]firebase\/|import\s*\(\s*['"]firebase\//.test(text);
+    });
+    expect(offenders).toEqual([]);
+  });
+
+  it('firestoreRest serializa y deserializa tipos complejos (Bytes base64, mapas, arrays, deleteField y merge masks)', () => {
+    const u8 = new Uint8Array([1, 2, 3, 250, 255]);
+    const payload = {
+      estimateId: 'HW-123',
+      itemsCount: 12,
+      total: 1499.95,
+      isRestricted: false,
+      creator: { username: 'mskill', fullName: 'Mauricio' },
+      tags: ['cisco', 2026],
+      payload: { __edgeType: 'bytes', b64: Bytes.fromUint8Array(u8).toBase64() },
+      cleared: { __edgeType: 'deleteField' },
+    };
+
+    const fields = encodeFirestoreFields(payload);
+    expect(fields.cleared).toBeUndefined();
+    expect(fields.itemsCount).toEqual({ integerValue: '12' });
+    expect(fields.total).toEqual({ doubleValue: 1499.95 });
+    expect(fields.payload).toEqual({ bytesValue: Bytes.fromUint8Array(u8).toBase64() });
+
+    const decoded = decodeFirestoreFields(fields);
+    expect(decoded.estimateId).toBe('HW-123');
+    expect(decoded.itemsCount).toBe(12);
+    expect(decoded.total).toBe(1499.95);
+    expect(decoded.isRestricted).toBe(false);
+    expect((decoded.creator as any).username).toBe('mskill');
+    expect((decoded.payload as any).__edgeType).toBe('bytes');
+
+    const masks = collectUpdateMaskPaths(payload);
+    expect(masks).toContain('creator.username');
+    expect(masks).toContain('cleared');
+    expect(masks).toContain('payload');
+
+    const writeMerge = buildCommitWriteObject('cisco-automated', {
+      type: 'set',
+      path: 'estimates/est_1',
+      data: payload,
+      merge: true,
+    });
+    expect((writeMerge.updateMask as any).fieldPaths).toContain('cleared');
+  });
+
+  it('normalizeSafeFirestorePath valida paridad documento/colección y bloquea traversal o rutas profundas', () => {
+    expect(normalizeSafeFirestorePath('estimates/est_1/versions/v1', 'document').ok).toBe(true);
+    expect(normalizeSafeFirestorePath('estimates/est_1/versions', 'collection').ok).toBe(true);
+    expect(normalizeSafeFirestorePath('estimates', 'document').ok).toBe(false);
+    expect(normalizeSafeFirestorePath('estimates/est_1', 'collection').ok).toBe(false);
+    expect(normalizeSafeFirestorePath('estimates/../users/admin', 'document').ok).toBe(false);
+  });
+
+  it('edgeFirestoreClient construye cadenas parent, Bytes y startAfter con cursor __name__', () => {
+    const db = createEdgeFirestore('cisco-automated');
+    const vRef = doc(db, 'estimates', 'est_abc', 'versions', 'v0_RAW');
+    expect(vRef.path).toBe('estimates/est_abc/versions/v0_RAW');
+    expect(vRef.parent.path).toBe('estimates/est_abc/versions');
+    expect(vRef.parent.parent?.path).toBe('estimates/est_abc');
+
+    const mockSnap = {
+      id: 'est_10',
+      ref: doc(db, 'estimates', 'est_10'),
+      metadata: { fromCache: false, hasPendingWrites: false },
+      exists: () => true,
+      data: () => ({ createdAt: '2026-12-16T00:00:00Z' }),
+    };
+
+    const q = query(
+      collection(db, 'estimates'),
+      where('isRestricted', '==', false),
+      orderBy('createdAt', 'desc'),
+      startAfter(mockSnap),
+      limit(25)
+    );
+    expect(q._startAfter).toEqual(['2026-12-16T00:00:00Z']);
+    expect(q._startAfterDocPath).toBe('estimates/est_10');
+
+    const sq = buildStructuredQueryPayload({
+      projectId: 'cisco-automated',
+      collectionId: 'estimates',
+      filters: q._filters,
+      orderBy: q._orderBy,
+      limit: q._limit,
+      startAfter: q._startAfter,
+      startAfterDocPath: q._startAfterDocPath,
+    });
+    expect((sq.orderBy as any[]).some((o) => o.field.fieldPath === '__name__')).toBe(true);
+    expect((sq.startAt as any).values[1]).toEqual({
+      referenceValue: 'projects/cisco-automated/databases/(default)/documents/estimates/est_10',
+    });
+    expect(deleteField()).toEqual({ __edgeType: 'deleteField' });
+  });
+
+  it('cloud-db.ts, session-auth.ts, desktop_window.py y edgeSessionService implementan RBAC BFF y BroadcastChannel', () => {
+    const cloudDbCode = fs.readFileSync(path.join(rootDir, 'functions', 'api', 'cloud-db.ts'), 'utf8');
+    expect(cloudDbCode).toContain('verifyEdgeSessionToken');
+    expect(cloudDbCode).toContain('getFirebaseAdminAccessToken');
+    expect(cloudDbCode).toContain('actor.isViewer');
+    expect(cloudDbCode).toContain('delete clone.password_hash');
+    expect(cloudDbCode).toContain("versionTag === 'v0_RAW'");
+
+    const desktopPy = fs.readFileSync(path.join(rootDir, 'desktop_app', 'desktop_window.py'), 'utf8');
+    expect(desktopPy).toContain('def edge_cloud_db(self, payload_json: str, session_token: str = ""):');
+
+    const edgeSessionCode = fs.readFileSync(
+      path.join(rootDir, 'src', 'modules', 'security', 'edgeSessionService.ts'),
+      'utf8'
+    );
+    expect(edgeSessionCode).toContain('cisco_edge_auth_channel');
+    expect(edgeSessionCode).toContain('verifyActiveEdgeSessionOnServer');
+  });
+});

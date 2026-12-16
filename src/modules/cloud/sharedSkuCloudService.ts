@@ -1,4 +1,4 @@
-import { collection, deleteDoc, doc, getDocs, limit, query, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, limit, query, writeBatch } from './edgeFirestoreClient';
 import {
   getFirestoreInstance,
   readProjectScopedStorage,

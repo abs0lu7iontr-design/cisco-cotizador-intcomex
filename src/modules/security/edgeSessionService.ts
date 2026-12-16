@@ -4,18 +4,20 @@
 // (never persists raw passwords) to authenticate /api/cisco-proxy & /api/deal-reminder-cron.
 // ============================================================================
 
-import { signInFirebaseWithCustomToken, signOutFirebaseAuth } from '../cloud/firebaseConfig';
 import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 
 const EDGE_SESSION_STORAGE_KEY = 'cisco_edge_session_v1';
+const EDGE_AUTH_BROADCAST_CHANNEL = 'cisco_edge_auth_channel';
 
 interface StoredEdgeSession {
   token: string;
   expiresAt: number;
   username: string;
+  role?: string;
 }
 
 let memorySession: StoredEdgeSession | null = null;
+let verifiedCookieUser: { username: string; role: string } | null = null;
 
 export function getEdgeSessionToken(): string | null {
   const now = Date.now();
@@ -41,13 +43,22 @@ export function getEdgeSessionHeaders(): Record<string, string> {
   return token ? { 'X-Session-Token': token } : {};
 }
 
-export function setEdgeSessionToken(token: string, expiresAt: number, username: string): void {
+export function setEdgeSessionToken(
+  token: string,
+  expiresAt: number,
+  username: string,
+  role?: string
+): void {
+  const cleanUser = String(username || '').trim().toLowerCase();
+  const cleanRole = role ? String(role).trim().toLowerCase() : undefined;
   const record: StoredEdgeSession = {
     token,
     expiresAt: Number(expiresAt) || Date.now() + 12 * 60 * 60 * 1000,
-    username,
+    username: cleanUser,
+    ...(cleanRole ? { role: cleanRole } : {}),
   };
   memorySession = record;
+  verifiedCookieUser = cleanRole ? { username: cleanUser, role: cleanRole } : { username: cleanUser, role: 'standard' };
   if (typeof sessionStorage !== 'undefined') {
     try {
       sessionStorage.setItem(EDGE_SESSION_STORAGE_KEY, JSON.stringify(record));
@@ -57,6 +68,7 @@ export function setEdgeSessionToken(token: string, expiresAt: number, username: 
 
 export function clearEdgeSessionToken(): void {
   memorySession = null;
+  verifiedCookieUser = null;
   if (typeof sessionStorage !== 'undefined') {
     try {
       sessionStorage.removeItem(EDGE_SESSION_STORAGE_KEY);
@@ -64,11 +76,94 @@ export function clearEdgeSessionToken(): void {
   }
 }
 
+export function getActiveEdgeSessionUser(): { username: string; role: string } | null {
+  const tok = getEdgeSessionToken();
+  if (tok && memorySession?.username) {
+    return {
+      username: memorySession.username,
+      role: memorySession.role || verifiedCookieUser?.role || 'standard',
+    };
+  }
+  return verifiedCookieUser;
+}
+
+export async function verifyActiveEdgeSessionOnServer(): Promise<{
+  authenticated: boolean;
+  username?: string;
+  role?: string;
+}> {
+  const current = getActiveEdgeSessionUser();
+  if (current && getEdgeSessionToken()) {
+    return { authenticated: true, username: current.username, role: current.role };
+  }
+  if (typeof window === 'undefined' || !window.location?.protocol?.startsWith('http')) {
+    return current ? { authenticated: true, username: current.username, role: current.role } : { authenticated: false };
+  }
+  try {
+    const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getEdgeSessionHeaders(),
+      },
+      body: JSON.stringify({ action: 'check' }),
+    });
+    if (!res.ok) {
+      verifiedCookieUser = null;
+      return { authenticated: false };
+    }
+    const data: any = await res.json().catch(() => null);
+    if (data?.authenticated && data?.user?.username) {
+      verifiedCookieUser = {
+        username: String(data.user.username).trim().toLowerCase(),
+        role: String(data.user.role || 'standard').trim().toLowerCase(),
+      };
+      return {
+        authenticated: true,
+        username: verifiedCookieUser.username,
+        role: verifiedCookieUser.role,
+      };
+    }
+    return { authenticated: false };
+  } catch {
+    return { authenticated: false };
+  }
+}
+
+export function subscribeEdgeAuthEvents(onRemoteLogout: () => void): () => void {
+  if (typeof BroadcastChannel === 'undefined') {
+    return () => {};
+  }
+  try {
+    const channel = new BroadcastChannel(EDGE_AUTH_BROADCAST_CHANNEL);
+    channel.onmessage = (event) => {
+      if (event?.data?.type === 'LOGOUT') {
+        clearEdgeSessionToken();
+        onRemoteLogout();
+      }
+    };
+    return () => {
+      try {
+        channel.close();
+      } catch {}
+    };
+  } catch {
+    return () => {};
+  }
+}
+
 export async function logoutEdgeSession(): Promise<void> {
   const token = getEdgeSessionToken();
   const headers = getEdgeSessionHeaders();
   clearEdgeSessionToken();
-  await signOutFirebaseAuth();
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const ch = new BroadcastChannel(EDGE_AUTH_BROADCAST_CHANNEL);
+      ch.postMessage({ type: 'LOGOUT', at: Date.now() });
+      ch.close();
+    } catch {}
+  }
   if (typeof window === 'undefined') {
     return;
   }
@@ -149,10 +244,7 @@ export async function requestEdgeSessionToken(
           };
         }
         if (data?.success && data?.sessionToken) {
-          setEdgeSessionToken(data.sessionToken, data.expiresAt, username);
-          if (data.firebaseCustomToken) {
-            await signInFirebaseWithCustomToken(data.firebaseCustomToken);
-          }
+          setEdgeSessionToken(data.sessionToken, data.expiresAt, username, data.user?.role);
           return {
             success: true,
             user: data.user,
@@ -212,10 +304,7 @@ export async function requestEdgeSessionToken(
     }
 
     if (res.ok && data.success && data.sessionToken) {
-      setEdgeSessionToken(data.sessionToken, data.expiresAt, username);
-      if (data.firebaseCustomToken) {
-        await signInFirebaseWithCustomToken(data.firebaseCustomToken);
-      }
+      setEdgeSessionToken(data.sessionToken, data.expiresAt, username, data.user?.role);
       return {
         success: true,
         user: data.user,

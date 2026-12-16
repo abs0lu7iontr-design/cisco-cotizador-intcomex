@@ -10,7 +10,7 @@ import {
   getDocs,
   setDoc,
   writeBatch,
-} from 'firebase/firestore';
+} from '../cloud/edgeFirestoreClient';
 import {
   getFirestoreInstance,
   readProjectScopedStorage,

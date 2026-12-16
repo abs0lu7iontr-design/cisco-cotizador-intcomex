@@ -36,7 +36,7 @@ import {
   hydratePartnersFromIndexedDb,
 } from '../../hooks/usePartnerDatabase';
 import { getFirestoreInstance } from './firebaseConfig';
-import { doc, getDocFromServer, setDoc } from 'firebase/firestore';
+import { doc, getDocFromServer, setDoc } from './edgeFirestoreClient';
 import { estimateRevision, writeFirestoreEstimateBlocks } from './firestoreEstimateBlocks';
 import { downloadBlobSafe } from '../../utils/downloadHelper';
 import { APP_VERSION } from '../../core/appVersion';
