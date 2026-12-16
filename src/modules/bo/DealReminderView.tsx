@@ -55,6 +55,7 @@ interface DealReminderViewProps {
 
 export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
   const { currentUser, processedResult, detectedPartner } = useCiscoAutomatedStore();
+  const userCanWrite = canWrite(currentUser);
 
   const [deals, setDeals] = useState<DealReminderRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -809,8 +810,9 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
                     {/* Selector de Estado Rápido */}
                     <select
                       value={deal.status}
+                      disabled={!userCanWrite}
                       onChange={(e) => handleStatusChange(deal, e.target.value as DealReminderStatus)}
-                      className="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-xl px-2.5 py-2 focus:outline-none focus:border-indigo-500"
+                      className="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-xl px-2.5 py-2 focus:outline-none focus:border-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <option value="PENDING_APPROVAL">🟡 En Espera</option>
                       <option value="APPROVED">🟢 Aprobado por Cisco</option>
@@ -834,13 +836,15 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
                     </button>
 
                     {/* Eliminar */}
-                    <button
-                      onClick={() => handleDeleteDeal(deal.id)}
-                      className="p-2 bg-slate-900 hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 border border-slate-800 hover:border-rose-800/50 rounded-xl transition-all cursor-pointer"
-                      title="Eliminar este recordatorio"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {userCanWrite && (
+                      <button
+                        onClick={() => handleDeleteDeal(deal.id)}
+                        className="p-2 bg-slate-900 hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 border border-slate-800 hover:border-rose-800/50 rounded-xl transition-all cursor-pointer"
+                        title="Eliminar este recordatorio"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

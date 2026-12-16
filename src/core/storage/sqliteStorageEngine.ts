@@ -572,6 +572,7 @@ async function mutateSqlite(
   mutation: (database: Database) => Database | void,
   entity?: { store: string; key: string },
   _walOp?: { op: 'put' | 'delete'; store: string; key: string; payload?: unknown },
+  options?: { skipSavepoint?: boolean }
 ): Promise<void> {
   const persistent = browserHasPersistence();
   const locks = sqliteLocks();
@@ -615,9 +616,11 @@ async function mutateSqlite(
         observedKeys.get(identity) !== fingerprintEntityValue(entityValue(database, entity.store, entity.key))) {
         throw new SqliteWriteConflict();
       }
-      // Aislar la mutación en SAVEPOINT para garantizar rollback limpio en RAM si falla la mutación o persistencia
-      database.run('SAVEPOINT sp_mutate_sqlite');
-      inSavepoint = true;
+      // Aislar la mutación en SAVEPOINT para garantizar rollback limpio en RAM (omitido en VACUUM)
+      if (!options?.skipSavepoint) {
+        database.run('SAVEPOINT sp_mutate_sqlite');
+        inSavepoint = true;
+      }
       const replacement = mutation(database);
       if (replacement) {
         database.run('RELEASE SAVEPOINT sp_mutate_sqlite');
@@ -886,7 +889,7 @@ export async function sqliteQuery<T = any>(sql: string, params: any[] = []): Pro
 export async function sqliteVacuum(): Promise<{ success: boolean; freedBytes: number }> {
   try {
     const beforeBytes = lastKnownBytes;
-    await mutateSqlite((db) => { db.run('VACUUM;'); });
+    await mutateSqlite((db) => { db.run('VACUUM;'); }, undefined, undefined, { skipSavepoint: true });
     const afterBytes = lastKnownBytes;
     const freed = Math.max(0, beforeBytes - afterBytes);
     return { success: true, freedBytes: freed };

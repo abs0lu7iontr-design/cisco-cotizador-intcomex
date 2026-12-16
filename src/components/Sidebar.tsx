@@ -589,7 +589,7 @@ export function Sidebar({
                 <span className="truncate">Base Partners</span>
               </button>
 
-              {onOpenSharedSku && (
+              {isAdmin && onOpenSharedSku && (
                 <button
                   type="button"
                   onClick={onOpenSharedSku}
@@ -601,7 +601,7 @@ export function Sidebar({
                 </button>
               )}
 
-              {onOpenFastTrack && (
+              {isAdmin && onOpenFastTrack && (
                 <button
                   type="button"
                   onClick={onOpenFastTrack}

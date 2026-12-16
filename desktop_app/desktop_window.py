@@ -10,7 +10,7 @@ import webview
 from datetime import datetime
 from typing import Dict, Any, Optional
 
-APP_VERSION = "2.44.2"
+APP_VERSION = "2.45.0"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -786,7 +786,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.44.2",
+            "version": "2.45.0",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -802,7 +802,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.44.2")
+        current_version = local_meta.get("version", "2.45.0")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 
@@ -914,8 +914,8 @@ class DesktopBridge:
         if not current_user:
             return {"success": False, "error": "Sesión de usuario requerida para actualizar."}
         user_role = str((getattr(self._auth, "current_user", None) or {}).get("role") or "").strip().lower()
-        if user_role not in ("admin", "administrador", "pm"):
-            return {"success": False, "error": "Permisos insuficientes: solo Admin o PM pueden instalar actualizaciones Desktop."}
+        if user_role not in ("admin", "administrador", "pm", "standard", "preventa"):
+            return {"success": False, "error": "Permisos insuficientes: el perfil Solo Lectura (Viewer) no puede instalar actualizaciones."}
 
         # 1. Determine persistent destination path (never write inside ephemeral _MEIPASS)
         meipass_dir = os.path.realpath(getattr(sys, "_MEIPASS", "")) if hasattr(sys, "_MEIPASS") else ""

@@ -95,7 +95,7 @@ import {
 } from '../ciscoApi';
 import { useCiscoAutomatedStore } from '../../core/store';
 import { roundQuoteAmount } from '../../core/calculations';
-import { pricePreventaBom } from './pricePreventaBom';
+import { pricePreventaBom, resolveEffectiveRowPricing } from './pricePreventaBom';
 import { saveDesktopExcelFile, isDesktopApp } from '../../core/desktopBridge';
 import {
   PoeBudgetCard,
@@ -3389,16 +3389,23 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
                                         })}
                                       </span>
                                     )}
-                                  {typeof sub.estimatedTotalNetUsd === 'number' &&
-                                    sub.estimatedTotalNetUsd > 0 && (
-                                      <span className="text-emerald-300 text-[10px] font-bold">
-                                        Neto ({sub.clientDiscountPct ?? 38}%): US${' '}
-                                        {sub.estimatedTotalNetUsd.toLocaleString('en-US', {
-                                          minimumFractionDigits: 2,
-                                          maximumFractionDigits: 2,
-                                        })}
-                                      </span>
-                                    )}
+                                  {typeof sub.estimatedTotalListUsd === 'number' &&
+                                    sub.estimatedTotalListUsd > 0 && (() => {
+                                      const effPricing = resolveEffectiveRowPricing(
+                                        sub,
+                                        typeof globalDiscountPct === 'number' ? globalDiscountPct : 38,
+                                        isPureGplMode
+                                      );
+                                      return (
+                                        <span className="text-emerald-300 text-[10px] font-bold">
+                                          Neto ({effPricing.effectiveDiscountPct}%): US${' '}
+                                          {effPricing.totalNetUsd.toLocaleString('en-US', {
+                                            minimumFractionDigits: 2,
+                                            maximumFractionDigits: 2,
+                                          })}
+                                        </span>
+                                      );
+                                    })()}
                                 </div>
                               </div>
                             ))

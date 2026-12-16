@@ -34,7 +34,8 @@ import { syncBoOrderFromEstimateModal } from './boTrackingService';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
 import { BoOrderTrackingRecord } from './boTrackingTypes';
 import { ProcessedEstimateResult } from '../../core/types';
-import { openDesktopEmailClient } from '../../core/desktopBridge';
+import { openDesktopEmailClient, isDesktopApp, saveDesktopBinaryFile } from '../../core/desktopBridge';
+import { downloadBlobSafe } from '../../utils/downloadHelper';
 import { canWrite } from '../../utils/accessControl';
 import {
   ChevronDown,
@@ -709,7 +710,7 @@ export const BoRequestModal: React.FC<Props> = ({
   };
 
   // Descargar CSV con los P/N descartados de costo 0 (protegido contra Formula Injection)
-  const handleDownloadDiscardedCsv = () => {
+  const handleDownloadDiscardedCsv = async () => {
     if (discardedLines.length === 0) return;
     const csvCell = (val: unknown) => sanitizeCsvCell(val);
     const headers = 'SKU,Part Number,Bodega,Qty,Unit Net Price,Extended Net Price\n';
@@ -726,15 +727,14 @@ export const BoRequestModal: React.FC<Props> = ({
           ].join(',')
       )
       .join('\n');
-    const blob = new Blob(['\uFEFF' + headers + rows], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `PN_Descartados_Costo0_${clientName.replace(/\s+/g, '_')}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const csvFilename = `PN_Descartados_Costo0_${clientName.replace(/\s+/g, '_')}.csv`;
+    const csvContent = '\uFEFF' + headers + rows;
+    if (isDesktopApp()) {
+      await saveDesktopBinaryFile(csvFilename, new TextEncoder().encode(csvContent), 'CSV P/N Descartados');
+      return;
+    }
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    downloadBlobSafe(blob, csvFilename);
   };
 
   return (

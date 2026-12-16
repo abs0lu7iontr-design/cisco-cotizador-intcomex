@@ -216,13 +216,6 @@ export function DownloadModal({
   } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Financial Safety Guardrails (< 4% margin or internacion)
-  const isGuardrailTriggered =
-    params.margenPct < 4.0 || (!isOnlyLicensing && params.internacionPct < 4.0);
-  const [guardrailConfirmed, setGuardrailConfirmed] = useState(false);
-  const [isSlideModalOpen, setIsSlideModalOpen] = useState(false);
-  const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
-
   // Solution summary analysis (memoized para evitar recálculo en cada tecla del formulario)
   const activeLineScope = exportFormat === 'by_line' ? selectedLine : 'ALL';
   const { solutionSummary, effectiveRates, totalClp } = useMemo(() => {
@@ -235,6 +228,24 @@ export function DownloadModal({
       totalClp: summary.grandTotal * clpExchangeRate,
     };
   }, [processedResult, activeLineScope, params, clpExchangeRate]);
+
+  // Financial Safety Guardrails (< 4% margin or internacion — global, efectivo o por línea)
+  const hasCustomLowMargin =
+    params.parameterMode === 'custom_lines' &&
+    Object.values(params.lineCustomParams || {}).some((cfg) => cfg && Number(cfg.margenPct) < 4.0);
+  const hasCustomLowInternacion =
+    !isOnlyLicensing &&
+    params.parameterMode === 'custom_lines' &&
+    Object.values(params.lineCustomParams || {}).some((cfg) => cfg && Number(cfg.internacionPct) < 4.0);
+  const isGuardrailTriggered =
+    params.margenPct < 4.0 ||
+    effectiveRates.marginPct < 4.0 ||
+    hasCustomLowMargin ||
+    (!isOnlyLicensing &&
+      (params.internacionPct < 4.0 || effectiveRates.internacionPct < 4.0 || hasCustomLowInternacion));
+  const [guardrailConfirmed, setGuardrailConfirmed] = useState(false);
+  const [isSlideModalOpen, setIsSlideModalOpen] = useState(false);
+  const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
 
   // Actualización reactiva en vivo del nombre de archivo al mover parámetros o cambiar de modo
   useEffect(() => {

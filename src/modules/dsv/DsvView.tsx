@@ -28,6 +28,8 @@ import { parseDsvBomOffThread } from '../../core/workers/excelWorkerClient';
 const sanitizeTrim = (val: unknown): string => String(val ?? '').trim();
 import { sanitizeCsvCell } from '../../utils/exportSanitizers';
 import { DsvModal } from './DsvModal';
+import { isDesktopApp, saveDesktopBinaryFile } from '../../core/desktopBridge';
+import { downloadBlobSafe } from '../../utils/downloadHelper';
 import {
   isSaasIneligibleForDsv,
   isDefaultExcludedFromDsv,
@@ -298,16 +300,15 @@ export const DsvView: React.FC = () => {
         return `${line},${sku},${desc},${it.qty || 0},${(it.listPrice || 0).toFixed(2)},${reason}`;
       })
       .join('\n');
-    const blob = new Blob(['\uFEFF' + headers + rows], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
     const cleanDeal = rawBom?.dealIdFromBom || rawBom?.authorizationNumber || 'DSV';
-    a.download = `PN_Descartados_DSV_Deal_${cleanDeal}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const csvFilename = `PN_Descartados_DSV_Deal_${cleanDeal}.csv`;
+    const csvContent = '\uFEFF' + headers + rows;
+    if (isDesktopApp()) {
+      saveDesktopBinaryFile(csvFilename, new TextEncoder().encode(csvContent), 'CSV P/N Descartados DSV');
+      return;
+    }
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    downloadBlobSafe(blob, csvFilename);
   };
 
   const handleRowContextMenu = (e: React.MouseEvent, lineNumber: string, sku: string) => {

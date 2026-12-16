@@ -52,7 +52,7 @@ import { TwoFactorModal } from '../modules/security/TwoFactorModal';
 
 function isLocalOrDesktopLogin(): boolean {
   if (typeof window === 'undefined') return true;
-  if ((window as any).pywebview?.api) return true;
+  if ((window as any).pywebview?.api || isTauriRuntime()) return true;
   const host = (window.location?.hostname || '').toLowerCase();
   return host === 'localhost' || host === '127.0.0.1' || window.location?.protocol === 'file:';
 }
@@ -426,6 +426,14 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             }
           }
 
+          if (currentGeo.requires2FA && !isOffline && !twoFactorChallenge) {
+            setErrorMsg(
+              '🔐 Verificación 2FA internacional requerida por seguridad. Habilita el servidor Edge / CISCO_DESKTOP_BRIDGE_SECRET para autenticar fuera de Chile.'
+            );
+            setIsLoading(false);
+            return;
+          }
+
           if (currentGeo.requires2FA && !isOffline && twoFactorChallenge) {
             const otpRes = await sendTwoFactorOtp(cleanUser, res.user.email || '', currentGeo, twoFactorChallenge);
             if (!otpRes.success) {
@@ -528,37 +536,35 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             created_at: new Date().toISOString(),
           };
         } else if (!edgeRes.isEdgeUnavailable) {
-          const allowTauriTurnstileFallback =
-            isTauriRuntime() &&
-            edgeRes.status === 403 &&
-            edgeRes.code === 'TURNSTILE_REQUIRED' &&
-            effectiveUnavailable;
-          if (!allowTauriTurnstileFallback) {
-            const isCredentialRejection = edgeRes.status === 401;
-            if (isCredentialRejection) {
-              const newFailed = secState.failedAttempts + 1;
-              const willLock = newFailed >= MAX_FAILED_ATTEMPTS;
-              const lockedUntil = willLock ? now + LOCKOUT_DURATION_MS : 0;
+          const isCredentialRejection = edgeRes.status === 401;
+          if (isCredentialRejection) {
+            const newFailed = secState.failedAttempts + 1;
+            const willLock = newFailed >= MAX_FAILED_ATTEMPTS;
+            const lockedUntil = willLock ? now + LOCKOUT_DURATION_MS : 0;
 
-              saveSecurityState({
-                failedAttempts: willLock ? MAX_FAILED_ATTEMPTS : newFailed,
-                lockedUntil,
-                lastAttemptTime: now,
-                recentRequestTimestamps: recentRequests,
-              });
+            saveSecurityState({
+              failedAttempts: willLock ? MAX_FAILED_ATTEMPTS : newFailed,
+              lockedUntil,
+              lastAttemptTime: now,
+              recentRequestTimestamps: recentRequests,
+            });
 
-              setFailedCount(newFailed);
-              if (willLock) {
-                setIsLocked(true);
-                setRemainingLockSeconds(LOCKOUT_DURATION_MS / 1000);
-                setErrorMsg('⛔ Acceso restringido temporalmente por motivos de seguridad.');
-                return;
-              }
+            setFailedCount(newFailed);
+            if (willLock) {
+              setIsLocked(true);
+              setRemainingLockSeconds(LOCKOUT_DURATION_MS / 1000);
+              setErrorMsg('⛔ Acceso restringido temporalmente por motivos de seguridad.');
+              return;
             }
-            setErrorMsg(edgeRes.error || 'Usuario o contraseña incorrectos.');
-            return;
           }
+          setErrorMsg(edgeRes.error || 'Usuario o contraseña incorrectos.');
+          return;
         }
+      }
+
+      if (!serverAuthHandled && !isOffline && isTauriRuntime()) {
+        setErrorMsg('La sesión Tauri Desktop requiere autenticación en el servidor Edge (o activar Modo Offline con credenciales previas).');
+        return;
       }
 
       if (!serverAuthHandled) {

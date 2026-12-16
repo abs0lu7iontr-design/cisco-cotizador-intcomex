@@ -340,7 +340,7 @@ export async function pushPipelineDealToCloud(
 
 export async function pushPipelineDealsBatchToCloud(
   deals: PipelineDealRecord[]
-): Promise<{ success: boolean; uploaded: number; error?: string }> {
+): Promise<{ success: boolean; uploaded: number; failedDeals?: PipelineDealRecord[]; error?: string }> {
   if (!Array.isArray(deals) || deals.length === 0) {
     return { success: true, uploaded: 0 };
   }
@@ -348,10 +348,11 @@ export async function pushPipelineDealsBatchToCloud(
   const instance = getFirestoreInstance();
   const firestoreDb = instance && instance.isReady ? instance.db : null;
   if (!firestoreDb) {
-    return { success: false, uploaded: 0, error: instance?.error || 'Firestore no disponible' };
+    return { success: false, uploaded: 0, failedDeals: deals, error: instance?.error || 'Firestore no disponible' };
   }
 
   let uploaded = 0;
+  const failedDeals: PipelineDealRecord[] = [];
   let lastError: string | undefined;
 
   for (let i = 0; i < deals.length; i += CLOUD_BATCH_CHUNK_SIZE) {
@@ -370,14 +371,18 @@ export async function pushPipelineDealsBatchToCloud(
       for (const deal of chunk) {
         const res = await pushPipelineDealToCloud(deal);
         if (res.success) uploaded += 1;
-        else if (res.error) lastError = res.error;
+        else {
+          failedDeals.push(deal);
+          if (res.error) lastError = res.error;
+        }
       }
     }
   }
 
   return {
-    success: uploaded > 0 || deals.length === 0,
+    success: failedDeals.length === 0 && uploaded === deals.length,
     uploaded,
+    ...(failedDeals.length > 0 ? { failedDeals } : {}),
     error: uploaded === deals.length ? undefined : lastError,
   };
 }
@@ -516,15 +521,20 @@ export async function bulkSavePipelineDeals(
   writeProjectScopedStorage(LOCAL_PIPELINE_SEEDED_KEY, 'true', projectScope);
 
   if (stampedBatch.length > 0) {
+    const bulkEntityKey = `pipeline:bulk:${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     if (isAppOffline()) {
       await enqueueOfflineAction('bulk_save_pipeline', stampedBatch, {
-        entityKey: 'pipeline:bulk',
+        entityKey: bulkEntityKey,
       });
     } else {
       const pushRes = await pushPipelineDealsBatchToCloud(stampedBatch);
       if (!pushRes.success && !/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(pushRes.error || ''))) {
-        await enqueueOfflineAction('bulk_save_pipeline', stampedBatch, {
-          entityKey: 'pipeline:bulk',
+        const toEnqueue =
+          Array.isArray(pushRes.failedDeals) && pushRes.failedDeals.length > 0
+            ? pushRes.failedDeals
+            : stampedBatch;
+        await enqueueOfflineAction('bulk_save_pipeline', toEnqueue, {
+          entityKey: bulkEntityKey,
         });
       }
     }

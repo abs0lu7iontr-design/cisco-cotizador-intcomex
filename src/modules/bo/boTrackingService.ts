@@ -1090,7 +1090,7 @@ export async function deleteBoTracking(orderId: string): Promise<{ success: bool
     const cloudRes = await pushBoTrackingDeleteToCloud(orderId);
     if (cloudRes.success) {
       await removeQueuedOfflineActionsByEntity([`bo:${orderId}`]).catch(() => {});
-    } else {
+    } else if (!/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(cloudRes.error || ''))) {
       console.warn('[BoTrackingService] Eliminación en nube pendiente, encolando para reintento:', cloudRes.error);
       await enqueueOfflineAction('delete_bo_tracking', { id: orderId }, {
         entityKey: `bo:${orderId}`,

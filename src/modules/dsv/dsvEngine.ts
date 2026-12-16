@@ -205,7 +205,8 @@ export function calculateDsvPrices(
 
     // 3. Opción 2: Dato Oficial Cisco (Columna AE, o fallback a Unit/Extended Net del BOM)
     const hasBomDurationNet = itemData?.durationNetPrice !== undefined && itemData.durationNetPrice > 0;
-    const bomQty = itemData?.quantity && itemData.quantity > 0 ? itemData.quantity : 1;
+    const rawBomQty = itemData?.quantity ?? itemData?.qty;
+    const bomQty = rawBomQty && rawBomQty > 0 ? rawBomQty : 1;
     const rawUnitNet =
       itemData?.unitNetPrice !== undefined && itemData.unitNetPrice > 0
         ? roundQuoteAmount(itemData.unitNetPrice)

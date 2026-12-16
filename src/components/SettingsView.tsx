@@ -593,14 +593,16 @@ export function SettingsView({
                 Catálogo maestro de Partners y códigos de canal XCL para homologación automática en el Generador DSV y cotizaciones CCW.
               </p>
             </div>
-            <div>
-              <Suspense fallback={null}>
-                <DsvPartnerUploader
-                  label="Cargar / Sincronizar Base Partners (JSON)"
-                  className="w-full flex items-center justify-center space-x-2 px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition-all cursor-pointer"
-                />
-              </Suspense>
-            </div>
+            {isAdmin && (
+              <div>
+                <Suspense fallback={null}>
+                  <DsvPartnerUploader
+                    label="Cargar / Sincronizar Base Partners (JSON)"
+                    className="w-full flex items-center justify-center space-x-2 px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition-all cursor-pointer"
+                  />
+                </Suspense>
+              </div>
+            )}
           </div>
 
           {/* Card 3: Reglas de Reclasificación SKU */}

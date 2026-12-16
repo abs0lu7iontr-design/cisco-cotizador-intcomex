@@ -351,7 +351,7 @@ export async function pushForecastRecordToCloud(
 
 export async function pushForecastRecordsBatchToCloud(
   records: ForecastRecord[]
-): Promise<{ success: boolean; uploaded: number; error?: string }> {
+): Promise<{ success: boolean; uploaded: number; failedRecords?: ForecastRecord[]; error?: string }> {
   if (!Array.isArray(records) || records.length === 0) {
     return { success: true, uploaded: 0 };
   }
@@ -359,10 +359,11 @@ export async function pushForecastRecordsBatchToCloud(
   const instance = getFirestoreInstance();
   const firestoreDb = instance && instance.isReady ? instance.db : null;
   if (!firestoreDb) {
-    return { success: false, uploaded: 0, error: instance?.error || 'Firestore no disponible' };
+    return { success: false, uploaded: 0, failedRecords: records, error: instance?.error || 'Firestore no disponible' };
   }
 
   let uploaded = 0;
+  const failedRecords: ForecastRecord[] = [];
   let lastError: string | undefined;
 
   for (let i = 0; i < records.length; i += CLOUD_BATCH_CHUNK_SIZE) {
@@ -380,14 +381,18 @@ export async function pushForecastRecordsBatchToCloud(
       for (const rec of chunk) {
         const res = await pushForecastRecordToCloud(rec);
         if (res.success) uploaded += 1;
-        else if (res.error) lastError = res.error;
+        else {
+          failedRecords.push(rec);
+          if (res.error) lastError = res.error;
+        }
       }
     }
   }
 
   return {
-    success: uploaded > 0 || records.length === 0,
+    success: failedRecords.length === 0 && uploaded === records.length,
     uploaded,
+    ...(failedRecords.length > 0 ? { failedRecords } : {}),
     error: uploaded === records.length ? undefined : lastError,
   };
 }
@@ -526,15 +531,20 @@ export async function bulkSaveForecastRecords(
   writeProjectScopedStorage(LOCAL_FORECAST_SEEDED_KEY, 'true', projectScope);
 
   if (stampedBatch.length > 0) {
+    const bulkEntityKey = `forecast:bulk:${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     if (isAppOffline()) {
       await enqueueOfflineAction('bulk_save_forecast', stampedBatch, {
-        entityKey: 'forecast:bulk',
+        entityKey: bulkEntityKey,
       });
     } else {
       const pushRes = await pushForecastRecordsBatchToCloud(stampedBatch);
       if (!pushRes.success && !/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(pushRes.error || ''))) {
-        await enqueueOfflineAction('bulk_save_forecast', stampedBatch, {
-          entityKey: 'forecast:bulk',
+        const toEnqueue =
+          Array.isArray(pushRes.failedRecords) && pushRes.failedRecords.length > 0
+            ? pushRes.failedRecords
+            : stampedBatch;
+        await enqueueOfflineAction('bulk_save_forecast', toEnqueue, {
+          entityKey: bulkEntityKey,
         });
       }
     }

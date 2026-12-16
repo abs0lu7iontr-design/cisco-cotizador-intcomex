@@ -1,5 +1,11 @@
 import { collection, deleteDoc, doc, getDocs, limit, query, writeBatch } from 'firebase/firestore';
-import { getFirestoreInstance } from './firebaseConfig';
+import {
+  getFirestoreInstance,
+  readProjectScopedStorage,
+  writeProjectScopedStorage,
+  captureProjectContext,
+  isProjectContextCurrent,
+} from './firebaseConfig';
 import type { SharedSkuOverrideRecord } from './types';
 import { sanitizeForFirestore, withTimeout } from './firestoreHelpers';
 
@@ -13,7 +19,7 @@ const LOCAL_SHARED_SKU_DELETED_KEY = 'cisco_shared_sku_deleted_ids_v1';
 export function getDeletedSharedSkuIds(): Set<string> {
   try {
     if (typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(LOCAL_SHARED_SKU_DELETED_KEY);
+    const raw = readProjectScopedStorage(LOCAL_SHARED_SKU_DELETED_KEY);
     return raw ? new Set(JSON.parse(raw)) : new Set();
   } catch {
     return new Set();
@@ -26,7 +32,7 @@ export function addDeletedSharedSkuId(sku: string): void {
     const current = getDeletedSharedSkuIds();
     const clean = sku.trim().toUpperCase();
     current.add(clean);
-    localStorage.setItem(LOCAL_SHARED_SKU_DELETED_KEY, JSON.stringify(Array.from(current)));
+    writeProjectScopedStorage(LOCAL_SHARED_SKU_DELETED_KEY, JSON.stringify(Array.from(current)));
   } catch {}
 }
 
@@ -34,9 +40,9 @@ export function getLocalSharedSkuCache(): SharedSkuOverrideRecord[] {
   try {
     if (typeof localStorage === 'undefined') return [];
     const deletedIds = getDeletedSharedSkuIds();
-    const rawV2 = localStorage.getItem(LOCAL_SHARED_SKU_BACKUP_KEY);
-    const rawVault = localStorage.getItem(LOCAL_SHARED_SKU_VAULT_KEY);
-    const rawLegacy = localStorage.getItem(LOCAL_SHARED_SKU_LEGACY_KEY);
+    const rawV2 = readProjectScopedStorage(LOCAL_SHARED_SKU_BACKUP_KEY);
+    const rawVault = readProjectScopedStorage(LOCAL_SHARED_SKU_VAULT_KEY);
+    const rawLegacy = readProjectScopedStorage(LOCAL_SHARED_SKU_LEGACY_KEY);
 
     const listV2: SharedSkuOverrideRecord[] = rawV2 ? JSON.parse(rawV2) : [];
     const listVault: SharedSkuOverrideRecord[] = rawVault ? JSON.parse(rawVault) : [];
@@ -61,7 +67,7 @@ export function saveLocalSharedSkuCache(rules: SharedSkuOverrideRecord[]) {
     const deletedIds = getDeletedSharedSkuIds();
     const cleanList = rules.filter((r) => r && r.sku && !deletedIds.has(r.sku.trim().toUpperCase()));
     const serialized = JSON.stringify(cleanList);
-    localStorage.setItem(LOCAL_SHARED_SKU_BACKUP_KEY, serialized);
+    writeProjectScopedStorage(LOCAL_SHARED_SKU_BACKUP_KEY, serialized);
   } catch {}
 }
 
@@ -174,6 +180,7 @@ export async function getSharedSkuRules(): Promise<{
   data: SharedSkuOverrideRecord[];
   error?: string;
 }> {
+  const ctx = captureProjectContext();
   try {
     const localCache = getLocalSharedSkuCache();
     const deletedIds = getDeletedSharedSkuIds();
@@ -189,6 +196,9 @@ export async function getSharedSkuRules(): Promise<{
 
     const colRef = collection(db, SHARED_SKU_COLLECTION);
     const snapshot = await withTimeout(getDocs(query(colRef, limit(500))), 4000);
+    if (!isProjectContextCurrent(ctx)) {
+      return { success: true, data: getLocalSharedSkuCache() };
+    }
 
     const remoteList: SharedSkuOverrideRecord[] = [];
     snapshot.forEach((docSnap) => {

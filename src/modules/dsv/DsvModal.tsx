@@ -33,6 +33,8 @@ import { usePartnerDatabase } from '../../hooks/usePartnerDatabase';
 import { syncBoOrderFromDsvRecord, detectBodegaFromDsvRows } from '../bo/boTrackingService';
 import { saveDsvToCloud } from '../cloud/firestoreService';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
+import { isDesktopApp, saveDesktopBinaryFile } from '../../core/desktopBridge';
+import { downloadBlobSafe } from '../../utils/downloadHelper';
 
 interface DsvModalProps {
   isOpen: boolean;
@@ -379,18 +381,15 @@ export const DsvModal: React.FC<DsvModalProps> = ({
     }
   };
 
-  const triggerBlobDownload = (buffer: ArrayBuffer, filename: string) => {
+  const triggerBlobDownload = async (buffer: ArrayBuffer, filename: string) => {
+    if (isDesktopApp()) {
+      await saveDesktopBinaryFile(filename, buffer, 'Planilla DSV');
+      return;
+    }
     const blob = new Blob([buffer], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlobSafe(blob, filename);
   };
 
   return (

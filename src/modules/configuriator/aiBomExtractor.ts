@@ -160,6 +160,11 @@ export const GEMINI_BOM_RESPONSE_SCHEMA = {
                 qtyMultiplier: { type: 'INTEGER' },
                 category: { type: 'STRING' },
                 durationMonths: { type: 'INTEGER' },
+                unitListPriceUsd: { type: 'NUMBER' },
+                unitNetPriceUsd: { type: 'NUMBER' },
+                discountPct: { type: 'NUMBER' },
+                initialTerm: { type: 'INTEGER' },
+                billingModel: { type: 'STRING' },
               },
               required: ['partNumber'],
             },
@@ -470,6 +475,7 @@ export function validateAiBomResult(value: unknown): ExtractedRequirementResult 
     throw new Error('La respuesta de IA no incluye una lista válida de líneas.');
   }
   const positiveNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0;
+  const nonNegativeNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
   for (const item of result.items) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('La IA devolvió una línea vacía o inválida.');
     for (const field of ['rawMentionedSku', 'suggestedActiveSku', 'notes']) {
@@ -478,7 +484,7 @@ export function validateAiBomResult(value: unknown): ExtractedRequirementResult 
       }
     }
     if ((item.quantity != null && (!positiveNumber(item.quantity) || !Number.isInteger(item.quantity))) ||
-      (item.termYears != null && !positiveNumber(item.termYears))) {
+      (item.termYears != null && !nonNegativeNumber(item.termYears))) {
       throw new Error('La IA devolvió una cantidad o plazo inválidos.');
     }
     for (const field of ['unitListPriceUsd', 'unitNetPriceUsd']) {
@@ -490,7 +496,7 @@ export function validateAiBomResult(value: unknown): ExtractedRequirementResult 
     if (item.aiSubItems != null && (!Array.isArray(item.aiSubItems) || item.aiSubItems.some((sub) =>
       !sub || typeof sub.partNumber !== 'string' || !sub.partNumber.trim() ||
       (sub.qtyMultiplier != null && !positiveNumber(sub.qtyMultiplier)) ||
-      (sub.durationMonths != null && !positiveNumber(sub.durationMonths))
+      (sub.durationMonths != null && !nonNegativeNumber(sub.durationMonths))
     ))) {
       throw new Error('La IA devolvió un subcomponente con SKU, cantidad o plazo inválidos.');
     }
@@ -1385,7 +1391,7 @@ export function extractWithLocalDeterministicEngine(text: string): ExtractedRequ
         termYears: termY,
         quantity,
         isPoe: false,
-        unitListPriceUsd: 288,
+        unitListPriceUsd: 0,
         notes: `Suscripción Cloud Webex Collaboration Flex Plan 3.0 (${termY} año${termY > 1 ? 's' : ''}, Prepaid Term) con Webex Calling, Meetings y Basic Support. 100% Software / Cero cables de poder.`,
       });
       return;

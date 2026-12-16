@@ -1130,7 +1130,10 @@ export async function deleteDealReminder(dealId: string): Promise<void> {
   const cloudRes = await pushDealReminderDeleteToCloud(dealId);
   if (cloudRes.success) {
     await removeQueuedOfflineActionsByEntity([`deal_reminder:${dealId}`]).catch(() => {});
-  } else if (!isFlushingOfflineQueueNow()) {
+  } else if (
+    !isFlushingOfflineQueueNow() &&
+    !/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(cloudRes.error || ''))
+  ) {
     console.warn('[DealReminderService] Error eliminando en Firestore, encolado tombstone:', cloudRes.error);
     await enqueueOfflineAction('delete_deal_reminder', { id: dealId }, {
       entityKey: `deal_reminder:${dealId}`,

@@ -15,11 +15,25 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.45.0',
+    date: '2026-12-16',
+    commit: 'feat-v2.45.0-full-5-domain-hardening-saas-storage-rbac-downloads',
+    title: 'Endurecimiento Integral 5 Dominios: Auth/Tauri, Precios SaaS, Almacenamiento/Cola Offline, Goal Seek & RBAC',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Auth, Desktop & Tauri v2 (LoginScreen, autoUpdateManager, AutoUpdateBanner, store, desktop_window.py): Validación fail-closed de 2FA internacional en login online, verificación remota de versión en Tauri v2, ejecución de update pre-logout y permisos standard/preventa para actualizaciones.',
+      'Precios SaaS Virtuales, Preventa IA & CCW-R (catalogRules, goldenTemplates, ccwExcelGenerator, aiBomExtractor, ConfiguriatorView, ccwrPricingEngine, dsvEngine, excelEngine): Eliminado doble cobro GPL en contenedores A-FLEX-3/UMB-SIG-ESS/DUO-MFA/AC-PLS-P-3Y-S, esquema aiSubItems completo, hidratación de appliedRule/FastTrack y Goal Seek CCW-R multi-escala.',
+      'Storage, Cola Offline & Reglas Firestore (modernStorageEngine, pipelineStorage, forecastStorage, offlineSyncQueue, sqliteStorageEngine, indexedDbCollectionStore, feedbackService, firestore.rules): Reintento parcial solo de registros fallidos, sqliteVacuum fuera de savepoints, aislamiento por proyecto IDB v3 y borrado seguro de tickets.',
+      'Privacidad Móvil, Guardrails & RBAC/Descargas (MobileEstimateCardList, DownloadModal, FastTrackAdminModal, SharedSkuManagerModal, DsvPartnerUploader, DealReminder*, UploadView, CcwrQuoteView, DemandIntelligenceView, DsvModal, DsvView, BoRequestModal): Ocultamiento de costos en Modo Cliente móvil, guardrail por línea, bloqueo RBAC en modales y descargas seguras vía saveDesktopBinaryFile / downloadBlobSafe.'
+    ]
+  },
+  {
     version: '2.44.2',
     date: '2026-12-16',
     commit: 'fix-v2.44.2-dashboard-mirror-calc-placement-p0-desktop-ft',
     title: 'Estabilidad Dashboard Estimates Procesados, Calculadora solo junto a Quick Ingest & Corrección 5 Bugs P0',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Estabilidad Espejo Dashboard (DashboardView.tsx, useEstimatesMirror.ts, firestoreService.ts, databaseBackupManager.ts): Hidratación IDB previa en getCloudEstimates/loadEstimateVersionDetail, coalescencia + cooldown 15s, guardia hasCompleteEstimateDetail antes de cachear, fin de bucles en pendingReconciliation y exclusión de registros fantasma 0-items/$0 vía isValidProcessedEstimateRecord().',

@@ -641,7 +641,17 @@ export async function deleteFeedbackTicket(
       return { success: false, error: 'Solo el autor o un Administrador puede eliminar este ticket.' };
     }
     const filtered = tickets.filter((t) => t.id !== ticketId);
-    setLocalCachedTickets(filtered);
+
+    if (isAppOffline()) {
+      setLocalCachedTickets(filtered);
+      if (!isFlushingOfflineQueueNow()) {
+        await enqueueOfflineAction('delete_ticket', { ticketId }, {
+          entityKey: `ticket:${ticketId}`,
+          summary: `Eliminar ticket: ${targetTicket?.title || ticketId}`,
+        });
+      }
+      return { success: true };
+    }
 
     try {
       const { db, isReady } = getFirestoreInstance();
@@ -649,10 +659,19 @@ export async function deleteFeedbackTicket(
         const docRef = doc(db, FEEDBACK_TICKETS_COLLECTION, ticketId);
         await deleteDoc(docRef);
       }
-    } catch (fsErr) {
+    } catch (fsErr: any) {
       console.warn('[feedbackService] Error eliminando ticket de Firestore:', fsErr);
+      const errMsg = fsErr?.message || String(fsErr || '');
+      const isPermDenied = /permission-denied|missing or insufficient permissions/i.test(errMsg);
+      return {
+        success: false,
+        error: isPermDenied
+          ? 'Permisos insuficientes en Firestore para eliminar este ticket.'
+          : errMsg || 'Error eliminando ticket de la nube',
+      };
     }
 
+    setLocalCachedTickets(filtered);
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error eliminando ticket' };

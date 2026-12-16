@@ -23,6 +23,7 @@ import {
   resolvePowerCordSubItem,
   resolveSmartNetSubItem,
   estimateReferencePriceUsd,
+  isVirtualSaasContainerParentSku,
   checkSkusInFastTrackDbBatch,
   normalizeCiscoDnaTermYears,
   sanitizeAndValidateCcwSku,
@@ -512,11 +513,13 @@ export async function buildAssembledCcwRows(
         selectedModel: containerChildModel,
       });
 
-      const isVirtualContainer = rule.parentSku === 'MS130-SWITCHES';
-      const rawChassisGpl =
-        (item.unitListPriceUsd && item.unitListPriceUsd > 0 ? item.unitListPriceUsd : undefined) ||
-        ftMatch?.listPrice ||
-        estimateReferencePriceUsd(containerChildModel ? targetSku : rule.parentSku, true);
+      const isVirtualContainer =
+        rule.parentSku === 'MS130-SWITCHES' || isVirtualSaasContainerParentSku(rule.parentSku);
+      const rawChassisGpl = isVirtualContainer
+        ? 0
+        : (item.unitListPriceUsd && item.unitListPriceUsd > 0 ? item.unitListPriceUsd : undefined) ||
+          ftMatch?.listPrice ||
+          estimateReferencePriceUsd(containerChildModel ? targetSku : rule.parentSku, true);
 
       const parentUnitUsd = isVirtualContainer ? 0 : rawChassisGpl;
       const effectiveParentDisc =

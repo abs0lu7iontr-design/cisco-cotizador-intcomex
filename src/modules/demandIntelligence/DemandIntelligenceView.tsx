@@ -33,6 +33,8 @@ import { getFormattedAppVersion } from '../../core/appVersion';
 import { useCurrentUserSession } from '../../core/stores/quoterActiveStore';
 import { useTableDensityAndZoom } from '../../hooks/useTableDensityAndZoom';
 import { TableDensityZoomControls } from '../../components/TableDensityZoomControls';
+import { isDesktopApp, saveDesktopBinaryFile } from '../../core/desktopBridge';
+import { downloadBlobSafe } from '../../utils/downloadHelper';
 
 export const DemandIntelligenceView: React.FC = () => {
   const currentUser = useCurrentUserSession();
@@ -88,17 +90,15 @@ export const DemandIntelligenceView: React.FC = () => {
     setIsExportingExcel(true);
     try {
       const buffer = await exportStockProposalToExcel(summary.stockPlanItems);
-      const blob = new Blob([buffer as any], {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Propuesta_Stock_Cisco_BodegaE1_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const exportFilename = `Propuesta_Stock_Cisco_BodegaE1_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      if (isDesktopApp()) {
+        await saveDesktopBinaryFile(exportFilename, buffer, 'Propuesta Stock Cisco');
+      } else {
+        const blob = new Blob([buffer as any], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        });
+        downloadBlobSafe(blob, exportFilename);
+      }
     } catch (err) {
       console.error('[DemandIntelligence] Error exporting Excel:', err);
     } finally {

@@ -1451,6 +1451,7 @@ export async function parseEstimateWorkbook(
         effectiveMargenPct,
         isCustomParamApplied: hasCustomLineParams,
         inheritedFromMotherLine: motherKey,
+        ...(normRule ? { appliedRule: normRule } : {}),
       });
       continue;
     }
@@ -1572,6 +1573,7 @@ export async function parseEstimateWorkbook(
         effectiveMargenPct,
         isCustomParamApplied: hasCustomLineParams,
         inheritedFromMotherLine: motherKey,
+        ...(normalizeOverrideRule(rowOverride) ? { appliedRule: normalizeOverrideRule(rowOverride) } : {}),
         ...merakiResult,
       });
     } else {
@@ -1626,6 +1628,7 @@ export async function parseEstimateWorkbook(
         effectiveMargenPct,
         isCustomParamApplied: hasCustomLineParams,
         inheritedFromMotherLine: motherKey,
+        ...(normalizeOverrideRule(rowOverride) ? { appliedRule: normalizeOverrideRule(rowOverride) } : {}),
         ...calculated,
       });
     }

@@ -13,7 +13,8 @@ import {
   Info,
   CloudDownload,
 } from 'lucide-react';
-import { openDesktopFileDialog, isDesktopApp } from '../core/desktopBridge';
+import { openDesktopFileDialog, isDesktopApp, saveDesktopBinaryFile } from '../core/desktopBridge';
+import { downloadBlobSafe } from '../utils/downloadHelper';
 import { useUiExperience } from '../core/themeEngine';
 const CiscoCloudEstimateImportModal = lazy(() =>
   import('../modules/ciscoApi/CiscoCloudEstimateImportModal').then((module) => ({
@@ -119,19 +120,16 @@ export function UploadView({ onProcessFile }: UploadViewProps) {
     }
   };
 
-  const handleDownloadUploaded = () => {
+  const handleDownloadUploaded = async () => {
     if (!validationResult?.buffer || !validationResult?.filename) return;
+    if (isDesktopApp()) {
+      await saveDesktopBinaryFile(validationResult.filename, validationResult.buffer, 'Excel CCW');
+      return;
+    }
     const blob = new Blob([validationResult.buffer], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = validationResult.filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlobSafe(blob, validationResult.filename);
   };
 
   return (

@@ -25,6 +25,7 @@ import {
 import { OverrideRuleType, UserSession } from '../../core/types';
 import { SkuOverrideAuthorizationModal, normalizeRule } from './SkuOverrideAuthorizationModal';
 import { APP_DISPLAY_NAME, getFormattedAppVersion } from '../../core/appVersion';
+import { canWrite, isAdminRole } from '../../utils/accessControl';
 
 interface SharedSkuManagerModalProps {
   isOpen: boolean;
@@ -82,6 +83,9 @@ export function SharedSkuManagerModal({
   if (!isOpen) return null;
 
   // Local active rules list
+  const canMutateSku = canWrite(currentUser);
+  const isAdmin = isAdminRole(currentUser);
+
   const localRuleEntries = Object.entries(skuOverridesMap).map(([sku, rule]) => ({
     sku: sku.toUpperCase(),
     rule: normalizeRule(rule),
@@ -89,6 +93,10 @@ export function SharedSkuManagerModal({
 
   // Handle Publish local rules to Cloud
   const handlePublishToCloud = async () => {
+    if (!canMutateSku) {
+      setStatusMsg({ text: 'Perfil Solo Lectura no autorizado para publicar reglas.', type: 'error' });
+      return;
+    }
     if (localRuleEntries.length === 0) {
       setStatusMsg({ text: 'No tienes reglas personalizadas para publicar.', type: 'error' });
       return;
@@ -249,6 +257,7 @@ export function SharedSkuManagerModal({
     acceptedList: SharedSkuOverrideRecord[],
     persistPermanently: boolean
   ) => {
+    if (!canMutateSku) return;
     const nextOverrides = { ...skuOverridesMap };
     acceptedList.forEach((r) => {
       nextOverrides[r.sku.toUpperCase()] = normalizeRule(r.rule);
@@ -465,17 +474,22 @@ export function SharedSkuManagerModal({
                             {r.author?.fullName || r.author?.username || 'PM'}
                           </td>
                           <td className="py-2 px-3 text-right">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await deleteSharedSkuRule(r.sku);
-                                fetchCloudRules();
-                              }}
-                              className="p-1 text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 rounded transition-colors cursor-pointer"
-                              title="Eliminar de la nube"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {(isAdmin || (canMutateSku && currentUser?.username && r.author?.username === currentUser.username)) && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const res = await deleteSharedSkuRule(r.sku, currentUser);
+                                  if (!res.success && res.error) {
+                                    setStatusMsg({ text: res.error, type: 'error' });
+                                  }
+                                  fetchCloudRules();
+                                }}
+                                className="p-1 text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 rounded transition-colors cursor-pointer"
+                                title="Eliminar de la nube"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </td>
                         </tr>
                       ))}

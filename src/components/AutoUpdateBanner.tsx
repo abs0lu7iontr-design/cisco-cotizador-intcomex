@@ -10,7 +10,7 @@ import { useAutoUpdate, applyUpdateNow } from '../core/autoUpdateManager';
 import { isDesktopApp } from '../core/desktopBridge';
 
 export const AutoUpdateBanner: React.FC = () => {
-  const { hasUpdate, latestVersion, currentVersion, releaseNotes, isApplying } = useAutoUpdate();
+  const { hasUpdate, latestVersion, currentVersion, releaseNotes, isApplying, error } = useAutoUpdate();
   const [isDismissed, setIsDismissed] = useState(false);
 
   if (!hasUpdate || isDismissed) {
@@ -41,7 +41,7 @@ export const AutoUpdateBanner: React.FC = () => {
               </span>
             </div>
             <p className="text-[11px] text-slate-300 line-clamp-1 max-w-2xl">
-              {releaseNotes || 'Mejoras de rendimiento, seguridad y nuevas funciones.'}
+              {error ? `⚠️ ${error}` : (releaseNotes || 'Mejoras de rendimiento, seguridad y nuevas funciones.')}
             </p>
           </div>
         </div>

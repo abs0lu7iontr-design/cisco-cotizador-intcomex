@@ -12,6 +12,7 @@ import {
   DesktopUpdateResult,
   isDesktopApp,
 } from './desktopBridge';
+import { isTauriRuntime } from '../utils/edgeCors';
 
 export interface AutoUpdateState {
   hasUpdate: boolean;
@@ -165,6 +166,16 @@ export async function applyUpdateNow(): Promise<{ success: boolean; error?: stri
       }
       return { success: true };
     } else {
+      if (isTauriRuntime()) {
+        const msg = 'En Tauri Desktop, descarga la nueva versión compilada o accede a https://develop.cisco-automated.pages.dev.';
+        currentUpdateState = {
+          ...currentUpdateState,
+          isApplying: false,
+          error: msg,
+        };
+        notifyUpdateListeners();
+        return { success: false, error: msg };
+      }
       // Entorno Web: activar SW en espera antes de recargar
       if (typeof window !== 'undefined') {
         if ('serviceWorker' in navigator) {
@@ -228,7 +239,7 @@ export async function checkAndApplyUpdateOnLogout(): Promise<void> {
         console.log('[AutoUpdateManager] Nueva versión detectada al cerrar sesión. Aplicando actualización...');
         if (isDesktopApp()) {
           await applyDesktopUpdate(checkRes.download_url);
-        } else if (typeof window !== 'undefined') {
+        } else if (!isTauriRuntime() && typeof window !== 'undefined') {
           const url = new URL(window.location.href);
           url.searchParams.set('v_sync', Date.now().toString());
           window.location.href = url.toString();

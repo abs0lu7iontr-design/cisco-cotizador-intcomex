@@ -35,7 +35,8 @@ export type OfflineActionType =
   | 'save_deal_reminder'
   | 'delete_deal_reminder'
   | 'save_sku_override'
-  | 'save_ticket';
+  | 'save_ticket'
+  | 'delete_ticket';
 
 export interface OfflineQueueItem {
   id: string;
@@ -297,7 +298,7 @@ export async function removeQueuedOfflineActionsByEntity(entityKeys: string[]): 
   return removedCount;
 }
 
-async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean; error?: string }> {
+async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean; error?: string; updatedPayload?: any }> {
   switch (item.action) {
     case 'save_estimate': {
       const rawRecord = item.payload?.record || item.payload;
@@ -348,7 +349,14 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean;
       const { pushPipelineDealsBatchToCloud } = await import('../../modules/pipeline/pipelineStorage');
       const deals = Array.isArray(item.payload) ? item.payload : item.payload?.deals || [];
       const res = await pushPipelineDealsBatchToCloud(deals);
-      return res.success ? { ok: true } : { ok: false, error: res.error };
+      if (res.success) return { ok: true };
+      const updatedPayload =
+        Array.isArray(res.failedDeals) && res.failedDeals.length > 0
+          ? Array.isArray(item.payload)
+            ? res.failedDeals
+            : { ...item.payload, deals: res.failedDeals }
+          : undefined;
+      return { ok: false, error: res.error, updatedPayload };
     }
 
     case 'delete_pipeline_deal': {
@@ -370,7 +378,14 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean;
       const { pushForecastRecordsBatchToCloud } = await import('../../modules/forecast/forecastStorage');
       const recs = Array.isArray(item.payload) ? item.payload : item.payload?.records || [];
       const res = await pushForecastRecordsBatchToCloud(recs);
-      return res.success ? { ok: true } : { ok: false, error: res.error };
+      if (res.success) return { ok: true };
+      const updatedPayload =
+        Array.isArray(res.failedRecords) && res.failedRecords.length > 0
+          ? Array.isArray(item.payload)
+            ? res.failedRecords
+            : { ...item.payload, records: res.failedRecords }
+          : undefined;
+      return { ok: false, error: res.error, updatedPayload };
     }
 
     case 'delete_forecast_record': {
@@ -430,6 +445,19 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean;
         return { ok: false, error: res.error };
       }
       return res.success ? { ok: true } : { ok: false, error: res.error };
+    }
+
+    case 'delete_ticket': {
+      const ticketId = typeof item.payload === 'string' ? item.payload : item.payload?.ticketId || item.payload?.id;
+      if (!ticketId) return { ok: true };
+      const { getFirestoreInstance } = await import('../../modules/cloud/firebaseConfig');
+      const { db, isReady } = getFirestoreInstance();
+      if (!isReady || !db) {
+        return { ok: false, error: 'Firestore aún no disponible para eliminar ticket' };
+      }
+      const { doc, deleteDoc } = await import('firebase/firestore');
+      await deleteDoc(doc(db, 'app_feedback_tickets', String(ticketId)));
+      return { ok: true };
     }
 
     case 'save_ticket': {
@@ -594,6 +622,9 @@ export async function flushOfflineQueue(options?: {
               const isNonRetryableAuth = /permission-denied|permisos insuficientes|missing or insufficient permissions/i.test(errMsg);
               const latestQueued = await idbGet<OfflineQueueItem>(STORES.OFFLINE_QUEUE, item.id).catch(() => null);
               if (latestQueued && (latestQueued.updatedAt || latestQueued.createdAt || 0) <= itemVersionTs) {
+                if (res.updatedPayload !== undefined) {
+                  item.payload = res.updatedPayload;
+                }
                 item.retryCount = isNonRetryableAuth ? MAX_OFFLINE_RETRIES : item.retryCount + 1;
                 item.lastError = errMsg;
                 item.updatedAt = Date.now();

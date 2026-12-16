@@ -49,7 +49,7 @@ export interface EventQueryOptions {
 }
 
 const COLLECTIONS_DB_NAME = 'CiscoAppCollectionsDB';
-const COLLECTIONS_DB_VERSION = 2;
+const COLLECTIONS_DB_VERSION = 3;
 const STORE_ESTIMATES = 'estimates';
 const STORE_BO_TRACKINGS = 'bo_trackings';
 const STORE_DEAL_REMINDERS = 'deal_reminders';
@@ -94,7 +94,12 @@ function getBroadcastChannel(): BroadcastChannel | null {
         const msg = event?.data;
         if (!msg || typeof msg !== 'object') return;
         const scope = typeof msg.projectScope === 'string' ? msg.projectScope : '';
-        const col = typeof msg.collection === 'string' ? msg.collection : '';
+        const col =
+          typeof msg.collectionName === 'string'
+            ? msg.collectionName
+            : typeof msg.collection === 'string'
+              ? msg.collection
+              : '';
         if (scope && col) {
           memoryCollections.delete(`${scope}::${col}`);
         } else if (col) {
@@ -182,6 +187,7 @@ export function openCollectionsDb(): Promise<IDBDatabase> {
 
       request.onupgradeneeded = (event) => {
         const db = (event.target as IDBOpenDBRequest).result;
+        const tx = (event.target as IDBOpenDBRequest).transaction;
         for (const storeName of ALL_STORES) {
           if (!db.objectStoreNames.contains(storeName)) {
             const store = db.createObjectStore(storeName, { keyPath: 'storageKey' });
@@ -189,10 +195,18 @@ export function openCollectionsDb(): Promise<IDBDatabase> {
               store.createIndex('by_entity', ['projectScope', 'entityType', 'entityId'], {
                 unique: false,
               });
-              store.createIndex('by_idempotency', 'idempotencyKey', { unique: true });
+              store.createIndex('by_idempotency', ['projectScope', 'idempotencyKey'], { unique: true });
             } else {
               store.createIndex('by_project', 'projectScope', { unique: false });
             }
+          } else if (storeName === STORE_ENTITY_EVENTS && tx) {
+            try {
+              const evtStore = tx.objectStore(STORE_ENTITY_EVENTS);
+              if (evtStore.indexNames.contains('by_idempotency')) {
+                evtStore.deleteIndex('by_idempotency');
+              }
+              evtStore.createIndex('by_idempotency', ['projectScope', 'idempotencyKey'], { unique: true });
+            } catch {}
           }
         }
       };

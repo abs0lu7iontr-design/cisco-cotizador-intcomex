@@ -310,7 +310,7 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
               Reglas & Catálogos
             </span>
 
-            {onOpenFastTrack && (
+            {isAdmin && onOpenFastTrack && (
               <button
                 onClick={() => {
                   onClose();
@@ -336,7 +336,7 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
               </button>
             )}
 
-            {onOpenSharedSku && (
+            {isAdmin && onOpenSharedSku && (
               <button
                 onClick={() => {
                   onClose();

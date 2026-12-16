@@ -257,8 +257,12 @@ function getSafeStorage(): Storage | null {
     }
     if (typeof globalThis !== 'undefined') {
       const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-      if (desc && 'value' in desc && desc.value && typeof desc.value.getItem === 'function') {
-        return desc.value as Storage;
+      const ls =
+        desc && 'value' in desc
+          ? desc.value
+          : (globalThis as { localStorage?: Storage }).localStorage;
+      if (ls && typeof ls.getItem === 'function' && typeof ls.setItem === 'function') {
+        return ls as Storage;
       }
     }
   } catch {

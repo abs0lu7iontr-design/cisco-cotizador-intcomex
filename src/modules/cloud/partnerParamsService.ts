@@ -7,7 +7,7 @@
 import { doc, setDoc, getDoc, deleteDoc } from 'firebase/firestore';
 import { QuoteParameters } from '../../core/types';
 import { getPartnerDocId } from '../../utils/partnerDbUtils';
-import { getFirestoreInstance } from './firebaseConfig';
+import { getFirestoreInstance, readProjectScopedStorage, writeProjectScopedStorage } from './firebaseConfig';
 import { sanitizeForFirestore } from './firestoreService';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
 
@@ -40,7 +40,7 @@ export const DEFAULT_FACTORY_PARAMS: QuoteParameters = {
 export function getDeletedParamProfileIds(): Set<string> {
   try {
     if (typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(LOCAL_STORAGE_PROFILES_DELETED_KEY);
+    const raw = readProjectScopedStorage(LOCAL_STORAGE_PROFILES_DELETED_KEY);
     return raw ? new Set(JSON.parse(raw)) : new Set();
   } catch {
     return new Set();
@@ -52,7 +52,7 @@ export function addDeletedParamProfileId(id: string): void {
     if (typeof localStorage === 'undefined' || !id) return;
     const current = getDeletedParamProfileIds();
     current.add(id.trim());
-    localStorage.setItem(LOCAL_STORAGE_PROFILES_DELETED_KEY, JSON.stringify(Array.from(current)));
+    writeProjectScopedStorage(LOCAL_STORAGE_PROFILES_DELETED_KEY, JSON.stringify(Array.from(current)));
   } catch {}
 }
 
@@ -61,7 +61,7 @@ export function clearDeletedParamProfileId(id: string): void {
     if (typeof localStorage === 'undefined' || !id) return;
     const current = getDeletedParamProfileIds();
     if (current.delete(id.trim())) {
-      localStorage.setItem(LOCAL_STORAGE_PROFILES_DELETED_KEY, JSON.stringify(Array.from(current)));
+      writeProjectScopedStorage(LOCAL_STORAGE_PROFILES_DELETED_KEY, JSON.stringify(Array.from(current)));
     }
   } catch {}
 }
@@ -73,8 +73,8 @@ export function getLocalProfilesCache(): Record<string, ParamProfileRecord> {
   try {
     if (typeof localStorage === 'undefined') return {};
     const deletedIds = getDeletedParamProfileIds();
-    const rawV2 = localStorage.getItem(LOCAL_STORAGE_PROFILES_KEY);
-    const rawVault = localStorage.getItem(LOCAL_STORAGE_PROFILES_VAULT_KEY);
+    const rawV2 = readProjectScopedStorage(LOCAL_STORAGE_PROFILES_KEY);
+    const rawVault = readProjectScopedStorage(LOCAL_STORAGE_PROFILES_VAULT_KEY);
 
     const parsedV2: Record<string, ParamProfileRecord> = rawV2 ? JSON.parse(rawV2) : {};
     const parsedVault: Record<string, ParamProfileRecord> = rawVault ? JSON.parse(rawVault) : {};
@@ -106,8 +106,8 @@ export function saveLocalProfilesCache(cache: Record<string, ParamProfileRecord>
     }
 
     const raw = JSON.stringify(cleanCache);
-    localStorage.setItem(LOCAL_STORAGE_PROFILES_KEY, raw);
-    localStorage.setItem(LOCAL_STORAGE_PROFILES_VAULT_KEY, raw);
+    writeProjectScopedStorage(LOCAL_STORAGE_PROFILES_KEY, raw);
+    writeProjectScopedStorage(LOCAL_STORAGE_PROFILES_VAULT_KEY, raw);
 
     const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
     if (pyApi && typeof pyApi.save_partner_profiles === 'function') {

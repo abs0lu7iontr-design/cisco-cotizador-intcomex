@@ -1812,6 +1812,24 @@ function buildCollaborationRule(
 }
 
 /**
+ * Identifica contenedores virtuales SaaS/EA cuyo SKU padre es solo agrupador ($0)
+ * y el valor comercial vive en sus líneas hijas (A-FLEX-3, E3-ENT-AGMT, UMB-SIG-ESS, DUO-MFA).
+ */
+export function isVirtualSaasContainerParentSku(sku: string): boolean {
+  const clean = (sku || '').trim().toUpperCase();
+  return (
+    clean === 'A-FLEX-3' ||
+    clean === 'A-FLEX' ||
+    clean === 'WEBEX' ||
+    clean === 'E3-ENT-AGMT' ||
+    clean === 'CISCO-EA' ||
+    clean === 'UMB-SIG-ESS' ||
+    clean === 'DUO-MFA' ||
+    clean === 'AC-PLS-P-3Y-S'
+  );
+}
+
+/**
  * Regla de ensamble para Licenciamiento y Colaboración Cloud Cisco Webex (A-FLEX-3)
  */
 function buildWebexSoftwareRule(parentSku: string, description: string): ChassisConfigRule {
@@ -1839,7 +1857,8 @@ function buildWebexSoftwareRule(parentSku: string, description: string): Chassis
       const months = termYears * 12;
       const subs: SubItemConfig[] = [];
 
-      if (!isOnlyMeeting) {
+      // Si actualParent ya es el SKU standalone (A-FLEX-CALL-E-USR o A-FLEX-MTG-ENT), no re-emitirlo como hijo duplicado
+      if (!isOnlyCalling && !isOnlyMeeting) {
         subs.push({
           partNumber: 'A-FLEX-CALL-E-USR',
           qtyMultiplier: 1,
@@ -1850,9 +1869,7 @@ function buildWebexSoftwareRule(parentSku: string, description: string): Chassis
           description: `Webex Calling Enterprise Named User Subscription (${months}M Term)`,
           category: 'dna_license',
         });
-      }
 
-      if (!isOnlyCalling) {
         subs.push({
           partNumber: 'A-FLEX-MTG-ENT',
           qtyMultiplier: 1,
@@ -1863,9 +1880,7 @@ function buildWebexSoftwareRule(parentSku: string, description: string): Chassis
           description: `Webex Meetings Enterprise Suite Named User (${months}M Term)`,
           category: 'dna_license',
         });
-      }
 
-      if (!isOnlyCalling && !isOnlyMeeting) {
         subs.push({
           partNumber: 'A-FLEX-DEV-REG',
           qtyMultiplier: 1,
@@ -2634,8 +2649,8 @@ export function estimateReferencePriceUsd(partNumber: string, isParent: boolean)
     'C1A1TN9300XF-3Y': 5850,
     'NXA-PAC-650W-PE': 0,
     'NXA-FAN-35CFM-PE': 0,
-    // Colaboración Cloud & Webex
-    'A-FLEX-3': 204,
+    // Colaboración Cloud & Webex (A-FLEX-3 contenedor virtual $0; sus hijos facturan)
+    'A-FLEX-3': 0,
     'A-FLEX-CALL-E-USR': 204,
     'A-FLEX-MTG-ENT': 180,
     'A-FLEX-DEV-REG': 0,
@@ -2647,16 +2662,16 @@ export function estimateReferencePriceUsd(partNumber: string, isParent: boolean)
     'E3-A-SEC': 216,
     'E3-A-NET': 350,
     'SVS-EA-SUPT-BAS': 0,
-    // Ciberseguridad Cloud SaaS
-    'UMB-SIG-ESS': 45,
+    // Ciberseguridad Cloud SaaS (UMB-SIG-ESS y DUO-MFA contenedores virtuales $0)
+    'UMB-SIG-ESS': 0,
     'UMB-SIG-SUB': 45,
     'UMB-DNS-ADV': 28,
     'UMB-SUPT-BAS': 0,
-    'DUO-MFA': 36,
+    'DUO-MFA': 0,
     'DUO-MFA-SUB': 36,
     'DUO-ACCESS': 72,
     'DUO-SUPT-BAS': 0,
-    'AC-PLS-P-3Y-S': 60,
+    'AC-PLS-P-3Y-S': 0,
     'AC-PLS-SUB': 20,
     'AC-SUPT-BAS': 0,
     // Teléfonos IP Cisco Serie 8800 / 7800 y ATA
@@ -2941,19 +2956,21 @@ export function computeProposalSolutionGpl(
     };
   });
 
-  // En MS130-SWITCHES:MS130-xx el contenedor padre vale $0 y el switch físico ya viene como Hijo 1.1 en subItemsBreakdown
+  // En MS130-SWITCHES:MS130-xx y contenedores SaaS virtuales (A-FLEX-3, UMB-SIG-ESS, DUO-MFA), el padre vale $0
+  const isZeroParentContainer =
+    isContainerWithHardwareChild || (rule ? isVirtualSaasContainerParentSku(rule.parentSku) : false);
   const childrenUnitGplSum = subItemsBreakdown.reduce((acc, subItem, sIdx) => {
     const mult = rawSubItems[sIdx].qtyMultiplier > 0 ? rawSubItems[sIdx].qtyMultiplier : 1;
     return acc + subItem.unitGplUsd * mult;
   }, 0);
 
   const unitSolutionGplUsd = Number(
-    ((isContainerWithHardwareChild ? 0 : unitChassisGplUsd) + childrenUnitGplSum).toFixed(2)
+    ((isZeroParentContainer ? 0 : unitChassisGplUsd) + childrenUnitGplSum).toFixed(2)
   );
   const totalSolutionGplUsd = Number((unitSolutionGplUsd * qty).toFixed(2));
 
   return {
-    unitChassisGplUsd: Number(unitChassisGplUsd.toFixed(2)),
+    unitChassisGplUsd: isZeroParentContainer ? 0 : Number(unitChassisGplUsd.toFixed(2)),
     unitSolutionGplUsd,
     totalSolutionGplUsd,
     subItemsBreakdown,

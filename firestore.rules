@@ -1462,9 +1462,14 @@ service cloud.firestore {
           (
             (isFeedbackTicketAuthor(resource.data) || isDocOwner(resource.data)) &&
             affectedKeysOnlyAllowed(['responses', 'readByAuthor', 'readBySupport', 'updatedAt'])
+          ) ||
+          (
+            (isFeedbackTicketAuthor(resource.data) || isDocOwner(resource.data)) &&
+            affectedKeysOnlyAllowed(['aiDiagnosis', 'updatedAt']) &&
+            (!('aiDiagnosis' in resource.data) || resource.data.aiDiagnosis == null)
           )
         );
-      allow delete: if isAdmin() && isNotViewer();
+      allow delete: if (isAdmin() || isFeedbackTicketAuthor(resource.data) || isDocOwner(resource.data)) && isNotViewer();
     }
 
     // ------------------------------------------------------------------------

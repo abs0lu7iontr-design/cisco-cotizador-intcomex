@@ -10,6 +10,7 @@ import {
 interface MobileEstimateCardListProps {
   items: readonly EstimateLineItem[];
   formatCurrency: (val: number) => string;
+  isClientMode?: boolean;
   onCycleRule?: (rowIdx: number) => void;
   onSetRule?: (rowIdx: number, rule: OverrideRuleType, sku?: string) => void;
 }
@@ -17,6 +18,7 @@ interface MobileEstimateCardListProps {
 export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
   items,
   formatCurrency,
+  isClientMode = false,
   onSetRule,
 }) => {
   const [selectedItem, setSelectedItem] = useState<EstimateLineItem | null>(null);
@@ -133,9 +135,11 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
                   <span className="truncate max-w-[170px]">{item.transformedLeadTime || '175 días (27 sem)'}</span>
                 </span>
 
-                <span className="text-slate-400">
-                  Net: <strong className="text-slate-300">{formatCurrency(item.netCiscoUnit)}</strong>
-                </span>
+                {!isClientMode && (
+                  <span className="text-slate-400">
+                    Net: <strong className="text-slate-300">{formatCurrency(item.netCiscoUnit)}</strong>
+                  </span>
+                )}
               </div>
             </div>
           );
@@ -183,22 +187,26 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
                   <span className="text-slate-400">Cantidad:</span>
                   <span className="font-bold text-white text-sm">{selectedItem.qty} unidades</span>
                 </div>
-                <div className="flex justify-between items-center text-slate-300">
-                  <span className="text-slate-400">Net Cisco Unitario:</span>
-                  <span className="font-bold text-white">{formatCurrency(selectedItem.netCiscoUnit)}</span>
-                </div>
-                <div className="flex justify-between items-center text-slate-300">
-                  <span className="text-slate-400">Costo Internación Unitario:</span>
-                  <span className="font-bold text-indigo-300">{formatCurrency(selectedItem.costoInternacion)}</span>
-                </div>
-                <div className="flex justify-between items-center text-slate-300">
-                  <span className="text-slate-400">Arancel Aduanero (6%):</span>
-                  <span className="font-bold text-amber-300">{formatCurrency(selectedItem.costoArancel)}</span>
-                </div>
-                <div className="flex justify-between items-center text-slate-300 pt-1.5 border-t border-slate-800">
-                  <span className="text-slate-400 font-bold">Costo Total Compra (U):</span>
-                  <span className="font-bold text-white">{formatCurrency(selectedItem.costoTotalUnitario)}</span>
-                </div>
+                {!isClientMode && (
+                  <>
+                    <div className="flex justify-between items-center text-slate-300">
+                      <span className="text-slate-400">Net Cisco Unitario:</span>
+                      <span className="font-bold text-white">{formatCurrency(selectedItem.netCiscoUnit)}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-slate-300">
+                      <span className="text-slate-400">Costo Internación Unitario:</span>
+                      <span className="font-bold text-indigo-300">{formatCurrency(selectedItem.costoInternacion)}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-slate-300">
+                      <span className="text-slate-400">Arancel Aduanero (6%):</span>
+                      <span className="font-bold text-amber-300">{formatCurrency(selectedItem.costoArancel)}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-slate-300 pt-1.5 border-t border-slate-800">
+                      <span className="text-slate-400 font-bold">Costo Total Compra (U):</span>
+                      <span className="font-bold text-white">{formatCurrency(selectedItem.costoTotalUnitario)}</span>
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Selling Prices */}

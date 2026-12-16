@@ -194,13 +194,34 @@ export function calculateCcwrGoalSeekMargin(
     return roundFinancial(total);
   };
 
-  // 2. Búsqueda binaria puramente numérica entre 0% y 99% (cero asignaciones de objetos por iteración)
+  // 2. Verificar límites alcanzables [piso 0%, techo 99%] antes de búsqueda binaria
+  const floorTotal = minResult.summary.totalPrecioVenta;
+  const maxResult = recalculateCcwrQuote(items, { ...baseParams, margenPct: 99.0 }, onlyServicesWithCost);
+  const ceilTotal = maxResult.summary.totalPrecioVenta;
+  if (targetTotalSalePrice < floorTotal - 0.01) {
+    return {
+      targetMarginPct: 0.0,
+      achievedTotal: floorTotal,
+      difference: roundFinancial(floorTotal - targetTotalSalePrice),
+      success: false,
+    };
+  }
+  if (targetTotalSalePrice > ceilTotal + 0.01) {
+    return {
+      targetMarginPct: 99.0,
+      achievedTotal: ceilTotal,
+      difference: roundFinancial(ceilTotal - targetTotalSalePrice),
+      success: false,
+    };
+  }
+
+  // 3. Búsqueda binaria puramente numérica entre 0% y 99% (cero asignaciones de objetos por iteración)
   let low = 0.0;
   let high = 99.0;
   let bestMargin = 0.0;
   let minDiff = Infinity;
 
-  for (let iter = 0; iter < 45; iter++) {
+  for (let iter = 0; iter < 50; iter++) {
     const mid = (low + high) / 2;
     const currentTotal = evalTotalAtMargin(mid);
     const diff = Math.abs(currentTotal - targetTotalSalePrice);
@@ -221,14 +242,31 @@ export function calculateCcwrGoalSeekMargin(
     }
   }
 
-  const roundedMargin = Math.min(99.0, Math.max(0.0, roundFinancial(bestMargin)));
-  const verifiedRes = recalculateCcwrQuote(items, { ...baseParams, margenPct: roundedMargin }, onlyServicesWithCost);
-  const verifiedTotal = verifiedRes.summary.totalPrecioVenta;
-  const verifiedDiff = roundFinancial(verifiedTotal - targetTotalSalePrice);
+  const baseRounded = Math.min(99.0, Math.max(0.0, roundFinancial(bestMargin)));
+  const candidates = [
+    baseRounded,
+    Math.max(0.0, roundFinancial(baseRounded - 0.01)),
+    Math.min(99.0, roundFinancial(baseRounded + 0.01)),
+  ];
+  let bestRoundedMargin = baseRounded;
+  let bestVerifiedTotal = floorTotal;
+  let bestAbsDiff = Infinity;
+  for (const candidate of candidates) {
+    const res = recalculateCcwrQuote(items, { ...baseParams, margenPct: candidate }, onlyServicesWithCost);
+    const absDiff = Math.abs(res.summary.totalPrecioVenta - targetTotalSalePrice);
+    if (absDiff < bestAbsDiff) {
+      bestAbsDiff = absDiff;
+      bestRoundedMargin = candidate;
+      bestVerifiedTotal = res.summary.totalPrecioVenta;
+    }
+  }
+
+  const verifiedDiff = roundFinancial(bestVerifiedTotal - targetTotalSalePrice);
+  const withinMarginGranularity = Math.abs(verifiedDiff) <= Math.max(0.5, targetTotalSalePrice * 0.001);
   return {
-    targetMarginPct: roundedMargin,
-    achievedTotal: verifiedTotal,
+    targetMarginPct: bestRoundedMargin,
+    achievedTotal: bestVerifiedTotal,
     difference: verifiedDiff,
-    success: Math.abs(verifiedDiff) <= 0.5,
+    success: withinMarginGranularity,
   };
 }

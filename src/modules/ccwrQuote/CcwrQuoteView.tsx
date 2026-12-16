@@ -34,6 +34,8 @@ import {
   ProcessedCcwrQuote,
   DEFAULT_CCWR_PARAMS,
 } from './ccwrTypes';
+import { isDesktopApp, saveDesktopBinaryFile } from '../../core/desktopBridge';
+import { downloadBlobSafe } from '../../utils/downloadHelper';
 import { useTableDensityAndZoom } from '../../hooks/useTableDensityAndZoom';
 import { TableDensityZoomControls } from '../../components/TableDensityZoomControls';
 import { recalculateCcwrQuote, calculateCcwrGoalSeekMargin } from './ccwrPricingEngine';
@@ -228,18 +230,16 @@ export function CcwrQuoteView() {
       setIsLoading(true);
       const buffer = await generateCcwrExcelOffThread(calculatedItems, headerInfo, params, summary, onlyServicesWithCost);
 
-      const blob = new Blob([buffer], {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
       const cleanCustomer = (headerInfo.endCustomerName || 'Cliente').replace(/[^a-zA-Z0-9]/g, '_').slice(0, 25);
-      a.href = url;
-      a.download = `Cotizacion_CCWR_Servicios_${headerInfo.quoteNumber || 'S-N'}_${cleanCustomer}_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const exportFilename = `Cotizacion_CCWR_Servicios_${headerInfo.quoteNumber || 'S-N'}_${cleanCustomer}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      if (isDesktopApp()) {
+        await saveDesktopBinaryFile(exportFilename, buffer, 'Planilla CCW-R');
+      } else {
+        const blob = new Blob([buffer], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        });
+        downloadBlobSafe(blob, exportFilename);
+      }
 
       setFeedbackMessage({
         type: 'success',
@@ -320,7 +320,9 @@ export function CcwrQuoteView() {
         text:
           target > res.achievedTotal
             ? `Objetivo inalcanzable: el techo máximo al 99% de margen es $${res.achievedTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD (tus parámetros actuales no fueron modificados).`
-            : `Objetivo inalcanzable: el piso mínimo a 0% de margen es $${res.achievedTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD (tus parámetros actuales no fueron modificados).`,
+            : target < res.achievedTotal && res.targetMarginPct === 0
+              ? `Objetivo inalcanzable: el piso mínimo a 0% de margen es $${res.achievedTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD (tus parámetros actuales no fueron modificados).`
+              : `No se pudo converger exactamente a $${target.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD (mejor aproximación: $${res.achievedTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD al ${res.targetMarginPct}%).`,
       });
     }
     setTimeout(() => setFeedbackMessage(null), 5000);

@@ -845,8 +845,6 @@ export const CISCO_GOLDEN_TEMPLATES: Record<string, CiscoGoldenTemplate> = {
       'UMBRELLA',
       'CISCO-UMBRELLA',
       'UMB-SIG',
-      'UMB-DNS',
-      'UMB-DNS-ADV',
       'UMB-SIG-SUB',
     ],
     notes:
@@ -898,7 +896,6 @@ export const CISCO_GOLDEN_TEMPLATES: Record<string, CiscoGoldenTemplate> = {
     aliases: [
       'DUO',
       'DUO-SECURITY',
-      'DUO-ACCESS',
       'DUO-BEYOND',
       'CISCO-DUO',
     ],

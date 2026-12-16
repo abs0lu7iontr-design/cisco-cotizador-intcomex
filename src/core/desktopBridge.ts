@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { APP_VERSION, isNewerVersion } from './appVersion';
+import { isTauriRuntime } from '../utils/edgeCors';
 
 export interface DesktopFileOpenResult {
   success: boolean;
@@ -299,10 +300,13 @@ export async function checkDesktopUpdate(): Promise<DesktopUpdateResult | null> 
     }
   }
 
-  // Web fallback: consultar version.json directamente
+  // Web / Tauri fallback: consultar version.json remoto (en Tauri ./version.json es el bundle estático empaquetado)
   if (typeof window !== 'undefined') {
     try {
-      const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+      const versionUrl = isTauriRuntime()
+        ? `https://develop.cisco-automated.pages.dev/version.json?t=${Date.now()}`
+        : `./version.json?t=${Date.now()}`;
+      const res = await fetch(versionUrl, { cache: 'no-store' });
       if (res.ok) {
         const data = (await res.json()) as any;
         const remoteVersion = String(data.version || APP_VERSION);

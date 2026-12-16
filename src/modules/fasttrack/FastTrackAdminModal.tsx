@@ -29,6 +29,8 @@ import {
 } from './fastTrackDb';
 import { parseFastTrackExcel } from './fastTrackParser';
 import { FastTrackProduct, FastTrackDbStats } from './types';
+import { useCurrentUserSession } from '../../core/stores/quoterActiveStore';
+import { isAdminRole } from '../../utils/accessControl';
 
 interface FastTrackAdminModalProps {
   isOpen: boolean;
@@ -41,6 +43,8 @@ export function FastTrackAdminModal({
   onClose,
   onStatsChange,
 }: FastTrackAdminModalProps) {
+  const currentUser = useCurrentUserSession();
+  const isAdmin = isAdminRole(currentUser);
   const [stats, setStats] = useState<FastTrackDbStats>({
     isEnabled: true,
     totalSkus: 0,
@@ -106,6 +110,10 @@ export function FastTrackAdminModal({
   if (!isOpen) return null;
 
   const handleToggleClick = () => {
+    if (!isAdmin) {
+      setFeedbackMessage({ type: 'error', text: 'Solo los administradores pueden activar o desactivar Fast Track.' });
+      return;
+    }
     if (stats.isEnabled) {
       // If turning OFF while data exists, show persuasive warning modal
       if (stats.totalSkus > 0) {
@@ -125,6 +133,7 @@ export function FastTrackAdminModal({
   };
 
   const handleConfirmDisable = () => {
+    if (!isAdmin) return;
     setFastTrackAuditEnabled(false);
     setStats((prev) => ({ ...prev, isEnabled: false }));
     if (onStatsChange) onStatsChange({ ...stats, isEnabled: false });
@@ -136,6 +145,10 @@ export function FastTrackAdminModal({
   };
 
   const handleUploadClick = () => {
+    if (!isAdmin) {
+      setFeedbackMessage({ type: 'error', text: 'Solo los administradores pueden cargar el catálogo Fast Track.' });
+      return;
+    }
     setFeedbackMessage(null);
     if ((window as any).pywebview?.api?.open_file_dialog) {
       // Desktop bridge
@@ -170,6 +183,10 @@ export function FastTrackAdminModal({
   };
 
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!isAdmin) {
+      if (e.target) e.target.value = '';
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file) return;
     try {
@@ -234,6 +251,10 @@ export function FastTrackAdminModal({
   };
 
   const handlePurgeDb = async () => {
+    if (!isAdmin) {
+      setFeedbackMessage({ type: 'error', text: 'Solo los administradores pueden vaciar la base Fast Track.' });
+      return;
+    }
     if (!window.confirm('¿Estás seguro de que deseas vaciar completamente la base de datos Fast Track?')) {
       return;
     }
@@ -270,6 +291,10 @@ export function FastTrackAdminModal({
   };
 
   const handleResetMasterSeed = async () => {
+    if (!isAdmin) {
+      setFeedbackMessage({ type: 'error', text: 'Solo los administradores pueden restablecer el catálogo maestro.' });
+      return;
+    }
     if (!window.confirm('¿Restablecer al Catálogo Maestro Oficial blindado de Cisco Fast Track?')) {
       return;
     }
@@ -293,6 +318,10 @@ export function FastTrackAdminModal({
   };
 
   const handleValidUntilChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!isAdmin) {
+      setFeedbackMessage({ type: 'error', text: 'Solo los administradores pueden modificar la vigencia Fast Track.' });
+      return;
+    }
     const val = e.target.value;
     if (!val) {
       await setFastTrackValidUntil(null);
@@ -316,6 +345,10 @@ export function FastTrackAdminModal({
   };
 
   const handleQuickExtendDays = async (days: number) => {
+    if (!isAdmin) {
+      setFeedbackMessage({ type: 'error', text: 'Solo los administradores pueden extender la vigencia Fast Track.' });
+      return;
+    }
     const baseTime = stats.validUntil && stats.validUntil > Date.now() ? stats.validUntil : Date.now();
     const newTarget = new Date(baseTime);
     newTarget.setDate(newTarget.getDate() + days);
@@ -490,7 +523,8 @@ export function FastTrackAdminModal({
                 </div>
                 <button
                   onClick={handleToggleClick}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  disabled={!isAdmin || isProcessing}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed ${
                     stats.isEnabled ? 'bg-emerald-600' : 'bg-slate-700'
                   }`}
                 >
@@ -546,24 +580,27 @@ export function FastTrackAdminModal({
                     type="date"
                     value={formatInputDate(stats.validUntil)}
                     onChange={handleValidUntilChange}
+                    disabled={!isAdmin || isProcessing}
                     style={{ colorScheme: 'dark' }}
-                    className="bg-slate-900 border border-slate-700 text-xs px-2.5 py-1 rounded-xl text-slate-200 font-mono focus:border-indigo-500 outline-none cursor-pointer [color-scheme:dark]"
+                    className="bg-slate-900 border border-slate-700 text-xs px-2.5 py-1 rounded-xl text-slate-200 font-mono focus:border-indigo-500 outline-none cursor-pointer [color-scheme:dark] disabled:opacity-50 disabled:cursor-not-allowed"
                     title="Modificar fecha de expiración del catálogo Fast Track (compatible con Google Chrome)"
                   />
                   <div className="flex items-center space-x-1">
                     <button
                       type="button"
+                      disabled={!isAdmin || isProcessing}
                       onClick={() => handleQuickExtendDays(90)}
                       title="Extender vigencia por 1 trimestre (+90 días)"
-                      className="px-2 py-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/50 text-[10px] font-bold transition-all cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/50 text-[10px] font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       +90d
                     </button>
                     <button
                       type="button"
+                      disabled={!isAdmin || isProcessing}
                       onClick={() => handleQuickExtendDays(30)}
                       title="Extender vigencia por 1 mes (+30 días)"
-                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-bold transition-all cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       +30d
                     </button>
@@ -588,8 +625,8 @@ export function FastTrackAdminModal({
           <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={handleUploadClick}
-              disabled={isProcessing}
-              className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-lg shadow-amber-600/30 transition-all cursor-pointer disabled:opacity-50"
+              disabled={!isAdmin || isProcessing}
+              className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-lg shadow-amber-600/30 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Upload className="w-4 h-4" />
               <span>{isProcessing ? 'Procesando Catálogo...' : 'Cargar / Actualizar Excel Fast Track'}</span>
@@ -607,15 +644,15 @@ export function FastTrackAdminModal({
 
             <button
               onClick={handleResetMasterSeed}
-              disabled={isProcessing}
+              disabled={!isAdmin || isProcessing}
               title="Restablecer el catálogo al Catálogo Maestro Oficial blindado de Cisco"
-              className="inline-flex items-center space-x-2 px-3.5 py-2.5 rounded-2xl bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-700/50 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center space-x-2 px-3.5 py-2.5 rounded-2xl bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-700/50 text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
               <span>Restaurar Catálogo Blindado</span>
             </button>
 
-            {stats.totalSkus > 0 && (
+            {stats.totalSkus > 0 && isAdmin && (
               <button
                 onClick={handlePurgeDb}
                 disabled={isProcessing}

@@ -260,10 +260,34 @@ export async function resolveOfflineConflict(
     }
 
     if (resolution === 'overwrite_local') {
-      // 2. Sobrescribir con versión local: marcar con flag forzado y reiniciar reintentos
+      // 2. Sobrescribir con versión local: alinear revisión remota y avanzar versión si la actual ya existe en detailManifest
+      const remoteExpectedRevision = conflict.rawRemoteSnapshot
+        ? {
+            operationId:
+              typeof conflict.rawRemoteSnapshot.lastOperationId === 'string'
+                ? conflict.rawRemoteSnapshot.lastOperationId
+                : null,
+            version:
+              typeof conflict.rawRemoteSnapshot.activeVersion === 'number'
+                ? conflict.rawRemoteSnapshot.activeVersion
+                : null,
+          }
+        : undefined;
       const cleanRecord = existingItem.payload?.record
         ? (() => {
             const { note: _dropNote, ...rest } = existingItem.payload.record;
+            if (conflict.action === 'save_estimate' && conflict.rawRemoteSnapshot) {
+              const remoteVer = Number(conflict.rawRemoteSnapshot.activeVersion ?? 0);
+              const localVer = Number(rest.activeVersion ?? 1);
+              if (remoteVer >= localVer) {
+                const nextVer = remoteVer + 1;
+                return {
+                  ...rest,
+                  activeVersion: nextVer,
+                  activeVersionTag: `v${nextVer}`,
+                };
+              }
+            }
             return rest;
           })()
         : undefined;
@@ -278,6 +302,7 @@ export async function resolveOfflineConflict(
           options: {
             ...(existingItem.payload?.options || {}),
             autoIncrementIfExisting: false,
+            ...(remoteExpectedRevision ? { expectedCloudRevision: remoteExpectedRevision } : {}),
           },
           _forceOverwrite: true,
         },
@@ -311,6 +336,18 @@ export async function resolveOfflineConflict(
           activeVersionTag: forkTag,
         };
 
+        const remoteExpectedRevision = conflict.rawRemoteSnapshot
+          ? {
+              operationId:
+                typeof conflict.rawRemoteSnapshot.lastOperationId === 'string'
+                  ? conflict.rawRemoteSnapshot.lastOperationId
+                  : null,
+              version:
+                typeof conflict.rawRemoteSnapshot.activeVersion === 'number'
+                  ? conflict.rawRemoteSnapshot.activeVersion
+                  : null,
+            }
+          : undefined;
         const updatedItem: OfflineQueueItem = {
           ...existingItem,
           retryCount: 0,
@@ -322,6 +359,7 @@ export async function resolveOfflineConflict(
             options: {
               ...(existingItem.payload?.options || {}),
               autoIncrementIfExisting: false,
+              ...(remoteExpectedRevision ? { expectedCloudRevision: remoteExpectedRevision } : {}),
               note: forkNote,
             },
             _forceOverwrite: true,

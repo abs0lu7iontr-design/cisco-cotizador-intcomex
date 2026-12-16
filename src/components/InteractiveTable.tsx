@@ -755,6 +755,7 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
           <MobileEstimateCardList
             items={filteredItems}
             formatCurrency={formatCurrency}
+            isClientMode={isClientMode}
             onCycleRule={isClientMode || data?.preserveSavedPrices ? undefined : onToggleRowRule}
             onSetRule={isClientMode || data?.preserveSavedPrices ? undefined : onSetRowRule}
           />

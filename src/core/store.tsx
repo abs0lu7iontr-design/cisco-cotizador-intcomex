@@ -16,7 +16,7 @@ import {
   getLocalPlatformConfig,
   saveLocalPlatformConfig,
 } from './storage/localPlatformConfig';
-import { recalculateEstimateResult } from './calculations';
+import { recalculateEstimateResult, roundFinancial } from './calculations';
 import { initOfflineSyncListeners } from './storage/offlineSyncQueue';
 import { isAppOffline } from './storage/offlineModeManager';
 import { resolveEffectiveQuoteRates } from './exportUtils';
@@ -831,8 +831,23 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         }
 
         if (currentLoadSeq !== loadSeqRef.current) return;
-        const matchedOverrides = matchItemsWithSkuOverrides(rawResult?.items, currentMap);
+        const matchedOverrides: Record<number, OverrideRuleType> = {};
+        const restoredPromoMap: Record<number, number> = {};
+        for (const it of rawResult?.items || []) {
+          if (it.appliedRule) {
+            matchedOverrides[it.rowIdx] = it.appliedRule;
+          }
+          if (it.isFastTrackPromo && Number(it.netCiscoUnit) >= 0) {
+            const promoUnit =
+              it.isPeriodicSubscription && Number(it.months || it.detectedDurationMonths || 1) > 1
+                ? roundFinancial(Number(it.netCiscoUnit) / Math.max(1, Number(it.months || it.detectedDurationMonths || 1)))
+                : Number(it.netCiscoUnit);
+            restoredPromoMap[it.rowIdx] = promoUnit;
+          }
+        }
+        Object.assign(matchedOverrides, matchItemsWithSkuOverrides(rawResult?.items, currentMap));
         setCustomOverrideMap(matchedOverrides);
+        setFastTrackPromoMap(restoredPromoMap);
 
         const hasCustomParams =
           !rawResult?.detectedAudit?.isRecalculated &&
@@ -849,7 +864,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
             rawResult,
             effectiveLoadedParams,
             matchedOverrides,
-            {}
+            restoredPromoMap
           );
           effectiveResult = recomputedResult;
           setProcessedResult(recomputedResult);
@@ -1274,12 +1289,13 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     }
   }, [currentUser, setParams, setCustomOverrideMap, setCurrentView, setActiveQuoterTab]);
 
-  const loadDirectEstimateIntoStore = useCallback((estimate: ProcessedEstimateResult) => {
+  const loadDirectEstimateIntoStore = useCallback(async (estimate: ProcessedEstimateResult) => {
     recalculatedFromVersionRef.current = null;
     loadedCloudRevisionRef.current = null;
     computeSeqRef.current++;
     pendingRecomputeRef.current = null;
     rawV0SnapshotRef.current = null;
+    const currentLoadSeq = ++loadSeqRef.current;
     setRawWorkbookBuffer(null);
     setCustomOverrideMap({});
     setFastTrackPromoMap({});
@@ -1298,11 +1314,60 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     setEstimateVersionTag('v1');
     setBaselineV0Amount(0);
     setProcessedResult(estimate);
-    setCurrentFileName(estimate.fileName || `Cisco_API_${estimate.headerInfo?.estimateId || 'Estimate'}.xlsx`);
+    const resolvedFileName = estimate.fileName || `Cisco_API_${estimate.headerInfo?.estimateId || 'Estimate'}.xlsx`;
+    setCurrentFileName(resolvedFileName);
     setDetectedPartner(estimate.headerInfo?.companyName || estimate.headerInfo?.customerName || '');
     setCurrentView('quoter');
     setActiveQuoterTab('table');
     setIsRecalculated(false);
+
+    // Ejecutar auditoría Minera ($150k+, IoT/SNT) y Fast Track igual que en carga Excel / Cloud
+    try {
+      const items = estimate.items || [];
+      const auditReport = executeSafeMiningAudit({
+        ...estimate,
+        fileName: resolvedFileName,
+      });
+      if (auditReport && auditReport.overallStatus !== 'NO_RULES') {
+        setMiningAuditData(auditReport);
+      }
+      const miningInspection: MiningAlertData = inspectEstimateForMining(
+        resolvedFileName,
+        items,
+        estimate.headerInfo?.dealId || null
+      );
+      if (miningInspection.shouldAlert) {
+        setMiningAlertData(miningInspection);
+        setIsMiningAlertModalOpen(true);
+      }
+
+      const isMiningAccount =
+        Boolean(miningInspection?.isMining) ||
+        Boolean(auditReport && auditReport.overallStatus !== 'NO_RULES' && auditReport.matchedAccount);
+
+      if (isMiningAccount) {
+        const matchedMiningName =
+          auditReport?.matchedAccount?.groupName ||
+          miningInspection?.matchedKeyword?.toUpperCase() ||
+          estimate.headerInfo?.companyName ||
+          'Cuenta Minera';
+        const { detectMiningFastTrackUsage } = await import('../modules/mining/miningFastTrackDetector');
+        const ftMiningAlert = await detectMiningFastTrackUsage(items, true, matchedMiningName);
+        if (currentLoadSeq !== loadSeqRef.current) return;
+        if (ftMiningAlert.shouldAlert) {
+          setMiningFastTrackWarningData(ftMiningAlert);
+          setIsMiningFastTrackWarningModalOpen(true);
+        }
+      } else if (!estimate.preserveSavedPrices && items.length > 0) {
+        const { auditEstimateWithFastTrack } = await import('../modules/fasttrack/fastTrackAuditor');
+        const auditRes = await auditEstimateWithFastTrack(items);
+        if (currentLoadSeq !== loadSeqRef.current) return;
+        if (auditRes && auditRes.hasOpportunity) {
+          setPendingFastTrackAudit(auditRes);
+          setIsFastTrackOpportunityModalOpen(true);
+        }
+      }
+    } catch {}
   }, [setCustomOverrideMap, setCurrentView, setActiveQuoterTab]);
 
   const saveCurrentEstimateToCloud = useCallback(
@@ -1683,6 +1748,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       .catch(() => {});
     logoutEdgeSession().catch(() => {});
     clearEstimate();
+    // Si hay una actualización de versión pendiente, aplicarla ANTES de destruir la sesión Python Desktop
+    await checkAndApplyUpdateOnLogout().catch(() => {});
     const desktopApi = getDesktopPyWebViewApi();
     if (desktopApi?.logout_user) {
       try {
@@ -1691,8 +1758,6 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         console.warn(e);
       }
     }
-    // Si hay una actualización de versión pendiente, aplicarla de inmediato al cerrar sesión
-    checkAndApplyUpdateOnLogout().catch(() => {});
     setCurrentUser(null);
     setCurrentView('dashboard');
   }, [clearEstimate, setCurrentUser, setCurrentView]);

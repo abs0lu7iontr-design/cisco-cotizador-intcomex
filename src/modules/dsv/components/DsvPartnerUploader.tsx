@@ -5,8 +5,10 @@
 
 import React, { useRef, useState } from 'react';
 import { getFirestore, writeBatch, doc } from 'firebase/firestore';
-import { getFirestoreInstance } from '../../cloud/firebaseConfig';
+import { getFirestoreInstance, ensureFirebaseAuthSession } from '../../cloud/firebaseConfig';
 import { getPartnerDocId } from '../../../utils/partnerDbUtils';
+import { useCurrentUserSession } from '../../../core/stores/quoterActiveStore';
+import { isAdminRole } from '../../../utils/accessControl';
 
 interface PartnerItem {
   resellerName: string;
@@ -26,6 +28,8 @@ export const DsvPartnerUploader: React.FC<DsvPartnerUploaderProps> = ({
   label,
   className,
 }) => {
+  const currentUser = useCurrentUserSession();
+  const isAdmin = isAdminRole(currentUser);
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
@@ -34,6 +38,12 @@ export const DsvPartnerUploader: React.FC<DsvPartnerUploaderProps> = ({
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!isAdmin) {
+      setIsError(true);
+      setFeedback('Solo los administradores pueden actualizar la base global de Partners.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
 
     setLoading(true);
     setIsError(false);
@@ -96,6 +106,7 @@ export const DsvPartnerUploader: React.FC<DsvPartnerUploaderProps> = ({
       }
 
       if (dbInstance) {
+        await ensureFirebaseAuthSession().catch(() => {});
         const CHUNK_SIZE = 400; // Límite seguro para batch commit de Firestore (< 500 ops)
         for (let i = 0; i < validItems.length; i += CHUNK_SIZE) {
           const chunk = validItems.slice(i, i + CHUNK_SIZE);
@@ -152,7 +163,7 @@ export const DsvPartnerUploader: React.FC<DsvPartnerUploaderProps> = ({
 
       <button
         type="button"
-        disabled={loading}
+        disabled={loading || !isAdmin}
         onClick={() => fileInputRef.current?.click()}
         className={
           className ||

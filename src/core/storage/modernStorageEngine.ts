@@ -137,7 +137,6 @@ const HEAVY_VAULT_KEYS_TO_MIGRATE = [
   'cisco_partners_vault_v1',
   'cisco_bo_sku_catalog_cache_v2',
   'cisco_bo_sku_catalog_vault_v1',
-  'cisco_shared_sku_rules_cache_v2',
   'cisco_shared_sku_permanent_vault_v1',
   'cisco_sku_overrides_v2',
   'cisco_sku_overrides_vault_v1',

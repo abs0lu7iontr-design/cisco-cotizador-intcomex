@@ -128,8 +128,10 @@ export function DealReminderAlertModal({
     const res = await copyDealReminderToClipboard(currentDeal);
     if (res.success) {
       setCopiedSuccess(true);
-      await recordDealReminderCopied(currentDeal.id, author);
-      if (onRefreshData) onRefreshData();
+      if (userCanWrite) {
+        await recordDealReminderCopied(currentDeal.id, author);
+        if (onRefreshData) onRefreshData();
+      }
       setTimeout(() => setCopiedSuccess(false), 3000);
     } else {
       alert(`No se pudo copiar: ${res.error}`);
@@ -269,8 +271,9 @@ export function DealReminderAlertModal({
                 {/* 1. Botón Principal: YA SE APROBARON LOS DESCUENTOS (Parar pop-ups) */}
                 <button
                   type="button"
+                  disabled={!userCanWrite}
                   onClick={handleMarkApproved}
-                  className="w-full py-3 px-4 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white text-xs font-black rounded-xl shadow-lg shadow-emerald-600/30 flex items-center justify-center space-x-2 transition-all cursor-pointer hover:scale-[1.01]"
+                  className="w-full py-3 px-4 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white text-xs font-black rounded-xl shadow-lg shadow-emerald-600/30 flex items-center justify-center space-x-2 transition-all cursor-pointer hover:scale-[1.01] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <CheckCircle2 className="w-4 h-4 text-emerald-100" />
                   <span>✅ Sí, ya se aprobaron los descuentos (Detener Alertas)</span>
@@ -297,8 +300,9 @@ export function DealReminderAlertModal({
 
                   <button
                     type="button"
+                    disabled={!userCanWrite}
                     onClick={handleConfirmEmailSent}
-                    className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center space-x-1.5 ${
+                    className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center space-x-1.5 disabled:opacity-50 disabled:cursor-not-allowed ${
                       sentConfirmedSuccess
                         ? 'bg-emerald-600 text-white border-emerald-500'
                         : 'bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border-emerald-700/50'
@@ -313,8 +317,9 @@ export function DealReminderAlertModal({
                 <div className="flex items-center space-x-2 pt-1">
                   <button
                     type="button"
+                    disabled={!userCanWrite}
                     onClick={() => handleSnooze()}
-                    className="flex-1 py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-700 transition-colors cursor-pointer flex items-center justify-center space-x-1.5"
+                    className="flex-1 py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-700 transition-colors cursor-pointer flex items-center justify-center space-x-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Clock className="w-3.5 h-3.5 text-slate-400" />
                     <span>
@@ -326,8 +331,9 @@ export function DealReminderAlertModal({
 
                   <button
                     type="button"
+                    disabled={!userCanWrite}
                     onClick={() => handleSnooze(2)}
-                    className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white text-xs font-medium rounded-xl border border-slate-700 transition-colors cursor-pointer"
+                    className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white text-xs font-medium rounded-xl border border-slate-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     title="Posponer solo 2 horas"
                   >
                     +2 hrs
@@ -362,14 +368,16 @@ export function DealReminderAlertModal({
 
                   <button
                     type="button"
+                    disabled={!userCanWrite}
                     onClick={() => {
+                      if (!userCanWrite) return;
                       deals.forEach((d) => {
                         const date = calculateNextSnoozeDate(popupInfo.slot);
                         snoozeDealReminder(d.id, date.toISOString(), author);
                       });
                       onClose();
                     }}
-                    className="text-[11px] text-slate-400 hover:text-white underline cursor-pointer"
+                    className="text-[11px] text-slate-400 hover:text-white underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Posponer todos al siguiente horario
                   </button>

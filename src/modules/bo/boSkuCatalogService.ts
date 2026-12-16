@@ -15,6 +15,7 @@ import {
   getFirestoreInstance,
   readProjectScopedStorage,
   writeProjectScopedStorage,
+  removeProjectScopedStorage,
   registerProjectScopedCleanup,
   captureProjectContext,
   isProjectContextCurrent,
@@ -103,12 +104,12 @@ export function getStructuredBoSkuCatalog(): StructuredBoSkuCatalog {
       if (parsed && typeof parsed === 'object') {
         return {
           exactByPartNumber: {
-            ...memoryStructuredCatalog.exactByPartNumber,
             ...(parsed.exactByPartNumber || {}),
+            ...memoryStructuredCatalog.exactByPartNumber,
           },
           variantsByBase: {
-            ...memoryStructuredCatalog.variantsByBase,
             ...(parsed.variantsByBase || {}),
+            ...memoryStructuredCatalog.variantsByBase,
           },
         };
       }
@@ -137,6 +138,8 @@ export function saveStructuredBoSkuCatalog(structured: StructuredBoSkuCatalog): 
     const serialized = JSON.stringify(memoryStructuredCatalog);
     if (serialized.length <= LOCAL_BO_SKU_MAX_BYTES) {
       writeProjectScopedStorage(LOCAL_BO_SKU_STRUCTURED_KEY, serialized);
+    } else {
+      removeProjectScopedStorage(LOCAL_BO_SKU_STRUCTURED_KEY);
     }
   } catch {}
 }
@@ -267,7 +270,7 @@ export function getLocalBoSkuCache(): Record<string, string> {
     const raw2 = readProjectScopedStorage(LOCAL_BO_SKU_VAULT_KEY);
     const p1 = raw1 ? JSON.parse(raw1) : {};
     const p2 = raw2 ? JSON.parse(raw2) : {};
-    const mergedLegacy = { ...memoryBoSkuCache, ...p2, ...p1 };
+    const mergedLegacy = { ...p2, ...p1, ...memoryBoSkuCache };
     const structured = getStructuredBoSkuCatalog();
     if (Object.keys(structured.exactByPartNumber).length > 0) {
       return deriveFlatCatalogFromStructured(structured, mergedLegacy);
@@ -290,6 +293,9 @@ export function saveLocalBoSkuCache(map: Record<string, string>) {
     if (serialized.length <= LOCAL_BO_SKU_MAX_BYTES) {
       writeProjectScopedStorage(LOCAL_BO_SKU_CACHE_KEY, serialized);
       writeProjectScopedStorage(LOCAL_BO_SKU_VAULT_KEY, serialized);
+    } else {
+      removeProjectScopedStorage(LOCAL_BO_SKU_CACHE_KEY);
+      removeProjectScopedStorage(LOCAL_BO_SKU_VAULT_KEY);
     }
   } catch {}
 }
