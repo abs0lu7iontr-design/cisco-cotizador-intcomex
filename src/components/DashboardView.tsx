@@ -11,6 +11,7 @@ import {
   requestEstimateAccess,
   useEstimatesMirror,
 } from '../modules/cloud';
+import { isValidProcessedEstimateRecord } from '../hooks/useEstimatesMirror';
 import { useCiscoAutomatedStore } from '../core/store';
 import { getFormattedAppVersion } from '../core/appVersion';
 import { canUserAccessEstimate, isAdminRole } from '../utils/accessControl';
@@ -75,18 +76,21 @@ const isValidEstimateId = (id?: string | null): boolean => {
 interface DashboardViewProps {
   onOpenQuoter: () => void;
   onOpenUpload: () => void;
-  onOpenQuickCalc?: () => void;
   isClientMode?: boolean;
 }
 
 export type DashboardPeriodFilter = 'today' | '7d' | 'month' | 'quarter' | 'year' | 'all';
 export type QuarterMode = 'rolling_3m' | 'Q1' | 'Q2' | 'Q3' | 'Q4';
 
-export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc, isClientMode = false }: DashboardViewProps) {
+export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode: _isClientMode = false }: DashboardViewProps) {
   const { currentUser, loadCloudEstimateIntoStore, setCurrentView } = useCiscoAutomatedStore();
 
   // 1. Instant Mirror Snapshot State (Loads in 0ms via React 19 Concurrent External Store)
-  const mirrorEstimates = useEstimatesMirror();
+  const rawMirrorEstimates = useEstimatesMirror();
+  const mirrorEstimates = useMemo(
+    () => rawMirrorEstimates.filter((e) => isValidProcessedEstimateRecord(e)),
+    [rawMirrorEstimates]
+  );
   const [lastSyncIso, setLastSyncIso] = useState<string | null>(() =>
     getMirrorLastSyncTimestamp()
   );
@@ -136,7 +140,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc, isC
       setIsSyncingCloud(true);
       setSyncNote(null);
       try {
-        const res = await getCloudEstimates(1500);
+        const res = await getCloudEstimates(1500, undefined, isManual);
         if (res.success && res.data) {
           setLastSyncIso(getMirrorLastSyncTimestamp() || new Date().toISOString());
         }
@@ -393,10 +397,10 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc, isC
       clientMap[cName].revenue += rev;
       clientMap[cName].profit += prof;
 
-      const uKey = (est.creator?.username || 'pm').trim().toLowerCase();
+      const uKey = (est.creator?.username || 'sin_usuario').trim().toLowerCase();
       if (!creatorMap[uKey]) {
         creatorMap[uKey] = {
-          fullName: formatShortUserFirstName(est.creator?.fullName || est.creator?.username || 'Mauricio'),
+          fullName: formatShortUserFirstName(est.creator?.fullName || est.creator?.username || 'Sin Usuario'),
           role: est.creator?.role || 'pm',
           count: 0,
           revenue: 0,
@@ -539,18 +543,6 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc, isC
             <Upload className="w-3.5 h-3.5" />
             <span>Subir Estimate</span>
           </button>
-
-          {!isClientMode && (
-            <button
-              id="btn-dashboard-quick-calc"
-              onClick={() => (onOpenQuickCalc ? onOpenQuickCalc() : setCurrentView('quick_calc'))}
-              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-bold flex items-center gap-2 border border-emerald-500/30 transition-all cursor-pointer"
-              title="Simular SKU unitario, internación, arancel y margen sin abrir Excel"
-            >
-              <Calculator className="w-3.5 h-3.5" />
-              <span>Calculadora Rápida</span>
-            </button>
-          )}
 
           <button
             onClick={onOpenQuoter}

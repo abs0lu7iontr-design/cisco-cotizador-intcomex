@@ -492,7 +492,8 @@ export async function hydrateEstimatesMirrorFromIdb(projectId?: string): Promise
             return (
               Boolean(id || eid) &&
               !deletedIds.has(id) &&
-              !deletedIds.has(eid.toUpperCase())
+              !deletedIds.has(eid.toUpperCase()) &&
+              isValidProcessedEstimateRecord(r)
             );
           })
           .map((r) => ({ id: String(r.id || r.estimateId), record: r }));
@@ -551,6 +552,23 @@ export function subscribeEstimatesMirror(onStoreChange: () => void): () => void 
     window.removeEventListener('cisco-firebase-project-switched', projectSwitchHandler);
     window.removeEventListener('storage', handler);
   };
+}
+
+/**
+ * Validates that a mirror estimate record represents a real processed estimate
+ * (not an archived/pending-delete entry, staging doc, or corrupt 0-item/$0 stub).
+ */
+export function isValidProcessedEstimateRecord(
+  est: Partial<CloudEstimateRecord> | null | undefined
+): boolean {
+  if (!est || typeof est !== 'object') return false;
+  if (est.lifecycleState === 'ARCHIVED' || est.lifecycleState === 'PENDING_DELETE') return false;
+  if ((est as { detailStaging?: boolean }).detailStaging) return false;
+
+  const itemsCount = Number(est.itemsCount || est.items?.length) || 0;
+  const rev = Number(est.currentAmount ?? est.financialSummary?.totalCotizadoIntcomex) || 0;
+  const net = Number(est.baselineV0Amount ?? est.financialSummary?.totalNetCisco) || 0;
+  return itemsCount > 0 || rev > 0 || net > 0;
 }
 
 /**

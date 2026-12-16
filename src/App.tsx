@@ -1418,7 +1418,6 @@ function AuthenticatedApp() {
                 <DashboardView
                   onOpenQuoter={() => setCurrentView('quoter')}
                   onOpenUpload={() => setCurrentView('upload')}
-                  onOpenQuickCalc={!isClientMode ? () => setCurrentView('quick_calc') : undefined}
                   isClientMode={isClientMode}
                 />
               </Suspense>
@@ -1948,17 +1947,6 @@ function AuthenticatedApp() {
                       <Upload className="w-4 h-4" />
                       <span>Subir Cotización Excel (.xlsx)</span>
                     </button>
-
-                    {!isClientMode && (
-                      <button
-                        type="button"
-                        onClick={() => setCurrentView('quick_calc')}
-                        className="px-6 py-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-bold flex items-center space-x-2 border border-emerald-500/40 shadow-lg shadow-emerald-950/30 transition-all cursor-pointer"
-                      >
-                        <Calculator className="w-4 h-4 text-emerald-400" />
-                        <span>Calculadora Rápida (Sin Excel)</span>
-                      </button>
-                    )}
                   </div>
                 </div>
               )}

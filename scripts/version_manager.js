@@ -148,6 +148,7 @@ export function isNewerVersion(remoteVersion: string, currentVersion: string = A
   if (fs.existsSync(pyPath)) {
     try {
       let pyContent = fs.readFileSync(pyPath, 'utf8');
+      pyContent = pyContent.replace(/APP_VERSION\s*=\s*"[^"]+"/, `APP_VERSION = "${version}"`);
       pyContent = pyContent.replace(/"version":\s*"[^"]+"/, `"version": "${version}"`);
       pyContent = pyContent.replace(/local_meta\.get\("version",\s*"[^"]+"\)/, `local_meta.get("version", "${version}")`);
       fs.writeFileSync(pyPath, pyContent, 'utf8');

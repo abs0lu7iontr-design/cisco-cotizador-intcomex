@@ -19,7 +19,7 @@ import {
   EDGE_AI_SENTINEL,
 } from './aiProviderManager';
 import { getEdgeSessionHeaders, getEdgeSessionToken } from '../security/edgeSessionService';
-import { resolveEdgeApiUrl } from '../../utils/edgeCors';
+import { resolveEdgeApiUrl, isTauriRuntime } from '../../utils/edgeCors';
 import {
   EOL_CATALOG_2026,
   saveLearnedCiscoSku,
@@ -2422,7 +2422,9 @@ export async function extractBOMRequirementsFromInput(
   if (
     candidateKeys.length === 0 &&
     typeof window !== 'undefined' &&
-    window.location?.protocol?.startsWith('http') &&
+    (window.location?.protocol?.startsWith('http') ||
+      isTauriRuntime() ||
+      Boolean((window as any).pywebview?.api?.edge_ai_proxy)) &&
     getEdgeSessionToken()
   ) {
     const edgeStatus = opts.fetchImpl

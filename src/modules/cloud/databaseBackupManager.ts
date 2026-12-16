@@ -759,6 +759,7 @@ export async function restoreAllDatabasesFromSnapshot(
 
   // 1. Restaurar Estimates
   if (Array.isArray(backup.data.estimateVersions)) {
+    await hydrateEstimateVersionsVaultFromIdb().catch(() => null);
     for (const entry of backup.data.estimateVersions) {
       if (entry?.docId && entry.detail?.versionTag && hasCompleteEstimateDetail(entry.detail)) {
         putLocalEstimateVersionDetail(entry.docId, entry.detail.versionTag, entry.detail, { immutableIfV0: true });

@@ -2,7 +2,6 @@ import React from 'react';
 import {
   UploadCloud,
   FileCheck,
-  Calculator,
   History,
   LayoutDashboard,
   Zap,
@@ -68,7 +67,7 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
   onOpenRules,
   onOpenSharedSku,
   onOpenFastTrack,
-  isClientMode = false,
+  isClientMode: _isClientMode = false,
 }) => {
   const { isOffline } = useOfflineMode();
   const { dialogProps, titleId } = useAccessibleModal({ isOpen, onClose });
@@ -194,25 +193,6 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
                 <span>Dashboard Analítico</span>
               </div>
             </button>
-
-            {!isClientMode && (
-              <button
-                onClick={() => handleNav('quick_calc')}
-                className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs transition-colors cursor-pointer ${
-                  currentView === 'quick_calc'
-                    ? 'bg-indigo-600 text-white font-bold'
-                    : 'text-slate-300 hover:bg-slate-800/60'
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <Calculator className="w-4 h-4 text-emerald-400" />
-                  <span>Calculadora Rápida</span>
-                </div>
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700/50">
-                  Sin Excel
-                </span>
-              </button>
-            )}
 
             <button
               onClick={() => handleNav('configuriator')}

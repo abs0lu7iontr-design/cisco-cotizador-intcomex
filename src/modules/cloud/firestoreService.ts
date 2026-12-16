@@ -51,6 +51,8 @@ import {
   getMirrorLastSyncTimestamp,
   getDeletedEstimateIds,
   addDeletedEstimateId,
+  hydrateEstimatesMirrorFromIdb,
+  isValidProcessedEstimateRecord,
 } from '../../hooks/useEstimatesMirror';
 import {
   normalizeIsoTimestamp,
@@ -1403,13 +1405,32 @@ export async function saveEstimateToCloud(
     !options?.driver
   );
 
+  // Guard D2-02: Never let background auto-save or empty headers overwrite full local IDB/versionsVault items
+  if (
+    !hasCompleteEstimateDetail(versionDetailObject) &&
+    (options?.isBackgroundAutoSave || (existingLocal?.items?.length ?? 0) > 0)
+  ) {
+    return {
+      success: false,
+      id: docId,
+      versionNumber,
+      versionTag,
+      operationId,
+      syncStatus: isLocalOnly ? 'LOCAL_ONLY' : 'PENDING_SYNC',
+      v0Status,
+      error: 'El detalle local está incompleto. Recupera la versión original antes de subirla.',
+    };
+  }
+
   // Persist local version detail and pending estimate in local cache BEFORE remote call
   // (deferred for background online v0_RAW saves so an aborted upload never poisons localV0 or activeVersion)
   if (!shouldDeferLocalPreCache) {
-    putLocalEstimateVersionDetail(docId, versionTag, versionDetailObject, {
-      immutableIfV0: true,
-      projectId: capturedCtx.projectId,
-    });
+    if (hasCompleteEstimateDetail(versionDetailObject) || !existingLocal?.items?.length) {
+      putLocalEstimateVersionDetail(docId, versionTag, versionDetailObject, {
+        immutableIfV0: true,
+        projectId: capturedCtx.projectId,
+      });
+    }
     if (v0PayloadForBatch) {
       putLocalEstimateVersionDetail(docId, CANONICAL_V0_TAG, v0PayloadForBatch, {
         immutableIfV0: true,
@@ -1429,6 +1450,7 @@ export async function saveEstimateToCloud(
 
   // If user requested strictly local storage on this PC, do NOT upload or enqueue to cloud
   if (isLocalOnly) {
+    lastEstimatesCloudFetchAt = 0;
     return {
       success: true,
       id: docId,
@@ -1974,6 +1996,8 @@ export async function saveEstimateToCloud(
       await removeQueuedOfflineActionsByEntity(cleanupKeys).catch(() => {});
     }
 
+    lastEstimatesCloudFetchAt = 0;
+
     return {
       success: true,
       id: docId,
@@ -2413,6 +2437,7 @@ export async function loadEstimateVersionDetail(
             originalFileName: d.originalFileName,
             note: d.note,
           };
+          await hydrateEstimateVersionsVaultFromIdb().catch(() => null);
           putLocalEstimateVersionDetail(docId, canonicalTag, detail, { immutableIfV0: true });
           return {
             success: true,
@@ -2544,19 +2569,56 @@ export function createVersionSelectionController(): VersionSelectionController {
  * Orders by createdAt descending with deterministic ID tie-breaker, deduplicates by Estimate ID,
  * and supports >300 historical records without silent truncation.
  */
+const ESTIMATES_CLOUD_FETCH_TTL_MS = 15_000;
+let estimatesCloudFetchInFlight: Promise<{
+  success: boolean;
+  data: CloudEstimateRecord[];
+  fromCacheOnly?: boolean;
+  error?: string;
+}> | null = null;
+let lastEstimatesCloudFetchAt = 0;
+let lastEstimatesCloudFetchScope = '';
+const reconciledSessionAttemptedKeys = new Set<string>();
+
 export async function getCloudEstimates(
   limitCount: number = 1000,
-  _sinceIso?: string
+  _sinceIso?: string,
+  forceRefresh: boolean = false
 ): Promise<{
   success: boolean;
   data: CloudEstimateRecord[];
   fromCacheOnly?: boolean;
   error?: string;
 }> {
-  try {
-    const { db, isReady, error } = getFirestoreInstance();
-    const localCache = getLocalEstimatesCache();
-    const isOfflineNow = isAppOffline();
+  const currentScope = getActiveProjectScopeKey();
+  if (!forceRefresh && estimatesCloudFetchInFlight && lastEstimatesCloudFetchScope === currentScope) {
+    return estimatesCloudFetchInFlight;
+  }
+
+  const run = (async () => {
+    try {
+      await Promise.all([
+        hydrateEstimatesMirrorFromIdb().catch(() => {}),
+        hydrateEstimateVersionsVaultFromIdb().catch(() => {}),
+      ]);
+
+      const localCache = getLocalEstimatesCache();
+      if (
+        !forceRefresh &&
+        lastEstimatesCloudFetchScope === currentScope &&
+        Date.now() - lastEstimatesCloudFetchAt < ESTIMATES_CLOUD_FETCH_TTL_MS &&
+        localCache.length > 0 &&
+        !isAppOffline()
+      ) {
+        return {
+          success: true,
+          data: localCache.filter((est) => isValidProcessedEstimateRecord(est)),
+          fromCacheOnly: false,
+        };
+      }
+
+      const { db, isReady, error } = getFirestoreInstance();
+      const isOfflineNow = isAppOffline();
 
     const dedupMap = new Map<string, CloudEstimateRecord>();
 
@@ -2935,7 +2997,13 @@ export async function getCloudEstimates(
           syncStatus: l.syncStatus === 'UNCERTAIN_COMMIT' ? 'UNCERTAIN_COMMIT' : 'PENDING_SYNC',
         };
         dedupMap.set(key, unconfirmedRecord);
-        if (!l.syncedToCloud) {
+        if (
+          !l.syncedToCloud &&
+          !reconciledSessionAttemptedKeys.has(key) &&
+          isValidProcessedEstimateRecord(unconfirmedRecord) &&
+          hasCompleteEstimateDetail(unconfirmedRecord)
+        ) {
+          reconciledSessionAttemptedKeys.add(key);
           pendingReconciliation.push(unconfirmedRecord);
         }
       } else if (!isStrictlyLocal && !l.syncedToCloud) {
@@ -2952,7 +3020,14 @@ export async function getCloudEstimates(
             syncStatus: l.syncStatus === 'UNCERTAIN_COMMIT' ? 'UNCERTAIN_COMMIT' : 'PENDING_SYNC',
           };
           dedupMap.set(key, newerLocal);
-          pendingReconciliation.push(newerLocal);
+          if (
+            !reconciledSessionAttemptedKeys.has(key) &&
+            isValidProcessedEstimateRecord(newerLocal) &&
+            hasCompleteEstimateDetail(newerLocal)
+          ) {
+            reconciledSessionAttemptedKeys.add(key);
+            pendingReconciliation.push(newerLocal);
+          }
         }
       }
     }
@@ -2974,7 +3049,7 @@ export async function getCloudEstimates(
     const deletedEstimateIds = getDeletedEstimateIds();
     const merged = Array.from(dedupMap.values())
       .filter((est) => {
-        if (est.lifecycleState === 'ARCHIVED') return false;
+        if (!isValidProcessedEstimateRecord(est)) return false;
         const estKey = (est.estimateId || '').trim().toUpperCase();
         const docKey = (est.id || '').trim().toUpperCase();
         return !deletedEstimateIds.has(estKey) && !deletedEstimateIds.has(docKey) && !deletedEstimateIds.has(est.id || '');
@@ -3030,6 +3105,8 @@ export async function getCloudEstimates(
 
     // Update multi-tier local mirror snapshot cache and timestamp without 300-record truncation
     saveLocalEstimatesCache(merged, true);
+    lastEstimatesCloudFetchAt = Date.now();
+    lastEstimatesCloudFetchScope = currentScope;
 
     return { success: true, data: merged, fromCacheOnly: false };
   } catch (err: any) {
@@ -3040,6 +3117,17 @@ export async function getCloudEstimates(
       fromCacheOnly: true,
       error: `Mostrando registros locales (Aviso Cloud: ${err?.message || 'Sin conexión'})`,
     };
+  }
+  })();
+
+  lastEstimatesCloudFetchScope = currentScope;
+  estimatesCloudFetchInFlight = run;
+  try {
+    return await run;
+  } finally {
+    if (estimatesCloudFetchInFlight === run) {
+      estimatesCloudFetchInFlight = null;
+    }
   }
 }
 
@@ -3467,6 +3555,7 @@ export async function archiveCloudEstimate(
   estimateId?: string,
   archivedBy: string = 'system'
 ): Promise<{ success: boolean; lifecycleState: 'ARCHIVED'; error?: string }> {
+  lastEstimatesCloudFetchAt = 0;
   const nowIso = new Date().toISOString();
   try {
     const localList = getLocalEstimatesCache().map((item) => {
@@ -3559,6 +3648,7 @@ export async function deleteCloudEstimate(
   error?: string;
 }> {
   if (options?.mode === 'archive') {
+    lastEstimatesCloudFetchAt = 0;
     const archRes = await archiveCloudEstimate(docId, estimateId, options.archivedBy);
     return {
       success: archRes.success,

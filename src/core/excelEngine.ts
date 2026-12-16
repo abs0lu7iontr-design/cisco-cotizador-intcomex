@@ -1351,7 +1351,7 @@ export async function parseEstimateWorkbook(
 
       // Autocuración: Si un archivo previo guardó el costo total de N meses en `pera`,
       // recuperar el costo neto mensual unitario SIN borrar `sandia = true` en suscripciones periódicas.
-      if (snap.manzana > 0 && snap.mango && snap.mango > 1 && healedPera > snap.manzana * 1.05) {
+      if (healedSandia && snap.manzana > 0 && snap.mango && snap.mango > 1 && healedPera > snap.manzana * 1.05) {
         healedPera = roundFinancial(healedPera / snap.mango);
       }
 

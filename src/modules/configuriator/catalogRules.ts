@@ -10,6 +10,7 @@ import {
   ensureFastTrackHydrated,
   isFastTrackAuditEnabled,
   getFastTrackExpirationStatus,
+  sanitizePartNumberKey,
 } from '../fasttrack/fastTrackDb';
 import { FastTrackProduct } from '../fasttrack/types';
 import { findGoldenTemplate, goldenTemplateToChassisRule } from './goldenTemplates';
@@ -2734,13 +2735,15 @@ export async function checkSkusInFastTrackDbBatch(
     allCandidates.push(...cands);
   }
 
-  const batchMap = await getFastTrackItemsBatch(allCandidates);
+  const { items: batchItems } = await getFastTrackItemsBatch(allCandidates);
   for (const sku of skus) {
     const cands = candidatesBySku.get(sku) || [];
     let matched: FastTrackProduct | null = null;
     for (const cand of cands) {
-      if (batchMap[cand]) {
-        matched = batchMap[cand];
+      const normalizedCand = sanitizePartNumberKey(cand);
+      const found = batchItems[normalizedCand] ?? batchItems[cand];
+      if (found) {
+        matched = found;
         break;
       }
     }

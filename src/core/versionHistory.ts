@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.44.2',
+    date: '2026-12-16',
+    commit: 'fix-v2.44.2-dashboard-mirror-calc-placement-p0-desktop-ft',
+    title: 'Estabilidad Dashboard Estimates Procesados, Calculadora solo junto a Quick Ingest & Corrección 5 Bugs P0',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Estabilidad Espejo Dashboard (DashboardView.tsx, useEstimatesMirror.ts, firestoreService.ts, databaseBackupManager.ts): Hidratación IDB previa en getCloudEstimates/loadEstimateVersionDetail, coalescencia + cooldown 15s, guardia hasCompleteEstimateDetail antes de cachear, fin de bucles en pendingReconciliation y exclusión de registros fantasma 0-items/$0 vía isValidProcessedEstimateRecord().',
+      'Calculadora Rápida Única junto a Quick Ingest (Navbar.tsx, Sidebar.tsx, DashboardView.tsx, MobileMenuDrawer.tsx, App.tsx): Retirada de menú lateral, Dashboard, drawer móvil y pantalla inicial del Cotizador, dejando el acceso principal únicamente al lado de Quick Ingest.',
+      'Parches P0 Críticos (desktop_window.py, excelEngine.ts, catalogRules.ts, aiBomExtractor.ts): Import threading + APP_VERSION en Desktop .exe, guardia healedSandia en Prepaid no periódico, lectura batchItems en checkSkusInFastTrackDbBatch() y soporte Edge AI Proxy en Desktop/Tauri.'
+    ]
+  },
+  {
     version: '2.44.1',
     date: '2026-12-16',
     commit: 'fix-v2.44.1-pure-licensing-leadtime-max-5-days',
     title: 'Lead Time Máx. 5 Días en BOMs 100% Licencias (Sin Hardware)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Regla de Despacho Digital (calculations.ts, excelEngine.ts, storePersistence.ts, QuickCalculator.tsx): En cotizaciones integradas únicamente por licencias/intangibles sin hardware físico en el BOM (isPureLicensingQuote === true), cualquier plazo > 2 días o semanal ("4 semanas a pedido", etc.) se acota a "Hasta 5 días (Digital)".',

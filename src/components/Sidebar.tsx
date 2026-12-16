@@ -6,7 +6,6 @@ import React from 'react';
 import { UserSession, Role } from '../core/types';
 import {
   LayoutDashboard,
-  Calculator,
   FileSpreadsheet,
   UploadCloud,
   FileCheck,
@@ -82,7 +81,7 @@ export function Sidebar({
   onOpenSharedSku,
   onOpenFastTrack,
   onAttemptCloudFeature,
-  isClientMode = false,
+  isClientMode: _isClientMode = false,
 }: SidebarProps) {
   const [isSystemSubmenuOpen, setIsSystemSubmenuOpen] = React.useState(true);
   const { isOffline } = useOfflineMode();
@@ -107,16 +106,6 @@ export function Sidebar({
       highlight: true,
       section: 'main',
     },
-    ...(!isClientMode
-      ? [
-          {
-            id: 'quick_calc' as NavViewId,
-            label: 'Calculadora Rápida',
-            icon: Calculator,
-            section: 'main',
-          },
-        ]
-      : []),
     {
       id: 'ccwr_quote' as NavViewId,
       label: 'Cotizador CCW-R (Servicios)',
