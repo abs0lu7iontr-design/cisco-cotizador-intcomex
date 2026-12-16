@@ -120,7 +120,7 @@ export function TwoFactorModal({
     setInfoMsg('');
 
     try {
-      const res = await verifyTwoFactorOtp(username, cleanCode, otpSession);
+      const res = await verifyTwoFactorOtp(username, cleanCode, otpSession, twoFactorChallenge);
       if (res.success) {
         onVerified(res.twoFactorProof);
       } else {

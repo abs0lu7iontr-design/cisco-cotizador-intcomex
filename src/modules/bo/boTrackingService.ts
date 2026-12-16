@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import {
   getFirestoreInstance,
+  ensureFirebaseAuthSession,
   getActiveProjectScopeKey,
   readProjectScopedStorage,
   writeProjectScopedStorage,
@@ -625,6 +626,7 @@ export async function getBoTrackings(): Promise<BoOrderTrackingRecord[]> {
   try {
     const { db, isReady } = getFirestoreInstance();
     if (isReady && db) {
+      await ensureFirebaseAuthSession().catch(() => false);
       // Consultar colección completa sin orderBy para no omitir documentos sin campo createdAt indexado
       const snapshot = await getDocs(collection(db, BO_TRACKING_COLLECTION));
 
@@ -769,6 +771,7 @@ export async function pushBoTrackingToCloud(
     if (!isReady || !db) {
       return { success: false, error: error || 'Firestore no disponible' };
     }
+    await ensureFirebaseAuthSession().catch(() => false);
     const docRef = doc(db, BO_TRACKING_COLLECTION, record.id);
     const sanitized = sanitizeForFirestore(record);
     await setDoc(docRef, sanitized, { merge: true });
@@ -789,6 +792,7 @@ export async function pushBoTrackingDeleteToCloud(
     if (!isReady || !db) {
       return { success: false, error: error || 'Firestore no disponible' };
     }
+    await ensureFirebaseAuthSession().catch(() => false);
     await deleteDoc(doc(db, BO_TRACKING_COLLECTION, orderId));
     return { success: true };
   } catch (err: any) {

@@ -14,10 +14,21 @@ function isLocalHostname(hostname: string): boolean {
   return h === 'localhost' || h === '127.0.0.1';
 }
 
+function isTauriOrigin(parsed: URL): boolean {
+  const host = parsed.hostname.toLowerCase();
+  return (
+    (parsed.protocol === 'tauri:' && host === 'localhost') ||
+    ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && host === 'tauri.localhost')
+  );
+}
+
 export function isAllowedEdgeOrigin(origin: string | null | undefined): boolean {
   if (!origin) return false;
   try {
     const parsed = new URL(origin);
+    if (isTauriOrigin(parsed)) {
+      return true;
+    }
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
       return false;
     }

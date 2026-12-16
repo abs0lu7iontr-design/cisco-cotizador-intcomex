@@ -3,7 +3,7 @@
 // Tablero interactivo para el ciclo de vida logístico de Back Orders Cisco
 // ============================================================================
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { sanitizeCsvCell, sanitizeSafeHttpUrl } from '../../utils/exportSanitizers';
 import {
   Truck,
@@ -53,6 +53,7 @@ import { downloadContentSafe } from '../../utils/downloadHelper';
 import { useTableDensityAndZoom } from '../../hooks/useTableDensityAndZoom';
 import { TableDensityZoomControls } from '../../components/TableDensityZoomControls';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
+import { canWrite } from '../../utils/accessControl';
 import { CiscoOrderTrackingSyncModal } from './CiscoOrderTrackingSyncModal';
 import { FedExApiConfigModal } from './FedExApiConfigModal';
 import {
@@ -224,9 +225,11 @@ export function BoTrackingView() {
     return () => clearInterval(intervalId);
   }, [orders.length, activeFedExGuidesCount]);
 
-  // Prellenar formulario de nueva orden si hay estimate cargado
+  const newOrderPrefillSourceRef = useRef<'estimate' | 'deal'>('estimate');
+
+  // Prellenar formulario de nueva orden si hay estimate cargado (sin sobrescribir cuando viene de Convert Deal -> BO)
   useEffect(() => {
-    if (processedResult && isNewOrderModalOpen) {
+    if (processedResult && isNewOrderModalOpen && newOrderPrefillSourceRef.current !== 'deal') {
       const header = processedResult.headerInfo || ({} as any);
       const validItems = (processedResult.items || []).filter((it) => !it.isInfoRow && it.qty > 0);
       const hasHardware = validItems.some((it) => !it.isIntangible);
@@ -246,6 +249,9 @@ export function BoTrackingView() {
         grossProfitUsd: Math.max(0, (processedResult.calculatedProductTotal || 0) - (processedResult.originalProductTotal || 0)),
         bodegaDestino: validItems.length > 0 && !hasHardware ? 'ED' : 'E1',
       });
+    }
+    if (!isNewOrderModalOpen) {
+      newOrderPrefillSourceRef.current = 'estimate';
     }
   }, [processedResult, isNewOrderModalOpen, detectedPartner]);
 
@@ -326,6 +332,7 @@ export function BoTrackingView() {
 
   // Handlers para avanzar / retroceder etapa
   const handleMoveStage = async (order: BoOrderTrackingRecord, direction: 'next' | 'prev') => {
+    if (!canWrite(currentUser)) return;
     const currentIdx = ORDERED_BO_STAGES.indexOf(order.currentStage);
     if (currentIdx < 0) return;
 
@@ -342,6 +349,7 @@ export function BoTrackingView() {
 
   // Handler para agregar nota a bitácora
   const handleAddNote = async () => {
+    if (!canWrite(currentUser)) return;
     if (!selectedOrderForNotes || !newNoteText.trim()) return;
     const author = formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio');
     await addBoDailyNote(selectedOrderForNotes.id, author, newNoteText.trim());
@@ -354,6 +362,7 @@ export function BoTrackingView() {
 
   // Handler para guardar edición logística
   const handleSaveEdit = async () => {
+    if (!canWrite(currentUser)) return;
     if (!selectedOrderForEdit) return;
     await saveBoTracking(selectedOrderForEdit);
     setSelectedOrderForEdit(null);
@@ -369,6 +378,7 @@ export function BoTrackingView() {
 
   // Handler para eliminar orden
   const handleDeleteOrder = async (orderId: string) => {
+    if (!canWrite(currentUser)) return;
     if (!window.confirm('¿Estás seguro de eliminar este seguimiento de orden BO?')) return;
     await deleteBoTracking(orderId);
     await loadData();
@@ -377,6 +387,7 @@ export function BoTrackingView() {
   // Handler para crear nueva orden desde formulario
   const handleCreateNewOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWrite(currentUser)) return;
     if (!newOrderForm.clientPoNumber.trim()) {
       alert('Debes ingresar el número de Orden de Compra (OC) del cliente');
       return;
@@ -543,6 +554,7 @@ export function BoTrackingView() {
       {activeTab === 'deal_reminders' ? (
         <DealReminderView
           onConvertToBo={(deal: DealReminderRecord) => {
+            newOrderPrefillSourceRef.current = 'deal';
             setNewOrderForm((prev) => ({
               ...prev,
               dealId: deal.dealId,

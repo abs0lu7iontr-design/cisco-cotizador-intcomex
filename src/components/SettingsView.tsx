@@ -62,7 +62,7 @@ import {
   saveAiSettings,
   addApiKeyToPool,
   syncAiSettingsFromDesktopBridge,
-} from '../modules/configuriator';
+} from '../modules/configuriator/aiProviderManager';
 import { CiscoApiStatusModal, getCiscoConfig } from '../modules/ciscoApi';
 import { checkDesktopUpdate, applyDesktopUpdate, DesktopUpdateResult, isDesktopApp } from '../core/desktopBridge';
 import { APP_VERSION, getFormattedAppVersion } from '../core/appVersion';

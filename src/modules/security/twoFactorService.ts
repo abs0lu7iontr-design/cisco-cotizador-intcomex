@@ -177,7 +177,8 @@ export async function sendTwoFactorOtp(
 export async function verifyTwoFactorOtp(
   username: string,
   code: string,
-  otpSession?: OtpSessionState
+  otpSession?: OtpSessionState,
+  twoFactorChallenge?: string
 ): Promise<{ success: boolean; message?: string; isOverride?: boolean; twoFactorProof?: string; error?: string }> {
   try {
     const { ok, data } = await postTwoFactorBridgeOrFetch({
@@ -187,6 +188,7 @@ export async function verifyTwoFactorOtp(
       otpSignature: otpSession?.otpSignature,
       expiresAt: otpSession?.expiresAt,
       nonce: otpSession?.nonce,
+      twoFactorChallenge,
     });
 
     if (ok && data.success === true) {

@@ -320,66 +320,100 @@ export function resolveFirebaseProjectId(env: EdgeEnv): string {
 }
 
 let cachedAdminToken: { token: string; expiresAt: number } | null = null;
+let inFlightAdminTokenPromise: Promise<string | null> | null = null;
+let cachedServiceAccountKey: {
+  rawJson: string;
+  clientEmail: string;
+  tokenUri: string;
+  cryptoKey: CryptoKey;
+} | null = null;
+
+async function getParsedServiceAccountCryptoKey(serviceAccountJson: string): Promise<{
+  clientEmail: string;
+  tokenUri: string;
+  cryptoKey: CryptoKey;
+} | null> {
+  if (cachedServiceAccountKey && cachedServiceAccountKey.rawJson === serviceAccountJson) {
+    return {
+      clientEmail: cachedServiceAccountKey.clientEmail,
+      tokenUri: cachedServiceAccountKey.tokenUri,
+      cryptoKey: cachedServiceAccountKey.cryptoKey,
+    };
+  }
+  const sa = JSON.parse(serviceAccountJson);
+  const clientEmail = String(sa.client_email || '').trim();
+  const privateKeyPem = String(sa.private_key || '').trim();
+  const tokenUri = String(sa.token_uri || 'https://oauth2.googleapis.com/token').trim();
+  if (!clientEmail || !privateKeyPem) return null;
+
+  const pemBody = privateKeyPem
+    .replace(/-----BEGIN PRIVATE KEY-----/g, '')
+    .replace(/-----END PRIVATE KEY-----/g, '')
+    .replace(/\s+/g, '');
+  const binaryDer = Uint8Array.from(atob(pemBody), (c) => c.charCodeAt(0));
+  const cryptoKey = await crypto.subtle.importKey(
+    'pkcs8',
+    binaryDer.buffer,
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  cachedServiceAccountKey = { rawJson: serviceAccountJson, clientEmail, tokenUri, cryptoKey };
+  return { clientEmail, tokenUri, cryptoKey };
+}
 
 export async function getFirebaseAdminAccessToken(serviceAccountJson?: string): Promise<string | null> {
   if (!serviceAccountJson || !serviceAccountJson.trim()) return null;
   if (cachedAdminToken && Date.now() < cachedAdminToken.expiresAt - 60_000) {
     return cachedAdminToken.token;
   }
-  try {
-    const sa = JSON.parse(serviceAccountJson);
-    const clientEmail = String(sa.client_email || '').trim();
-    const privateKeyPem = String(sa.private_key || '').trim();
-    const tokenUri = String(sa.token_uri || 'https://oauth2.googleapis.com/token').trim();
-    if (!clientEmail || !privateKeyPem) return null;
-
-    const pemBody = privateKeyPem
-      .replace(/-----BEGIN PRIVATE KEY-----/g, '')
-      .replace(/-----END PRIVATE KEY-----/g, '')
-      .replace(/\s+/g, '');
-    const binaryDer = Uint8Array.from(atob(pemBody), (c) => c.charCodeAt(0));
-    const cryptoKey = await crypto.subtle.importKey(
-      'pkcs8',
-      binaryDer.buffer,
-      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-      false,
-      ['sign']
-    );
-
-    const now = Math.floor(Date.now() / 1000);
-    const header = toBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-    const payload = toBase64Url(
-      JSON.stringify({
-        iss: clientEmail,
-        scope: 'https://www.googleapis.com/auth/datastore',
-        aud: tokenUri,
-        iat: now,
-        exp: now + 3600,
-      })
-    );
-    const signingInput = `${header}.${payload}`;
-    const sigBuf = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', cryptoKey, new TextEncoder().encode(signingInput));
-    const assertion = `${signingInput}.${toBase64Url(new Uint8Array(sigBuf))}`;
-
-    const res = await fetch(tokenUri, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-        assertion,
-      }).toString(),
-    });
-    if (!res.ok) return null;
-    const data: any = await res.json().catch(() => null);
-    if (!data?.access_token) return null;
-    cachedAdminToken = {
-      token: String(data.access_token),
-      expiresAt: Date.now() + (Number(data.expires_in) || 3600) * 1000,
-    };
-    return cachedAdminToken.token;
-  } catch {
-    return null;
+  if (inFlightAdminTokenPromise) {
+    return inFlightAdminTokenPromise;
   }
+  inFlightAdminTokenPromise = (async () => {
+    try {
+      const parsed = await getParsedServiceAccountCryptoKey(serviceAccountJson);
+      if (!parsed) return null;
+      const { clientEmail, tokenUri, cryptoKey } = parsed;
+
+      const now = Math.floor(Date.now() / 1000);
+      const header = toBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+      const payload = toBase64Url(
+        JSON.stringify({
+          iss: clientEmail,
+          scope: 'https://www.googleapis.com/auth/datastore',
+          aud: tokenUri,
+          iat: now,
+          exp: now + 3600,
+        })
+      );
+      const signingInput = `${header}.${payload}`;
+      const sigBuf = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', cryptoKey, new TextEncoder().encode(signingInput));
+      const assertion = `${signingInput}.${toBase64Url(new Uint8Array(sigBuf))}`;
+
+      const res = await fetch(tokenUri, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+          assertion,
+        }).toString(),
+      });
+      if (!res.ok) return null;
+      const data: any = await res.json().catch(() => null);
+      if (!data?.access_token) return null;
+      cachedAdminToken = {
+        token: String(data.access_token),
+        expiresAt: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+      };
+      return cachedAdminToken.token;
+    } catch {
+      return null;
+    } finally {
+      inFlightAdminTokenPromise = null;
+    }
+  })();
+  return inFlightAdminTokenPromise;
 }
 
 export type FirestoreUserLookupResult =
@@ -960,24 +994,9 @@ export async function mintFirebaseCustomToken(
 ): Promise<string | null> {
   if (!serviceAccountJson || !serviceAccountJson.trim()) return null;
   try {
-    const sa = JSON.parse(serviceAccountJson);
-    const clientEmail = String(sa.client_email || '').trim();
-    const privateKeyPem = String(sa.private_key || '').trim();
-    if (!clientEmail || !privateKeyPem) return null;
-
-    const pemBody = privateKeyPem
-      .replace(/-----BEGIN PRIVATE KEY-----/g, '')
-      .replace(/-----END PRIVATE KEY-----/g, '')
-      .replace(/\s+/g, '');
-    const binaryDer = Uint8Array.from(atob(pemBody), (c) => c.charCodeAt(0));
-
-    const cryptoKey = await crypto.subtle.importKey(
-      'pkcs8',
-      binaryDer.buffer,
-      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-      false,
-      ['sign']
-    );
+    const parsed = await getParsedServiceAccountCryptoKey(serviceAccountJson);
+    if (!parsed) return null;
+    const { clientEmail, cryptoKey } = parsed;
 
     const now = Math.floor(Date.now() / 1000);
     const header = toBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));

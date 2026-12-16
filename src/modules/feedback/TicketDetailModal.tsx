@@ -104,8 +104,12 @@ export function TicketDetailModal({
   const userCanWrite = canWrite(currentUser);
 
   useEffect(() => {
-    if (isOpen && ticket && userCanWrite && (isAuthor || isSupportTeam)) {
-      markTicketAsRead(ticket.id, isAuthor);
+    if (!isOpen || !ticket || !userCanWrite) return;
+    if (isAuthor && !ticket.readByAuthor) {
+      void markTicketAsRead(ticket.id, true);
+    }
+    if (isSupportTeam && !ticket.readBySupport) {
+      void markTicketAsRead(ticket.id, false);
     }
   }, [isOpen, ticket, isAuthor, isSupportTeam, userCanWrite]);
 

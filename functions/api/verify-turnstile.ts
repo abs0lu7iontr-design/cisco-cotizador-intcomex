@@ -3,7 +3,7 @@
 // ============================================================================
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
-import { checkEdgeRateLimit } from '../lib/edgeAuth';
+import { checkEdgeRateLimit, readBoundedJson } from '../lib/edgeAuth';
 
 interface Env {
   TURNSTILE_SECRET_KEY?: string;
@@ -36,7 +36,14 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       );
     }
 
-    const body: any = await context.request.json().catch(() => null);
+    const bodyRes = await readBoundedJson(context.request, 16 * 1024);
+    if (!bodyRes.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: bodyRes.error }),
+        { status: bodyRes.status, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+    const body: any = bodyRes.data;
     if (!body || typeof body !== 'object') {
       return new Response(
         JSON.stringify({ success: false, error: 'Cuerpo JSON inválido.' }),

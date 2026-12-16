@@ -18,7 +18,6 @@ import { getCcwrQuoteHistory } from '../ccwrQuote/ccwrStorage';
 import { isMainLineItem } from '../../core/calculations';
 import { canUserAccessEstimate, type AccessUserLike } from '../../utils/accessControl';
 import { isCiscoAccessorySku, isMainHardwareChassisSku } from '../../core/ciscoAccessoriesCatalog';
-import ExcelJS from 'exceljs';
 
 /**
  * Detects the commercial family and broad category of a Cisco Part Number and description.
@@ -710,6 +709,7 @@ export async function generateDemandIntelligenceReport(
  * Generates an executive Excel workbook (.xlsx) with stock procurement suggestions for Bodega E1 Santiago.
  */
 export async function exportStockProposalToExcel(items: SkuDemandItem[]): Promise<Uint8Array> {
+  const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Cisco Automated Intcomex';
   workbook.created = new Date();

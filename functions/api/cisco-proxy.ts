@@ -6,7 +6,7 @@
 // ============================================================================
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
-import { checkEdgeRateLimit, EdgeEnv, sha256Hex, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { checkEdgeRateLimit, EdgeEnv, readBoundedJson, sha256Hex, verifyEdgeSessionToken } from '../lib/edgeAuth';
 
 const DEFAULT_AUTH_URL = 'https://id.cisco.com/oauth2/default/v1/token';
 const SERVER_MANAGED_TOKEN_SENTINEL = '__EDGE_MANAGED__';
@@ -42,46 +42,95 @@ function isAllowedCiscoUrl(rawUrl: string, allowedHosts: Set<string>): boolean {
   }
 }
 
+const ciscoTokenMemoryCache = new Map<string, { data: any; token: string; expiresAtMs: number }>();
+
 async function mintCiscoOAuthToken(
   authUrl: string,
   clientId: string,
   clientSecret: string,
   useCache: boolean,
-  forceRefresh = false
+  forceRefresh = false,
+  kv?: EdgeEnv['EDGE_SECURITY_KV']
 ): Promise<
   | { ok: true; status: number; data: any; token: string }
   | { ok: false; status: number; error: string }
 > {
+  const tokenHash = await sha256Hex(`${authUrl}:${clientId}:${clientSecret}`);
   const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
-  const cacheUrl = useCache
-    ? `https://cisco-token-cache.internal/${await sha256Hex(`${authUrl}:${clientId}:${clientSecret}`)}`
-    : null;
+  const cacheUrl = useCache ? `https://cisco-token-cache.internal/${tokenHash}` : null;
+  const kvKey = useCache ? `cisco_oauth:${tokenHash}` : null;
 
-  if (cacheStorage && cacheUrl && forceRefresh) {
-    try {
-      await cacheStorage.delete(cacheUrl);
-    } catch {}
+  if (useCache && forceRefresh) {
+    ciscoTokenMemoryCache.delete(tokenHash);
+    if (kv?.delete && kvKey) {
+      await kv.delete(kvKey).catch(() => {});
+    }
+    if (cacheStorage && cacheUrl) {
+      await cacheStorage.delete(cacheUrl).catch(() => {});
+    }
   }
 
-  if (cacheStorage && cacheUrl && !forceRefresh) {
-    try {
-      const cached = await cacheStorage.match(cacheUrl);
-      if (cached) {
-        const cachedData: any = await cached.json();
-        const remainingSec = cachedData?.__expires_at_ms
-          ? Math.floor((Number(cachedData.__expires_at_ms) - Date.now()) / 1000)
-          : 0;
-        if (cachedData?.access_token && remainingSec > 30) {
-          const { __expires_at_ms: _omit, ...publicData } = cachedData;
-          return {
-            ok: true,
-            status: 200,
-            data: { ...publicData, expires_in: remainingSec },
-            token: cachedData.access_token,
-          };
+  if (useCache && !forceRefresh) {
+    const memHit = ciscoTokenMemoryCache.get(tokenHash);
+    if (memHit && memHit.expiresAtMs - Date.now() > 30_000) {
+      const remainingSec = Math.floor((memHit.expiresAtMs - Date.now()) / 1000);
+      return {
+        ok: true,
+        status: 200,
+        data: { ...memHit.data, expires_in: remainingSec },
+        token: memHit.token,
+      };
+    }
+    if (kv && kvKey) {
+      try {
+        const kvRaw = await kv.get(kvKey);
+        if (kvRaw) {
+          const kvData: any = JSON.parse(kvRaw);
+          const remainingSec = kvData?.__expires_at_ms
+            ? Math.floor((Number(kvData.__expires_at_ms) - Date.now()) / 1000)
+            : 0;
+          if (kvData?.access_token && remainingSec > 30) {
+            const { __expires_at_ms: _omit, ...publicData } = kvData;
+            ciscoTokenMemoryCache.set(tokenHash, {
+              data: publicData,
+              token: String(kvData.access_token),
+              expiresAtMs: Number(kvData.__expires_at_ms),
+            });
+            return {
+              ok: true,
+              status: 200,
+              data: { ...publicData, expires_in: remainingSec },
+              token: kvData.access_token,
+            };
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    }
+    if (cacheStorage && cacheUrl) {
+      try {
+        const cached = await cacheStorage.match(cacheUrl);
+        if (cached) {
+          const cachedData: any = await cached.json();
+          const remainingSec = cachedData?.__expires_at_ms
+            ? Math.floor((Number(cachedData.__expires_at_ms) - Date.now()) / 1000)
+            : 0;
+          if (cachedData?.access_token && remainingSec > 30) {
+            const { __expires_at_ms: _omit, ...publicData } = cachedData;
+            ciscoTokenMemoryCache.set(tokenHash, {
+              data: publicData,
+              token: String(cachedData.access_token),
+              expiresAtMs: Number(cachedData.__expires_at_ms),
+            });
+            return {
+              ok: true,
+              status: 200,
+              data: { ...publicData, expires_in: remainingSec },
+              token: cachedData.access_token,
+            };
+          }
+        }
+      } catch {}
+    }
   }
 
   const form = new URLSearchParams();
@@ -115,23 +164,30 @@ async function mintCiscoOAuthToken(
     };
   }
 
-  if (cacheStorage && cacheUrl) {
-    try {
-      const ttl = Math.max(60, Math.min(3500, (Number(parsed.expires_in) || 3600) - 90));
-      const payloadToCache = {
-        ...parsed,
-        __expires_at_ms: Date.now() + ttl * 1000,
-      };
-      await cacheStorage.put(
-        cacheUrl,
-        new Response(JSON.stringify(payloadToCache), {
-          headers: {
-            'Content-Type': 'application/json',
-            'Cache-Control': `public, max-age=${ttl}`,
-          },
-        })
-      );
-    } catch {}
+  if (useCache) {
+    const ttl = Math.max(60, Math.min(3500, (Number(parsed.expires_in) || 3600) - 90));
+    const expiresAtMs = Date.now() + ttl * 1000;
+    ciscoTokenMemoryCache.set(tokenHash, { data: parsed, token: String(parsed.access_token), expiresAtMs });
+    const payloadToCache = {
+      ...parsed,
+      __expires_at_ms: expiresAtMs,
+    };
+    if (kv && kvKey) {
+      await kv.put(kvKey, JSON.stringify(payloadToCache), { expirationTtl: ttl }).catch(() => {});
+    }
+    if (cacheStorage && cacheUrl) {
+      try {
+        await cacheStorage.put(
+          cacheUrl,
+          new Response(JSON.stringify(payloadToCache), {
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': `public, max-age=${ttl}`,
+            },
+          })
+        );
+      } catch {}
+    }
   }
 
   return { ok: true, status: 200, data: parsed, token: parsed.access_token };
@@ -199,7 +255,20 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const body: any = await context.request.json().catch(() => null);
+    const bodyRes = await readBoundedJson(context.request, 256 * 1024);
+    if (!bodyRes.ok) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: bodyRes.error,
+        }),
+        {
+          status: bodyRes.status,
+          headers: { 'Content-Type': 'application/json', ...corsHeaders },
+        }
+      );
+    }
+    const body: any = bodyRes.data;
     if (!body || typeof body !== 'object') {
       return new Response(
         JSON.stringify({
@@ -255,7 +324,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      const tokenOutcome = await mintCiscoOAuthToken(authUrl, clientId, clientSecret, usingServerCreds);
+      const tokenOutcome = await mintCiscoOAuthToken(
+        authUrl,
+        clientId,
+        clientSecret,
+        usingServerCreds,
+        Boolean(body?.forceRefresh),
+        env.EDGE_SECURITY_KV
+      );
       if (tokenOutcome.ok === false) {
         return new Response(
           JSON.stringify({
@@ -344,7 +420,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           clientId,
           clientSecret,
           usingServerCreds,
-          Boolean(body?.forceRefresh)
+          Boolean(body?.forceRefresh),
+          env.EDGE_SECURITY_KV
         );
         if (tokenOutcome.ok === false) {
           return new Response(
@@ -391,7 +468,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
       // Invalidar caché OAuth y reintentar 1 vez si Cisco rechaza el token cacheado con 401
       if (apiRes.status === 401 && usedManagedToken && clientId && clientSecret) {
-        const refreshedOutcome = await mintCiscoOAuthToken(authUrl, clientId, clientSecret, usingServerCreds, true);
+        const refreshedOutcome = await mintCiscoOAuthToken(
+          authUrl,
+          clientId,
+          clientSecret,
+          usingServerCreds,
+          true,
+          env.EDGE_SECURITY_KV
+        );
         if (refreshedOutcome.ok) {
           reqHeaders.Authorization = `Bearer ${refreshedOutcome.token}`;
           apiRes = await fetch(targetUrl, {

@@ -158,7 +158,7 @@ export function calculateCcwrGoalSeekMargin(
     return { targetMarginPct: baseParams.margenPct, achievedTotal: 0, difference: 0, success: false };
   }
 
-  // 1. Validar piso mínimo (Margen 0%)
+  // 1. Validar piso mínimo (Margen 0%) y precomputar tuplas [costoTotalUnitario, qty] una sola vez
   const minResult = recalculateCcwrQuote(items, { ...baseParams, margenPct: 0.0 }, onlyServicesWithCost);
   const floorCost = minResult.summary.totalCostoGeneral;
 
@@ -171,7 +171,27 @@ export function calculateCcwrGoalSeekMargin(
     };
   }
 
-  // 2. Búsqueda binaria entre 0% y 99%
+  const activeTuples: Array<[number, number]> = (
+    onlyServicesWithCost
+      ? minResult.calculatedItems.filter((it) => it.isServiceOrLicense && it.extendedNetPrice > 0)
+      : minResult.calculatedItems
+  ).map((it) => [
+    it.costoTotalUnitario,
+    typeof it.quantity === 'number' && Number.isFinite(it.quantity) ? it.quantity : 1,
+  ]);
+
+  const evalTotalAtMargin = (marginPct: number): number => {
+    const denom = 1 - marginPct / 100;
+    let total = 0;
+    for (let i = 0; i < activeTuples.length; i++) {
+      const [cost, qty] = activeTuples[i];
+      const unitSale = denom > 0 ? roundFinancial(cost / denom) : cost;
+      total += roundFinancial(unitSale * qty);
+    }
+    return roundFinancial(total);
+  };
+
+  // 2. Búsqueda binaria puramente numérica entre 0% y 99% (cero asignaciones de objetos por iteración)
   let low = 0.0;
   let high = 99.0;
   let bestMargin = 0.0;
@@ -179,8 +199,7 @@ export function calculateCcwrGoalSeekMargin(
 
   for (let iter = 0; iter < 45; iter++) {
     const mid = (low + high) / 2;
-    const res = recalculateCcwrQuote(items, { ...baseParams, margenPct: mid }, onlyServicesWithCost);
-    const currentTotal = res.summary.totalPrecioVenta;
+    const currentTotal = evalTotalAtMargin(mid);
     const diff = Math.abs(currentTotal - targetTotalSalePrice);
 
     if (diff < minDiff) {

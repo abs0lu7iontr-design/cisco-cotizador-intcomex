@@ -4,7 +4,6 @@
 // Item 13: Separación de variante exacta vs base/alias sin sobrescritura
 // ============================================================================
 
-import ExcelJS from 'exceljs';
 import {
   collection,
   doc,
@@ -726,6 +725,7 @@ export async function importBoSkuMappingsFromExcel(
   user?: string
 ): Promise<{ success: boolean; importedCount: number; error?: string }> {
   try {
+    const { default: ExcelJS } = await import('exceljs');
     const workbook = new ExcelJS.Workbook();
     const loadPayload = typeof Buffer !== 'undefined' && !(buffer instanceof Buffer)
       ? Buffer.from(buffer)

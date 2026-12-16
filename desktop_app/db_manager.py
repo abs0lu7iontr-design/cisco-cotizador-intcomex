@@ -11,6 +11,10 @@ from datetime import datetime
 from typing import Dict, Any, List, Optional, Tuple, Callable
 
 
+_WAL_INIT_LOCK = threading.Lock()
+_WAL_INITIALIZED_PATHS: set = set()
+
+
 class ManagedSQLiteConnection:
     """
     Item 5 & Item 14: Context-managed SQLite connection wrapper that:
@@ -40,8 +44,15 @@ class ManagedSQLiteConnection:
             self._on_open()
         try:
             self._conn.execute(f"PRAGMA busy_timeout = {int(self.busy_timeout_ms)};")
-            self._conn.execute("PRAGMA journal_mode = WAL;")
-            self._conn.execute("PRAGMA synchronous = NORMAL;")
+            norm_path = os.path.abspath(self.db_path) if self.db_path and self.db_path != ":memory:" else self.db_path
+            if norm_path not in _WAL_INITIALIZED_PATHS:
+                with _WAL_INIT_LOCK:
+                    if norm_path not in _WAL_INITIALIZED_PATHS:
+                        self._conn.execute("PRAGMA journal_mode = WAL;")
+                        self._conn.execute("PRAGMA synchronous = NORMAL;")
+                        _WAL_INITIALIZED_PATHS.add(norm_path)
+            else:
+                self._conn.execute("PRAGMA synchronous = NORMAL;")
             fk_val = "ON" if self.enforce_foreign_keys else "OFF"
             self._conn.execute(f"PRAGMA foreign_keys = {fk_val};")
         except Exception:

@@ -207,11 +207,12 @@ export class DealConsolidator {
       return;
     }
 
+    const fileNameCmp = String(data.fileName || '').localeCompare(String(existing.fileName || ''));
+    const soNumberCmp = String(data.soNumber || '').localeCompare(String(existing.soNumber || ''));
     const incomingWins =
       data.lastModified > existing.lastModified ||
       (data.lastModified === existing.lastModified &&
-        (String(data.fileName || '').localeCompare(String(existing.fileName || '')) > 0 ||
-          String(data.soNumber || '').localeCompare(String(existing.soNumber || '')) > 0));
+        (fileNameCmp > 0 || (fileNameCmp === 0 && soNumberCmp > 0)));
 
     if (incomingWins) {
       this.jorgeRegistry.set(data.dealId, data);

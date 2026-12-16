@@ -1,22 +1,26 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { execSync } from 'child_process';
+import { execSync, execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
+const viteCliPath = path.join(rootDir, 'node_modules', 'vite', 'bin', 'vite.js');
 
 console.log('🚀 [deploy-prep] Iniciando preparación de artefactos de despliegue y auto-update...');
 
 // 1. Generar metadatos version.json
 console.log('📦 [deploy-prep] 1/4 Generando metadatos de versión y Git...');
-execSync('node scripts/generate_build_info.js', { cwd: rootDir, stdio: 'inherit' });
+execFileSync(process.execPath, [path.join(rootDir, 'scripts', 'generate_build_info.js')], {
+  cwd: rootDir,
+  stdio: 'inherit',
+});
 
 // 2. Compilar paquete portable single-file para Desktop (desktop_build.html)
 console.log('⚡ [deploy-prep] 2/4 Compilando bundle portable single-file para la aplicación de escritorio...');
-execSync('npx vite build', {
+execFileSync(process.execPath, [viteCliPath, 'build'], {
   cwd: rootDir,
   stdio: 'inherit',
   env: { ...process.env, VITE_SINGLE_FILE: 'true' },
@@ -94,7 +98,7 @@ for (const target of desktopTargets) {
 
 // 3. Compilar versión web chunked optimizada para Cloudflare Pages
 console.log('🌐 [deploy-prep] 3/4 Compilando versión web optimizada para Cloudflare Pages...');
-execSync('npx vite build', {
+execFileSync(process.execPath, [viteCliPath, 'build'], {
   cwd: rootDir,
   stdio: 'inherit',
   env: { ...process.env, VITE_SINGLE_FILE: 'false' },
@@ -178,15 +182,23 @@ if (fs.existsSync(distAssetsPath) && fs.existsSync(distSwPath)) {
   const pkgJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const appVersion = String(pkgJson.version || '0.0.0').trim();
   const shortBuildHash = desktopBundleSha256.slice(0, 8);
-  // Precachear exclusivamente el shell crítico y módulo de Login (~1 MB en vez de ~8-9 MB lazy);
-  // los módulos pesados (ExcelJS, SQLite, PDF/PPTX, ECharts, Workers) se cachean en runtime al usarse.
-  const isCoreShellAsset = (name) =>
-    /^(index-|rolldown-|vendor-react|vendor-firebase|vendor-icons|LoginScreen).*\.(js|css)$/i.test(name);
-  const precacheChunks = fs
-    .readdirSync(distAssetsPath)
-    .filter(isCoreShellAsset)
-    .sort((a, b) => a.localeCompare(b))
-    .map((f) => `/assets/${f}`);
+  // Extraer todos los assets críticos referenciados por dist-pages/index.html (scripts, modulepreload y stylesheets)
+  // más el módulo LoginScreen para garantizar arranque offline íntegro tras actualizar el Service Worker.
+  const indexHtmlPath = path.join(distPagesDir, 'index.html');
+  const bootAssetSet = new Set();
+  if (fs.existsSync(indexHtmlPath)) {
+    const html = fs.readFileSync(indexHtmlPath, 'utf8');
+    const assetMatches = html.matchAll(/(?:src|href)=["'](?:\.?\/)?(assets\/[^"']+\.(?:js|css))["']/gi);
+    for (const m of assetMatches) {
+      if (m[1]) bootAssetSet.add(`/${m[1]}`);
+    }
+  }
+  for (const f of fs.readdirSync(distAssetsPath)) {
+    if (/^(index-|rolldown-|vendor-react|vendor-firebase|vendor-icons|LoginScreen).*\.(js|css)$/i.test(f)) {
+      bootAssetSet.add(`/assets/${f}`);
+    }
+  }
+  const precacheChunks = Array.from(bootAssetSet).sort((a, b) => a.localeCompare(b));
 
   let swCode = fs.readFileSync(distSwPath, 'utf8');
   swCode = swCode

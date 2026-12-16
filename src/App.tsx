@@ -2,7 +2,7 @@
 // CISCO AUTOMATED v2.1 - MAIN APPLICATION ENTRYPOINT
 // ============================================================================
 
-import React, { useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
+import React, { Activity as ReactActivity, useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
 import {
   CiscoAutomatedProvider,
   useCiscoAutomatedStore,
@@ -518,7 +518,7 @@ function AuthenticatedApp() {
   const handleToggleOfflineMode = () => {
     if (!isManualOffline) {
       setManualOfflineMode(true);
-      const cloudOnlyViews = ['configuriator', 'feedback', 'users', 'audit'];
+      const cloudOnlyViews = ['configuriator', 'feedback', 'users', 'audit', 'health'];
       if (cloudOnlyViews.includes(currentView)) {
         setCurrentView('quoter');
       }
@@ -579,9 +579,9 @@ function AuthenticatedApp() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Prepare Back Order (BO) lines with dynamic warehouse assignment (E1 vs ED)
+  // Prepare Back Order (BO) lines with dynamic warehouse assignment (E1 vs ED) only when modal is open
   const boLines: BoLineItem[] = React.useMemo(() => {
-    if (!processedResult?.items) return [];
+    if (!isBoModalOpen || !processedResult?.items) return [];
     const validItems = processedResult.items.filter(
       (it) => it.partNumber && !it.isInfoRow && it.qty > 0
     );
@@ -599,7 +599,7 @@ function AuthenticatedApp() {
       })),
       (pn) => findSkuInCatalog(pn, localCatalog)
     );
-  }, [processedResult?.items]);
+  }, [isBoModalOpen, processedResult?.items]);
 
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
 
@@ -1481,7 +1481,7 @@ function AuthenticatedApp() {
             </ErrorBoundary>
           )}
 
-          {currentView === 'users' && currentUser?.role === 'admin' && (
+          {currentView === 'users' && isAdminRole(currentUser) && (
             <ErrorBoundary
               fallbackTitle="Error en Gestión de Usuarios RBAC"
               resetKeys={[currentView]}
@@ -1493,7 +1493,7 @@ function AuthenticatedApp() {
             </ErrorBoundary>
           )}
 
-          {currentView === 'audit' && currentUser?.role === 'admin' && (
+          {currentView === 'audit' && isAdminRole(currentUser) && (
             <ErrorBoundary
               fallbackTitle="Error en Registro de Auditoría"
               resetKeys={[currentView]}
@@ -1710,8 +1710,8 @@ function AuthenticatedApp() {
                         )}
                       </div>
 
-                      {/* Active Tab View */}
-                      {activeQuoterTab === 'excel' && (
+                      {/* Active Tab View (React 19.3 <Activity> preserva estado y scroll al alternar pestañas) */}
+                      <ReactActivity mode={activeQuoterTab === 'excel' ? 'visible' : 'hidden'}>
                         <ErrorBoundary
                           fallbackTitle="Error en Vista Excel"
                           resetKeys={[activeQuoterTab, currentFileName]}
@@ -1725,9 +1725,9 @@ function AuthenticatedApp() {
                             onToggleRowRule={processedResult.preserveSavedPrices ? undefined : cycleRowRule}
                           />
                         </ErrorBoundary>
-                      )}
+                      </ReactActivity>
 
-                      {activeQuoterTab === 'table' && (
+                      <ReactActivity mode={activeQuoterTab === 'table' ? 'visible' : 'hidden'}>
                         <ErrorBoundary
                           fallbackTitle="Error en Tabla Interactiva"
                           resetKeys={[activeQuoterTab, currentFileName]}
@@ -1741,7 +1741,7 @@ function AuthenticatedApp() {
                             onToggleRowRule={cycleRowRule}
                           />
                         </ErrorBoundary>
-                      )}
+                      </ReactActivity>
 
                       {activeQuoterTab === 'calculator' && (
                         <ErrorBoundary

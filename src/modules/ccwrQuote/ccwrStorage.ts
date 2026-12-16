@@ -51,7 +51,12 @@ export async function saveCcwrQuoteHistory(quote: ProcessedCcwrQuote): Promise<v
     const updated = [quote, ...filtered].slice(0, 100);
     await idbSet(STORES.KEYVAL, `${IDB_CCWR_KEY_PREFIX}${scopeKey}`, updated);
     try {
-      writeProjectScopedStorage(CCWR_STORAGE_KEY, JSON.stringify(updated), scopeKey);
+      // Guardar solo resúmenes ligeros en localStorage (sin arrays items[] completos) para no saturar cuota 5 MB
+      const lightweightSummaries = updated.slice(0, 30).map((q) => ({
+        ...q,
+        items: [],
+      }));
+      writeProjectScopedStorage(CCWR_STORAGE_KEY, JSON.stringify(lightweightSummaries), scopeKey);
     } catch {}
   } catch (err) {
     console.warn('[ccwrStorage] Error guardando historial:', err);

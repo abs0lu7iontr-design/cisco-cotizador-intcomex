@@ -232,6 +232,7 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
 
   // Confirmar manualmente que el recordatorio fue enviado por correo
   const handleConfirmReminderSent = async (deal: DealReminderRecord) => {
+    if (!canWrite(currentUser)) return;
     const author = formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio');
     await confirmDealReminderSent(deal.id, author, 'MANUAL_CONFIRMATION');
     await loadData();
@@ -240,6 +241,7 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
 
   // Cambiar estado rápido
   const handleStatusChange = async (deal: DealReminderRecord, newStatus: DealReminderStatus) => {
+    if (!canWrite(currentUser)) return;
     const author = formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio');
     await updateDealReminderStatus(deal.id, newStatus, author);
     await loadData();
@@ -247,6 +249,7 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
 
   // Agregar nota
   const handleAddNote = async () => {
+    if (!canWrite(currentUser)) return;
     if (!selectedDealForNotes || !newNoteText.trim()) return;
     const author = formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio');
     await addDealHistoryNote(selectedDealForNotes.id, author, newNoteText.trim());
@@ -258,6 +261,7 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
 
   // Eliminar deal
   const handleDeleteDeal = async (id: string) => {
+    if (!canWrite(currentUser)) return;
     if (!window.confirm('¿Estás seguro de eliminar este recordatorio de Deal?')) return;
     await deleteDealReminder(id);
     await loadData();

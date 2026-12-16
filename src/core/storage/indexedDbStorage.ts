@@ -333,34 +333,43 @@ export async function idbGetAll<T>(storeName: StoreName): Promise<T[]> {
 
   const db = await getIndexedDb();
   if (db) {
-    const legacyRecords = await new Promise<T[]>((resolve) => {
+    const legacyPairs = await new Promise<Array<{ key: string; value: T }>>((resolve) => {
       try {
         const tx = db.transaction(storeName, 'readonly');
         const store = tx.objectStore(storeName);
-        const req = store.getAll();
-
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => resolve(fallbackGetAll<T>(storeName));
+        const pairs: Array<{ key: string; value: T }> = [];
+        const cursorReq = store.openCursor();
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result;
+          if (cursor) {
+            pairs.push({ key: String(cursor.key), value: cursor.value as T });
+            cursor.continue();
+          } else {
+            resolve(pairs);
+          }
+        };
+        cursorReq.onerror = () => resolve([]);
       } catch {
-        resolve(fallbackGetAll<T>(storeName));
+        resolve([]);
       }
     });
 
-    if (legacyRecords.length > 0) {
-      // Filtrar posibles claves eliminadas en sesión antes de migrar
-      const filtered = legacyRecords.filter((rec: any) => {
-        const k = rec?.id ? String(rec.id) : '';
-        return !k || !deletedInSqliteKeys.has(deletedKeyToken(storeName, k));
+    if (legacyPairs.length > 0) {
+      // Filtrar posibles claves eliminadas en sesión antes de migrar usando la clave REAL de IDB
+      const filtered = legacyPairs.filter(({ key, value }) => {
+        const recKey = key || ((value as any)?.id ? String((value as any).id) : '');
+        return !recKey || !deletedInSqliteKeys.has(deletedKeyToken(storeName, recKey));
       });
       if (filtered.length > 0) {
-        Promise.all(
-          filtered.map((rec: any, idx: number) => {
-            const k = rec?.id || String(idx);
-            return sqliteSet(storeName, k, rec);
-          })
-        ).catch(() => {});
+        void (async () => {
+          for (const { key, value } of filtered) {
+            if (key) {
+              await sqliteSet(storeName, key, value).catch(() => {});
+            }
+          }
+        })();
       }
-      return filtered;
+      return filtered.map((p) => p.value);
     }
   }
 

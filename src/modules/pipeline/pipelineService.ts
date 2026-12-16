@@ -2,7 +2,6 @@
 // CISCO AUTOMATED v2.8 - PIPELINE COMERCIAL SERVICE & CROSS-MODULE INTEGRATION
 // ============================================================================
 
-import * as XLSX from 'xlsx';
 import {
   PipelineDealRecord,
   PipelineFilterOptions,
@@ -504,6 +503,7 @@ export async function exportPipelineToExcel(deals: PipelineDealRecord[], filenam
     ]),
   ];
 
+  const XLSX = await import('xlsx');
   const ws = XLSX.utils.aoa_to_sheet(rows);
 
   // Formato de anchos de columna óptimos
@@ -565,6 +565,7 @@ export async function importPipelineFromExcel(
   updatedCount: number;
   deals: PipelineDealRecord[];
 }> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array' });
   const ws = wb.Sheets[wb.SheetNames[0]];
   if (!ws) throw new Error('El archivo Excel no contiene ninguna hoja válida.');

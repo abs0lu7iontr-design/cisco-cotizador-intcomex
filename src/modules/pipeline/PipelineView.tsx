@@ -66,6 +66,12 @@ import { getCurrentMonthName } from '../../utils/dateUtils';
 import { PipelineDealModal } from './PipelineDealModal';
 import { useCiscoAutomatedStore } from '../../core/store';
 
+const PIPELINE_USD_FORMATTER = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 0,
+});
+
 interface PipelineViewProps {
   onOpenQuoter?: () => void;
   onOpenBoTracking?: (dealId?: string) => void;
@@ -201,6 +207,7 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
     estimateSize: 46,
     parentRef: tableContainerRef,
     minItemsToActivate: 30,
+    mountKey: viewMode,
   });
 
   useEffect(() => {
@@ -341,13 +348,7 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
     }
   };
 
-  const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: 0,
-    }).format(val || 0);
-  };
+  const formatCurrency = (val: number) => PIPELINE_USD_FORMATTER.format(val || 0);
 
   return (
     <div className="space-y-6 animate-fade-in pb-16">

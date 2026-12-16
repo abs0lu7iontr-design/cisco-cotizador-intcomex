@@ -352,7 +352,7 @@ export function DownloadModal({
       workbookBuffer.byteLength > 0 &&
       exportFormat === 'unified' &&
       !enableClp &&
-      showExecutiveSummary
+      !showExecutiveSummary
     ) {
       return workbookBuffer;
     }

@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.41.0',
+    date: '2026-12-15',
+    commit: 'feat-v2.41.0-bloques-8-9-10-bugs-p0p1-boot-perf-react19-security',
+    title: 'Bloques 8, 9 & 10: Fix 2FA/PWA/SQLite/RBAC, -1.38 MB Arranque Inicial, React 19.3 <Activity>/useEffectEvent, Gzip sys_metadata & pptxgenjs v4',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Bloque 8 (Bugs P0/P1): 2FA internacional con twoFactorChallenge, precache PWA dinámico de todos los ES modules de arranque, SAVEPOINT/rollback SQLite, openCursor IDB, limpieza sys_metadata, fix Convert Deal -> BO, scroll Pipeline Kanban<->Tabla, RBAC completo y soporte Tauri CORS/CSP.',
+      'Bloque 9 (Rendimiento -1.38 MB): Importación lazy de ExcelJS/XLSX en BO/FastTrack/Demand/Forecast/Pipeline, caché HTTP /assets/* immutable, Goal Seek CCW-R numérico puro, CryptoKey cache Firebase Admin, retiro de motion y optimización Auth/Firestore BO & Deals.',
+      'Bloque 10 (Tecnología & Seguridad): React 19.3 nativo (<Activity>, useEffectEvent, useDeferredValue), compresión gzip nativa en sys_metadata, caché KV OAuth2 Cisco/FedEx en Pages, WAL único en db_manager.py y actualización pptxgenjs@4.0.0.'
+    ]
+  },
+  {
     version: '2.40.2',
     date: '2026-12-15',
     commit: 'fix-fedex-modal-anti-autofill-persistent-vault-secrets',
     title: 'Módulo FedEx: Bloqueo Anti-Autofill de Usuario (mskill), Persistencia Local & Secretos Cloudflare',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Anti-Autofill Chromium/Edge (FedExApiConfigModal.tsx): Sustituido <input type="password"> por enmascarado CSS (-webkit-text-security) + <form autoComplete="off"> + botón Ver/Ocultar + filtro isAutofilledUsernamePollutingFedEx, evitando que el navegador inyecte "mskill" y la contraseña de login en API Key / Secret Key.',

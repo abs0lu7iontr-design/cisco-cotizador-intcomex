@@ -266,10 +266,8 @@ export async function getFeedbackTickets(forceRefresh = false): Promise<Feedback
       }
     });
 
-    if (remoteTickets.length > 0) {
-      setLocalCachedTickets(remoteTickets);
-      return remoteTickets;
-    }
+    setLocalCachedTickets(remoteTickets);
+    return remoteTickets;
   } catch (err) {
     console.warn('[feedbackService] Firestore no disponible o timeout, usando caché local:', err);
   }

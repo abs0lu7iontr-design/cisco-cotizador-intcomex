@@ -21,10 +21,8 @@ import { initOfflineSyncListeners } from './storage/offlineSyncQueue';
 import { isAppOffline } from './storage/offlineModeManager';
 import { resolveEffectiveQuoteRates } from './exportUtils';
 import { formatShortUserFirstName } from '../utils/userNameUtils';
-import {
-  auditEstimateWithFastTrack,
-  FastTrackAuditResult,
-} from '../modules/fasttrack';
+import { auditEstimateWithFastTrack } from '../modules/fasttrack/fastTrackAuditor';
+import type { FastTrackAuditResult } from '../modules/fasttrack/types';
 import { ensureFirebaseAuthSession } from '../modules/cloud/firebaseConfig';
 import {
   CloudEstimateRecord,

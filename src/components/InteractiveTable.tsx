@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, useDeferredValue } from 'react';
 import { ProcessedEstimateResult, EstimateLineItem, QuoteParameters, OverrideRuleType } from '../core/types';
 import {
   isMainLineItem,
@@ -204,6 +204,7 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
   const isMobile = useIsMobile();
   const scrollRafRef = useRef<number | null>(null);
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [filterType, setFilterType] = useState<InteractiveTableFilterType>('all');
   const { showToast } = useToast();
 
@@ -334,10 +335,10 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
     [items]
   );
 
-  // Filtrado memoizado
+  // Filtrado memoizado con búsqueda diferida React 19 (60 FPS al escribir)
   const filteredItems = useMemo(
-    () => filterInteractiveTableItems(items, search, filterType),
-    [items, search, filterType]
+    () => filterInteractiveTableItems(items, deferredSearch, filterType),
+    [items, deferredSearch, filterType]
   );
 
   // Resetear scroll al cambiar búsqueda o filtro
@@ -384,7 +385,8 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
       cancelAnimationFrame(scrollRafRef.current);
     }
     scrollRafRef.current = requestAnimationFrame(() => {
-      setScrollTop(nextScrollTop);
+      const quantizedScrollTop = Math.floor(nextScrollTop / VIRTUAL_ROW_HEIGHT_PX) * VIRTUAL_ROW_HEIGHT_PX;
+      setScrollTop((prev) => (prev === quantizedScrollTop ? prev : quantizedScrollTop));
       if (nextClientHeight > 0 && nextClientHeight !== viewportHeight) {
         setViewportHeight(nextClientHeight);
       }

@@ -274,6 +274,7 @@ export function ForecastView() {
 
   // Cross sync with Estimate, BO and Pipeline
   const handleCrossSyncAll = async () => {
+    if (!canWrite(currentUser)) return;
     setIsLoading(true);
     setCrossSyncStatus('Iniciando conciliación cruzada multi-módulo...');
     let currentList = [...records];
@@ -353,6 +354,7 @@ export function ForecastView() {
 
   // Google Sheet or CSV import
   const handleImportSheet = async () => {
+    if (!canWrite(currentUser)) return;
     if (!importInput.trim()) return;
     try {
       setIsLoading(true);
@@ -378,6 +380,7 @@ export function ForecastView() {
 
   // Excel / CSV file upload with intelligent multi-vector anti-duplication
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canWrite(currentUser)) return;
     const file = e.target.files?.[0];
     if (!file) return;
 

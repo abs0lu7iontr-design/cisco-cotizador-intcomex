@@ -3,7 +3,7 @@
 // Instant 0ms Mirror Snapshot with Default Daily View & Dynamic Time-Window Filters
 // ============================================================================
 
-import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   CloudEstimateRecord,
   getCloudEstimates,
@@ -91,8 +91,6 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
   const [isSyncingCloud, setIsSyncingCloud] = useState<boolean>(false);
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const { showToast } = useToast();
-  const showToastRef = useRef(showToast);
-  showToastRef.current = showToast;
 
   // 2. Analytical Filter States — Default is 'month' (Mensual) so estimates are always visible upon opening
   const [periodFilter, setPeriodFilter] = useState<DashboardPeriodFilter>('month');
@@ -114,7 +112,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
     let isMounted = true;
     (async () => {
       try {
-        const report = await generateDemandIntelligenceReport();
+        const report = await generateDemandIntelligenceReport(currentUser);
         if (isMounted) {
           setDemandSummary(report);
           setIsLoadingDemand(false);
@@ -127,7 +125,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
     return () => {
       isMounted = false;
     };
-  }, [lastSyncIso]);
+  }, [lastSyncIso, currentUser]);
 
 
   // Sync Mirror Snapshot with Firebase Firestore & Desktop SQLite (Loads up to 300 recent estimates)
@@ -143,7 +141,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
         if (res.error) {
           setSyncNote(res.error);
         } else if (isManual) {
-          showToastRef.current('Espejo analítico sincronizado con Firebase Firestore.', 'success');
+          showToast('Espejo analítico sincronizado con Firebase Firestore.', 'success');
         }
       } catch (e: any) {
         console.warn('Dashboard sync warning:', e);
@@ -152,7 +150,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
         setIsSyncingCloud(false);
       }
     },
-    []
+    [showToast]
   );
 
   // Initial background sync with Firebase Firestore
@@ -433,18 +431,9 @@ export function DashboardView({ onOpenQuoter, onOpenUpload }: DashboardViewProps
     };
   }, [filteredEstimates, evaluateAccess]);
 
-  const maxPartnerRevenue = Math.max(
-    ...computedAnalytics.partnerEntries.map(([, v]) => v.revenue),
-    1
-  );
-  const maxClientRevenue = Math.max(
-    ...computedAnalytics.clientEntries.map(([, v]) => v.revenue),
-    1
-  );
-  const maxCreatorRevenue = Math.max(
-    ...computedAnalytics.creatorEntries.map(([, v]) => v.revenue),
-    1
-  );
+  const maxPartnerRevenue = Math.max(computedAnalytics.partnerEntries[0]?.[1].revenue ?? 0, 1);
+  const maxClientRevenue = Math.max(computedAnalytics.clientEntries[0]?.[1].revenue ?? 0, 1);
+  const maxCreatorRevenue = Math.max(computedAnalytics.creatorEntries[0]?.[1].revenue ?? 0, 1);
 
   const fmtCurrency = (v?: number) => {
     if (v === undefined || v === null || isNaN(v)) return '$0,00';

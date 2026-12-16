@@ -9,11 +9,13 @@ import {
   getDocs,
   setDoc,
   deleteDoc,
+  deleteField,
   query,
   orderBy,
 } from 'firebase/firestore';
 import {
   getFirestoreInstance,
+  ensureFirebaseAuthSession,
   readProjectScopedStorage,
   writeProjectScopedStorage,
   registerProjectScopedCleanup,
@@ -401,6 +403,7 @@ export async function getDealReminders(): Promise<DealReminderRecord[]> {
   try {
     const { db, isReady } = getFirestoreInstance();
     if (isReady && db) {
+      await ensureFirebaseAuthSession().catch(() => false);
       const q = query(collection(db, DEAL_REMINDERS_COLLECTION), orderBy('createdAt', 'desc'));
       const snapshot = await getDocs(q);
 
@@ -588,8 +591,15 @@ export async function pushDealReminderToCloud(
     if (!isReady || !db) {
       return { success: false, error: error || 'Firestore no disponible' };
     }
+    await ensureFirebaseAuthSession().catch(() => false);
     const docRef = doc(db, DEAL_REMINDERS_COLLECTION, deal.id);
-    const sanitized = sanitizeForFirestore(deal);
+    const sanitized = sanitizeForFirestore(deal) as Record<string, any>;
+    if (deal.snoozedUntil === undefined) {
+      sanitized.snoozedUntil = deleteField();
+    }
+    if (deal.lastReminderSentAt === undefined) {
+      sanitized.lastReminderSentAt = deleteField();
+    }
     await setDoc(docRef, sanitized, { merge: true });
     return { success: true };
   } catch (err: any) {
@@ -608,6 +618,7 @@ export async function pushDealReminderDeleteToCloud(
     if (!isReady || !db) {
       return { success: false, error: error || 'Firestore no disponible' };
     }
+    await ensureFirebaseAuthSession().catch(() => false);
     await deleteDoc(doc(db, DEAL_REMINDERS_COLLECTION, dealId));
     return { success: true };
   } catch (err: any) {

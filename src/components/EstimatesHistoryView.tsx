@@ -4,7 +4,7 @@
 // Includes Shared Visibility, Manual Restriction Toggle & Access Request Workflow
 // ============================================================================
 
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue, useEffectEvent } from 'react';
 import {
   CloudEstimateRecord,
   EstimateAccessRequest,
@@ -148,6 +148,7 @@ export function EstimatesHistoryView() {
 
   // Existing + Enhanced Filter States
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearchTerm = useDeferredValue(searchTerm);
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getCurrentYearMonth());
   const [selectedCreator, setSelectedCreator] = useState<string>('all');
   const [selectedPartner, setSelectedPartner] = useState<string>('all');
@@ -213,8 +214,9 @@ export function EstimatesHistoryView() {
   // UI state
   const [isLoading, setIsLoading] = useState(false);
   const { showToast } = useToast();
-  const showToastRef = useRef(showToast);
-  showToastRef.current = showToast;
+  const notifyToastInEffect = useEffectEvent((msg: string, type: 'success' | 'error' | 'info' | 'warning' = 'info') => {
+    showToast(msg, type);
+  });
   const [cloudStatusNote, setCloudStatusNote] = useState<string | null>(null);
   const [requestingAccessKeys, setRequestingAccessKeys] = useState<Set<string>>(new Set());
 
@@ -279,11 +281,11 @@ export function EstimatesHistoryView() {
         .then((res) => {
           if (isCancelled || !controller.isCurrentRequest(ticket)) return;
           if (res.success && res.data) setActiveVersionDetail(res.data);
-          else showToastRef.current(res.error ?? 'No se pudo recuperar el detalle completo de la versión.', 'error');
+          else notifyToastInEffect(res.error ?? 'No se pudo recuperar el detalle completo de la versión.', 'error');
         })
         .catch(() => {
           if (isCancelled || !controller.isCurrentRequest(ticket)) return;
-          showToastRef.current('Error de red al recuperar el detalle completo de la versión.', 'error');
+          notifyToastInEffect('Error de red al recuperar el detalle completo de la versión.', 'error');
         })
         .finally(() => {
           if (isCancelled || !controller.isCurrentRequest(ticket)) return;
@@ -432,7 +434,7 @@ export function EstimatesHistoryView() {
       }
 
       if (isManualRefresh) {
-        showToastRef.current('Historial actualizado desde la nube.', 'success');
+        showToast('Historial actualizado desde la nube.', 'success');
       }
     } catch (e: any) {
       console.error('Error fetching history:', e);
@@ -441,7 +443,7 @@ export function EstimatesHistoryView() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     fetchAllHistory(false);
@@ -548,7 +550,7 @@ export function EstimatesHistoryView() {
 
   // Filtered Estimates across full history (including >300 records), sorted deterministically with ID tie-breaker
   const filteredEstimates = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+    const q = deferredSearchTerm.trim().toLowerCase();
     const myUsername = (currentUser?.username || '').trim().toLowerCase();
 
     const filtered = estimates.filter((e) => {
@@ -611,15 +613,15 @@ export function EstimatesHistoryView() {
         return String(a.id || a.estimateId || '').localeCompare(String(b.id || b.estimateId || ''));
       }
       if (sortBy === 'amount_desc') {
-        const bAmt = evaluateAccess(b).hasAccess ? b.financialSummary?.totalCotizadoIntcomex || 0 : -1;
-        const aAmt = evaluateAccess(a).hasAccess ? a.financialSummary?.totalCotizadoIntcomex || 0 : -1;
+        const bAmt = canUserAccessEstimate(b, currentUser) ? b.financialSummary?.totalCotizadoIntcomex || 0 : -1;
+        const aAmt = canUserAccessEstimate(a, currentUser) ? a.financialSummary?.totalCotizadoIntcomex || 0 : -1;
         const diff = bAmt - aAmt;
         if (diff !== 0) return diff;
         return compareEstimateRecordsDeterministic(a, b);
       }
       if (sortBy === 'amount_asc') {
-        const aAmt = evaluateAccess(a).hasAccess ? a.financialSummary?.totalCotizadoIntcomex || 0 : Number.MAX_SAFE_INTEGER;
-        const bAmt = evaluateAccess(b).hasAccess ? b.financialSummary?.totalCotizadoIntcomex || 0 : Number.MAX_SAFE_INTEGER;
+        const aAmt = canUserAccessEstimate(a, currentUser) ? a.financialSummary?.totalCotizadoIntcomex || 0 : Number.MAX_SAFE_INTEGER;
+        const bAmt = canUserAccessEstimate(b, currentUser) ? b.financialSummary?.totalCotizadoIntcomex || 0 : Number.MAX_SAFE_INTEGER;
         const diff = aAmt - bAmt;
         if (diff !== 0) return diff;
         return compareEstimateRecordsDeterministic(a, b);
@@ -628,7 +630,7 @@ export function EstimatesHistoryView() {
     });
   }, [
     estimates,
-    searchTerm,
+    deferredSearchTerm,
     selectedMonth,
     selectedCreator,
     selectedPartner,
@@ -924,10 +926,22 @@ export function EstimatesHistoryView() {
   // Handle Delete
   const handleDeleteEstimate = async (est: CloudEstimateRecord) => {
     if (!est.id) return;
+    if (!canWrite(currentUser)) {
+      showToast('🔒 Tu rol de Solo Lectura no puede eliminar cotizaciones.', 'error');
+      return;
+    }
+    const me = String(currentUser?.username || '').trim().toLowerCase();
+    const owner = String(est.creator?.username || '').trim().toLowerCase();
+    if (!isAdminRole(currentUser) && (!me || !owner || me !== owner)) {
+      showToast('🔒 Solo el propietario o un Administrador puede eliminar esta cotización.', 'error');
+      return;
+    }
     if (window.confirm('¿Está seguro de eliminar esta cotización del historial compartido?')) {
       const res = await deleteCloudEstimate(est.id, est.estimateId);
       if (res.success) {
         showToast('Cotización eliminada del historial.', 'success');
+      } else {
+        showToast(res.error || 'No se pudo eliminar la cotización en la nube.', 'error');
       }
     }
   };
@@ -983,7 +997,7 @@ export function EstimatesHistoryView() {
 
         {/* Action Buttons */}
         <div className="flex items-center flex-wrap gap-2.5">
-          {currentUser?.role === 'admin' && (
+          {isAdminRole(currentUser) && (
             <button
               onClick={() => setIsFirebaseModalOpen(true)}
               className="inline-flex items-center space-x-2 text-xs font-bold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 hover:border-cyan-500/40 px-3.5 py-2.5 rounded-xl transition-all cursor-pointer"

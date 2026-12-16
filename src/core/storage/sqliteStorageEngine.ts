@@ -607,20 +607,37 @@ async function mutateSqlite(
       : await readLatestSqlite();
     const { database, fromOpfs } = loaded;
     let target = database;
+    let inSavepoint = false;
+    let walAppended = false;
     try {
       const revision = Number(database.exec('SELECT revision FROM cisco_storage_revision')[0].values[0][0]);
       if (entity && identity && observedKeys.has(identity) &&
         observedKeys.get(identity) !== fingerprintEntityValue(entityValue(database, entity.store, entity.key))) {
         throw new SqliteWriteConflict();
       }
-      // Write-Ahead Log ONLY inside exclusive lock AFTER conflict check passes, BEFORE snapshot persist
-      if (walOp) {
-        await appendOpfsWalEntry(walOp.op, walOp.store, walOp.key, walOp.payload).catch(() => false);
-      }
+      // Aislar la mutación en SAVEPOINT para garantizar rollback limpio en RAM si falla la mutación o persistencia
+      database.run('SAVEPOINT sp_mutate_sqlite');
+      inSavepoint = true;
       const replacement = mutation(database);
-      if (replacement) target = replacement;
+      if (replacement) {
+        database.run('RELEASE SAVEPOINT sp_mutate_sqlite');
+        inSavepoint = false;
+        target = replacement;
+      }
       target.run('UPDATE cisco_storage_revision SET revision = ? WHERE id = 1', [revision + 1]);
+      if (inSavepoint && target === database) {
+        database.run('RELEASE SAVEPOINT sp_mutate_sqlite');
+        inSavepoint = false;
+      }
+      // Write-Ahead Log ONLY after in-memory mutation & revision check succeed cleanly
+      if (walOp) {
+        walAppended = await appendOpfsWalEntry(walOp.op, walOp.store, walOp.key, walOp.payload).catch(() => false);
+      }
       if (!await persistSqliteToDisk(target, fromOpfs || isOpfsActive)) {
+        if (walAppended) {
+          await compactOpfsWal().catch(() => {});
+        }
+        sqliteRevisionDirty = true;
         lastPersistWarning = 'No se confirmó la escritura SQLite. Vuelve a intentar cuando el almacenamiento esté disponible.';
         if (revision > 0 || fromOpfs) throw new SqlitePersistenceError(lastPersistWarning);
         throw new Error(lastPersistWarning);
@@ -632,6 +649,17 @@ async function mutateSqlite(
       sqliteRevisionDirty = false;
       broadcastSqliteChanged();
       lastWriteConfirmed = true;
+    } catch (err) {
+      if (inSavepoint) {
+        try {
+          database.run('ROLLBACK TO SAVEPOINT sp_mutate_sqlite');
+          database.run('RELEASE SAVEPOINT sp_mutate_sqlite');
+        } catch {}
+      }
+      if (database === dbInstance) {
+        sqliteRevisionDirty = true;
+      }
+      throw err;
     } finally {
       if (database !== dbInstance) database.close();
       if (target !== database && target !== dbInstance) target.close();

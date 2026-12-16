@@ -2,7 +2,6 @@
 // CISCO AUTOMATED - FAST TRACK EXCEL PARSER (.XLSX & .XLS)
 // ============================================================================
 
-import * as XLSX from 'xlsx';
 import { FastTrackProduct } from './types';
 import { sanitizePartNumberKey } from './fastTrackDb';
 
@@ -268,6 +267,7 @@ export async function parseFastTrackExcel(
   promotionTitle?: string;
   promotionCode?: string;
 }> {
+  const XLSX = await import('xlsx');
   const workbook = XLSX.read(new Uint8Array(arrayBuffer), {
     type: 'array',
     raw: false,

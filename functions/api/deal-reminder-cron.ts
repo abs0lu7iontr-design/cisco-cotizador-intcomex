@@ -6,7 +6,7 @@
 // ============================================================================
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
-import { checkEdgeRateLimit, EdgeEnv, escapeHtml, timingSafeEqualStr, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { checkEdgeRateLimit, EdgeEnv, escapeHtml, readBoundedJson, timingSafeEqualStr, verifyEdgeSessionToken } from '../lib/edgeAuth';
 
 function isAllowedReminderRecipient(email: string, env: EdgeEnv): boolean {
   const clean = email.trim().toLowerCase();
@@ -195,7 +195,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     let body: any = {};
     if (context.request.method === 'POST') {
-      body = await context.request.json().catch(() => ({}));
+      const bodyRes = await readBoundedJson(context.request, 64 * 1024);
+      if (!bodyRes.ok) {
+        return new Response(
+          JSON.stringify({ success: false, error: bodyRes.error }),
+          { status: bodyRes.status, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+        );
+      }
+      body = bodyRes.data || {};
     } else {
       const url = new URL(context.request.url);
       body = {

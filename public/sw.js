@@ -112,9 +112,9 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.status === 200) {
             const responseClone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put('/index.html', responseClone);
-            });
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', responseClone)).catch(() => {})
+            );
           }
           return response;
         })
@@ -152,13 +152,16 @@ self.addEventListener('fetch', (event) => {
         cache.match(request, isHashedAsset ? { ignoreSearch: true } : undefined).then((cachedResponse) => {
           if (cachedResponse) {
             if (!isHashedAsset) {
-              fetch(request)
-                .then((networkResponse) => {
-                  if (networkResponse && networkResponse.status === 200) {
-                    cache.put(request, networkResponse.clone());
-                  }
-                })
-                .catch(() => {});
+              event.waitUntil(
+                fetch(request)
+                  .then((networkResponse) => {
+                    if (networkResponse && networkResponse.status === 200) {
+                      return cache.put(request, networkResponse.clone());
+                    }
+                    return undefined;
+                  })
+                  .catch(() => {})
+              );
             }
             return cachedResponse;
           }

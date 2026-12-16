@@ -4,7 +4,6 @@
 // Motor anti-duplicación estricto, Recordatorios y Sincronización Google Sheets
 // ============================================================================
 
-import * as XLSX from 'xlsx';
 import {
   ForecastRecord,
   ForecastStats,
@@ -976,6 +975,7 @@ export async function importForecastFromExcel(
   updatedCount: number;
   duplicatesSkipped: number;
 }> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array' });
   const ws = wb.Sheets[wb.SheetNames[0]];
   if (!ws) throw new Error('El archivo Excel no contiene ninguna hoja válida.');

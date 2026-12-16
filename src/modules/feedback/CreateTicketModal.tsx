@@ -28,6 +28,61 @@ import {
   CreateTicketInput,
   TicketAttachment,
 } from './types';
+
+const MAX_FEEDBACK_ATTACHMENTS = 3;
+const MAX_FEEDBACK_IMAGE_BYTES = 200 * 1024;
+const MAX_FEEDBACK_IMAGE_DIMENSION = 1440;
+
+async function compressImageBlobForFeedback(blob: Blob): Promise<{ dataUrl: string; sizeKb: number } | null> {
+  const rawUrl = await new Promise<string | null>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
+  if (!rawUrl) return null;
+
+  if (blob.size <= MAX_FEEDBACK_IMAGE_BYTES || typeof document === 'undefined') {
+    const safeUrl = sanitizeSafeImageDataUrl(rawUrl);
+    return safeUrl ? { dataUrl: safeUrl, sizeKb: Math.max(1, Math.round(blob.size / 1024)) } : null;
+  }
+
+  return await new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, MAX_FEEDBACK_IMAGE_DIMENSION / Math.max(img.width || 1, img.height || 1));
+        const targetW = Math.max(1, Math.round((img.width || 800) * scale));
+        const targetH = Math.max(1, Math.round((img.height || 600) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          const fallbackSafe = sanitizeSafeImageDataUrl(rawUrl);
+          resolve(fallbackSafe ? { dataUrl: fallbackSafe, sizeKb: Math.round(blob.size / 1024) } : null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        let compressed = canvas.toDataURL('image/webp', 0.8);
+        if (!compressed.startsWith('data:image/webp') || compressed.length > MAX_FEEDBACK_IMAGE_BYTES * 1.4) {
+          compressed = canvas.toDataURL('image/jpeg', 0.72);
+        }
+        const safeUrl = sanitizeSafeImageDataUrl(compressed);
+        if (!safeUrl) {
+          resolve(null);
+          return;
+        }
+        const approxBytes = Math.round((safeUrl.length * 3) / 4);
+        resolve({ dataUrl: safeUrl, sizeKb: Math.max(1, Math.round(approxBytes / 1024)) });
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = rawUrl;
+  });
+}
 import {
   createFeedbackTicket,
   saveTicketAiDiagnosis,
@@ -188,22 +243,23 @@ export function CreateTicketModal({
         if (items[i].type.indexOf('image') !== -1) {
           const blob = items[i].getAsFile();
           if (blob) {
-            const reader = new FileReader();
-            reader.onload = (event) => {
-              const safeUrl = sanitizeSafeImageDataUrl(event.target?.result as string);
-              if (safeUrl) {
-                const sizeKb = Math.round(blob.size / 1024);
-                setAttachments((prev) => [
+            void compressImageBlobForFeedback(blob).then((processed) => {
+              if (!processed) return;
+              setAttachments((prev) => {
+                if (prev.length >= MAX_FEEDBACK_ATTACHMENTS) {
+                  setErrorMessage(`Máximo ${MAX_FEEDBACK_ATTACHMENTS} capturas adjuntas por ticket (límite Firestore 1 MiB).`);
+                  return prev;
+                }
+                return [
                   ...prev,
                   {
-                    name: `screenshot-${Date.now().toString().slice(-4)}.png`,
-                    dataUrl: safeUrl,
-                    sizeKb,
+                    name: `screenshot-${Date.now().toString().slice(-4)}.webp`,
+                    dataUrl: processed.dataUrl,
+                    sizeKb: processed.sizeKb,
                   },
-                ]);
-              }
-            };
-            reader.readAsDataURL(blob);
+                ];
+              });
+            });
           }
         }
       }
@@ -222,21 +278,23 @@ export function CreateTicketModal({
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       if (!file.type.startsWith('image/')) continue;
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const safeUrl = sanitizeSafeImageDataUrl(event.target?.result as string);
-        if (safeUrl) {
-          setAttachments((prev) => [
+      void compressImageBlobForFeedback(file).then((processed) => {
+        if (!processed) return;
+        setAttachments((prev) => {
+          if (prev.length >= MAX_FEEDBACK_ATTACHMENTS) {
+            setErrorMessage(`Máximo ${MAX_FEEDBACK_ATTACHMENTS} capturas adjuntas por ticket (límite Firestore 1 MiB).`);
+            return prev;
+          }
+          return [
             ...prev,
             {
               name: file.name,
-              dataUrl: safeUrl,
-              sizeKb: Math.round(file.size / 1024),
+              dataUrl: processed.dataUrl,
+              sizeKb: processed.sizeKb,
             },
-          ]);
-        }
-      };
-      reader.readAsDataURL(file);
+          ];
+        });
+      });
     }
     e.target.value = '';
   };

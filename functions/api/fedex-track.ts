@@ -75,37 +75,71 @@ function extractIsoDate(raw?: unknown): string | undefined {
   return match ? match[0] : undefined;
 }
 
+const fedexTokenMemoryCache = new Map<string, { accessToken: string; expiresAtMs: number }>();
+
 async function mintFedExOAuthToken(
   baseUrl: string,
   apiKey: string,
   secretKey: string,
-  forceRefresh = false
+  forceRefresh = false,
+  kv?: EdgeEnv['EDGE_SECURITY_KV']
 ): Promise<
   | { ok: true; token: string }
   | { ok: false; status: number; error: string }
 > {
+  const tokenHash = await sha256Hex(`${baseUrl}:${apiKey}:${secretKey}`);
   const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
-  const cacheUrl = `https://fedex-token-cache.internal/${await sha256Hex(`${baseUrl}:${apiKey}:${secretKey}`)}`;
+  const cacheUrl = `https://fedex-token-cache.internal/${tokenHash}`;
+  const kvKey = `fedex_oauth:${tokenHash}`;
 
-  if (cacheStorage && forceRefresh) {
-    try {
-      await cacheStorage.delete(cacheUrl);
-    } catch {}
+  if (forceRefresh) {
+    fedexTokenMemoryCache.delete(tokenHash);
+    if (kv?.delete) {
+      await kv.delete(kvKey).catch(() => {});
+    }
+    if (cacheStorage) {
+      await cacheStorage.delete(cacheUrl).catch(() => {});
+    }
   }
 
-  if (cacheStorage && !forceRefresh) {
-    try {
-      const cached = await cacheStorage.match(cacheUrl);
-      if (cached) {
-        const cachedData: any = await cached.json();
-        const remainingSec = cachedData?.__expires_at_ms
-          ? Math.floor((Number(cachedData.__expires_at_ms) - Date.now()) / 1000)
-          : 60;
-        if (cachedData?.access_token && remainingSec > 30) {
-          return { ok: true, token: cachedData.access_token };
+  if (!forceRefresh) {
+    const memHit = fedexTokenMemoryCache.get(tokenHash);
+    if (memHit && memHit.expiresAtMs - Date.now() > 30_000) {
+      return { ok: true, token: memHit.accessToken };
+    }
+    if (kv) {
+      try {
+        const kvRaw = await kv.get(kvKey);
+        if (kvRaw) {
+          const kvData: any = JSON.parse(kvRaw);
+          if (kvData?.access_token && Number(kvData.__expires_at_ms || 0) - Date.now() > 30_000) {
+            fedexTokenMemoryCache.set(tokenHash, {
+              accessToken: String(kvData.access_token),
+              expiresAtMs: Number(kvData.__expires_at_ms),
+            });
+            return { ok: true, token: String(kvData.access_token) };
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    }
+    if (cacheStorage) {
+      try {
+        const cached = await cacheStorage.match(cacheUrl);
+        if (cached) {
+          const cachedData: any = await cached.json();
+          const remainingSec = cachedData?.__expires_at_ms
+            ? Math.floor((Number(cachedData.__expires_at_ms) - Date.now()) / 1000)
+            : 60;
+          if (cachedData?.access_token && remainingSec > 30) {
+            fedexTokenMemoryCache.set(tokenHash, {
+              accessToken: String(cachedData.access_token),
+              expiresAtMs: Number(cachedData.__expires_at_ms || Date.now() + remainingSec * 1000),
+            });
+            return { ok: true, token: cachedData.access_token };
+          }
+        }
+      } catch {}
+    }
   }
 
   const form = new URLSearchParams();
@@ -143,10 +177,19 @@ async function mintFedExOAuthToken(
     };
   }
 
+  const ttl = Math.max(60, Math.min(3500, (Number(parsed.expires_in) || 3600) - 90));
+  const expiresAtMs = Date.now() + ttl * 1000;
+  fedexTokenMemoryCache.set(tokenHash, { accessToken: String(parsed.access_token), expiresAtMs });
+  if (kv) {
+    await kv
+      .put(kvKey, JSON.stringify({ access_token: parsed.access_token, __expires_at_ms: expiresAtMs }), {
+        expirationTtl: ttl,
+      })
+      .catch(() => {});
+  }
   if (cacheStorage) {
     try {
-      const ttl = Math.max(60, Math.min(3500, (Number(parsed.expires_in) || 3600) - 90));
-      const payloadToCache = { ...parsed, __expires_at_ms: Date.now() + ttl * 1000 };
+      const payloadToCache = { ...parsed, __expires_at_ms: expiresAtMs };
       await cacheStorage.put(
         cacheUrl,
         new Response(JSON.stringify(payloadToCache), {
@@ -364,7 +407,13 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const authResult = await mintFedExOAuthToken(baseUrl, apiKey, secretKey, Boolean(body.forceRefresh));
+    const authResult = await mintFedExOAuthToken(
+      baseUrl,
+      apiKey,
+      secretKey,
+      Boolean(body.forceRefresh),
+      env.EDGE_SECURITY_KV
+    );
     if (!authResult.ok) {
       return new Response(
         JSON.stringify({
@@ -427,7 +476,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     let trackRes = await requestFedExTrack(authResult.token);
     if (trackRes.status === 401) {
-      const refreshedAuth = await mintFedExOAuthToken(baseUrl, apiKey, secretKey, true);
+      const refreshedAuth = await mintFedExOAuthToken(baseUrl, apiKey, secretKey, true, env.EDGE_SECURITY_KV);
       if (refreshedAuth.ok) {
         trackRes = await requestFedExTrack(refreshedAuth.token);
       }

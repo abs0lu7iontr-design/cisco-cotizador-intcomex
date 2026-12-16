@@ -267,6 +267,79 @@ export function decodeBase64Utf8(base64Str: string): string {
   return new TextDecoder().decode(bytes);
 }
 
+function uint8ToBase64(bytes: Uint8Array): string {
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes).toString('base64');
+  }
+  let binary = '';
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
+function base64ToUint8(base64Str: string): Uint8Array {
+  if (typeof Buffer !== 'undefined') {
+    return new Uint8Array(Buffer.from(base64Str, 'base64'));
+  }
+  const binary = atob(base64Str);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+/**
+ * Comprime `sys_metadata` con Gzip nativo (`CompressionStream`) cuando reduce tamaño respecto a Base64 plano.
+ */
+async function encodeSysMetadataPayload(jsonStr: string): Promise<string> {
+  const plainB64 = encodeBase64Utf8(jsonStr);
+  if (typeof CompressionStream === 'undefined' || plainB64.length < 4096) {
+    return plainB64;
+  }
+  try {
+    const cs = new CompressionStream('gzip');
+    const writer = cs.writable.getWriter();
+    await writer.write(new TextEncoder().encode(jsonStr));
+    await writer.close();
+    const compressedBuf = await new Response(cs.readable).arrayBuffer();
+    const gzPayload = `gz:${uint8ToBase64(new Uint8Array(compressedBuf))}`;
+    return gzPayload.length < plainB64.length ? gzPayload : plainB64;
+  } catch {
+    return plainB64;
+  }
+}
+
+/**
+ * Decodifica `sys_metadata` soportando tanto payload comprimido `gz:` como Base64 UTF-8 clásico.
+ */
+async function decodeSysMetadataPayload(rawCell: string): Promise<string> {
+  if (rawCell.startsWith('gz:') && typeof DecompressionStream !== 'undefined') {
+    try {
+      const compressedBytes = base64ToUint8(rawCell.slice(3));
+      const ds = new DecompressionStream('gzip');
+      const writer = ds.writable.getWriter();
+      const copy = new Uint8Array(compressedBytes.byteLength);
+      copy.set(compressedBytes);
+      await writer.write(copy);
+      await writer.close();
+      const decompressedBuf = await new Response(ds.readable).arrayBuffer();
+      return new TextDecoder().decode(decompressedBuf);
+    } catch {
+      // Fallback en caso de formato inesperado
+    }
+  }
+  try {
+    return decodeBase64Utf8(rawCell);
+  } catch {
+    return typeof atob !== 'undefined'
+      ? decodeURIComponent(escape(atob(rawCell)))
+      : Buffer.from(rawCell, 'base64').toString('utf-8');
+  }
+}
+
 export function sanitizeWorkbookForExport(workbook: ExcelJS.Workbook): void {
   try {
     if (typeof (workbook as any).clearThemes === 'function') {
@@ -687,15 +760,7 @@ export async function parseEstimateWorkbook(
         if (cellVal) chunks.push(cellVal);
       }
       const rawCell = chunks.join('');
-      let decoded = '';
-      try {
-        decoded = decodeBase64Utf8(rawCell);
-      } catch {
-        decoded =
-          typeof atob !== 'undefined'
-            ? decodeURIComponent(escape(atob(rawCell)))
-            : Buffer.from(rawCell, 'base64').toString('utf-8');
-      }
+      const decoded = await decodeSysMetadataPayload(rawCell);
       const parsed = JSON.parse(decoded);
 
       if (parsed.token === 'cisco-ca-v2' && Array.isArray(parsed.huerto)) {
@@ -2189,12 +2254,11 @@ async function writeQuoteSnapshot(
   params: QuoteParameters,
   overrides?: Record<number, OverrideRuleType>
 ): Promise<void> {
-  let metaSheet = workbook.getWorksheet('sys_metadata');
-  if (!metaSheet) {
-    metaSheet = workbook.addWorksheet('sys_metadata', { state: 'veryHidden' });
-  } else {
-    metaSheet.state = 'veryHidden';
+  const existingMetaSheet = workbook.getWorksheet('sys_metadata');
+  if (existingMetaSheet) {
+    workbook.removeWorksheet(existingMetaSheet.id);
   }
+  const metaSheet = workbook.addWorksheet('sys_metadata', { state: 'veryHidden' });
 
   const shadowLedger = items.map((item) => ({
     line: item.lineNumber,
@@ -2244,7 +2308,7 @@ async function writeQuoteSnapshot(
   };
 
   const jsonString = JSON.stringify(payload);
-  const encodedPayload = encodeBase64Utf8(jsonString);
+  const encodedPayload = await encodeSysMetadataPayload(jsonString);
   // Excel impone un límite estricto de 32,767 caracteres por celda: fragmentar en bloques de 30,000 en col A
   const CHUNK_LIMIT = 30000;
   for (let i = 0, rowIdx = 1; i < encodedPayload.length || rowIdx === 1; i += CHUNK_LIMIT, rowIdx++) {
