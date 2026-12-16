@@ -55,9 +55,42 @@ export interface FedExCachedLiveStatus extends FedExTrackResult {
 
 const FEDEX_PREFS_STORAGE_KEY = 'cisco_fedex_track_prefs_v1';
 const FEDEX_SECRETS_SESSION_KEY = 'cisco_fedex_track_session_secrets_v1';
+const FEDEX_PERSISTENT_VAULT_KEY = 'cisco_fedex_track_client_vault_v1';
 const FEDEX_LIVE_CACHE_STORAGE_KEY = 'cisco_fedex_live_cache_v1';
 
 let memoryFedExLiveCache: Record<string, FedExCachedLiveStatus> = {};
+
+function getFedExVaultStorageKey(): string {
+  try {
+    if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+      const host = window.location?.host || 'desktop';
+      return `${FEDEX_PERSISTENT_VAULT_KEY}::${host}`;
+    }
+  } catch {}
+  return FEDEX_PERSISTENT_VAULT_KEY;
+}
+
+/**
+ * Descarta valores inyectados por el gestor de contraseñas del navegador
+ * (ej. el nombre de usuario de sesión como `mskill` en lugar de un Client ID real de FedEx `l7...`).
+ */
+export function isAutofilledUsernamePollutingFedEx(
+  candidateKey: string,
+  activeUsername?: string | null
+): boolean {
+  const clean = String(candidateKey || '').trim();
+  if (!clean) return false;
+  const normalizedUser = String(activeUsername || '').trim().toLowerCase();
+  if (normalizedUser && clean.toLowerCase() === normalizedUser) {
+    return true;
+  }
+  // Los Client IDs reales de FedEx Track API son cadenas alfanuméricas/hex largas (>= 20 caracteres, ej. l7xx...)
+  // Si es idéntico a un alias corto sin dígitos como "mskill", es autofill de navegador.
+  if (clean.length < 14 && /^[a-z._-]+$/i.test(clean)) {
+    return true;
+  }
+  return false;
+}
 
 function getFedExEndpointUrl(): string {
   if (typeof window !== 'undefined' && window.location?.protocol?.startsWith('http')) {
@@ -66,7 +99,7 @@ function getFedExEndpointUrl(): string {
   return 'https://develop.cisco-automated.pages.dev/api/fedex-track';
 }
 
-export function loadFedExConfig(): FedExApiClientConfig {
+export function loadFedExConfig(activeUsername?: string | null): FedExApiClientConfig {
   let environment: FedExEnvironment = 'PROD';
   let autoSyncEnabled = true;
   let apiKey = '';
@@ -84,28 +117,56 @@ export function loadFedExConfig(): FedExApiClientConfig {
           autoSyncEnabled = parsed.autoSyncEnabled;
         }
       }
-    }
-  } catch {}
 
-  try {
-    if (typeof sessionStorage !== 'undefined') {
-      const rawSec = sessionStorage.getItem(FEDEX_SECRETS_SESSION_KEY);
-      if (rawSec) {
-        const parsed = JSON.parse(rawSec);
-        apiKey = String(parsed.apiKey || '').trim();
-        secretKey = String(parsed.secretKey || '').trim();
+      const rawVault =
+        localStorage.getItem(getFedExVaultStorageKey()) ||
+        localStorage.getItem(FEDEX_PERSISTENT_VAULT_KEY);
+      if (rawVault) {
+        const parsed = JSON.parse(rawVault);
+        const candidateKey = String(parsed.apiKey || '').trim();
+        const candidateSecret = String(parsed.secretKey || '').trim();
+        if (!isAutofilledUsernamePollutingFedEx(candidateKey, activeUsername)) {
+          apiKey = candidateKey;
+          secretKey = candidateSecret;
+        }
       }
     }
   } catch {}
 
+  if (!apiKey && !secretKey) {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        const rawSec = sessionStorage.getItem(FEDEX_SECRETS_SESSION_KEY);
+        if (rawSec) {
+          const parsed = JSON.parse(rawSec);
+          const candidateKey = String(parsed.apiKey || '').trim();
+          const candidateSecret = String(parsed.secretKey || '').trim();
+          if (!isAutofilledUsernamePollutingFedEx(candidateKey, activeUsername)) {
+            apiKey = candidateKey;
+            secretKey = candidateSecret;
+          }
+        }
+      }
+    } catch {}
+  }
+
   return { apiKey, secretKey, environment, autoSyncEnabled };
 }
 
-export function saveFedExConfig(partial: Partial<FedExApiClientConfig>): FedExApiClientConfig {
-  const current = loadFedExConfig();
+export function saveFedExConfig(
+  partial: Partial<FedExApiClientConfig>,
+  activeUsername?: string | null
+): FedExApiClientConfig {
+  const current = loadFedExConfig(activeUsername);
+  const nextApiKey = partial.apiKey !== undefined ? String(partial.apiKey || '').trim() : current.apiKey;
+  const nextSecretKey = partial.secretKey !== undefined ? String(partial.secretKey || '').trim() : current.secretKey;
+
+  const isPolluted = isAutofilledUsernamePollutingFedEx(nextApiKey, activeUsername);
   const next: FedExApiClientConfig = {
     ...current,
     ...partial,
+    apiKey: isPolluted ? '' : nextApiKey,
+    secretKey: isPolluted ? '' : nextSecretKey,
   };
 
   try {
@@ -117,6 +178,19 @@ export function saveFedExConfig(partial: Partial<FedExApiClientConfig>): FedExAp
           autoSyncEnabled: next.autoSyncEnabled,
         })
       );
+      if (next.apiKey || next.secretKey) {
+        localStorage.setItem(
+          getFedExVaultStorageKey(),
+          JSON.stringify({
+            apiKey: next.apiKey,
+            secretKey: next.secretKey,
+            updatedAt: new Date().toISOString(),
+          })
+        );
+      } else {
+        localStorage.removeItem(getFedExVaultStorageKey());
+        localStorage.removeItem(FEDEX_PERSISTENT_VAULT_KEY);
+      }
     }
   } catch {}
 
@@ -137,6 +211,10 @@ export function saveFedExConfig(partial: Partial<FedExApiClientConfig>): FedExAp
   } catch {}
 
   return next;
+}
+
+export function clearFedExClientCredentials(): void {
+  saveFedExConfig({ apiKey: '', secretKey: '' });
 }
 
 export function getCachedFedExStatuses(): Record<string, FedExCachedLiveStatus> {

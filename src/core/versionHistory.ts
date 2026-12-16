@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.40.2',
+    date: '2026-12-15',
+    commit: 'fix-fedex-modal-anti-autofill-persistent-vault-secrets',
+    title: 'Módulo FedEx: Bloqueo Anti-Autofill de Usuario (mskill), Persistencia Local & Secretos Cloudflare',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Anti-Autofill Chromium/Edge (FedExApiConfigModal.tsx): Sustituido <input type="password"> por enmascarado CSS (-webkit-text-security) + <form autoComplete="off"> + botón Ver/Ocultar + filtro isAutofilledUsernamePollutingFedEx, evitando que el navegador inyecte "mskill" y la contraseña de login en API Key / Secret Key.',
+      'Persistencia & Cloudflare Secrets (fedexTrackingService.ts): Guardado persistente por dominio en cisco_fedex_track_client_vault_v1 (no solo sessionStorage) y soporte para secretos FEDEX_API_KEY / FEDEX_SECRET_KEY / FEDEX_ENV en Cloudflare Pages con toggle de sobrescritura opcional.'
+    ]
+  },
+  {
     version: '2.40.1',
     date: '2026-12-15',
     commit: 'fix-telemetry-thresholds-no-false-degraded-alert-virtual-45',
     title: 'Calibración de Telemetría (~60 FPS sin Falsas Alertas Degradadas) & Virtualización a 45 Filas',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Telemetría Realista (performanceTelemetry.ts, healthService.ts, App.tsx): Eliminada la falsa alerta recurrente "Salud Degradada (94/100) ~60 FPS, 3390 nodos DOM" calibrando umbrales reales DOM/Heap, excluyendo avisos no críticos de telemetría del banner global y evitando toasts de error falsos.',

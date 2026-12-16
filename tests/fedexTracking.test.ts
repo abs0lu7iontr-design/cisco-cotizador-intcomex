@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import {
   mapFedExTrackResultToBoStage,
   applyFedExUpdateToOrder,
+  isAutofilledUsernamePollutingFedEx,
   FedExTrackResult,
 } from '../src/modules/bo/fedexTrackingService';
 import { BoOrderTrackingRecord } from '../src/modules/bo/boTrackingTypes';
@@ -126,5 +127,13 @@ const manualCustomsOrder = makeOrder({ currentStage: 'CUSTOMS_CLEARANCE', notes:
 const pass3 = applyFedExUpdateToOrder(manualCustomsOrder, trackMiami, '2026-11-27T18:25:00Z');
 assert.equal(pass3.stageAdvanced, false);
 assert.equal(pass3.updatedOrder.currentStage, 'CUSTOMS_CLEARANCE');
+
+// 4. Protección anti-autofill de navegador en credenciales FedEx (descarta nombre de usuario como "mskill")
+assert.equal(isAutofilledUsernamePollutingFedEx('mskill', 'mskill'), true);
+assert.equal(isAutofilledUsernamePollutingFedEx('mskill', undefined), true);
+assert.equal(isAutofilledUsernamePollutingFedEx('l79e0325d7c19c44d195045f76b370610d', 'mskill'), false);
+assert.equal(isAutofilledUsernamePollutingFedEx('', 'mskill'), false);
+
+console.log('✅ Suite FedEx Tracking Auto-Sync & Anti-Autofill aprobada.');
 
 console.log('✅ Todas las pruebas de FedEx Track API Auto-Sync pasaron al 100%!');

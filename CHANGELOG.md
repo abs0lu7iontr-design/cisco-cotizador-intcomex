@@ -6,6 +6,13 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.40.2] - 2026-12-15
+
+### Corregido (Módulo FedEx Track API v1)
+- **Bloqueo Anti-Autofill & Persistencia en Módulo FedEx ([FedExApiConfigModal.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/bo/FedExApiConfigModal.tsx), [fedexTrackingService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/bo/fedexTrackingService.ts)):**
+  - Eliminado el `<input type="password">` nativo en `FedEx Secret Key` reemplazándolo por campo `type="text"` enmascarado con CSS `-webkit-text-security: disc`, toggle de visibilidad, `<form autoComplete="off">` y atributos `data-lpignore`/`data-1p-ignore`, impidiendo que Chromium/Edge autorrellene el usuario de sesión (`mskill`) y su contraseña en los campos de FedEx.
+  - Agregada validación explícita `isAutofilledUsernamePollutingFedEx` que descarta nombres de usuario inyectados, bóveda local persistente (`cisco_fedex_track_client_vault_v1`) para conservar credenciales entre reinicios, botón `Limpiar` y selector opcional de sobrescritura cuando existen Secretos activos en Cloudflare Edge.
+
 ## [v2.40.1] - 2026-12-15
 
 ### Corregido y Optimizado

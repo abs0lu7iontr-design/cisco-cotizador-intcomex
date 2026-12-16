@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.40.1",
-  "git_commit": "5fe855b",
+  "version": "2.40.2",
+  "git_commit": "54098a4",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-16T00:03:48.848Z",
-  "release_notes": "• Eliminación de Falsa Alarma \"Salud Degradada (94/100): Telemetría de Rendimiento\" ([performanceTelemetry.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/core/telemetry/performanceTelemetry.ts), [healthService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/health/healthService.ts), [App.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/App.tsx)):\n• Calibrados los umbrales de puntuación en `calculatePerformanceScore` y `checkPerformanceTelemetry` acorde a aplicaciones React + Tailwind + SQLite WASM reales (`~60 FPS`, `3,390 nodos DOM` y heap V8 normal hasta `295 MB` dejan de penalizar falsamente con `-35 pts`).\n• Filtradas las advertencias no críticas de `telemetry_performance` en `extractHealthAlertSummary` y restringidos los toasts rojos globales en `App.tsx` solo a incidentes críticos (`severity === 'critical'`) o colecciones Firestore bloqueadas.\n• Virtualización Más Temprana en Cotizaciones Medianas ([InteractiveTable.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/components/InteractiveTable.tsx)): Reducido `VIRTUALIZATION_ROW_THRESHOLD` de `80` a `45` filas, reduciendo la huella del árbol DOM en cotizaciones de 46 a 80 ítems.",
+  "build_timestamp": "2026-12-16T00:15:16.667Z",
+  "release_notes": "• Bloqueo Anti-Autofill & Persistencia en Módulo FedEx ([FedExApiConfigModal.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/bo/FedExApiConfigModal.tsx), [fedexTrackingService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/modules/bo/fedexTrackingService.ts)):\n• Eliminado el `<input type=\"password\">` nativo en `FedEx Secret Key` reemplazándolo por campo `type=\"text\"` enmascarado con CSS `-webkit-text-security: disc`, toggle de visibilidad, `<form autoComplete=\"off\">` y atributos `data-lpignore`/`data-1p-ignore`, impidiendo que Chromium/Edge autorrellene el usuario de sesión (`mskill`) y su contraseña en los campos de FedEx.\n• Agregada validación explícita `isAutofilledUsernamePollutingFedEx` que descarta nombres de usuario inyectados, bóveda local persistente (`cisco_fedex_track_client_vault_v1`) para conservar credenciales entre reinicios, botón `Limpiar` y selector opcional de sobrescritura cuando existen Secretos activos en Cloudflare Edge.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "fe3710a750e2d2176675397ef65d2d41d6ff84bba57f73b244c212412ab92a74",
+  "desktop_bundle_sha256": "806eb587d0fb2670f7cf4fd2930f5fa00b69ae4afa0d6e3f72f4603ee1edc935",
   "release_channel": "develop"
 }
