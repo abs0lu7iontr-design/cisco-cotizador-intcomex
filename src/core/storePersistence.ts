@@ -7,7 +7,7 @@
 // 4. Construcción y reconstrucción de CloudEstimateRecord (v0 RAW y v1..vN)
 // ============================================================================
 
-import { roundQuoteAmount } from './calculations';
+import { roundQuoteAmount, resolveEstimateItemsLeadTimes } from './calculations';
 import {
   QuoteParameters,
   ProcessedEstimateResult,
@@ -391,12 +391,14 @@ export function reconstructProcessedResultFromCloudRecord(record: CloudEstimateR
     fastTrackSavings: it.fastTrackSavings,
   }));
 
+  const resolvedReconstructedItems = resolveEstimateItemsLeadTimes(reconstructedItems);
+
   const totalNetCisco =
     record.financialSummary?.totalNetCisco ??
-    reconstructedItems.reduce((sum, i) => sum + i.netCiscoUnit * i.qty, 0);
+    resolvedReconstructedItems.reduce((sum, i) => sum + i.netCiscoUnit * i.qty, 0);
   const totalVenta =
     record.financialSummary?.totalCotizadoIntcomex ?? record.currentAmount ??
-    reconstructedItems.reduce((sum, i) => sum + i.precioVentaExtendido, 0);
+    resolvedReconstructedItems.reduce((sum, i) => sum + i.precioVentaExtendido, 0);
 
   const fileName = record.originalFileName || `${record.estimateId}_${record.dealId}.xlsx`;
   const processedResult: ProcessedEstimateResult = {
@@ -413,7 +415,7 @@ export function reconstructProcessedResultFromCloudRecord(record: CloudEstimateR
       priceList: 'Global Price List',
       date: record.createdAt ? record.createdAt.slice(0, 10) : '',
     },
-    items: reconstructedItems,
+    items: resolvedReconstructedItems,
     originalProductTotal: totalNetCisco,
     calculatedProductTotal: totalVenta,
     serviceTotal: 0,

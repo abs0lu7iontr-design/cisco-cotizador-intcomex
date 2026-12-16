@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.44.1',
+    date: '2026-12-16',
+    commit: 'fix-v2.44.1-pure-licensing-leadtime-max-5-days',
+    title: 'Lead Time Máx. 5 Días en BOMs 100% Licencias (Sin Hardware)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Regla de Despacho Digital (calculations.ts, excelEngine.ts, storePersistence.ts, QuickCalculator.tsx): En cotizaciones integradas únicamente por licencias/intangibles sin hardware físico en el BOM (isPureLicensingQuote === true), cualquier plazo > 2 días o semanal ("4 semanas a pedido", etc.) se acota a "Hasta 5 días (Digital)".',
+      'Preservación en BOMs Mixtos & Reversibilidad: Cuando existe al menos un hardware físico (o se cambia una regla a equipo/arancel), los plazos semanales normales se mantienen intactos y reversibles desde originalLeadTimeDays.'
+    ]
+  },
+  {
     version: '2.44.0',
     date: '2026-12-16',
     commit: 'feat-v2.44.0-boot-worker-splitting-zustand-sync-cooldowns',
     title: 'Boot Ligero sin Firebase, Split Dinámico en excelWorker, Zustand 5, Cooldowns Cloud & Fixes Desktop/Offline',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Arranque Web & PWA Ultra-Ligero (LoginScreen.tsx, store.tsx, prepare_deploy.js): Diferidos firestoreService, firebaseConfig, partnerParamsService, fastTrackAuditor y miningFastTrackDetector a cargas dinámicas; excluido vendor-firebase del precaché inicial del Service Worker.',

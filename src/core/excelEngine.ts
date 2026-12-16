@@ -21,6 +21,7 @@ import {
   extractInitialTermMonths,
   isInformationalRow,
   formatLeadTime,
+  resolveEstimateItemsLeadTimes,
   isMainLineItem,
   isCloudSubscriptionSku,
   safeParseFloat,
@@ -1251,7 +1252,8 @@ export async function parseEstimateWorkbook(
       /semana/i.test(rawLeadTimeStr) ||
       /pedido/i.test(rawLeadTimeStr) ||
       /stock/i.test(rawLeadTimeStr) ||
-      /digital/i.test(rawLeadTimeStr);
+      /digital/i.test(rawLeadTimeStr) ||
+      /d[ií]a/i.test(rawLeadTimeStr);
 
     let leadTimeNum: number;
     let transformedLeadTime: string;
@@ -1655,6 +1657,12 @@ export async function parseEstimateWorkbook(
 
   // Unified rounding policy: total must strictly match the sum of rounded line items (precioVentaExtendido)
   const finalCalculatedProductTotal = roundedProductTotal;
+
+  // Regla Lead Time Digital: si todo el BOM es intangible (sin hardware físico), las licencias no exceden 5 días
+  const leadResolvedItems = resolveEstimateItemsLeadTimes(items);
+  for (let i = 0; i < items.length; i++) {
+    items[i].transformedLeadTime = leadResolvedItems[i].transformedLeadTime;
+  }
 
   const isOnlyLicensing = isPureLicensingQuote(items);
 
@@ -2585,9 +2593,10 @@ export async function generateOptimizedWorkbook(
   worksheet.views = [{ showGridLines: false }];
 
   // 6. Render Table Items, Mother-Line Groupings, Subtotals, Grand Total & Legal Footers
+  const exportReadyItems = resolveEstimateItemsLeadTimes(items);
   const { finalTotal, renderedItems } = renderEstimateTableAndFooters(
     worksheet,
-    items,
+    exportReadyItems,
     calculatedProductTotal,
     exportOptions,
     EXPORT_HEADER_ROW,
@@ -2608,6 +2617,12 @@ export async function generateOptimizedWorkbook(
             ((buf as any).byteOffset || 0) + ((buf as any).byteLength || (buf as any).length || 0)
           )
         : (new Uint8Array(buf).buffer as ArrayBuffer));
+
+  // Regla Lead Time Digital: si todo el BOM es intangible (sin hardware físico), las licencias no exceden 5 días
+  const leadResolvedItems = resolveEstimateItemsLeadTimes(items);
+  for (let i = 0; i < items.length; i++) {
+    items[i].transformedLeadTime = leadResolvedItems[i].transformedLeadTime;
+  }
 
   const isOnlyLicensing = isPureLicensingQuote(items);
 
@@ -3019,7 +3034,7 @@ export async function synthesizeOfficialEstimateWorkbook(
   }
 
   // 5. Render Table Items, Mother-Line Groupings, Subtotals, Grand Total & Legal Footers
-  const items = result.items || [];
+  const items = resolveEstimateItemsLeadTimes(result.items || []);
   const calculatedProductTotal = result.calculatedProductTotal || 0;
   const { renderedItems } = renderEstimateTableAndFooters(
     worksheet,

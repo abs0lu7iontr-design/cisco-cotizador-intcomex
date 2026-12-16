@@ -4,7 +4,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { QuoteParameters } from '../core/types';
-import { calculateLineItemCosts, formatLeadTime, safeParseFloat } from '../core/calculations';
+import { calculateLineItemCosts, formatLeadTime, PURE_LICENSING_MAX_LEAD_TIME_LABEL, safeParseFloat } from '../core/calculations';
 import { Calculator, RotateCcw, Sparkles } from 'lucide-react';
 import { useUiExperience } from '../core/themeEngine';
 
@@ -87,7 +87,10 @@ export const QuickCalculator: React.FC<QuickCalculatorProps> = ({ params, initia
     activeRule,
     '1.0'
   );
-  const leadTimeFormatted = formatLeadTime(leadDays) || 'Stock / En Blanco (≤ 2 días)';
+  const leadTimeFormatted =
+    calculated.isIntangible && leadDays > 2
+      ? PURE_LICENSING_MAX_LEAD_TIME_LABEL
+      : formatLeadTime(leadDays) || 'Stock / En Blanco (≤ 2 días)';
 
   const formatCurrency = (val: number) => {
     return (

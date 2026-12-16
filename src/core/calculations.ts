@@ -389,9 +389,11 @@ export function checkLlevaArancel(
   return false;
 }
 
+export const PURE_LICENSING_MAX_LEAD_TIME_LABEL = 'Hasta 5 días (Digital)';
+
 /**
  * Formats lead time in days to business weeks (Intcomex CCW Golden Rule):
- * - If already a formatted string containing 'semana', 'pedido', 'stock', 'digital', returns as-is (Idempotent protection).
+ * - If already a formatted string containing 'semana', 'pedido', 'stock', 'digital', 'día', returns as-is (Idempotent protection).
  * - If days <= 2: returns empty string "" (Stock inmediato)
  * - If days > 2: Math.ceil(days / 7) + 2 transit weeks:
  *   - Si el total calculado da 3 semanas: agrega 1 semana más -> "4 semanas a pedido"
@@ -406,6 +408,7 @@ export function formatLeadTime(leadTimeDays: number | string): string {
       /pedido/i.test(trimmed) ||
       /stock/i.test(trimmed) ||
       /digital/i.test(trimmed) ||
+      /d[ií]a/i.test(trimmed) ||
       /inmediato/i.test(trimmed)
     ) {
       return trimmed;
@@ -424,6 +427,65 @@ export function formatLeadTime(leadTimeDays: number | string): string {
     return '4 a 5 semanas a pedido';
   }
   return `${semanas} semanas a pedido`;
+}
+
+/**
+ * Regla de Lead Time para BOMs 100% Intangibles (solo licencias/servicios, sin hardware físico):
+ * - Si NO existe hardware tangible ni arancel en el BOM (`isPureLicensingQuote(items) === true`),
+ *   ninguna licencia debe mostrar plazos semanales de internación física (> 5 días / "X semanas a pedido").
+ *   Ítems con > 2 días o texto en semanas pasan a "Hasta 5 días (Digital)", preservando vacíos ("") si eran <= 2 días.
+ * - Si el BOM SÍ incluye hardware físico, se respetan los plazos normales y se restauran si un override
+ *   reactivó hardware sobre un ítem previamente acotado.
+ */
+export function resolveEstimateItemsLeadTimes<
+  T extends {
+    isInfoRow?: boolean;
+    isIntangible?: boolean;
+    costoInternacion?: number;
+    llevaArancel?: boolean;
+    originalLeadTimeDays?: number | string;
+    transformedLeadTime: string;
+  }
+>(items: T[]): T[] {
+  if (!items || items.length === 0) return items;
+  const onlyIntangibleBom = isPureLicensingQuote(items);
+
+  let changed = false;
+  const next = items.map((item) => {
+    if (item.isInfoRow) return item;
+    const rawDays =
+      typeof item.originalLeadTimeDays === 'number'
+        ? (Number.isFinite(item.originalLeadTimeDays) ? item.originalLeadTimeDays : 0)
+        : safeParseFloat(String(item.originalLeadTimeDays ?? ''));
+    const curText = String(item.transformedLeadTime || '').trim();
+
+    if (onlyIntangibleBom) {
+      if (rawDays > 2 || /semana|pedido/i.test(curText)) {
+        if (curText !== PURE_LICENSING_MAX_LEAD_TIME_LABEL) {
+          changed = true;
+          return {
+            ...item,
+            transformedLeadTime: PURE_LICENSING_MAX_LEAD_TIME_LABEL,
+          };
+        }
+      }
+      return item;
+    }
+
+    if (curText === PURE_LICENSING_MAX_LEAD_TIME_LABEL && rawDays > 2) {
+      const restored = formatLeadTime(rawDays);
+      if (restored !== curText) {
+        changed = true;
+        return {
+          ...item,
+          transformedLeadTime: restored,
+        };
+      }
+    }
+    return item;
+  });
+
+  return changed ? next : items;
 }
 
 export function normalizeOverrideRule(rule?: string): OverrideRuleType | undefined {
@@ -1063,7 +1125,7 @@ export function recalculateEstimateResult(
   let originalProductTotal = 0;
   let calculatedProductTotal = 0;
 
-  const newItems = currentResult.items.map((item) => {
+  const computedItems = currentResult.items.map((item) => {
     if (item.isInfoRow) {
       return { ...item };
     }
@@ -1247,6 +1309,8 @@ export function recalculateEstimateResult(
       };
     }
   });
+
+  const newItems = resolveEstimateItemsLeadTimes(computedItems);
 
   const roundedCalculatedTotal = roundFinancial(calculatedProductTotal);
   const roundedOriginalTotal = roundFinancial(originalProductTotal);

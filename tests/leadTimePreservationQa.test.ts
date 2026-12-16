@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import { formatLeadTime } from '../src/core/calculations';
+import { formatLeadTime, PURE_LICENSING_MAX_LEAD_TIME_LABEL, recalculateEstimateResult } from '../src/core/calculations';
 import {
   generateOptimizedWorkbook,
   parseEstimateWorkbook,
@@ -253,5 +253,180 @@ describe('QA Golden Rules: Cisco CCW Lead Time Conversion & Anti-Degradation', (
     assert.ok(item1);
     // En el archivo v3 venía "6 semanas a pedido", la protección anti-degradación debe asegurar que NO caiga a 4 semanas
     assert.strictEqual(item1.transformedLeadTime, '6 semanas a pedido');
+  });
+
+  it('Regla 11: BOM 100% Licencias (sin hardware) limita Lead Time a <= 5 días ("Hasta 5 días (Digital)") en Excel y round-trip', async () => {
+    const headerInfo: EstimateHeaderInfo = {
+      customerName: 'Test Partner',
+      companyName: 'INTCOMEX CHILE SA',
+      address: 'ROSARIO NORTE 615',
+      city: 'SANTIAGO',
+      country: 'CHILE',
+      phone: '',
+      estimateId: 'LIC123456',
+      dealId: 'NA',
+      priceList: 'Global Price List',
+      date: '16-Dec-2026',
+    };
+
+    const licenseOnlyItems: EstimateLineItem[] = [
+      {
+        rowIdx: 14,
+        lineNumber: '1.0',
+        partNumber: 'LIC-ENT-1YR',
+        smartAccountMandatory: '-',
+        description: 'Meraki MR Enterprise License, 1YR',
+        serviceDurationMonths: '12 Months',
+        originalLeadTimeDays: 0,
+        transformedLeadTime: '',
+        unitListPrice: 150,
+        pricingTerm: '',
+        qty: 3,
+        netCiscoUnit: 106.76,
+        discPct: 28.83,
+        isIntangible: true,
+        llevaArancel: false,
+        costoInternacion: 0,
+        costoArancel: 0,
+        costoTotalUnitario: 106.76,
+        precioVentaUnitario: 112.38,
+        precioVentaExtendido: 337.14,
+      },
+      {
+        rowIdx: 15,
+        lineNumber: '3.0',
+        partNumber: 'LIC-MS120-24-1YR',
+        smartAccountMandatory: '-',
+        description: 'Meraki MS120-24 Enterprise License and Support, 1 Year',
+        serviceDurationMonths: '12 Months',
+        originalLeadTimeDays: 7,
+        transformedLeadTime: '4 semanas a pedido',
+        unitListPrice: 80,
+        pricingTerm: '',
+        qty: 1,
+        netCiscoUnit: 42.73,
+        discPct: 46.59,
+        isIntangible: true,
+        llevaArancel: false,
+        costoInternacion: 0,
+        costoArancel: 0,
+        costoTotalUnitario: 42.73,
+        precioVentaUnitario: 44.98,
+        precioVentaExtendido: 44.98,
+      },
+    ];
+
+    const params: QuoteParameters = { internacionPct: 7.0, arancelPct: 6.0, margenPct: 5.0 };
+    const buf = await synthesizeOfficialEstimateWorkbook(
+      {
+        fileName: 'Partner_Client_Estimate_LIC123456.xlsx',
+        headerInfo,
+        items: licenseOnlyItems,
+        originalProductTotal: 363.01,
+        calculatedProductTotal: 382.12,
+        serviceTotal: 0,
+        subscriptionTotal: 0,
+        finalTotalPrice: 382.12,
+        headerRowIndex: 13,
+        workbookBuffer: new ArrayBuffer(0),
+      },
+      params
+    );
+
+    const { result: reparsed } = await parseEstimateWorkbook(buf, params, 'Partner_Client_Estimate_LIC123456.xlsx');
+    const row1 = reparsed.items.find((i) => i.lineNumber === '1.0');
+    const row3 = reparsed.items.find((i) => i.lineNumber === '3.0');
+    assert.strictEqual(row1?.transformedLeadTime, '');
+    assert.strictEqual(row3?.transformedLeadTime, PURE_LICENSING_MAX_LEAD_TIME_LABEL);
+
+    // Si en UI se fuerza 'equipo' sobre una línea (agregando hardware al BOM), se restaura '4 semanas a pedido'
+    const toggledToHw = recalculateEstimateResult(reparsed, params, { [row3!.rowIdx]: 'equipo' });
+    const hwItem = toggledToHw.items.find((i) => i.lineNumber === '3.0');
+    assert.strictEqual(hwItem?.transformedLeadTime, '4 semanas a pedido');
+
+    // Y si vuelve a 'intangible' (BOM nuevamente sin hardware), vuelve a "Hasta 5 días (Digital)"
+    const backToLic = recalculateEstimateResult(toggledToHw, params, { [row3!.rowIdx]: 'intangible' });
+    const licItem = backToLic.items.find((i) => i.lineNumber === '3.0');
+    assert.strictEqual(licItem?.transformedLeadTime, PURE_LICENSING_MAX_LEAD_TIME_LABEL);
+  });
+
+  it('Regla 12: Si el BOM SÍ incluye hardware físico, las licencias NO se acortan a 5 días', () => {
+    const mixedItems: EstimateLineItem[] = [
+      {
+        rowIdx: 14,
+        lineNumber: '1.0',
+        partNumber: 'MS120-24P-HW',
+        smartAccountMandatory: '-',
+        description: 'Meraki MS120-24P Cloud Managed Switch',
+        serviceDurationMonths: '---',
+        originalLeadTimeDays: 14,
+        transformedLeadTime: '4 a 5 semanas a pedido',
+        unitListPrice: 2000,
+        pricingTerm: '',
+        qty: 1,
+        netCiscoUnit: 1000,
+        discPct: 50,
+        isIntangible: false,
+        llevaArancel: false,
+        costoInternacion: 70,
+        costoArancel: 0,
+        costoTotalUnitario: 1070,
+        precioVentaUnitario: 1126.32,
+        precioVentaExtendido: 1126.32,
+      },
+      {
+        rowIdx: 15,
+        lineNumber: '2.0',
+        partNumber: 'LIC-MS120-24P-1YR',
+        smartAccountMandatory: '-',
+        description: 'Meraki MS120-24P Enterprise License and Support, 1 Year',
+        serviceDurationMonths: '12 Months',
+        originalLeadTimeDays: 14,
+        transformedLeadTime: '4 a 5 semanas a pedido',
+        unitListPrice: 200,
+        pricingTerm: '',
+        qty: 1,
+        netCiscoUnit: 100,
+        discPct: 50,
+        isIntangible: true,
+        llevaArancel: false,
+        costoInternacion: 0,
+        costoArancel: 0,
+        costoTotalUnitario: 100,
+        precioVentaUnitario: 105.26,
+        precioVentaExtendido: 105.26,
+      },
+    ];
+
+    const params: QuoteParameters = { internacionPct: 7.0, arancelPct: 6.0, margenPct: 5.0 };
+    const recomputed = recalculateEstimateResult(
+      {
+        fileName: 'Partner_Client_Estimate_MIX123.xlsx',
+        headerInfo: {
+          companyName: 'Partner',
+          customerName: 'Client',
+          address: '',
+          city: 'Santiago',
+          country: 'Chile',
+          phone: '',
+          estimateId: 'MIX123',
+          dealId: 'NA',
+          priceList: 'GPL',
+          date: '16-Dec-2026',
+        },
+        items: mixedItems,
+        originalProductTotal: 1100,
+        calculatedProductTotal: 1231.58,
+        serviceTotal: 0,
+        subscriptionTotal: 0,
+        finalTotalPrice: 1231.58,
+        headerRowIndex: 13,
+        workbookBuffer: new ArrayBuffer(0),
+      },
+      params
+    );
+
+    const licInMixedBom = recomputed.items.find((i) => i.partNumber === 'LIC-MS120-24P-1YR');
+    assert.strictEqual(licInMixedBom?.transformedLeadTime, '4 a 5 semanas a pedido');
   });
 });

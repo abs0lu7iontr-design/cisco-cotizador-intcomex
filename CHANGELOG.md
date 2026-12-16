@@ -6,6 +6,11 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.44.1] - 2026-12-16
+
+### Corregido (Lead Time Máximo 5 Días para BOMs 100% Licencias / Intangibles sin Hardware)
+- **Regla Condicional de Lead Time Digital ([calculations.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/core/calculations.ts), [excelEngine.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/core/excelEngine.ts), [storePersistence.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/core/storePersistence.ts), [QuickCalculator.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Automático-Cisco---Intcomex/src/components/QuickCalculator.tsx)):** Cuando el BOM NO contiene hardware físico ni ítems con internación/arancel (`isPureLicensingQuote(items) === true`), las licencias e intangibles con plazos superiores a 2 días o en formato semanal (`4 semanas a pedido`, etc.) se acotan automáticamente a **`Hasta 5 días (Digital)`** (manteniendo vacías las líneas inmediatas). Si el BOM incluye hardware físico o se activa un override `equipo`/`arancel`, se conservan y restauran los plazos de despacho de fábrica vía `formatLeadTime(originalLeadTimeDays)`.
+
 ## [v2.44.0] - 2026-12-16
 
 ### Corregido (Estabilidad Edge, Offline Tickets, Precaché SW & Python Desktop)
