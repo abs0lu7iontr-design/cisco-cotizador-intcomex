@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.44.0',
+    date: '2026-12-16',
+    commit: 'feat-v2.44.0-boot-worker-splitting-zustand-sync-cooldowns',
+    title: 'Boot Ligero sin Firebase, Split Dinámico en excelWorker, Zustand 5, Cooldowns Cloud & Fixes Desktop/Offline',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Arranque Web & PWA Ultra-Ligero (LoginScreen.tsx, store.tsx, prepare_deploy.js): Diferidos firestoreService, firebaseConfig, partnerParamsService, fastTrackAuditor y miningFastTrackDetector a cargas dinámicas; excluido vendor-firebase del precaché inicial del Service Worker.',
+      'Code-Splitting Dentro del Web Worker & Limpieza (excelWorker.ts, package.json, vite.config.ts): Imports dinámicos bajo demanda para ExcelJS/SheetJS/PDF-lib/DSV/CCW-R en excelWorker y eliminación de @google/genai (22 paquetes sin uso).',
+      'Zustand 5, Dedup In-Flight & Fixes P1/P2 (HealthDashboardView, DemandIntelligenceView, boTrackingService, pipelineStorage, forecastStorage, boSkuCatalogService, feedbackService, auth_manager.py, desktop_window.py): Migración de 5 consumidores a useCurrentUserSession, coalescencia de consultas Cloud con TTL 30s, preservación de tickets offline, PBKDF2 100k estándar en Desktop y unificación _forward_edge_request.'
+    ]
+  },
+  {
     version: '2.43.1',
     date: '2026-12-16',
     commit: 'fix-v2.43.1-blocks-v2-tauri-csrf-desktop-login-edge-bridges',
     title: 'Parche Crítico P0/P1: Versiones v2+ en detail_blocks, Tauri v2 CSRF POST, Login Desktop/Tauri & Puentes Edge .exe',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Firestore detail_blocks v2+ (firestoreService.ts, store.tsx): Seguimiento de loadedCloudRevisionRef y canAutoAdvanceExisting para permitir subir nuevas versiones v2/v3 sobre cotizaciones con detailManifest sin falso bloqueo de concurrencia.',

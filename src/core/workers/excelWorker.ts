@@ -5,32 +5,18 @@
 // ============================================================================
 
 import * as Comlink from 'comlink';
-import {
-  parseEstimateWorkbook,
-  generateOptimizedWorkbook,
-  synthesizeOfficialEstimateWorkbook,
-  type EstimateExportGroupingOptions,
-} from '../excelEngine';
-import { generateErpTemplateWorkbook } from '../erpExportHelper';
-import { detectCiscoFileType } from '../fileTypeDetector';
-import { parseRawDealBom } from '../../modules/dsv/dsvBomParser';
-import { generateCleanDsvWorkbook } from '../../modules/dsv/dsvEngine';
+import type { EstimateExportGroupingOptions } from '../excelEngine';
 import type { Dsv48LineItem } from '../../modules/dsv/types';
-import { parseCcwrWorkbook } from '../../modules/ccwrQuote/ccwrParser';
-import { generateCcwrQuoteExcel } from '../../modules/ccwrQuote/ccwrExcelExporter';
 import type {
   CcwrHeaderInfo,
   CcwrLineItem,
   CcwrQuoteParameters,
   CcwrFinancialSummary,
 } from '../../modules/ccwrQuote/ccwrTypes';
-import {
-  generateCommercialPdfBuffer,
-  type ProposalExportMetadata,
-} from '../../modules/estimate/nativeProposalExporter';
-import {
-  type HomologatedProposal,
-  type ProposalPrioritySortMode,
+import type { ProposalExportMetadata } from '../../modules/estimate/nativeProposalExporter';
+import type {
+  HomologatedProposal,
+  ProposalPrioritySortMode,
 } from '../../modules/configuriator/catalogRules';
 import type { CcwAssembledRow } from '../../modules/configuriator/ccwExcelGenerator';
 import type { ExtractedRequirementResult } from '../../modules/configuriator/aiBomExtractor';
@@ -50,6 +36,7 @@ const excelWorkerApi = {
     promoNetPrices?: Record<number, number>,
     options?: { forceParams?: boolean; skipTypeCheck?: boolean }
   ): Promise<{ result: ProcessedEstimateResult }> {
+    const { parseEstimateWorkbook } = await import('../excelEngine');
     const res = await parseEstimateWorkbook(arrayBuffer, params, fileName, overrides, promoNetPrices, options);
     // Avoid cloning multi-MB workbookBuffer back across worker thread boundary; client keeps its own copy
     return {
@@ -69,6 +56,7 @@ const excelWorkerApi = {
     preCalculatedResult?: ProcessedEstimateResult,
     exportOptions?: EstimateExportGroupingOptions
   ) {
+    const { generateOptimizedWorkbook } = await import('../excelEngine');
     const out = await generateOptimizedWorkbook(
       arrayBuffer,
       params,
@@ -87,6 +75,7 @@ const excelWorkerApi = {
     overrides?: Record<number, OverrideRuleType>,
     exportOptions?: EstimateExportGroupingOptions
   ): Promise<ArrayBuffer> {
+    const { synthesizeOfficialEstimateWorkbook } = await import('../excelEngine');
     const raw = await synthesizeOfficialEstimateWorkbook(result, params, overrides, exportOptions);
     const exact = toExactArrayBuffer(raw);
     return Comlink.transfer(exact, [exact]);
@@ -98,6 +87,7 @@ const excelWorkerApi = {
     partnerName?: string,
     clientName?: string
   ): Promise<ArrayBuffer> {
+    const { generateErpTemplateWorkbook } = await import('../erpExportHelper');
     const raw = await generateErpTemplateWorkbook(items, headerInfo, partnerName, clientName);
     const exact = toExactArrayBuffer(raw);
     return Comlink.transfer(exact, [exact]);
@@ -108,6 +98,7 @@ const excelWorkerApi = {
     params: QuoteParameters,
     meta?: ProposalExportMetadata
   ): Promise<{ bytes: Uint8Array; filename: string; pageCount: number }> {
+    const { generateCommercialPdfBuffer } = await import('../../modules/estimate/nativeProposalExporter');
     const out = await generateCommercialPdfBuffer(result, params, meta);
     const exact = toExactArrayBuffer(out.bytes);
     const wrapped = new Uint8Array(exact);
@@ -115,20 +106,24 @@ const excelWorkerApi = {
   },
 
   async detectFileType(arrayBuffer: ArrayBuffer) {
+    const { detectCiscoFileType } = await import('../fileTypeDetector');
     return detectCiscoFileType(arrayBuffer);
   },
 
   async parseDsvBom(arrayBuffer: ArrayBuffer, fileName: string) {
+    const { parseRawDealBom } = await import('../../modules/dsv/dsvBomParser');
     return parseRawDealBom(arrayBuffer, fileName);
   },
 
   async generateCleanDsvWorkbook(dsvRows: Dsv48LineItem[], customFilename?: string) {
+    const { generateCleanDsvWorkbook } = await import('../../modules/dsv/dsvEngine');
     const out = await generateCleanDsvWorkbook(dsvRows, customFilename);
     const exact = toExactArrayBuffer(out.buffer);
     return Comlink.transfer({ buffer: exact, fileName: out.fileName }, [exact]);
   },
 
   async parseCcwrQuote(arrayBuffer: ArrayBuffer, fileName: string) {
+    const { parseCcwrWorkbook } = await import('../../modules/ccwrQuote/ccwrParser');
     return parseCcwrWorkbook(arrayBuffer, fileName);
   },
 
@@ -139,6 +134,7 @@ const excelWorkerApi = {
     summary: CcwrFinancialSummary,
     onlyServicesWithCost: boolean
   ): Promise<ArrayBuffer> {
+    const { generateCcwrQuoteExcel } = await import('../../modules/ccwrQuote/ccwrExcelExporter');
     const raw = await generateCcwrQuoteExcel(items, headerInfo, params, summary, onlyServicesWithCost);
     const exact = toExactArrayBuffer(raw);
     return Comlink.transfer(exact, [exact]);

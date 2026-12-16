@@ -21,34 +21,16 @@ import { initOfflineSyncListeners } from './storage/offlineSyncQueue';
 import { isAppOffline } from './storage/offlineModeManager';
 import { resolveEffectiveQuoteRates } from './exportUtils';
 import { formatShortUserFirstName } from '../utils/userNameUtils';
-import { auditEstimateWithFastTrack } from '../modules/fasttrack/fastTrackAuditor';
 import type { FastTrackAuditResult } from '../modules/fasttrack/types';
-import { ensureFirebaseAuthSession } from '../modules/cloud/firebaseConfig';
 import type {
   CloudEstimateRecord,
   SharedSkuOverrideRecord,
 } from '../modules/cloud/types';
-import {
-  saveEstimateToCloud,
-  saveOriginalV0Estimate,
-  getEstimateVersionInfo,
-  loadEstimateVersionDetail,
-  getSharedSkuRules,
-  publishSharedSkuRules,
-} from '../modules/cloud/firestoreService';
-import {
-  resolveActiveParams,
-  extractPartnerFromFilenameOrHeader,
-  type ParamProfileRecord,
-} from '../modules/cloud/partnerParamsService';
-import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
+import type { ParamProfileRecord } from '../modules/cloud/partnerParamsService';
 import type { AuditReport } from '../modules/mining/types';
 import { executeSafeMiningAudit } from '../modules/mining/estimateAuditAdapter';
 import { inspectEstimateForMining, type MiningAlertData } from '../modules/mining/miningDetector';
-import {
-  detectMiningFastTrackUsage,
-  type MiningFastTrackAlertData,
-} from '../modules/mining/miningFastTrackDetector';
+import type { MiningFastTrackAlertData } from '../modules/mining/miningFastTrackDetector';
 import { clearEdgeSessionToken, logoutEdgeSession } from '../modules/security/edgeSessionService';
 import {
   getDesktopPyWebViewApi,
@@ -549,7 +531,11 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   // Hidrata y renueva silenciosamente el token de Firebase Auth cuando hay sesión activa en Online
   useEffect(() => {
     if (!currentUser || isAppOffline()) return;
-    ensureFirebaseAuthSession({ expectedUsername: currentUser.username }).catch(() => {});
+    import('../modules/cloud/firebaseConfig')
+      .then(({ ensureFirebaseAuthSession }) =>
+        ensureFirebaseAuthSession({ expectedUsername: currentUser.username })
+      )
+      .catch(() => {});
   }, [currentUser]);
 
   const rawV0SnapshotRef = useRef<{
@@ -734,6 +720,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           ...skuOverridesMapRef.current,
         };
 
+        const { resolveActiveParams, extractPartnerFromFilenameOrHeader } = await import(
+          '../modules/cloud/partnerParamsService'
+        );
         const partner = extractPartnerFromFilenameOrHeader(
           fileName,
           rawResult?.headerInfo?.companyName
@@ -776,6 +765,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           }
 
           try {
+            const { getEstimateVersionInfo, saveOriginalV0Estimate } = await import(
+              '../modules/cloud/firestoreService'
+            );
             const verInfo = await getEstimateVersionInfo(
               rawEstId,
               rawResult?.headerInfo?.dealId,
@@ -867,6 +859,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         }
 
         try {
+          const { getSharedSkuRules } = await import('../modules/cloud/firestoreService');
           const sharedRes = await getSharedSkuRules();
           if (currentLoadSeq !== loadSeqRef.current) return;
           if (sharedRes.success && sharedRes.data && sharedRes.data.length > 0) {
@@ -924,6 +917,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           setPendingFastTrackAudit(null);
           setIsFastTrackOpportunityModalOpen(false);
 
+          const { detectMiningFastTrackUsage } = await import(
+            '../modules/mining/miningFastTrackDetector'
+          );
           const ftMiningAlert = await detectMiningFastTrackUsage(
             effectiveResult.items,
             true,
@@ -941,7 +937,13 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           setMiningFastTrackWarningData(null);
           setIsMiningFastTrackWarningModalOpen(false);
 
-          const auditRes = effectiveResult.preserveSavedPrices ? null : await auditEstimateWithFastTrack(effectiveResult.items);
+          let auditRes: FastTrackAuditResult | null = null;
+          if (!effectiveResult.preserveSavedPrices) {
+            const { auditEstimateWithFastTrack } = await import(
+              '../modules/fasttrack/fastTrackAuditor'
+            );
+            auditRes = await auditEstimateWithFastTrack(effectiveResult.items);
+          }
           if (currentLoadSeq !== loadSeqRef.current) return;
           if (auditRes && auditRes.hasOpportunity) {
             setPendingFastTrackAudit(auditRes);
@@ -1102,7 +1104,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           updatedAt: new Date().toISOString(),
           createdAt: new Date().toISOString(),
         };
-        publishSharedSkuRules([record], authorInfo).catch(() => {});
+        import('../modules/cloud/firestoreService')
+          .then(({ publishSharedSkuRules }) => publishSharedSkuRules([record], authorInfo))
+          .catch(() => {});
 
         const desktopApi = getDesktopPyWebViewApi();
         if (desktopApi?.save_sku_override) {
@@ -1137,7 +1141,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     try {
       setIsProcessing(true);
       let record = source;
+      const { hasCompleteEstimateDetail } = await import('../modules/cloud/estimateDetailBlocks');
       if (!hasCompleteEstimateDetail(source)) {
+        const { loadEstimateVersionDetail } = await import('../modules/cloud/firestoreService');
         const tag = source.activeVersionTag ?? (source.activeVersion === 0 ? 'v0_RAW' : `v${source.activeVersion ?? 1}`);
         const loaded = await loadEstimateVersionDetail(source.id || source.estimateId, tag);
         if (currentLoadSeq !== loadSeqRef.current) return;
@@ -1236,6 +1242,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         );
 
       if (isMiningAccount) {
+        const { detectMiningFastTrackUsage } = await import(
+          '../modules/mining/miningFastTrackDetector'
+        );
         const ftMiningAlert = await detectMiningFastTrackUsage(
           reconstructedItems,
           true,
@@ -1348,6 +1357,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
       const recalculatedFromVersion = recalculatedFromVersionRef.current;
       let resolvedVersionNum = options?.versionNumber;
+      const { getEstimateVersionInfo, saveEstimateToCloud } = await import(
+        '../modules/cloud/firestoreService'
+      );
       if (recalculatedFromVersion !== null) {
         const versionInfo = await getEstimateVersionInfo(
           processedResult.headerInfo.estimateId, processedResult.headerInfo.dealId, resolvedFileName

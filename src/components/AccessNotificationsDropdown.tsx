@@ -9,7 +9,7 @@ import {
   Sparkles,
   ExternalLink,
 } from 'lucide-react';
-import { useCiscoAutomatedStore } from '../core/store';
+import { useCurrentUserSession } from '../core/stores/quoterActiveStore';
 import { useEstimatesMirror } from '../hooks/useEstimatesMirror';
 import {
   getPendingAccessRequestsForUser,
@@ -27,7 +27,7 @@ interface AccessNotificationsDropdownProps {
 export const AccessNotificationsDropdown: React.FC<AccessNotificationsDropdownProps> = ({
   onOpenEstimateHistory,
 }) => {
-  const { currentUser } = useCiscoAutomatedStore();
+  const currentUser = useCurrentUserSession();
   const mirrorEstimates = useEstimatesMirror();
 
   const [isOpen, setIsOpen] = useState(false);

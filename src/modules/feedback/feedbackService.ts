@@ -269,8 +269,37 @@ export async function getFeedbackTickets(forceRefresh = false): Promise<Feedback
       }
     });
 
-    setLocalCachedTickets(remoteTickets);
-    return remoteTickets;
+    const localBaseline = getLocalCachedTickets();
+    let pendingTicketIds = new Set<string>();
+    try {
+      const { getPendingOfflineActions } = await import('../../core/storage/offlineSyncQueue');
+      const queued = await getPendingOfflineActions();
+      pendingTicketIds = new Set(
+        queued
+          .filter((q) => typeof q.entityKey === 'string' && q.entityKey.startsWith('ticket:'))
+          .map((q) => String(q.entityKey).slice('ticket:'.length))
+      );
+    } catch {}
+
+    const mergedMap = new Map<string, FeedbackTicket>();
+    for (const rt of remoteTickets) {
+      mergedMap.set(rt.id, rt);
+    }
+    for (const lt of localBaseline) {
+      if (!lt?.id) continue;
+      if (pendingTicketIds.has(lt.id) || !mergedMap.has(lt.id)) {
+        const remoteMatch = mergedMap.get(lt.id);
+        if (!remoteMatch || pendingTicketIds.has(lt.id)) {
+          mergedMap.set(lt.id, lt);
+        }
+      }
+    }
+    const mergedTickets = Array.from(mergedMap.values()).sort((a, b) =>
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    );
+
+    setLocalCachedTickets(mergedTickets);
+    return mergedTickets;
   } catch (err) {
     console.warn('[feedbackService] Firestore no disponible o timeout, usando caché local:', err);
   }

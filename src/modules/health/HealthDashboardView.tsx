@@ -51,7 +51,7 @@ import {
   subscribeTelemetry,
   type TelemetryEvent,
 } from '../../core/telemetryLogger';
-import { useCiscoAutomatedStore } from '../../core/store';
+import { useCurrentUserSession } from '../../core/stores/quoterActiveStore';
 import { isAdminRole } from '../../utils/accessControl';
 
 interface HealthDashboardViewProps {
@@ -59,7 +59,7 @@ interface HealthDashboardViewProps {
 }
 
 export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpenOfflineModal: _onOpenOfflineModal }) => {
-  const { currentUser } = useCiscoAutomatedStore();
+  const currentUser = useCurrentUserSession();
   const isAdmin = isAdminRole(currentUser);
   const [report, setReport] = useState<SystemHealthReport | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);

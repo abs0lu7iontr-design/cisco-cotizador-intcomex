@@ -75,7 +75,6 @@ export default defineConfig(() => {
                 groups: [
                   { name: 'vendor-preload', test: /preload-helper/ },
                   { name: 'vendor-sqljs', test: /node_modules[\\/]sql\.js/ },
-                  { name: 'vendor-genai', test: /node_modules[\\/]@google[\\/]genai/ },
                   { name: 'vendor-zod', test: /node_modules[\\/]zod/ },
                   { name: 'vendor-echarts', test: /node_modules[\\/](echarts|zrender)/ },
                   { name: 'vendor-pdf', test: /node_modules[\\/](@?pdf-lib)/ },

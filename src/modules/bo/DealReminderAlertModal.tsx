@@ -32,7 +32,7 @@ import {
   confirmDealReminderSent,
 } from './dealReminderService';
 import { copyDealReminderToClipboard } from './dealEmailHelper';
-import { useCiscoAutomatedStore } from '../../core/store';
+import { useCurrentUserSession } from '../../core/stores/quoterActiveStore';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
 import { canWrite } from '../../utils/accessControl';
 
@@ -49,7 +49,7 @@ export function DealReminderAlertModal({
   onClose,
   onRefreshData,
 }: DealReminderAlertModalProps) {
-  const { currentUser } = useCiscoAutomatedStore();
+  const currentUser = useCurrentUserSession();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [copiedSuccess, setCopiedSuccess] = useState(false);
   const [sentConfirmedSuccess, setSentConfirmedSuccess] = useState(false);

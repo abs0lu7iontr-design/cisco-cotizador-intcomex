@@ -468,86 +468,121 @@ export function findSkuInCatalog(partNumber: string, catalog: Record<string, str
  * Obtiene el catálogo completo de SKUs consultando Firestore Cloud y fusionándolo
  * con la caché local de alta velocidad sin sobrescribir variantes entre sí.
  */
-export async function fetchBoSkuCatalog(): Promise<{
+const BO_SKU_SYNC_TTL_MS = 30_000;
+let boSkuFetchInFlight: Promise<{ catalog: Record<string, string>; isCloudConnected: boolean; error?: string }> | null = null;
+let lastBoSkuSyncAt = 0;
+let lastBoSkuSyncScope = '';
+
+export async function fetchBoSkuCatalog(forceRefresh = false): Promise<{
   catalog: Record<string, string>;
   isCloudConnected: boolean;
   error?: string;
 }> {
   const projectCtx = captureProjectContext();
-  await hydrateBoSkuCatalogFromIndexedDb();
-  const localCache = getLocalBoSkuCache();
-  const structured = getStructuredBoSkuCatalog();
+  if (!forceRefresh && boSkuFetchInFlight && lastBoSkuSyncScope === projectCtx.projectScopeKey) {
+    return boSkuFetchInFlight;
+  }
 
-  // 1. Integración opcional con aplicación de escritorio nativa (SQLite pywebview)
-  try {
-    const pyApi = (window as any).pywebview?.api;
-    if (pyApi && typeof pyApi.get_bo_skus === 'function') {
-      const desktopSkus = await pyApi.get_bo_skus();
-      if (desktopSkus && typeof desktopSkus === 'object') {
-        for (const [pnKey, skuVal] of Object.entries(desktopSkus)) {
-          if (pnKey && typeof skuVal === 'string' && skuVal.trim()) {
-            registerStructuredSkuRecord(structured, {
-              partNumber: pnKey,
-              basePartNumber: normalizeBasePartNumber(pnKey),
-              sku: skuVal.trim().toUpperCase(),
-              updatedAt: new Date().toISOString(),
-              updatedBy: 'desktop_sqlite',
-              source: 'DESKTOP_SQLITE',
-              isExactVariant: true,
-            });
+  const run = (async (): Promise<{ catalog: Record<string, string>; isCloudConnected: boolean; error?: string }> => {
+    await hydrateBoSkuCatalogFromIndexedDb();
+    const localCache = getLocalBoSkuCache();
+    const structured = getStructuredBoSkuCatalog();
+
+    if (
+      !forceRefresh &&
+      lastBoSkuSyncScope === projectCtx.projectScopeKey &&
+      Date.now() - lastBoSkuSyncAt < BO_SKU_SYNC_TTL_MS &&
+      Object.keys(localCache).length > 0
+    ) {
+      return {
+        catalog: deriveFlatCatalogFromStructured(structured, localCache),
+        isCloudConnected: true,
+      };
+    }
+
+    // 1. Integración opcional con aplicación de escritorio nativa (SQLite pywebview)
+    try {
+      const pyApi = (window as any).pywebview?.api;
+      if (pyApi && typeof pyApi.get_bo_skus === 'function') {
+        const desktopSkus = await pyApi.get_bo_skus();
+        if (desktopSkus && typeof desktopSkus === 'object') {
+          for (const [pnKey, skuVal] of Object.entries(desktopSkus)) {
+            if (pnKey && typeof skuVal === 'string' && skuVal.trim()) {
+              registerStructuredSkuRecord(structured, {
+                partNumber: pnKey,
+                basePartNumber: normalizeBasePartNumber(pnKey),
+                sku: skuVal.trim().toUpperCase(),
+                updatedAt: new Date().toISOString(),
+                updatedBy: 'desktop_sqlite',
+                source: 'DESKTOP_SQLITE',
+                isExactVariant: true,
+              });
+            }
           }
         }
       }
-    }
-  } catch {}
+    } catch {}
 
-  // 2. Consulta a Firebase Firestore
-  try {
-    const { db, isReady, error } = getFirestoreInstance();
-    if (isReady && db) {
-      const colRef = collection(db, BO_SKU_COLLECTION);
-      const snapshot = await withTimeout(getDocs(colRef), 8000);
+    // 2. Consulta a Firebase Firestore
+    try {
+      const { db, isReady, error } = getFirestoreInstance();
+      if (isReady && db) {
+        const colRef = collection(db, BO_SKU_COLLECTION);
+        const snapshot = await withTimeout(getDocs(colRef), 8000);
 
-      if (!isProjectContextCurrent(projectCtx)) {
-        return { catalog: getLocalBoSkuCache(), isCloudConnected: false };
-      }
-
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data() as Partial<BoSkuCatalogRecord>;
-        const sku = (data.sku || '').trim().toUpperCase();
-        if (sku && data.partNumber) {
-          registerStructuredSkuRecord(structured, {
-            partNumber: data.partNumber,
-            basePartNumber: data.basePartNumber || normalizeBasePartNumber(data.partNumber),
-            sku,
-            updatedAt: data.updatedAt || new Date().toISOString(),
-            updatedBy: data.updatedBy || 'cloud',
-            source: data.source || 'CLOUD_SYNC',
-            isExactVariant: data.isExactVariant ?? true,
-          });
+        if (!isProjectContextCurrent(projectCtx)) {
+          return { catalog: getLocalBoSkuCache(), isCloudConnected: false };
         }
-      });
 
-      saveStructuredBoSkuCatalog(structured);
-      const derived = deriveFlatCatalogFromStructured(structured, localCache);
-      saveLocalBoSkuCache(derived);
-      return { catalog: derived, isCloudConnected: true };
-    } else {
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as Partial<BoSkuCatalogRecord>;
+          const sku = (data.sku || '').trim().toUpperCase();
+          if (sku && data.partNumber) {
+            registerStructuredSkuRecord(structured, {
+              partNumber: data.partNumber,
+              basePartNumber: data.basePartNumber || normalizeBasePartNumber(data.partNumber),
+              sku,
+              updatedAt: data.updatedAt || new Date().toISOString(),
+              updatedBy: data.updatedBy || 'cloud',
+              source: data.source || 'CLOUD_SYNC',
+              isExactVariant: data.isExactVariant ?? true,
+            });
+          }
+        });
+
+        saveStructuredBoSkuCatalog(structured);
+        const derived = deriveFlatCatalogFromStructured(structured, localCache);
+        saveLocalBoSkuCache(derived);
+        lastBoSkuSyncAt = Date.now();
+        lastBoSkuSyncScope = projectCtx.projectScopeKey;
+        return { catalog: derived, isCloudConnected: true };
+      } else {
+        const derived = deriveFlatCatalogFromStructured(structured, localCache);
+        return {
+          catalog: derived,
+          isCloudConnected: false,
+          error: error ? `Modo local activo (${error})` : undefined,
+        };
+      }
+    } catch (err: any) {
+      console.warn('[BoSkuCatalog - fetchBoSkuCatalog error]:', err);
       const derived = deriveFlatCatalogFromStructured(structured, localCache);
       return {
         catalog: derived,
         isCloudConnected: false,
-        error: error ? `Modo local activo (${error})` : undefined,
+        error: `Mostrando catálogo local (${err?.message || 'Sin conexión'})`,
       };
     }
-  } catch (err: any) {
-    console.warn('[BoSkuCatalog - fetchBoSkuCatalog error]:', err);
-    const derived = deriveFlatCatalogFromStructured(structured, localCache);
-    return {
-      catalog: derived,
-      isCloudConnected: false,
-      error: `Mostrando catálogo local (${err?.message || 'Sin conexión'})`,
-    };
+  })();
+
+  lastBoSkuSyncScope = projectCtx.projectScopeKey;
+  boSkuFetchInFlight = run;
+  try {
+    return await run;
+  } finally {
+    if (boSkuFetchInFlight === run) {
+      boSkuFetchInFlight = null;
+    }
   }
 }
 
@@ -569,6 +604,7 @@ export async function saveBoSkuMapping(
   error?: string;
   resolution?: BoSkuResolutionResult;
 }> {
+  lastBoSkuSyncAt = 0;
   const projectCtx = captureProjectContext();
   const cleanPn = (partNumber || '').trim();
   const cleanSku = (sku || '').trim().toUpperCase();

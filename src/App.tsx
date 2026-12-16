@@ -511,7 +511,7 @@ function AuthenticatedApp() {
   useEffect(() => {
     let active = true;
     const now = Date.now();
-    if (now - lastBadgeFetchRef.current < 30_000 && (currentView !== 'bo_tracking' && currentView !== 'feedback')) {
+    if (now - lastBadgeFetchRef.current < 120_000 && (currentView !== 'bo_tracking' && currentView !== 'feedback')) {
       return;
     }
     lastBadgeFetchRef.current = now;

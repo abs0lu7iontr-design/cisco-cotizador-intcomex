@@ -27,7 +27,7 @@ import {
   loginWithPasskey,
 } from '../modules/security/passkeyService';
 import { setEdgeSessionToken } from '../modules/security/edgeSessionService';
-import { signInFirebaseWithCustomToken } from '../modules/cloud/firebaseConfig';
+// Lazy Firebase Auth import inside passkey flow keeps Login bundle minimal
 import {
   CISCO_AUTOMATED_SEAL_DATA_URI,
   getSeasonalLoginLogo,
@@ -42,7 +42,7 @@ import {
   getLocalPlatformConfig,
   saveLocalPlatformConfig,
 } from '../core/storage/localPlatformConfig';
-import { saveCloudUser, authenticateCloudUser } from '../modules/cloud/firestoreService';
+// Lazy Firestore import inside handleSubmit fallback keeps Login bundle minimal
 import type { CloudUserRecord } from '../modules/cloud/types';
 import { checkGeoLocation, sendTwoFactorOtp, type GeoLocationInfo, type OtpSessionState } from '../modules/security/twoFactorService';
 import { requestEdgeSessionToken, clearEdgeSessionToken } from '../modules/security/edgeSessionService';
@@ -426,7 +426,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             }
           }
 
-          if (currentGeo.requires2FA && !isOffline) {
+          if (currentGeo.requires2FA && !isOffline && twoFactorChallenge) {
             const otpRes = await sendTwoFactorOtp(cleanUser, res.user.email || '', currentGeo, twoFactorChallenge);
             if (!otpRes.success) {
               setErrorMsg(
@@ -562,6 +562,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
       }
 
       if (!serverAuthHandled) {
+        const { authenticateCloudUser } = await import('../modules/cloud/firestoreService');
         const authRes = await authenticateCloudUser(cleanUser, cleanPass);
         if (!authRes.success || !authRes.user) {
           if (authRes.isOfflineBlocked) {
@@ -628,10 +629,14 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
       }
 
       if (!isOffline && !serverAuthHandled) {
-        saveCloudUser({
-          ...foundUser,
-          last_login: new Date().toISOString(),
-        }).catch(() => {});
+        import('../modules/cloud/firestoreService')
+          .then(({ saveCloudUser }) =>
+            saveCloudUser({
+              ...foundUser,
+              last_login: new Date().toISOString(),
+            })
+          )
+          .catch(() => {});
       }
 
       const userSession: UserSession = {
@@ -1054,7 +1059,11 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                       );
                     }
                     if (res.firebaseCustomToken) {
-                      await signInFirebaseWithCustomToken(res.firebaseCustomToken).catch(() => {});
+                      await import('../modules/cloud/firebaseConfig')
+                        .then(({ signInFirebaseWithCustomToken }) =>
+                          signInFirebaseWithCustomToken(res.firebaseCustomToken!)
+                        )
+                        .catch(() => {});
                     }
                     onLoginSuccess({
                       username: res.user.username,

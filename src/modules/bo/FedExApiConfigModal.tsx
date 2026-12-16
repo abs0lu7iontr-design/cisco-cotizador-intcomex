@@ -28,7 +28,7 @@ import {
   checkFedExEdgeStatus,
 } from './fedexTrackingService';
 import { useAccessibleModal } from '../../utils/useAccessibleModal';
-import { useCiscoAutomatedStore } from '../../core/store';
+import { useCurrentUserSession } from '../../core/stores/quoterActiveStore';
 
 interface FedExApiConfigModalProps {
   isOpen: boolean;
@@ -43,7 +43,7 @@ export const FedExApiConfigModal: React.FC<FedExApiConfigModalProps> = ({
   activeFedExOrdersCount,
   onSyncNow,
 }) => {
-  const { currentUser } = useCiscoAutomatedStore();
+  const currentUser = useCurrentUserSession();
   const activeUsername = currentUser?.username || '';
   const [apiKey, setApiKey] = useState('');
   const [secretKey, setSecretKey] = useState('');

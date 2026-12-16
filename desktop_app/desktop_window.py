@@ -141,220 +141,102 @@ class DesktopBridge:
 
     def edge_session_auth(self, username, password, turnstile_token="", two_factor_proof=""):
         """Performs server-side Edge session authentication from Desktop app when online."""
-        try:
-            payload = {
-                "username": str(username or "").strip(),
-                "password": str(password or ""),
-                "desktopClient": True,
-            }
-            if turnstile_token:
-                payload["turnstileToken"] = str(turnstile_token)
-            if two_factor_proof:
-                payload["twoFactorProof"] = str(two_factor_proof)
-            # Omit Origin header intentionally so /api/session-auth identifies native Desktop bridge cleanly
-            req_headers = {
-                "Content-Type": "application/json",
-                "User-Agent": "CiscoAutomatedDesktop/2.39.0",
-            }
-            bridge_secret = os.environ.get("CISCO_DESKTOP_BRIDGE_SECRET", "").strip()
-            if bridge_secret:
-                req_headers["X-Desktop-Bridge-Secret"] = bridge_secret
-            req = urllib.request.Request(
-                f"{EDGE_BASE_URL}/api/session-auth",
-                data=json.dumps(payload).encode("utf-8"),
-                headers=req_headers,
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
-                return json.loads(raw)
-        except urllib.error.HTTPError as he:
-            try:
-                body = he.read().decode("utf-8", errors="replace")
-                parsed = json.loads(body)
-                if isinstance(parsed, dict):
-                    parsed.setdefault("status", he.code)
-                    return parsed
-            except Exception:
-                pass
-            return {"success": False, "status": he.code, "isEdgeUnavailable": he.code >= 500 or he.code in (404, 405)}
-        except Exception as e:
-            return {"success": False, "isEdgeUnavailable": True, "error": str(e)}
+        payload = {
+            "username": str(username or "").strip(),
+            "password": str(password or ""),
+            "desktopClient": True,
+        }
+        if turnstile_token:
+            payload["turnstileToken"] = str(turnstile_token)
+        if two_factor_proof:
+            payload["twoFactorProof"] = str(two_factor_proof)
+        bridge_secret = os.environ.get("CISCO_DESKTOP_BRIDGE_SECRET", "").strip()
+        extra = {"X-Desktop-Bridge-Secret": bridge_secret} if bridge_secret else None
+        # Omit Origin header intentionally so /api/session-auth identifies native Desktop bridge cleanly
+        res = self._forward_edge_request(
+            "POST",
+            "/api/session-auth",
+            json.dumps(payload),
+            timeout=8,
+            omit_origin=True,
+            extra_headers=extra,
+        )
+        if not res.get("success", True) or (res.get("_httpStatus", 200) >= 400):
+            status_code = int(res.get("status") or res.get("_httpStatus") or 503)
+            if "isEdgeUnavailable" not in res:
+                res["isEdgeUnavailable"] = status_code >= 500 or status_code in (404, 405)
+        return res
 
     def refresh_firebase_token(self, session_token=""):
         """Silently mints/refreshes a Firebase Custom Token from Desktop using active Edge session token."""
-        try:
-            tok = str(session_token or "").strip()
-            if not tok:
-                return {"success": False, "error": "Sesión Edge requerida."}
-            req = urllib.request.Request(
-                f"{EDGE_BASE_URL}/api/session-auth",
-                data=json.dumps({"action": "firebase_token"}).encode("utf-8"),
-                headers={
-                    "Content-Type": "application/json",
-                    "Origin": EDGE_BASE_URL,
-                    "X-Session-Token": tok,
-                    "User-Agent": "CiscoAutomatedDesktop/2.35",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
-                return json.loads(raw)
-        except urllib.error.HTTPError as he:
-            try:
-                body = he.read().decode("utf-8", errors="replace")
-                parsed = json.loads(body)
-                if isinstance(parsed, dict):
-                    return parsed
-            except Exception:
-                pass
-            return {"success": False, "status": he.code}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+        tok = str(session_token or "").strip()
+        if not tok:
+            return {"success": False, "error": "Sesión Edge requerida."}
+        return self._forward_edge_request(
+            "POST",
+            "/api/session-auth",
+            json.dumps({"action": "firebase_token"}),
+            session_token=tok,
+            timeout=8,
+        )
 
     def edge_send_2fa_otp(self, payload_json: str, session_token: str = ""):
         """Proxies /api/send-2fa-otp from native Desktop (avoids Origin: null / file:// fetch failures)."""
-        try:
-            body_bytes = (
-                payload_json.encode("utf-8")
-                if isinstance(payload_json, str)
-                else json.dumps(payload_json).encode("utf-8")
-            )
-            headers = {
-                "Content-Type": "application/json",
-                "User-Agent": "CiscoAutomatedDesktop/2.37.3",
-            }
-            if session_token:
-                headers["X-Session-Token"] = str(session_token).strip()
-            req = urllib.request.Request(
-                f"{EDGE_BASE_URL}/api/send-2fa-otp",
-                data=body_bytes,
-                headers=headers,
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=12) as resp:
-                return json.loads(resp.read().decode("utf-8", errors="replace"))
-        except urllib.error.HTTPError as he:
-            try:
-                return json.loads(he.read().decode("utf-8", errors="replace"))
-            except Exception:
-                return {"success": False, "status": he.code, "error": f"HTTP {he.code}"}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+        return self._forward_edge_request(
+            "POST",
+            "/api/send-2fa-otp",
+            payload_json,
+            session_token=session_token,
+            timeout=12,
+            omit_origin=True,
+        )
 
     def edge_fedex_track(self, payload_json: str, session_token: str = ""):
         """Proxies /api/fedex-track from native Desktop."""
-        try:
-            if not self._require_non_viewer_user():
-                return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
-            body_bytes = (
-                payload_json.encode("utf-8")
-                if isinstance(payload_json, str)
-                else json.dumps(payload_json).encode("utf-8")
-            )
-            headers = {
-                "Content-Type": "application/json",
-                "User-Agent": "CiscoAutomatedDesktop/2.37.3",
-            }
-            if session_token:
-                headers["X-Session-Token"] = str(session_token).strip()
-            req = urllib.request.Request(
-                f"{EDGE_BASE_URL}/api/fedex-track",
-                data=body_bytes,
-                headers=headers,
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                return json.loads(resp.read().decode("utf-8", errors="replace"))
-        except urllib.error.HTTPError as he:
-            try:
-                return json.loads(he.read().decode("utf-8", errors="replace"))
-            except Exception:
-                return {"success": False, "status": he.code, "error": f"HTTP {he.code}"}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+        if not self._require_non_viewer_user():
+            return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
+        return self._forward_edge_request(
+            "POST",
+            "/api/fedex-track",
+            payload_json,
+            session_token=session_token,
+            timeout=15,
+            omit_origin=True,
+        )
 
     def edge_deal_reminder(self, payload_json: str, session_token: str = ""):
         """Proxies /api/deal-reminder-cron from native Desktop."""
-        try:
-            if not self._require_non_viewer_user():
-                return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
-            body_bytes = (
-                payload_json.encode("utf-8")
-                if isinstance(payload_json, str)
-                else json.dumps(payload_json).encode("utf-8")
-            )
-            headers = {
-                "Content-Type": "application/json",
-                "Origin": EDGE_BASE_URL,
-                "User-Agent": "CiscoAutomatedDesktop/2.42.0",
-            }
-            if session_token:
-                headers["X-Session-Token"] = str(session_token).strip()
-            req = urllib.request.Request(
-                f"{EDGE_BASE_URL}/api/deal-reminder-cron",
-                data=body_bytes,
-                headers=headers,
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                return json.loads(resp.read().decode("utf-8", errors="replace"))
-        except urllib.error.HTTPError as he:
-            try:
-                return json.loads(he.read().decode("utf-8", errors="replace"))
-            except Exception:
-                return {"success": False, "status": he.code, "error": f"HTTP {he.code}"}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+        if not self._require_non_viewer_user():
+            return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
+        return self._forward_edge_request(
+            "POST",
+            "/api/deal-reminder-cron",
+            payload_json,
+            session_token=session_token,
+            timeout=15,
+        )
 
     def edge_geo_auth(self):
         """Checks connection geolocation via Cloudflare Edge from native Desktop."""
-        try:
-            req = urllib.request.Request(
-                f"{EDGE_BASE_URL}/api/geo-auth",
-                headers={
-                    "Accept": "application/json",
-                    "User-Agent": "CiscoAutomatedDesktop/2.39.0",
-                },
-                method="GET",
-            )
-            with urllib.request.urlopen(req, timeout=4) as resp:
-                return json.loads(resp.read().decode("utf-8", errors="replace"))
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+        return self._forward_edge_request(
+            "GET",
+            "/api/geo-auth",
+            timeout=4,
+            omit_origin=True,
+        )
 
     def edge_cisco_proxy(self, payload_json: str, session_token: str = ""):
         """Proxies /api/cisco-proxy from native Desktop so server CISCO_CLIENT_* secrets work in .exe."""
-        try:
-            if not self._require_non_viewer_user():
-                return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
-            body_bytes = (
-                payload_json.encode("utf-8")
-                if isinstance(payload_json, str)
-                else json.dumps(payload_json).encode("utf-8")
-            )
-            headers = {
-                "Content-Type": "application/json",
-                "User-Agent": "CiscoAutomatedDesktop/2.39.0",
-            }
-            if session_token:
-                headers["X-Session-Token"] = str(session_token).strip()
-            req = urllib.request.Request(
-                f"{EDGE_BASE_URL}/api/cisco-proxy",
-                data=body_bytes,
-                headers=headers,
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                return json.loads(resp.read().decode("utf-8", errors="replace"))
-        except urllib.error.HTTPError as he:
-            try:
-                return json.loads(he.read().decode("utf-8", errors="replace"))
-            except Exception:
-                return {"success": False, "status": he.code, "error": f"HTTP {he.code}"}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+        if not self._require_non_viewer_user():
+            return {"success": False, "error": "Permisos insuficientes o sesión requerida."}
+        return self._forward_edge_request(
+            "POST",
+            "/api/cisco-proxy",
+            payload_json,
+            session_token=session_token,
+            timeout=20,
+            omit_origin=True,
+        )
 
     def _forward_edge_request(
         self,
@@ -363,16 +245,23 @@ class DesktopBridge:
         payload_json: str = "",
         session_token: str = "",
         timeout: int = 15,
+        omit_origin: bool = False,
+        extra_headers: Optional[Dict[str, str]] = None,
     ):
         """Forwards authenticated Edge HTTP requests on behalf of the PyWebView Desktop UI."""
         clean_path = path_and_query if str(path_and_query).startswith("/") else f"/{path_and_query}"
         headers = {
             "Accept": "application/json",
-            "Origin": EDGE_BASE_URL,
             "User-Agent": f"CiscoAutomatedDesktop/{APP_VERSION}",
         }
+        if not omit_origin:
+            headers["Origin"] = EDGE_BASE_URL
         if session_token:
             headers["X-Session-Token"] = str(session_token).strip()
+        if extra_headers:
+            for k, v in extra_headers.items():
+                if v:
+                    headers[k] = v
         data_bytes = None
         if method.upper() != "GET":
             headers["Content-Type"] = "application/json"
@@ -416,11 +305,19 @@ class DesktopBridge:
                 "success": False,
                 "status": he.code,
                 "_httpStatus": he.code,
+                "isEdgeUnavailable": he.code >= 500 or he.code in (404, 405),
                 "error": f"HTTP {he.code}",
                 "_rawText": raw_err,
             }
         except Exception as e:
-            return {"success": False, "status": 503, "_httpStatus": 503, "error": str(e), "_rawText": ""}
+            return {
+                "success": False,
+                "status": 503,
+                "_httpStatus": 503,
+                "isEdgeUnavailable": True,
+                "error": str(e),
+                "_rawText": "",
+            }
 
     def edge_partner_quote(
         self,
@@ -463,23 +360,14 @@ class DesktopBridge:
 
     def edge_logout(self, session_token: str = ""):
         """Revokes Edge session from native Desktop."""
-        try:
-            headers = {
-                "Content-Type": "application/json",
-                "User-Agent": "CiscoAutomatedDesktop/2.37.3",
-            }
-            if session_token:
-                headers["X-Session-Token"] = str(session_token).strip()
-            req = urllib.request.Request(
-                f"{EDGE_BASE_URL}/api/session-auth",
-                data=json.dumps({"action": "logout"}).encode("utf-8"),
-                headers=headers,
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=6) as resp:
-                return json.loads(resp.read().decode("utf-8", errors="replace"))
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+        return self._forward_edge_request(
+            "POST",
+            "/api/session-auth",
+            json.dumps({"action": "logout"}),
+            session_token=session_token,
+            timeout=6,
+            omit_origin=True,
+        )
 
     def logout_user(self):
         self._auth.logout()
@@ -895,7 +783,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.43.1",
+            "version": "2.44.0",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -911,7 +799,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.43.1")
+        current_version = local_meta.get("version", "2.44.0")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 

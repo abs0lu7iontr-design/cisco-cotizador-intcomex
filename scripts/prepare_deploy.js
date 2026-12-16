@@ -206,7 +206,7 @@ if (fs.existsSync(distAssetsPath) && fs.existsSync(distSwPath)) {
     }
   }
   for (const f of fs.readdirSync(distAssetsPath)) {
-    if (/^(index-|rolldown-|vendor-react|vendor-firebase|vendor-icons|LoginScreen).*\.(js|css)$/i.test(f)) {
+    if (/^(index-|rolldown-|vendor-react|vendor-icons|LoginScreen).*\.(js|css)$/i.test(f)) {
       bootAssetSet.add(`/assets/${f}`);
     }
   }

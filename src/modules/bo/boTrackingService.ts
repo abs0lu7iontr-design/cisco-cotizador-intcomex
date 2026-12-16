@@ -588,173 +588,206 @@ function mergeBoDailyNotes(a?: BoDailyNote[], b?: BoDailyNote[]): BoDailyNote[] 
  * Obtiene todas las órdenes de seguimiento BO con fusión bidireccional inteligente,
  * soporte completo para Modo Offline y auto-reparación de bodegas DSV mal clasificadas.
  */
-export async function getBoTrackings(): Promise<BoOrderTrackingRecord[]> {
+const BO_CLOUD_SYNC_TTL_MS = 30_000;
+let boTrackingsInFlight: Promise<BoOrderTrackingRecord[]> | null = null;
+let lastBoCloudSyncAt = 0;
+let lastBoCloudSyncScope = '';
+
+export async function getBoTrackings(forceRefresh = false): Promise<BoOrderTrackingRecord[]> {
   const scopeKey = getActiveProjectScopeKey();
-  await hydrateAndMigrateCollection<BoOrderTrackingRecord>(
-    'bo_trackings',
-    [LOCAL_BO_TRACKING_PRIMARY_KEY, LOCAL_BO_TRACKING_VAULT_KEY, LOCAL_BO_TRACKING_LEGACY_KEY],
-    (r) => String(r?.id || ''),
-    scopeKey
-  ).catch(() => null);
-  const rawLocalRecords = getLocalBoTrackingCache(scopeKey);
-  const deletedIds = getDeletedBoTrackingIds(scopeKey);
-
-  let localRepairedAny = false;
-  const localRecords = rawLocalRecords.map((lr) => {
-    const repaired = autoRepairBoRecordBodega(lr, scopeKey);
-    if (repaired.changed) localRepairedAny = true;
-    return repaired.record;
-  });
-
-  if (localRepairedAny && localRecords.length > 0) {
-    saveLocalBoTrackingCache(localRecords, scopeKey);
+  if (!forceRefresh && boTrackingsInFlight && lastBoCloudSyncScope === scopeKey) {
+    return boTrackingsInFlight;
   }
 
-  // En modo Offline (manual o sin red), operar exclusivamente con la bóveda local del PC
-  if (isAppOffline()) {
+  const run = (async (): Promise<BoOrderTrackingRecord[]> => {
+    await hydrateAndMigrateCollection<BoOrderTrackingRecord>(
+      'bo_trackings',
+      [LOCAL_BO_TRACKING_PRIMARY_KEY, LOCAL_BO_TRACKING_VAULT_KEY, LOCAL_BO_TRACKING_LEGACY_KEY],
+      (r) => String(r?.id || ''),
+      scopeKey
+    ).catch(() => null);
+    const rawLocalRecords = getLocalBoTrackingCache(scopeKey);
+    const deletedIds = getDeletedBoTrackingIds(scopeKey);
+
+    let localRepairedAny = false;
+    const localRecords = rawLocalRecords.map((lr) => {
+      const repaired = autoRepairBoRecordBodega(lr, scopeKey);
+      if (repaired.changed) localRepairedAny = true;
+      return repaired.record;
+    });
+
+    if (localRepairedAny && localRecords.length > 0) {
+      saveLocalBoTrackingCache(localRecords, scopeKey);
+    }
+
+    // En modo Offline (manual o sin red), operar exclusivamente con la bóveda local del PC
+    if (isAppOffline()) {
+      if (localRecords.length > 0) {
+        return localRecords;
+      }
+      // Protección anti-pérdida de BD: si la caché está vacía pero no hay eliminaciones totales, auto-hidratar con semillas maestras
+      const hasUserDeletedAllSeedsOffline = SEED_BO_ORDERS.length > 0 && SEED_BO_ORDERS.every((s) => deletedIds.has(s.id));
+      if (!hasUserDeletedAllSeedsOffline) {
+        saveLocalBoTrackingCache(SEED_BO_ORDERS, scopeKey);
+        return SEED_BO_ORDERS;
+      }
+      return [];
+    }
+
+    if (
+      !forceRefresh &&
+      lastBoCloudSyncScope === scopeKey &&
+      Date.now() - lastBoCloudSyncAt < BO_CLOUD_SYNC_TTL_MS &&
+      localRecords.length > 0
+    ) {
+      return localRecords;
+    }
+
+    try {
+      const { db, isReady } = getFirestoreInstance();
+      if (isReady && db) {
+        await ensureFirebaseAuthSession().catch(() => false);
+        // Consultar colección completa sin orderBy para no omitir documentos sin campo createdAt indexado
+        const snapshot = await getDocs(collection(db, BO_TRACKING_COLLECTION));
+
+        const cloudRecords: BoOrderTrackingRecord[] = [];
+        const pendingSyncToCloudMap = new Map<string, BoOrderTrackingRecord>();
+
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as BoOrderTrackingRecord;
+          const docId = data?.id || docSnap.id;
+          if (!docId) return;
+          if (deletedIds.has(docId)) {
+            deleteDoc(doc(db, BO_TRACKING_COLLECTION, docId)).catch(() => {});
+            return;
+          }
+          const normalizedCloud: BoOrderTrackingRecord = { ...data, id: docId };
+          const repairedCloud = autoRepairBoRecordBodega(normalizedCloud, scopeKey);
+          if (repairedCloud.changed) {
+            pendingSyncToCloudMap.set(docId, repairedCloud.record);
+          }
+          cloudRecords.push(repairedCloud.record);
+        });
+
+        const mergedMap = new Map<string, BoOrderTrackingRecord>();
+        for (const cr of cloudRecords) {
+          mergedMap.set(cr.id, cr);
+        }
+
+        const boSeedIds = new Set(SEED_BO_ORDERS.map((s) => s.id));
+        for (const lr of localRecords) {
+          if (deletedIds.has(lr.id)) continue;
+
+          const existingCloud = mergedMap.get(lr.id);
+          if (!existingCloud) {
+            mergedMap.set(lr.id, lr);
+            // Nunca empujar automáticamente las semillas demo hacia Firestore productivo
+            if (!boSeedIds.has(lr.id)) {
+              pendingSyncToCloudMap.set(lr.id, lr);
+            }
+          } else {
+            const preferE1 =
+              lr.bodegaDestino === 'E1' && existingCloud.bodegaDestino === 'ED';
+
+            const mergedNotes = mergeBoDailyNotes(existingCloud.notes, lr.notes);
+            if (lr.currentStage === 'DELIVERED' && existingCloud.currentStage !== 'DELIVERED') {
+              const nextRec = preferE1
+                ? { ...lr, bodegaDestino: 'E1' as const, notes: mergedNotes }
+                : { ...lr, notes: mergedNotes };
+              mergedMap.set(lr.id, nextRec);
+              pendingSyncToCloudMap.set(lr.id, nextRec);
+            } else {
+              const localTs = lr.updatedAt || lr.createdAt || '';
+              const cloudTs = existingCloud.updatedAt || existingCloud.createdAt || '';
+              if (localTs >= cloudTs) {
+                const nextRec: BoOrderTrackingRecord = {
+                  ...lr,
+                  notes: mergedNotes,
+                  bodegaDestino: preferE1 ? 'E1' : (lr.bodegaDestino || existingCloud.bodegaDestino),
+                  clientPoAddedAt: lr.clientPoAddedAt || existingCloud.clientPoAddedAt,
+                  ciscoSoAddedAt: lr.ciscoSoAddedAt || existingCloud.ciscoSoAddedAt,
+                };
+                mergedMap.set(lr.id, nextRec);
+                if (localTs > cloudTs || preferE1 || mergedNotes.length !== (existingCloud.notes?.length || 0)) {
+                  pendingSyncToCloudMap.set(lr.id, nextRec);
+                }
+              } else {
+                const needsSync = preferE1 || mergedNotes.length > (existingCloud.notes?.length || 0);
+                const repairedMerge: BoOrderTrackingRecord = {
+                  ...existingCloud,
+                  notes: mergedNotes,
+                  bodegaDestino: preferE1 ? 'E1' : existingCloud.bodegaDestino,
+                  clientPoAddedAt: existingCloud.clientPoAddedAt || lr.clientPoAddedAt,
+                  ciscoSoAddedAt: existingCloud.ciscoSoAddedAt || lr.ciscoSoAddedAt,
+                };
+                mergedMap.set(lr.id, repairedMerge);
+                if (needsSync) {
+                  pendingSyncToCloudMap.set(lr.id, repairedMerge);
+                }
+              }
+            }
+          }
+        }
+
+        const mergedList = Array.from(mergedMap.values()).sort(
+          (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+        );
+
+        if (pendingSyncToCloudMap.size > 0) {
+          const pendingItems = Array.from(pendingSyncToCloudMap.values());
+          for (let i = 0; i < pendingItems.length; i += 400) {
+            const chunk = pendingItems.slice(i, i + 400);
+            try {
+              const batch = writeBatch(db);
+              for (const item of chunk) {
+                batch.set(doc(db, BO_TRACKING_COLLECTION, item.id), sanitizeForFirestore(item), {
+                  merge: true,
+                });
+              }
+              batch.commit().catch((errCloud) => {
+                console.warn('[BoTrackingService] Auto-sincronización pendiente:', errCloud);
+              });
+            } catch {}
+          }
+        }
+
+        lastBoCloudSyncAt = Date.now();
+        lastBoCloudSyncScope = scopeKey;
+
+        if (mergedList.length > 0) {
+          saveLocalBoTrackingCache(mergedList, scopeKey);
+          return mergedList;
+        }
+        // Firestore respondió OK con 0 documentos y no hay caché local -> respetar colección vacía sin inyectar semillas
+        return [];
+      }
+    } catch (err) {
+      console.warn('[BoTrackingService] Firestore no disponible o sin conexión. Usando caché local blindada:', err);
+    }
+
     if (localRecords.length > 0) {
       return localRecords;
     }
-    // Protección anti-pérdida de BD: si la caché está vacía pero no hay eliminaciones totales, auto-hidratar con semillas maestras
-    const hasUserDeletedAllSeedsOffline = SEED_BO_ORDERS.length > 0 && SEED_BO_ORDERS.every((s) => deletedIds.has(s.id));
-    if (!hasUserDeletedAllSeedsOffline) {
+
+    // Protección anti-pérdida de BD: si la base local está vacía pero no hay borrado explícito de todas las órdenes, restaurar
+    const hasUserDeletedAllSeeds = SEED_BO_ORDERS.length > 0 && SEED_BO_ORDERS.every((s) => deletedIds.has(s.id));
+    if (!hasUserDeletedAllSeeds && localRecords.length === 0) {
       saveLocalBoTrackingCache(SEED_BO_ORDERS, scopeKey);
       return SEED_BO_ORDERS;
     }
+
     return [];
-  }
+  })();
 
+  lastBoCloudSyncScope = scopeKey;
+  boTrackingsInFlight = run;
   try {
-    const { db, isReady } = getFirestoreInstance();
-    if (isReady && db) {
-      await ensureFirebaseAuthSession().catch(() => false);
-      // Consultar colección completa sin orderBy para no omitir documentos sin campo createdAt indexado
-      const snapshot = await getDocs(collection(db, BO_TRACKING_COLLECTION));
-
-      const cloudRecords: BoOrderTrackingRecord[] = [];
-      const pendingSyncToCloudMap = new Map<string, BoOrderTrackingRecord>();
-
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data() as BoOrderTrackingRecord;
-        const docId = data?.id || docSnap.id;
-        if (!docId) return;
-        if (deletedIds.has(docId)) {
-          deleteDoc(doc(db, BO_TRACKING_COLLECTION, docId)).catch(() => {});
-          return;
-        }
-        const normalizedCloud: BoOrderTrackingRecord = { ...data, id: docId };
-        const repairedCloud = autoRepairBoRecordBodega(normalizedCloud, scopeKey);
-        if (repairedCloud.changed) {
-          pendingSyncToCloudMap.set(docId, repairedCloud.record);
-        }
-        cloudRecords.push(repairedCloud.record);
-      });
-
-      const mergedMap = new Map<string, BoOrderTrackingRecord>();
-      for (const cr of cloudRecords) {
-        mergedMap.set(cr.id, cr);
-      }
-
-      const boSeedIds = new Set(SEED_BO_ORDERS.map((s) => s.id));
-      for (const lr of localRecords) {
-        if (deletedIds.has(lr.id)) continue;
-
-        const existingCloud = mergedMap.get(lr.id);
-        if (!existingCloud) {
-          mergedMap.set(lr.id, lr);
-          // Nunca empujar automáticamente las semillas demo hacia Firestore productivo
-          if (!boSeedIds.has(lr.id)) {
-            pendingSyncToCloudMap.set(lr.id, lr);
-          }
-        } else {
-          const preferE1 =
-            lr.bodegaDestino === 'E1' && existingCloud.bodegaDestino === 'ED';
-
-          const mergedNotes = mergeBoDailyNotes(existingCloud.notes, lr.notes);
-          if (lr.currentStage === 'DELIVERED' && existingCloud.currentStage !== 'DELIVERED') {
-            const nextRec = preferE1
-              ? { ...lr, bodegaDestino: 'E1' as const, notes: mergedNotes }
-              : { ...lr, notes: mergedNotes };
-            mergedMap.set(lr.id, nextRec);
-            pendingSyncToCloudMap.set(lr.id, nextRec);
-          } else {
-            const localTs = lr.updatedAt || lr.createdAt || '';
-            const cloudTs = existingCloud.updatedAt || existingCloud.createdAt || '';
-            if (localTs >= cloudTs) {
-              const nextRec: BoOrderTrackingRecord = {
-                ...lr,
-                notes: mergedNotes,
-                bodegaDestino: preferE1 ? 'E1' : (lr.bodegaDestino || existingCloud.bodegaDestino),
-                clientPoAddedAt: lr.clientPoAddedAt || existingCloud.clientPoAddedAt,
-                ciscoSoAddedAt: lr.ciscoSoAddedAt || existingCloud.ciscoSoAddedAt,
-              };
-              mergedMap.set(lr.id, nextRec);
-              if (localTs > cloudTs || preferE1 || mergedNotes.length !== (existingCloud.notes?.length || 0)) {
-                pendingSyncToCloudMap.set(lr.id, nextRec);
-              }
-            } else {
-              const needsSync = preferE1 || mergedNotes.length > (existingCloud.notes?.length || 0);
-              const repairedMerge: BoOrderTrackingRecord = {
-                ...existingCloud,
-                notes: mergedNotes,
-                bodegaDestino: preferE1 ? 'E1' : existingCloud.bodegaDestino,
-                clientPoAddedAt: existingCloud.clientPoAddedAt || lr.clientPoAddedAt,
-                ciscoSoAddedAt: existingCloud.ciscoSoAddedAt || lr.ciscoSoAddedAt,
-              };
-              mergedMap.set(lr.id, repairedMerge);
-              if (needsSync) {
-                pendingSyncToCloudMap.set(lr.id, repairedMerge);
-              }
-            }
-          }
-        }
-      }
-
-      const mergedList = Array.from(mergedMap.values()).sort(
-        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
-      );
-
-      if (pendingSyncToCloudMap.size > 0) {
-        const pendingItems = Array.from(pendingSyncToCloudMap.values());
-        for (let i = 0; i < pendingItems.length; i += 400) {
-          const chunk = pendingItems.slice(i, i + 400);
-          try {
-            const batch = writeBatch(db);
-            for (const item of chunk) {
-              batch.set(doc(db, BO_TRACKING_COLLECTION, item.id), sanitizeForFirestore(item), {
-                merge: true,
-              });
-            }
-            batch.commit().catch((errCloud) => {
-              console.warn('[BoTrackingService] Auto-sincronización pendiente:', errCloud);
-            });
-          } catch {}
-        }
-      }
-
-      if (mergedList.length > 0) {
-        saveLocalBoTrackingCache(mergedList, scopeKey);
-        return mergedList;
-      }
-      // Firestore respondió OK con 0 documentos y no hay caché local -> respetar colección vacía sin inyectar semillas
-      return [];
+    return await run;
+  } finally {
+    if (boTrackingsInFlight === run) {
+      boTrackingsInFlight = null;
     }
-  } catch (err) {
-    console.warn('[BoTrackingService] Firestore no disponible o sin conexión. Usando caché local blindada:', err);
   }
-
-  if (localRecords.length > 0) {
-    return localRecords;
-  }
-
-  // Protección anti-pérdida de BD: si la base local está vacía pero no hay borrado explícito de todas las órdenes, restaurar
-  const hasUserDeletedAllSeeds = SEED_BO_ORDERS.length > 0 && SEED_BO_ORDERS.every((s) => deletedIds.has(s.id));
-  if (!hasUserDeletedAllSeeds && localRecords.length === 0) {
-    saveLocalBoTrackingCache(SEED_BO_ORDERS, scopeKey);
-    return SEED_BO_ORDERS;
-  }
-
-  return [];
 }
 
 /**
@@ -814,6 +847,7 @@ export async function pushBoTrackingDeleteToCloud(
 export async function saveBoTracking(
   record: BoOrderTrackingRecord
 ): Promise<{ success: boolean; offlineQueued?: boolean; error?: string }> {
+  lastBoCloudSyncAt = 0;
   try {
     const scopeKey = getActiveProjectScopeKey();
     const nowIso = new Date().toISOString();
@@ -1034,6 +1068,7 @@ export async function addBoDailyNote(
  * Elimina o archiva un registro de seguimiento con registro de tombstone, soporte offline y limpieza en IndexedDB.
  */
 export async function deleteBoTracking(orderId: string): Promise<{ success: boolean; error?: string }> {
+  lastBoCloudSyncAt = 0;
   try {
     // 1. Registrar en lista negra de tumbstones para evitar resurrección
     addDeletedBoTrackingId(orderId);

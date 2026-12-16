@@ -12,7 +12,7 @@ class AuthManager:
     brute-force protection, and account lockout.
     """
 
-    PBKDF2_ITERATIONS = 310000
+    PBKDF2_ITERATIONS = 100000
 
     def __init__(self, db_manager):
         self.db = db_manager
@@ -22,7 +22,7 @@ class AuthManager:
 
     @staticmethod
     def hash_password(password: str) -> str:
-        """Hashes password using PBKDF2-HMAC-SHA256 (310k iterations) with random 16-byte CSPRNG salt."""
+        """Hashes password using PBKDF2-HMAC-SHA256 (100k iterations, WebCrypto Workers compatible) with random 16-byte CSPRNG salt."""
         salt_bytes = secrets.token_bytes(16)
         derived = hashlib.pbkdf2_hmac(
             "sha256",
@@ -110,7 +110,7 @@ class AuthManager:
             return (False, "⚠️ Esta cuenta se encuentra deshabilitada o expirada. Contacte al Administrador (mskill).")
 
         if self.verify_password(password, user["password_hash"]):
-            # Auto-upgrade legacy SHA-256 hashes to PBKDF2-SHA256 (310k iterations)
+            # Auto-upgrade legacy SHA-256 hashes to PBKDF2-SHA256 (100k iterations)
             if not str(user.get("password_hash") or "").startswith("pbkdf2$"):
                 try:
                     upgraded_hash = self.hash_password(password)
