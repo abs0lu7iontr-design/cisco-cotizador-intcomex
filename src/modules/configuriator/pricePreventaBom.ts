@@ -51,7 +51,7 @@ export function pricePreventaBom(
   let child = 0;
 
   return rows.map((row, index) => {
-    if (row.isParent) {
+    if (row.isParent || parent === 0) {
       parent++;
       child = 0;
     }

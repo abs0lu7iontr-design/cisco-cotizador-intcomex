@@ -110,6 +110,9 @@ async function dispatchEmail(
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
+      signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(10000)
+        : undefined,
       headers: {
         Authorization: `Bearer ${env.RESEND_API_KEY}`,
         'Content-Type': 'application/json',

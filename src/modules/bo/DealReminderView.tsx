@@ -226,8 +226,10 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
       setCopiedDealId(deal.id);
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
       copiedTimerRef.current = setTimeout(() => setCopiedDealId(null), 4000);
-      await recordDealReminderCopied(deal.id, author);
-      await loadData();
+      if (canWrite(currentUser)) {
+        await recordDealReminderCopied(deal.id, author);
+        await loadData();
+      }
       showToast(
         result.mode === 'rich'
           ? '📋 Recordatorio copiado en formato enriquecido HTML. Recuerda presionar "Confirmar Envío" tras despacharlo en Outlook.'
@@ -434,23 +436,27 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
 
           {/* Action Buttons */}
           <div className="flex items-center flex-wrap gap-2.5">
-            <button
-              onClick={handleOpenNewDealModal}
-              className="inline-flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white text-xs font-bold rounded-xl shadow-lg shadow-indigo-600/30 transition-all cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nuevo Recordatorio de Deal</span>
-            </button>
+            {canWrite(currentUser) && (
+              <>
+                <button
+                  onClick={handleOpenNewDealModal}
+                  className="inline-flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white text-xs font-bold rounded-xl shadow-lg shadow-indigo-600/30 transition-all cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Nuevo Recordatorio de Deal</span>
+                </button>
 
-            {processedResult && (
-              <button
-                onClick={() => handlePreloadFromCurrentEstimate(true)}
-                className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-2 bg-slate-800/80 hover:bg-slate-700 text-indigo-300 border border-indigo-500/30 text-xs font-medium rounded-xl transition-all cursor-pointer"
-                title="Cargar Deal, Partner y Cliente desde el Estimate activo"
-              >
-                <Zap className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Usar Estimate Activo</span>
-              </button>
+                {processedResult && (
+                  <button
+                    onClick={() => handlePreloadFromCurrentEstimate(true)}
+                    className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-2 bg-slate-800/80 hover:bg-slate-700 text-indigo-300 border border-indigo-500/30 text-xs font-medium rounded-xl transition-all cursor-pointer"
+                    title="Cargar Deal, Partner y Cliente desde el Estimate activo"
+                  >
+                    <Zap className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Usar Estimate Activo</span>
+                  </button>
+                )}
+              </>
             )}
 
             <button
@@ -463,16 +469,17 @@ export function DealReminderView({ onConvertToBo }: DealReminderViewProps) {
               <span>Exportar CSV</span>
             </button>
 
-            {/* Probar Correo Offline a mauricio.skill@intcomex.com */}
-            <button
-              onClick={() => handleTestOfflineEmail()}
-              disabled={isTestingOfflineCron || deals.length === 0}
-              className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-sky-950/60 hover:bg-sky-900/80 text-sky-300 border border-sky-600/40 text-xs font-semibold rounded-xl transition-all cursor-pointer shadow-sm"
-              title="Probar envío automático offline por correo a mauricio.skill@intcomex.com"
-            >
-              <Send className={`w-3.5 h-3.5 text-sky-400 ${isTestingOfflineCron ? 'animate-spin' : ''}`} />
-              <span>{isTestingOfflineCron ? 'Enviando...' : 'Probar Email Offline'}</span>
-            </button>
+            {canWrite(currentUser) && (
+              <button
+                onClick={() => handleTestOfflineEmail()}
+                disabled={isTestingOfflineCron || deals.length === 0}
+                className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-sky-950/60 hover:bg-sky-900/80 text-sky-300 border border-sky-600/40 text-xs font-semibold rounded-xl transition-all cursor-pointer shadow-sm"
+                title="Probar envío automático offline por correo a mauricio.skill@intcomex.com"
+              >
+                <Send className={`w-3.5 h-3.5 text-sky-400 ${isTestingOfflineCron ? 'animate-spin' : ''}`} />
+                <span>{isTestingOfflineCron ? 'Enviando...' : 'Probar Email Offline'}</span>
+              </button>
+            )}
 
             <button
               onClick={loadData}

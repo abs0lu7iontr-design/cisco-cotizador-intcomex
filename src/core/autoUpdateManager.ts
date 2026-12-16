@@ -165,8 +165,27 @@ export async function applyUpdateNow(): Promise<{ success: boolean; error?: stri
       }
       return { success: true };
     } else {
-      // Entorno Web: Forzar recarga de versión desde CDN Cloudflare Pages
+      // Entorno Web: activar SW en espera antes de recargar
       if (typeof window !== 'undefined') {
+        if ('serviceWorker' in navigator) {
+          try {
+            const reg = await navigator.serviceWorker.getRegistration();
+            if (reg?.waiting) {
+              await new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 350);
+                navigator.serviceWorker.addEventListener(
+                  'controllerchange',
+                  () => {
+                    clearTimeout(timer);
+                    resolve();
+                  },
+                  { once: true }
+                );
+                reg.waiting?.postMessage({ type: 'SKIP_WAITING' });
+              });
+            }
+          } catch {}
+        }
         // Cache-busting reload
         const url = new URL(window.location.href);
         url.searchParams.set('v_sync', Date.now().toString());

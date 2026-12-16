@@ -718,6 +718,7 @@ export async function parseEstimateWorkbook(
   promoNetPrices?: Record<number, number>,
   options?: {
     forceParams?: boolean;
+    skipTypeCheck?: boolean;
   }
 ): Promise<{ result: ProcessedEstimateResult }> {
   // Always clone arrayBuffer to prevent memory detachment / buffer consumption issues
@@ -732,12 +733,14 @@ export async function parseEstimateWorkbook(
           )
         : (arrayBuffer && typeof (arrayBuffer as any).slice === 'function' ? (arrayBuffer as any).slice(0) : arrayBuffer)));
 
-  // Verificación de formato: Prevenir ingesta errónea de cotizaciones CCW-R de servicios en el motor de Estimate
-  const fileTypeCheck = detectCiscoFileType(bufferCopy);
-  if (fileTypeCheck.fileType === 'ccwr_quote') {
-    throw new Error(
-      `El archivo '${fileName}' corresponde a una Cotización de Servicios y Licencias Cisco CCW-R${fileTypeCheck.quoteNumber ? ` (Quote #${fileTypeCheck.quoteNumber})` : ''}, no a un Price Estimate de Cisco CCW. Por favor utiliza el módulo 'Cotizador CCW-R (Servicios & Licencias)' para cotizarlo.`
-    );
+  // Verificación de formato (omitida si el llamador ya ejecutó detectCiscoFileTypeOffThread)
+  if (!options?.skipTypeCheck) {
+    const fileTypeCheck = detectCiscoFileType(bufferCopy);
+    if (fileTypeCheck.fileType === 'ccwr_quote') {
+      throw new Error(
+        `El archivo '${fileName}' corresponde a una Cotización de Servicios y Licencias Cisco CCW-R${fileTypeCheck.quoteNumber ? ` (Quote #${fileTypeCheck.quoteNumber})` : ''}, no a un Price Estimate de Cisco CCW. Por favor utiliza el módulo 'Cotizador CCW-R (Servicios & Licencias)' para cotizarlo.`
+      );
+    }
   }
 
   const workbook = await loadEstimateWorkbook(bufferCopy, fileName);

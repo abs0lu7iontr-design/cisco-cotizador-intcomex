@@ -149,6 +149,9 @@ async function mintFedExOAuthToken(
 
   const tokenRes = await fetch(`${baseUrl}/oauth/token`, {
     method: 'POST',
+    signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(10000)
+      : undefined,
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
       Accept: 'application/json',
@@ -460,6 +463,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const requestFedExTrack = (bearerToken: string) =>
       fetch(`${baseUrl}/track/v1/trackingnumbers`, {
         method: 'POST',
+        signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(15000)
+          : undefined,
         headers: {
           Authorization: `Bearer ${bearerToken}`,
           'Content-Type': 'application/json',

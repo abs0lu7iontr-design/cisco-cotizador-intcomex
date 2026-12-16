@@ -71,7 +71,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 }) => {
   const isOpen = useUiCommandStore((s) => s.isCommandPaletteOpen);
   const setOpen = useUiCommandStore((s) => s.setCommandPaletteOpen);
-  const toggle = useUiCommandStore((s) => s.toggleCommandPalette);
 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -82,20 +81,18 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     onClose: () => setOpen(false),
   });
 
-  // Global Ctrl+K / Cmd+K shortcut + IDB mirror hydration on open
+  // Escape closes palette; global Ctrl+K / Cmd+K is handled once by CommandPaletteHost in App.tsx
   useEffect(() => {
+    if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        toggle();
-      } else if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape') {
         e.preventDefault();
         setOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, setOpen, toggle]);
+  }, [isOpen, setOpen]);
 
   useEffect(() => {
     if (!isOpen) return;

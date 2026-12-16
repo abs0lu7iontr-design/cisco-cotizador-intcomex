@@ -3,7 +3,7 @@
 // Unified workspace for user bug reporting, feature suggestions & support triaging
 // ============================================================================
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import {
   MessageSquare,
   Sparkles,
@@ -30,8 +30,13 @@ import {
   computeSlaInfo,
   SLA_TARGET_HOURS,
 } from './feedbackService';
-import { CreateTicketModal } from './CreateTicketModal';
-import { TicketDetailModal } from './TicketDetailModal';
+const CreateTicketModal = lazy(() =>
+  import('./CreateTicketModal').then((m) => ({ default: m.CreateTicketModal }))
+);
+const TicketDetailModal = lazy(() =>
+  import('./TicketDetailModal').then((m) => ({ default: m.TicketDetailModal }))
+);
+import { isAdminRole } from '../../utils/accessControl';
 
 const STATUS_CONFIG: Record<TicketStatus, { label: string; bg: string; text: string }> = {
   OPEN: { label: 'Abierto', bg: 'bg-blue-500/10 border-blue-500/30', text: 'text-blue-400' },
@@ -180,25 +185,29 @@ export function FeedbackView() {
   return (
     <div className="space-y-6 animate-fade-in max-w-7xl mx-auto">
       {/* Modals */}
-      {currentUser && (
-        <CreateTicketModal
-          isOpen={isCreateModalOpen}
-          onClose={() => setIsCreateModalOpen(false)}
-          currentUser={currentUser}
-          onTicketCreated={handleTicketCreated}
-          currentEstimateFileName={currentFileName}
-          dealId={processedResult?.headerInfo?.dealId}
-        />
+      {currentUser && isCreateModalOpen && (
+        <Suspense fallback={null}>
+          <CreateTicketModal
+            isOpen={isCreateModalOpen}
+            onClose={() => setIsCreateModalOpen(false)}
+            currentUser={currentUser}
+            onTicketCreated={handleTicketCreated}
+            currentEstimateFileName={currentFileName}
+            dealId={processedResult?.headerInfo?.dealId}
+          />
+        </Suspense>
       )}
 
       {currentUser && selectedTicket && (
-        <TicketDetailModal
-          ticket={selectedTicket}
-          isOpen={Boolean(selectedTicket)}
-          onClose={() => setSelectedTicket(null)}
-          currentUser={currentUser}
-          onTicketUpdated={handleTicketUpdated}
-        />
+        <Suspense fallback={null}>
+          <TicketDetailModal
+            ticket={selectedTicket}
+            isOpen={Boolean(selectedTicket)}
+            onClose={() => setSelectedTicket(null)}
+            currentUser={currentUser}
+            onTicketUpdated={handleTicketUpdated}
+          />
+        </Suspense>
       )}
 
       {/* Header Banner */}
@@ -541,7 +550,7 @@ export function FeedbackView() {
                     const isUnreadForMe =
                       currentUser &&
                       ((t.author.username === currentUser.username && !t.readByAuthor) ||
-                        (currentUser.role === 'admin' && !t.readBySupport));
+                        (isAdminRole(currentUser) && !t.readBySupport));
 
                     return (
                       <tr

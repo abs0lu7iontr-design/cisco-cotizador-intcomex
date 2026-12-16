@@ -24,6 +24,7 @@ import {
   type CurrencyCode,
 } from '../core/calculations';
 import type { PartnerQuoteSharePayload } from '../../functions/api/partner-quote';
+import { resolveEdgeApiUrl } from '../utils/edgeCors';
 
 interface PartnerQuotePortalViewProps {
   token: string;
@@ -47,7 +48,7 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
     let active = true;
     setLoading(true);
     setError(null);
-    fetch(`/api/partner-quote?token=${encodeURIComponent(token)}`, {
+    fetch(resolveEdgeApiUrl(`/api/partner-quote?token=${encodeURIComponent(token)}`), {
       method: 'GET',
       headers: { Accept: 'application/json' },
     })
@@ -84,7 +85,6 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
     setConfirming(true);
     setConfirmError(null);
     try {
-      const { resolveEdgeApiUrl } = await import('../utils/edgeCors');
       const res = await fetch(resolveEdgeApiUrl('/api/partner-quote'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },

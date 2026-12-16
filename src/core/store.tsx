@@ -64,7 +64,7 @@ import {
   resolveFallbackPartnerAndClient,
 } from './storePersistence';
 import { checkAndApplyUpdateOnLogout } from './autoUpdateManager';
-import { canUserAccessEstimate } from '../utils/accessControl';
+import { canUserAccessEstimate, canWrite } from '../utils/accessControl';
 import { useQuoterActiveStore } from './stores/quoterActiveStore';
 
 export type NavViewId =
@@ -713,10 +713,12 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         }
 
         const { result: rawResult } = await parseEstimateOffThread(
-          safeBuffer.slice(0),
+          safeBuffer,
           DEFAULT_PARAMS,
           fileName,
-          {}
+          {},
+          undefined,
+          { skipTypeCheck: true }
         );
         if (currentLoadSeq !== loadSeqRef.current) return;
 
@@ -845,6 +847,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
             (activeInitialParams.parameterMode === 'custom_lines' &&
               Object.keys(activeInitialParams.lineCustomParams || {}).length > 0));
 
+        let effectiveResult = rawResult;
         if (!rawResult.preserveSavedPrices && (Object.keys(matchedOverrides).length > 0 || hasCustomParams)) {
           // Recálculo directo en memoria sobre rawResult (evita re-parsear el ArrayBuffer en el worker)
           const recomputedResult = recalculateEstimateResult(
@@ -853,6 +856,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
             matchedOverrides,
             {}
           );
+          effectiveResult = recomputedResult;
           setProcessedResult(recomputedResult);
           persistProcessedEstimateHistory(recomputedResult, fileName, currentUser);
         } else {
@@ -865,7 +869,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           if (sharedRes.success && sharedRes.data && sharedRes.data.length > 0) {
             const unappliedShared = filterUnappliedSharedSkuRules(
               sharedRes.data,
-              rawResult?.items,
+              effectiveResult?.items,
               currentMap,
               currentUser
             );
@@ -879,7 +883,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         }
 
         const auditReport = executeSafeMiningAudit({
-          ...rawResult,
+          ...effectiveResult,
           fileName: fileName || currentFileName,
         });
         if (auditReport && auditReport.overallStatus !== 'NO_RULES') {
@@ -890,8 +894,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
         const miningInspection: MiningAlertData = inspectEstimateForMining(
           fileName || currentFileName,
-          rawResult?.items || [],
-          rawResult?.headerInfo?.dealId || null
+          effectiveResult?.items || [],
+          effectiveResult?.headerInfo?.dealId || null
         );
         if (miningInspection.shouldAlert) {
           setMiningAlertData(miningInspection);
@@ -910,7 +914,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         const matchedMiningName =
           auditReport?.matchedAccount?.groupName ||
           miningInspection?.matchedKeyword?.toUpperCase() ||
-          rawResult?.headerInfo?.companyName ||
+          effectiveResult?.headerInfo?.companyName ||
           'Cuenta Minera';
 
         if (isMiningAccount) {
@@ -918,7 +922,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           setIsFastTrackOpportunityModalOpen(false);
 
           const ftMiningAlert = await detectMiningFastTrackUsage(
-            rawResult.items,
+            effectiveResult.items,
             true,
             matchedMiningName
           );
@@ -934,7 +938,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           setMiningFastTrackWarningData(null);
           setIsMiningFastTrackWarningModalOpen(false);
 
-          const auditRes = rawResult.preserveSavedPrices ? null : await auditEstimateWithFastTrack(rawResult.items);
+          const auditRes = effectiveResult.preserveSavedPrices ? null : await auditEstimateWithFastTrack(effectiveResult.items);
           if (currentLoadSeq !== loadSeqRef.current) return;
           if (auditRes && auditRes.hasOpportunity) {
             setPendingFastTrackAudit(auditRes);
@@ -1039,7 +1043,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
   const setRowRule = useCallback(
     async (rowIdx: number, rule: OverrideRuleType, sku?: string) => {
-      if (processedResult?.preserveSavedPrices) return;
+      if (!canWrite(currentUser) || processedResult?.preserveSavedPrices) return;
       const normRule = normalizeOverrideRule(rule);
       const targetItem = processedResult?.items.find((i) => i.rowIdx === rowIdx);
       const itemSku = sku || targetItem?.partNumber;
@@ -1284,6 +1288,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
   const saveCurrentEstimateToCloud = useCallback(
     async (options?: SaveEstimateCloudOptions) => {
+      if (!canWrite(currentUser)) {
+        return { success: false, error: 'Tu perfil tiene permisos de Solo Lectura (Viewer).' };
+      }
       if (!processedResult) {
         return { success: false, error: 'No hay ninguna cotización activa para guardar.' };
       }
@@ -1397,9 +1404,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           companyName: resolvedPartner,
           customerName: resolvedClient,
         },
-        itemsCount:
-          processedResult.items.filter((i) => !i.isInfoRow).length ||
-          processedResult.items.length,
+        itemsCount: processedResult.items.length,
         customOverrideMap,
         fastTrackPromoMap,
         items: processedResult.items.map((it) => ({
@@ -1826,6 +1831,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     useQuoterActiveStore.getState().syncQuoterSnapshot({
       isClientMode,
       isProcessing,
+      currentUser,
       activeTotals: {
         estimateId: processedResult?.headerInfo?.estimateId || '',
         dealId: processedResult?.headerInfo?.dealId || '',
@@ -1835,7 +1841,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         preserveSavedPrices: Boolean(processedResult?.preserveSavedPrices),
       },
     });
-  }, [isClientMode, isProcessing, processedResult]);
+  }, [isClientMode, isProcessing, processedResult, currentUser]);
 
   return <CiscoAutomatedContext.Provider value={value}>{children}</CiscoAutomatedContext.Provider>;
 };

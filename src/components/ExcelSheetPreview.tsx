@@ -2,7 +2,7 @@
 // CISCO AUTOMATED v2.1 - MODERN SAAS EXCEL SHEET PREVIEW WITH 3-RULE CONTEXT MENU
 // ============================================================================
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { ProcessedEstimateResult, QuoteParameters, EstimateLineItem, OverrideRuleType } from '../core/types';
 import {
   isMainLineItem,
@@ -34,6 +34,8 @@ import {
 import { INTCOMEX_LOGO_DATA_URI } from '../core/brandingLogos';
 import { APP_DISPLAY_NAME, getFormattedAppVersion } from '../core/appVersion';
 import { useIsClientMode } from '../core/stores/quoterActiveStore';
+import { useVirtualList } from '../hooks/useVirtualList';
+import { registerVirtualTable } from '../core/telemetry/performanceTelemetry';
 
 interface ExcelSheetPreviewProps {
   data?: ProcessedEstimateResult | null;
@@ -86,6 +88,35 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
     y: 0,
     item: null,
   });
+
+  const previewScrollRef = useRef<HTMLDivElement>(null);
+  const {
+    virtualItems,
+    totalHeight,
+    paddingTop,
+    paddingBottom,
+    isVirtualActive,
+  } = useVirtualList({
+    itemsCount: data?.items?.length || 0,
+    estimateSize: 52,
+    parentRef: previewScrollRef,
+    minItemsToActivate: 45,
+  });
+
+  useEffect(() => {
+    registerVirtualTable('excel_sheet_preview', isVirtualActive);
+    return () => registerVirtualTable('excel_sheet_preview', false);
+  }, [isVirtualActive]);
+
+  const renderedPreviewItems = useMemo(() => {
+    const items = data?.items || [];
+    if (!isVirtualActive) {
+      return items.map((item, idx) => ({ item, idx }));
+    }
+    return virtualItems
+      .map((v) => ({ item: items[v.index], idx: v.index }))
+      .filter((entry): entry is { item: EstimateLineItem; idx: number } => Boolean(entry.item));
+  }, [data?.items, isVirtualActive, virtualItems]);
 
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -368,9 +399,16 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
         </div>
 
         {/* Table */}
-        <div className="overflow-x-auto border border-slate-800 rounded-2xl bg-slate-950/60 shadow-xl">
+        <div
+          ref={previewScrollRef}
+          className={`overflow-x-auto border border-slate-800 rounded-2xl bg-slate-950/60 shadow-xl ${
+            isVirtualActive ? 'max-h-[70vh] overflow-y-auto' : ''
+          }`}
+          data-virtualized={isVirtualActive ? 'true' : 'false'}
+          data-total-height={Math.round(totalHeight)}
+        >
           <table className="w-full text-left border-collapse text-xs">
-            <thead>
+            <thead className={isVirtualActive ? 'sticky top-0 z-10' : ''}>
               <tr className="bg-slate-950 text-slate-400 uppercase text-[10px] font-bold border-b border-slate-800">
                 <th className="p-3.5 text-center w-16">Line</th>
                 <th className="p-3.5">Part Number</th>
@@ -384,7 +422,12 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 font-sans">
-              {data.items.map((item) => {
+              {isVirtualActive && paddingTop > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={7} style={{ height: `${paddingTop}px`, padding: 0, border: 0 }} />
+                </tr>
+              )}
+              {renderedPreviewItems.map(({ item }) => {
                 const unitPrice = effectiveShowRecalculated
                   ? item.precioVentaUnitario
                   : item.netCiscoUnit;
@@ -438,7 +481,7 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
                         )}
                         {item.llevaArancel && !isClientMode && (
                           <span className="text-[9px] px-2 py-0.5 rounded-full bg-purple-950 text-purple-300 font-bold border border-purple-600/40">
-                            ARANCEL 6%
+                            ARANCEL {Number(item.effectiveArancelPct ?? params.arancelPct ?? 6)}%
                           </span>
                         )}
                       </div>
@@ -470,6 +513,11 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
                   </tr>
                 );
               })}
+              {isVirtualActive && paddingBottom > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={7} style={{ height: `${paddingBottom}px`, padding: 0, border: 0 }} />
+                </tr>
+              )}
             </tbody>
             <tfoot>
               <tr className="bg-slate-950 font-bold border-t-2 border-slate-800 text-sm">

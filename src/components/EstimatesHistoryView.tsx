@@ -4,7 +4,7 @@
 // Includes Shared Visibility, Manual Restriction Toggle & Access Request Workflow
 // ============================================================================
 
-import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue, useEffectEvent } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue, useEffectEvent, lazy, Suspense } from 'react';
 import {
   CloudEstimateRecord,
   EstimateAccessRequest,
@@ -26,7 +26,9 @@ import {
   compareEstimateRecordsDeterministic,
   publishLocalEstimateToCloud,
 } from '../modules/cloud';
-import { FirebaseConfigModal } from '../modules/cloud/FirebaseConfigModal';
+const FirebaseConfigModal = lazy(() =>
+  import('../modules/cloud/FirebaseConfigModal').then((m) => ({ default: m.FirebaseConfigModal }))
+);
 import { useCiscoAutomatedStore } from '../core/store';
 import { canUserAccessEstimate, canWrite, isAdminRole } from '../utils/accessControl';
 import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
@@ -127,6 +129,7 @@ export function EstimatesHistoryView() {
 
   // Active Tab: 'estimates' | 'dsv' | 'desktop'
   const [activeTab, setActiveTab] = useState<'estimates' | 'dsv' | 'desktop'>('estimates');
+  const [visibleDsvCount, setVisibleDsvCount] = useState<number>(50);
   const [desktopResults, setDesktopResults] = useState<DesktopSearchResult[]>([]);
   const [isSearchingDesktop, setIsSearchingDesktop] = useState(false);
 
@@ -555,6 +558,12 @@ export function EstimatesHistoryView() {
 
     const filtered = estimates.filter((e) => {
       const { hasAccess } = evaluateAccess(e);
+      const isStrictlyLocal = Boolean(
+        e.isLocalOnly || e.storageScope === 'local_only' || e.privacyLevel === 'local_only'
+      );
+      if (isStrictlyLocal && !hasAccess) {
+        return false;
+      }
       const partnerFmt = formatPartnerName(e.partnerName);
       const matchesSearch =
         !q ||
@@ -727,6 +736,10 @@ export function EstimatesHistoryView() {
   }, [dsvRecords, searchTerm, selectedMonth, selectedCreator, currentUser]);
 
   const handleSendToPipeline = async (est: CloudEstimateRecord) => {
+    if (!canWrite(currentUser)) {
+      showToast('🔒 Tu perfil tiene permisos de Solo Lectura (Viewer).', 'error');
+      return;
+    }
     try {
       const now = new Date();
       const currentMonth = MESES_ANO[now.getMonth()];
@@ -1726,13 +1739,15 @@ export function EstimatesHistoryView() {
                                   <Eye className="w-3 h-3" />
                                 </button>
 
-                                <button
-                                  onClick={() => handleSendToPipeline(est)}
-                                  className="p-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/50 transition-colors cursor-pointer"
-                                  title="Vincular esta cotización directamente al Pipeline Comercial"
-                                >
-                                  <Layers className="w-3 h-3" />
-                                </button>
+                                {canWrite(currentUser) && (
+                                  <button
+                                    onClick={() => handleSendToPipeline(est)}
+                                    className="p-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/50 transition-colors cursor-pointer"
+                                    title="Vincular esta cotización directamente al Pipeline Comercial"
+                                  >
+                                    <Layers className="w-3 h-3" />
+                                  </button>
+                                )}
                               </>
                             ) : myRequest?.status === 'pending' ? (
                               <button
@@ -1898,7 +1913,7 @@ export function EstimatesHistoryView() {
                     </td>
                   </tr>
                 ) : (
-                  filteredDsvs.map((dsv, idx) => (
+                  filteredDsvs.slice(0, visibleDsvCount).map((dsv, idx) => (
                     <tr key={dsv.id || idx} className="hover:bg-slate-800/40 transition-colors">
                       <td className={cellPaddingClass}>
                         <div className="font-mono font-bold text-amber-300 text-xs">
@@ -2002,6 +2017,20 @@ export function EstimatesHistoryView() {
               </tbody>
             </table>
           </div>
+          {filteredDsvs.length > visibleDsvCount && (
+            <div className="px-4 py-3 bg-slate-950/70 border border-slate-800 rounded-2xl flex items-center justify-between text-xs text-slate-400">
+              <span>
+                Mostrando {Math.min(visibleDsvCount, filteredDsvs.length)} de {filteredDsvs.length} registros DSV
+              </span>
+              <button
+                type="button"
+                onClick={() => setVisibleDsvCount((c) => c + 50)}
+                className="px-3 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 font-bold cursor-pointer"
+              >
+                Mostrar 50 más
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -2633,7 +2662,7 @@ export function EstimatesHistoryView() {
                                     </span>
                                   ) : it.llevaArancel ? (
                                     <span className="px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800/40 text-[10px] font-bold">
-                                      Arancel 6%
+                                      Arancel {formatPctNumber(dispAra, 6)}%
                                     </span>
                                   ) : (
                                     <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800/40 text-[10px] font-bold">
@@ -2828,13 +2857,15 @@ export function EstimatesHistoryView() {
         </div>
       )}
 
-      {/* Firebase Cloud Configuration Modal (Admin only) */}
-      {currentUser?.role === 'admin' && (
-        <FirebaseConfigModal
-          isOpen={isFirebaseModalOpen}
-          onClose={() => setIsFirebaseModalOpen(false)}
-          onConfigSaved={() => fetchAllHistory(true)}
-        />
+              {/* Firebase Cloud Configuration Modal (Admin only) */}
+      {isAdminRole(currentUser) && isFirebaseModalOpen && (
+        <Suspense fallback={null}>
+          <FirebaseConfigModal
+            isOpen={isFirebaseModalOpen}
+            onClose={() => setIsFirebaseModalOpen(false)}
+            onConfigSaved={() => fetchAllHistory(true)}
+          />
+        </Suspense>
       )}
     </div>
   );

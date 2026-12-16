@@ -6,7 +6,6 @@ a = Analysis(
     pathex=['desktop_app'],
     binaries=[],
     datas=[
-        ('desktop_app/index.html', 'dist'),
         ('desktop_app/index.html', '.'),
         ('desktop_app/schema.sql', 'desktop_app'),
         ('desktop_app/version.json', 'desktop_app'),

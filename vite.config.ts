@@ -21,6 +21,15 @@ export default defineConfig(() => {
   const plugins: PluginOption[] = [
     react(),
     babel({
+      sourceMap: false,
+      exclude: [
+        /pptxTemplateBase64/,
+        /ciscoAccessoriesCatalog/,
+        /catalogRules/,
+        /forecastSeeds/,
+        /versionHistory/,
+        /fastTrackDb/,
+      ],
       presets: [reactCompilerPreset()],
     }),
     tailwindcss(),
@@ -54,7 +63,8 @@ export default defineConfig(() => {
               !d.includes('vendor-sqljs') &&
               !d.includes('vendor-echarts') &&
               !d.includes('vendor-pdf') &&
-              !d.includes('vendor-pptx')
+              !d.includes('vendor-pptx') &&
+              !d.includes('vendor-firebase')
           ),
       },
       rolldownOptions: isPortableSingleFile

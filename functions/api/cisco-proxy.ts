@@ -140,6 +140,9 @@ async function mintCiscoOAuthToken(
 
   const tokenRes = await fetch(authUrl, {
     method: 'POST',
+    signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(10000)
+      : undefined,
     redirect: 'error',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -461,6 +464,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
       let apiRes = await fetch(targetUrl, {
         method: reqMethod,
+        signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(15000)
+          : undefined,
         redirect: 'error',
         headers: reqHeaders,
         body: reqBody,

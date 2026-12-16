@@ -194,7 +194,7 @@ export async function saveParamProfile(options: {
   params: QuoteParameters;
   durationType: ParamDurationType;
   username?: string;
-}): Promise<{ success: boolean; record: ParamProfileRecord; error?: string }> {
+}): Promise<{ success: boolean; record?: ParamProfileRecord; error?: string }> {
   const { scope, partnerName, params, durationType, username } = options;
 
   let docId = GLOBAL_DOC_ID;
@@ -211,14 +211,38 @@ export async function saveParamProfile(options: {
   const expiresAt = calculateExpirationTimestamp(durationType);
   const nowIso = new Date().toISOString();
 
+  const rawInt = Number(params.internacionPct);
+  const rawAra = Number(params.arancelPct);
+  const rawMar = Number(params.margenPct);
+  if (!Number.isFinite(rawMar) || rawMar < 0 || rawMar >= 100) {
+    return { success: false, error: `Margen comercial inválido (${params.margenPct}%): se admite de 0% a 99.9%.` };
+  }
+
+  const normalizedLineCustom: QuoteParameters['lineCustomParams'] = params.lineCustomParams
+    ? Object.fromEntries(
+        Object.entries(params.lineCustomParams)
+          .filter(([, v]) => Boolean(v))
+          .map(([k, v]) => [
+            k,
+            {
+              internacionPct: Math.max(0, Number(v?.internacionPct) || 0),
+              arancelPct: Math.max(0, Number(v?.arancelPct) || 0),
+              margenPct: Math.min(99, Math.max(0, Number(v?.margenPct) || 0)),
+            },
+          ])
+      )
+    : undefined;
+
   const record: ParamProfileRecord = {
     id: docId,
     scope,
     partnerName: targetPartnerName,
     params: {
-      internacionPct: Number(params.internacionPct) || 0,
-      arancelPct: Number(params.arancelPct) || 0,
-      margenPct: Number(params.margenPct) || 0,
+      internacionPct: Number.isFinite(rawInt) ? Math.max(0, rawInt) : 0,
+      arancelPct: Number.isFinite(rawAra) ? Math.max(0, rawAra) : 0,
+      margenPct: rawMar,
+      ...(params.parameterMode ? { parameterMode: params.parameterMode } : {}),
+      ...(normalizedLineCustom ? { lineCustomParams: normalizedLineCustom } : {}),
     },
     durationType,
     expiresAt,
@@ -280,12 +304,21 @@ export async function deleteParamProfile(options: {
     const { db, isReady } = getFirestoreInstance();
     if (isReady && db) {
       const docRef = doc(db, 'partner_custom_params', docId);
-      await withFailsafeTimeout(deleteDoc(docRef), 3000);
+      const deleted = await withFailsafeTimeout(
+        deleteDoc(docRef).then(() => true),
+        3000
+      );
+      if (!deleted) {
+        return { success: false, error: 'Eliminado localmente, pero Firestore no respondió a tiempo.' };
+      }
     }
     return { success: true };
   } catch (err: any) {
     console.warn('[PartnerParamsService] Error eliminando perfil en Firestore:', err);
-    return { success: true, error: 'Eliminado localmente' };
+    return {
+      success: false,
+      error: `Eliminado solo localmente (Cloud rechazó el borrado: ${err?.message || 'permisos insuficientes'}).`,
+    };
   }
 }
 

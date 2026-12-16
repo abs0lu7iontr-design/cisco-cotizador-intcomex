@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { UserSession } from '../../core/types';
 import { sanitizeSafeImageDataUrl } from '../../utils/exportSanitizers';
+import { useAccessibleModal } from '../../utils/useAccessibleModal';
 import {
   FeedbackType,
   TicketPriority,
@@ -225,6 +226,7 @@ export function CreateTicketModal({
   const [attachments, setAttachments] = useState<TicketAttachment[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { dialogProps, titleId } = useAccessibleModal({ isOpen, onClose });
 
   // Auto technical diagnosis preview
   const techContext = React.useMemo(() => {
@@ -360,7 +362,10 @@ export function CreateTicketModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in overflow-y-auto">
-      <div className="relative w-full max-w-3xl my-8 bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div
+        {...dialogProps}
+        className="relative w-full max-w-3xl my-8 bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+      >
         {/* Header */}
         <div className="p-6 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center space-x-3">
@@ -368,7 +373,7 @@ export function CreateTicketModal({
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white tracking-wide">
+              <h2 id={titleId} className="text-base font-bold text-white tracking-wide">
                 Mesa de Mejoras & Soporte Cisco Automated
               </h2>
               <p className="text-xs text-slate-400">

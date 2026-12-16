@@ -813,14 +813,6 @@ export async function generateCcwUploadWorkbook(
     .replace(/[^A-Za-z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '');
 
-function toExactArrayBuffer(raw: unknown): ArrayBuffer {
-  if (raw instanceof ArrayBuffer) return raw;
-  if (ArrayBuffer.isView(raw)) {
-    return raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
-  }
-  return new ArrayBuffer(0);
-}
-
   const filename = `CCW_BOM_Upload_${clientTag || 'Cliente'}.xlsx`;
   const rawBuffer = await workbook.xlsx.writeBuffer();
   const buffer = toExactArrayBuffer(rawBuffer);

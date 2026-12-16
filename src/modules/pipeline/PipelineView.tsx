@@ -226,6 +226,10 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
 
   // Handlers
   const handleSaveDeal = async (deal: PipelineDealRecord) => {
+    if (!canWrite(currentUser)) {
+      setFeedback({ type: 'error', text: '🔒 Perfil Solo Lectura (Viewer) no autorizado para editar Pipeline.' });
+      return;
+    }
     const saved = await savePipelineDeal(deal);
     await loadDeals(true);
     setFeedback({
@@ -278,6 +282,11 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canWrite(currentUser)) {
+      if (e.target) e.target.value = '';
+      setFeedback({ type: 'error', text: '🔒 Perfil Solo Lectura (Viewer) no autorizado para importar Pipeline.' });
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file) return;
     try {
@@ -296,6 +305,10 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
   };
 
   const handleImportCurrentEstimate = async () => {
+    if (!canWrite(currentUser)) {
+      setFeedback({ type: 'error', text: '🔒 Perfil Solo Lectura (Viewer) no autorizado para importar al Pipeline.' });
+      return;
+    }
     if (!processedResult) {
       setFeedback({ type: 'info', text: 'No hay ninguna cotización CCW cargada actualmente en el cotizador.' });
       return;
@@ -401,7 +414,7 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
             )}
           </button>
 
-          {processedResult && (
+          {processedResult && canWrite(currentUser) && (
             <button
               onClick={handleImportCurrentEstimate}
               title="Vincular la cotización actualmente abierta en el cotizador CCW"
@@ -412,17 +425,19 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
             </button>
           )}
 
-          <button
-            onClick={() => {
-              setSelectedDeal(null);
-              setModalMode('create');
-              setIsModalOpen(true);
-            }}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition-all flex items-center space-x-1.5 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Nueva Oportunidad</span>
-          </button>
+          {canWrite(currentUser) && (
+            <button
+              onClick={() => {
+                setSelectedDeal(null);
+                setModalMode('create');
+                setIsModalOpen(true);
+              }}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition-all flex items-center space-x-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nueva Oportunidad</span>
+            </button>
+          )}
 
           <button
             onClick={handleExportExcel}
@@ -433,14 +448,16 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
             <span>Exportar Excel</span>
           </button>
 
-          <button
-            onClick={handleImportExcelClick}
-            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer"
-            title="Importar o actualizar oportunidades desde una planilla Excel"
-          >
-            <Upload className="w-3.5 h-3.5 text-amber-400" />
-            <span>Importar Excel</span>
-          </button>
+          {canWrite(currentUser) && (
+            <button
+              onClick={handleImportExcelClick}
+              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer"
+              title="Importar o actualizar oportunidades desde una planilla Excel"
+            >
+              <Upload className="w-3.5 h-3.5 text-amber-400" />
+              <span>Importar Excel</span>
+            </button>
+          )}
 
           <button
             onClick={handleSyncCloud}

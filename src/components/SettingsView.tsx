@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import {
   Settings,
   HardDrive,
@@ -53,7 +53,9 @@ import {
 import { getLocalUsersCache } from '../modules/cloud';
 import { sanitizeSafeHttpUrl } from '../utils/exportSanitizers';
 import { useCiscoAutomatedStore } from '../core/store';
-import { DsvPartnerUploader } from '../modules/dsv/components/DsvPartnerUploader';
+const DsvPartnerUploader = lazy(() =>
+  import('../modules/dsv/components/DsvPartnerUploader').then((m) => ({ default: m.DsvPartnerUploader }))
+);
 import {
   AiConfigSettings,
   AiProviderId,
@@ -63,7 +65,10 @@ import {
   addApiKeyToPool,
   syncAiSettingsFromDesktopBridge,
 } from '../modules/configuriator/aiProviderManager';
-import { CiscoApiStatusModal, getCiscoConfig } from '../modules/ciscoApi';
+import { getCiscoConfig } from '../modules/ciscoApi/ciscoAuthService';
+const CiscoApiStatusModal = lazy(() =>
+  import('../modules/ciscoApi/CiscoApiStatusModal').then((m) => ({ default: m.CiscoApiStatusModal }))
+);
 import { checkDesktopUpdate, applyDesktopUpdate, DesktopUpdateResult, isDesktopApp } from '../core/desktopBridge';
 import { APP_VERSION, getFormattedAppVersion } from '../core/appVersion';
 import type { VersionHistoryItem } from '../core/versionHistory';
@@ -589,10 +594,12 @@ export function SettingsView({
               </p>
             </div>
             <div>
-              <DsvPartnerUploader
-                label="Cargar / Sincronizar Base Partners (JSON)"
-                className="w-full flex items-center justify-center space-x-2 px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition-all cursor-pointer"
-              />
+              <Suspense fallback={null}>
+                <DsvPartnerUploader
+                  label="Cargar / Sincronizar Base Partners (JSON)"
+                  className="w-full flex items-center justify-center space-x-2 px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition-all cursor-pointer"
+                />
+              </Suspense>
             </div>
           </div>
 
@@ -940,10 +947,14 @@ export function SettingsView({
           </button>
         </div>
 
-        <CiscoApiStatusModal
-          isOpen={isCiscoModalOpen}
-          onClose={() => setIsCiscoModalOpen(false)}
-        />
+        {isCiscoModalOpen && (
+          <Suspense fallback={null}>
+            <CiscoApiStatusModal
+              isOpen={isCiscoModalOpen}
+              onClose={() => setIsCiscoModalOpen(false)}
+            />
+          </Suspense>
+        )}
       </div>
 
       {/* Storage Settings */}

@@ -6,7 +6,7 @@
 // 3. Top Partners por Volumen Cotizado (click -> filtra partner en Dashboard)
 // ============================================================================
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useRef } from 'react';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart, FunnelChart } from 'echarts/charts';
 import {
@@ -50,10 +50,9 @@ function useEChartInstance(
 ) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
-  const onClickRef = useRef(onClick);
-  useEffect(() => {
-    onClickRef.current = onClick;
-  }, [onClick]);
+  const handleChartClick = useEffectEvent((params: any) => {
+    onClick?.(params);
+  });
 
   useEffect(() => {
     const el = containerRef.current;
@@ -62,15 +61,23 @@ function useEChartInstance(
     chartRef.current = instance;
 
     instance.on('click', (params) => {
-      onClickRef.current?.(params);
+      handleChartClick(params);
     });
 
+    let resizeRafId: number | null = null;
     const ro = typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => instance.resize())
+      ? new ResizeObserver(() => {
+          if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
+          resizeRafId = requestAnimationFrame(() => {
+            resizeRafId = null;
+            instance.resize();
+          });
+        })
       : null;
     ro?.observe(el);
 
     return () => {
+      if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
       ro?.disconnect();
       instance.dispose();
       chartRef.current = null;

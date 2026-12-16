@@ -998,20 +998,37 @@ export async function triggerOfflineEmailNotification(
   recipientEmail: string = 'mauricio.skill@intcomex.com'
 ): Promise<{ success: boolean; message: string }> {
   try {
+    const payloadObj = {
+      dealId: deal.dealId,
+      recipientEmail: recipientEmail.trim() || deal.notificationEmail || 'mauricio.skill@intcomex.com',
+      partnerName: deal.partnerName,
+      endCustomerName: deal.endCustomerName,
+      escalationChannel: deal.escalationChannel,
+      amContactName: deal.amContactName,
+      vfTicketNumber: deal.vfTicketNumber,
+      notes: deal.notes,
+      estimatedTotalUsd: deal.estimatedTotalUsd,
+    };
+
+    const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : undefined;
+    if (pyApi?.edge_deal_reminder) {
+      const headers = getEdgeSessionHeaders() as Record<string, string>;
+      const desktopRes = await pyApi.edge_deal_reminder(
+        JSON.stringify(payloadObj),
+        headers['X-Session-Token'] || ''
+      );
+      if (desktopRes?.success) {
+        return { success: true, message: desktopRes.message || 'Correo offline despachado exitosamente.' };
+      }
+      if (desktopRes?.error) {
+        return { success: false, message: desktopRes.error };
+      }
+    }
+
     const res = await fetch(resolveEdgeApiUrl('/api/deal-reminder-cron'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
-      body: JSON.stringify({
-        dealId: deal.dealId,
-        recipientEmail: recipientEmail.trim() || deal.notificationEmail || 'mauricio.skill@intcomex.com',
-        partnerName: deal.partnerName,
-        endCustomerName: deal.endCustomerName,
-        escalationChannel: deal.escalationChannel,
-        amContactName: deal.amContactName,
-        vfTicketNumber: deal.vfTicketNumber,
-        notes: deal.notes,
-        estimatedTotalUsd: deal.estimatedTotalUsd,
-      }),
+      body: JSON.stringify(payloadObj),
     });
 
     if (res.ok) {

@@ -31,6 +31,9 @@ import { getFormattedAppVersion } from '../../core/appVersion';
 import { useOfflineMode } from '../../core/storage/offlineModeManager';
 import { useAccessibleModal } from '../../utils/useAccessibleModal';
 import type { SystemHealthAlertSummary } from '../../modules/health/healthService';
+import { isAdminRole } from '../../utils/accessControl';
+
+const CLOUD_ONLY_VIEWS = new Set<NavViewId>(['configuriator', 'feedback', 'users', 'audit']);
 
 interface MobileMenuDrawerProps {
   isOpen: boolean;
@@ -72,11 +75,12 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
   if (!isOpen) return null;
 
   const handleNav = (view: NavViewId) => {
+    if (isOffline && CLOUD_ONLY_VIEWS.has(view)) return;
     onSelectView(view);
     onClose();
   };
 
-  const isAdmin = currentUser.role === 'admin';
+  const isAdmin = isAdminRole(currentUser);
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-end">
@@ -376,70 +380,78 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
               <>
                 <button
                   onClick={() => handleNav('users')}
-                  className={`w-full flex items-center gap-2.5 p-2.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                  disabled={isOffline}
+                  className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs transition-colors cursor-pointer disabled:opacity-50 ${
                     currentView === 'users'
                       ? 'bg-indigo-600 text-white font-bold'
                       : 'text-slate-300 hover:bg-slate-800/60'
                   }`}
                 >
-                  <Users className="w-4 h-4 text-rose-400" />
-                  <span>Gestión de Usuarios RBAC</span>
+                  <div className="flex items-center gap-2.5">
+                    <Users className="w-4 h-4 text-rose-400" />
+                    <span>Gestión de Usuarios RBAC</span>
+                  </div>
+                  {isOffline && <WifiOff className="w-3.5 h-3.5 text-amber-400" />}
                 </button>
 
                 <button
                   onClick={() => handleNav('audit')}
-                  className={`w-full flex items-center gap-2.5 p-2.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                  disabled={isOffline}
+                  className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs transition-colors cursor-pointer disabled:opacity-50 ${
                     currentView === 'audit'
                       ? 'bg-indigo-600 text-white font-bold'
                       : 'text-slate-300 hover:bg-slate-800/60'
                   }`}
                 >
-                  <ShieldAlert className="w-4 h-4 text-rose-400" />
-                  <span>Auditoría & Logs de Seguridad</span>
+                  <div className="flex items-center gap-2.5">
+                    <ShieldAlert className="w-4 h-4 text-rose-400" />
+                    <span>Auditoría & Logs de Seguridad</span>
+                  </div>
+                  {isOffline && <WifiOff className="w-3.5 h-3.5 text-amber-400" />}
+                </button>
+
+                <button
+                  onClick={() => handleNav('health')}
+                  className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                    currentView === 'health'
+                      ? 'bg-indigo-600 text-white font-bold'
+                      : healthAlert?.severity === 'critical'
+                        ? 'text-rose-200 bg-rose-950/40 border border-rose-500/40 hover:bg-rose-950/60'
+                        : healthAlert?.severity === 'degraded'
+                          ? 'text-amber-200 bg-amber-950/30 border border-amber-500/35 hover:bg-amber-950/50'
+                          : 'text-slate-300 hover:bg-slate-800/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Activity
+                      className={`w-4 h-4 ${
+                        currentView === 'health'
+                          ? 'text-white'
+                          : healthAlert?.severity === 'critical'
+                            ? 'text-rose-400 animate-pulse'
+                            : healthAlert?.severity === 'degraded'
+                              ? 'text-amber-400'
+                              : 'text-emerald-400'
+                      }`}
+                    />
+                    <span>Monitor de Salud & SQLite</span>
+                  </div>
+                  {healthAlert?.severity === 'critical' ? (
+                    <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-500 text-white animate-pulse">
+                      ALERTA
+                    </span>
+                  ) : healthAlert?.severity === 'degraded' ? (
+                    <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-500 text-slate-950">
+                      REV
+                    </span>
+                  ) : (
+                    <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700/50">
+                      WASM
+                    </span>
+                  )}
                 </button>
               </>
             )}
-
-            <button
-              onClick={() => handleNav('health')}
-              className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs transition-colors cursor-pointer ${
-                currentView === 'health'
-                  ? 'bg-indigo-600 text-white font-bold'
-                  : healthAlert?.severity === 'critical'
-                    ? 'text-rose-200 bg-rose-950/40 border border-rose-500/40 hover:bg-rose-950/60'
-                    : healthAlert?.severity === 'degraded'
-                      ? 'text-amber-200 bg-amber-950/30 border border-amber-500/35 hover:bg-amber-950/50'
-                      : 'text-slate-300 hover:bg-slate-800/60'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Activity
-                  className={`w-4 h-4 ${
-                    currentView === 'health'
-                      ? 'text-white'
-                      : healthAlert?.severity === 'critical'
-                        ? 'text-rose-400 animate-pulse'
-                        : healthAlert?.severity === 'degraded'
-                          ? 'text-amber-400'
-                          : 'text-emerald-400'
-                  }`}
-                />
-                <span>Monitor de Salud & SQLite</span>
-              </div>
-              {healthAlert?.severity === 'critical' ? (
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-500 text-white animate-pulse">
-                  ALERTA
-                </span>
-              ) : healthAlert?.severity === 'degraded' ? (
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-500 text-slate-950">
-                  REV
-                </span>
-              ) : (
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700/50">
-                  WASM
-                </span>
-              )}
-            </button>
 
             <button
               onClick={() => handleNav('settings')}

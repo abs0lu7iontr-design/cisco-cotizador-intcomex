@@ -5,7 +5,7 @@
 
 import * as XLSX from 'xlsx';
 import { CcwrHeaderInfo, CcwrLineItem } from './ccwrTypes';
-import { safeParseFloat, roundFinancial } from '../../core/calculations';
+import { safeParseFloat, roundFinancial, roundQuoteAmount } from '../../core/calculations';
 
 const SPANISH_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -220,7 +220,7 @@ export function parseCcwrWorkbook(
     const rawQty = row[idxQty];
     const parsedQty = rawQty !== '' && rawQty !== null && rawQty !== undefined ? safeParseFloat(rawQty) : 1;
     const qty = Number.isFinite(parsedQty) && parsedQty >= 0 ? parsedQty : 1;
-    const unitNet = qty > 0 ? extNet / qty : 0;
+    const unitNet = qty > 0 ? roundQuoteAmount(extNet / qty, 'USD') : 0;
     const custId = cleanStr(row[idxCustId]);
     const custName = cleanStr(row[idxCustName]);
     const addr1 = cleanStr(row[idxAddr1]);

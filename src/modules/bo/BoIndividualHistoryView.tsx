@@ -45,6 +45,7 @@ import { formatShortUserFirstName } from '../../utils/userNameUtils';
 interface Props {
   orders: BoOrderTrackingRecord[];
   isLoading: boolean;
+  canWrite?: boolean;
   onRefresh: () => void;
   onOpenNewOrderModal: () => void;
   onOpenNotesModal: (order: BoOrderTrackingRecord) => void;
@@ -62,6 +63,7 @@ interface Props {
 export const BoIndividualHistoryView: React.FC<Props> = ({
   orders,
   isLoading,
+  canWrite = true,
   onRefresh,
   onOpenNewOrderModal,
   onOpenNotesModal,
@@ -442,13 +444,15 @@ export const BoIndividualHistoryView: React.FC<Props> = ({
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-400' : ''}`} />
             </button>
 
-            <button
-              onClick={onOpenNewOrderModal}
-              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Nueva Orden BO</span>
-            </button>
+            {canWrite && (
+              <button
+                onClick={onOpenNewOrderModal}
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Nueva Orden BO</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -711,29 +715,33 @@ export const BoIndividualHistoryView: React.FC<Props> = ({
                             <Eye className="w-3.5 h-3.5" />
                           </button>
 
-                          <button
-                            onClick={() => onOpenNotesModal(order)}
-                            className="p-1 rounded-lg bg-indigo-950/60 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/50 transition-colors cursor-pointer"
-                            title="Agregar Nota / Bitácora Diaria"
-                          >
-                            <MessageSquare className="w-3.5 h-3.5" />
-                          </button>
+                          {canWrite && (
+                            <>
+                              <button
+                                onClick={() => onOpenNotesModal(order)}
+                                className="p-1 rounded-lg bg-indigo-950/60 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/50 transition-colors cursor-pointer"
+                                title="Agregar Nota / Bitácora Diaria"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
+                              </button>
 
-                          <button
-                            onClick={() => onOpenEditModal(order)}
-                            className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
-                            title="Editar Orden y Etapa"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
+                              <button
+                                onClick={() => onOpenEditModal(order)}
+                                className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
+                                title="Editar Orden y Etapa"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
 
-                          <button
-                            onClick={() => onDeleteOrder(order.id)}
-                            className="p-1 rounded-lg bg-rose-950/30 hover:bg-rose-950/70 text-rose-400 border border-rose-800/30 transition-colors cursor-pointer"
-                            title="Eliminar Orden del Historial"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                              <button
+                                onClick={() => onDeleteOrder(order.id)}
+                                className="p-1 rounded-lg bg-rose-950/30 hover:bg-rose-950/70 text-rose-400 border border-rose-800/30 transition-colors cursor-pointer"
+                                title="Eliminar Orden del Historial"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>

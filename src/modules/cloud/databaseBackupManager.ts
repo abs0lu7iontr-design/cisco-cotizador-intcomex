@@ -12,6 +12,7 @@ import {
   getLocalUsersCache,
   saveLocalUsersCache,
   getLocalDsvCache,
+  saveLocalDsvCache,
   hydrateDsvCacheFromIndexedDb,
   sanitizeForFirestore,
   sanitizeEstimateVersionPayloadForFirestore,
@@ -849,19 +850,7 @@ export async function restoreAllDatabasesFromSnapshot(
     });
     const merged = Array.from(map.values());
     try {
-      // Guardar en motor moderno IndexedDB de alta capacidad para no saturar LocalStorage
-      idbSet(STORES.KEYVAL, 'cisco_cloud_dsv_cache_v2', merged).catch(() => {});
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem('cisco_dsv_permanent_vault_v1');
-        localStorage.removeItem('cisco_dsv_backup_cache_v1');
-        // Si el dataset es ultra-ligero (< 20 KB), se puede conservar copia rápida; si es mayor, limpiar
-        const serialized = JSON.stringify(merged);
-        if (serialized.length < 20_000) {
-          localStorage.setItem('cisco_cloud_dsv_cache_v2', serialized);
-        } else {
-          localStorage.removeItem('cisco_cloud_dsv_cache_v2');
-        }
-      }
+      saveLocalDsvCache(merged);
     } catch {}
     restoredStats.dsvRecords = merged.length;
     collectionResults.dsvRecords.restoredLocally = merged.length;
@@ -988,7 +977,7 @@ export async function restoreAllDatabasesFromSnapshot(
       .filter((u) => {
         if (!u || !u.username) return false;
         const hash = String(u.password_hash || '').trim();
-        return /^([0-9a-f]{64}|pbkdf2\$[0-9a-f]+\$[0-9a-f]+)$/i.test(hash);
+        return /^([0-9a-f]{64}|pbkdf2\$(?:[0-9]+\$)?[0-9a-f]+\$[0-9a-f]+)$/i.test(hash);
       })
       .map((u) => ({ key: String(u.username).toLowerCase(), payload: u }));
     if (toSync.length > 0) {

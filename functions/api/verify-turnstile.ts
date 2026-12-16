@@ -90,6 +90,9 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     const siteVerifyRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',
+      signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(8000)
+        : undefined,
       body: formData,
     });
 

@@ -369,17 +369,29 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
     }
   }, [search, filterType]);
 
+  const effectiveRowHeightPx = useMemo(() => {
+    const baseHeight = effectiveDensity === 'compact' ? 36 : VIRTUAL_ROW_HEIGHT_PX;
+    if (filteredItems.length === 0) return baseHeight;
+    let extraHeightTotal = 0;
+    for (let i = 0; i < filteredItems.length; i++) {
+      const it = filteredItems[i];
+      if (!it.isInfoRow && isMainLineItem(it.lineNumber)) extraHeightTotal += 4;
+      if (rowNotes[it.rowIdx]) extraHeightTotal += 16;
+    }
+    return Math.round(baseHeight + extraHeightTotal / filteredItems.length);
+  }, [effectiveDensity, filteredItems, rowNotes]);
+
   const virtualWindow = useMemo(
     () =>
       computeVirtualWindow(
         filteredItems.length,
         scrollTop,
         viewportHeight,
-        VIRTUAL_ROW_HEIGHT_PX,
+        effectiveRowHeightPx,
         12,
         VIRTUALIZATION_ROW_THRESHOLD
       ),
-    [filteredItems.length, scrollTop, viewportHeight]
+    [filteredItems.length, scrollTop, viewportHeight, effectiveRowHeightPx]
   );
 
   const visibleItems = useMemo(
@@ -406,13 +418,13 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
       cancelAnimationFrame(scrollRafRef.current);
     }
     scrollRafRef.current = requestAnimationFrame(() => {
-      const quantizedScrollTop = Math.floor(nextScrollTop / VIRTUAL_ROW_HEIGHT_PX) * VIRTUAL_ROW_HEIGHT_PX;
+      const quantizedScrollTop = Math.floor(nextScrollTop / effectiveRowHeightPx) * effectiveRowHeightPx;
       setScrollTop((prev) => (prev === quantizedScrollTop ? prev : quantizedScrollTop));
       if (nextClientHeight > 0 && nextClientHeight !== viewportHeight) {
         setViewportHeight(nextClientHeight);
       }
     });
-  }, [viewportHeight]);
+  }, [viewportHeight, effectiveRowHeightPx]);
 
   const openContextMenuAtPosition = useCallback((clientX: number, clientY: number, item: EstimateLineItem) => {
     const menuWidth = 280;
@@ -851,23 +863,25 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                       >
                         <div className="flex items-center space-x-1.5">
                           <span>{item.partNumber}</span>
-                          {/* PM Sticky Note Trigger */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setEditingNoteItem(item);
-                              setEditingNoteText(rowNotes[item.rowIdx] || '');
-                            }}
-                            className={`p-1 rounded-md transition-colors cursor-pointer ${
-                              rowNotes[item.rowIdx]
-                                ? 'text-amber-400 bg-amber-500/20 hover:bg-amber-500/30 ring-1 ring-amber-500/40'
-                                : 'text-slate-600 hover:text-slate-300 hover:bg-slate-800'
-                            }`}
-                            title={rowNotes[item.rowIdx] ? `Nota PM: ${rowNotes[item.rowIdx]}` : 'Agregar nota interna para este ítem'}
-                          >
-                            <MessageSquare className="w-3 h-3" />
-                          </button>
+                          {/* PM Sticky Note Trigger (oculto en Modo Presentación al Cliente) */}
+                          {!isClientMode && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingNoteItem(item);
+                                setEditingNoteText(rowNotes[item.rowIdx] || '');
+                              }}
+                              className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                rowNotes[item.rowIdx]
+                                  ? 'text-amber-400 bg-amber-500/20 hover:bg-amber-500/30 ring-1 ring-amber-500/40'
+                                  : 'text-slate-600 hover:text-slate-300 hover:bg-slate-800'
+                              }`}
+                              title={rowNotes[item.rowIdx] ? `Nota PM: ${rowNotes[item.rowIdx]}` : 'Agregar nota interna para este ítem'}
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                            </button>
+                          )}
                           {item.isFastTrackPromo && (
                             <span
                               className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-amber-950 text-amber-300 border border-amber-600/50"
@@ -878,19 +892,20 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                             </span>
                           )}
                         </div>
-                        {rowNotes[item.rowIdx] && (
-                          <div
+                        {!isClientMode && rowNotes[item.rowIdx] && (
+                          <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               setEditingNoteItem(item);
                               setEditingNoteText(rowNotes[item.rowIdx] || '');
                             }}
-                            className="text-[10px] text-amber-300 bg-amber-950/50 border border-amber-600/30 rounded px-1.5 py-0.5 mt-1 font-sans flex items-center gap-1 max-w-xs cursor-pointer hover:bg-amber-950/80 transition-colors"
+                            className="text-[10px] text-amber-300 bg-amber-950/50 border border-amber-600/30 rounded px-1.5 py-0.5 mt-1 font-sans flex items-center gap-1 max-w-xs cursor-pointer hover:bg-amber-950/80 transition-colors text-left"
                             title="Haz clic para editar la nota"
                           >
                             <MessageSquare className="w-2.5 h-2.5 text-amber-400 shrink-0" />
                             <span className="truncate">{rowNotes[item.rowIdx]}</span>
-                          </div>
+                          </button>
                         )}
                         {!isMain && (
                           <div className="text-[10px] text-slate-500 font-sans flex items-center gap-1 mt-0.5">

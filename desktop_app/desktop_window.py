@@ -58,7 +58,7 @@ class DesktopBridge:
 
     def __init__(self, window_ref=None):
         self._window = window_ref
-        self._db = DatabaseManager()
+        self._db = DatabaseManager(consolidate_on_init=False)
         self._auth = AuthManager(self._db)
         self._file_processor = FileProcessor()
         self._analytics = AnalyticsEngine(self._db)
@@ -414,6 +414,12 @@ class DesktopBridge:
             stored_info = self._file_processor.organize_and_store_file(filepath)
 
             # Read file bytes to pass via Base64 directly (avoids huge JSON int-array serialization)
+            # Guard file size before buffering into Base64 IPC (max 50 MB)
+            if os.path.getsize(filepath) > 50 * 1024 * 1024:
+                return {
+                    "success": False,
+                    "error": "El archivo excede el límite máximo de 50 MB soportado por la App Desktop."
+                }
             with open(filepath, 'rb') as f:
                 raw_bytes = f.read()
                 import base64
@@ -655,7 +661,10 @@ class DesktopBridge:
                 seen_paths.add(full_path)
                 file = os.path.basename(full_path)
                 root = os.path.dirname(full_path)
-                rel_path = os.path.relpath(full_path, os.path.realpath(base_root))
+                try:
+                    rel_path = os.path.relpath(full_path, os.path.realpath(base_root))
+                except ValueError:
+                    rel_path = full_path
                 path_parts = rel_path.split(os.sep)
                 partner = path_parts[0] if len(path_parts) > 1 else ""
                 client = path_parts[1] if len(path_parts) > 2 else ""
@@ -781,7 +790,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.42.1",
+            "version": "2.43.0",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -797,7 +806,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.42.1")
+        current_version = local_meta.get("version", "2.43.0")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 
@@ -964,8 +973,12 @@ class DesktopBridge:
                     headers={'User-Agent': 'CiscoAutomatedDesktop/2.37.3', 'Cache-Control': 'no-cache'}
                 )
                 with urllib.request.urlopen(v_req, timeout=6) as v_resp:
+                    if not self._is_trusted_update_url(v_resp.geturl()):
+                        continue
                     if v_resp.status == 200:
-                        raw_v_bytes = v_resp.read()
+                        raw_v_bytes = v_resp.read(512 * 1024 + 1)
+                        if len(raw_v_bytes) > 512 * 1024:
+                            continue
                         v_meta = json.loads(raw_v_bytes.decode('utf-8'))
                         raw_hash = v_meta.get("desktop_bundle_sha256") or v_meta.get("sha256")
                         if isinstance(raw_hash, str) and len(raw_hash.strip()) == 64:
@@ -994,6 +1007,9 @@ class DesktopBridge:
                     }
                 )
                 with urllib.request.urlopen(req, timeout=30) as resp:
+                    if not self._is_trusted_update_url(resp.geturl()):
+                        last_error = f"Redirección a host no confiable bloqueada ({resp.geturl()})"
+                        continue
                     if resp.status == 200:
                         raw_bytes = resp.read(MAX_DESKTOP_UPDATE_BYTES + 1)
                         if len(raw_bytes) > MAX_DESKTOP_UPDATE_BYTES:
@@ -1917,6 +1933,15 @@ def launch_desktop_app():
             background_color='#0f172a'
         )
         bridge._set_window(window)
+
+        def _deferred_db_maintenance():
+            try:
+                if not getattr(bridge._db, "use_supabase", False):
+                    bridge._db._consolidate_and_backup_databases(bridge._db.db_path)
+            except Exception as bg_err:
+                print(f"[Desktop Deferred DB Maintenance Warning]: {bg_err}")
+
+        threading.Thread(target=_deferred_db_maintenance, daemon=True).start()
 
         # Start native WebView window with Edge Chromium / WebView2 GUI
         webview.start(debug=False, gui='edgechromium', private_mode=False)

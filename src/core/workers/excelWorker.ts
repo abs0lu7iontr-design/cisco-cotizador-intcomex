@@ -48,7 +48,7 @@ const excelWorkerApi = {
     fileName: string,
     overrides?: Record<number, OverrideRuleType>,
     promoNetPrices?: Record<number, number>,
-    options?: { forceParams?: boolean }
+    options?: { forceParams?: boolean; skipTypeCheck?: boolean }
   ): Promise<{ result: ProcessedEstimateResult }> {
     const res = await parseEstimateWorkbook(arrayBuffer, params, fileName, overrides, promoNetPrices, options);
     // Avoid cloning multi-MB workbookBuffer back across worker thread boundary; client keeps its own copy

@@ -47,15 +47,14 @@ self.addEventListener('message', (event) => {
 // 1. Instalación del Service Worker: Pre-cacheo de shell mínimo + chunks divididos (Code-Splitting Offline)
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then(async (cache) => {
-        await cache.addAll(PRECACHE_ASSETS);
-        await precacheChunksResiliently(cache, PRECACHE_CHUNKS);
-      })
-      .catch((err) => {
-        console.warn('[ServiceWorker] Falló pre-cacheo parcial:', err);
-      })
+    caches.open(CACHE_NAME).then(async (cache) => {
+      // No tragar errores de addAll sobre assets críticos del shell: si falla,
+      // aborta la instalación para no purgar el caché válido previo en activate.
+      await cache.addAll(PRECACHE_ASSETS);
+      await precacheChunksResiliently(cache, PRECACHE_CHUNKS).catch((err) => {
+        console.warn('[ServiceWorker] Falló pre-cacheo parcial de chunks opcionales:', err);
+      });
+    })
   );
 });
 
@@ -172,7 +171,9 @@ self.addEventListener('fetch', (event) => {
           return fetch(request)
             .then((networkResponse) => {
               if (networkResponse && networkResponse.status === 200) {
-                cache.put(request, networkResponse.clone());
+                event.waitUntil(
+                  cache.put(request, networkResponse.clone()).catch(() => undefined)
+                );
               }
               return networkResponse;
             })

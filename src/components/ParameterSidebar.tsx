@@ -39,6 +39,7 @@ import {
   isMainLineItem,
   isValidCommercialMargin,
 } from '../core/calculations';
+import { canWrite } from '../utils/accessControl';
 import {
   saveParamProfile,
   deleteParamProfile,
@@ -93,6 +94,8 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   onProfileUpdated,
 }) => {
   const notifyChange = onChange || onChangeParams;
+  const { currentUser } = useCiscoAutomatedStore();
+  const userCanWrite = canWrite(currentUser);
   const { isClientMode } = useCiscoAutomatedStore();
 
   // Active Parameter Mode: 'standard' vs 'custom_lines'
@@ -237,6 +240,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   };
 
   const handleSaveProfile = async () => {
+    if (!userCanWrite) return;
     setIsSaving(true);
     try {
       const res = await saveParamProfile({
@@ -246,7 +250,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
         durationType,
       });
 
-      if (res.success) {
+      if (res.success && res.record) {
         setCurrentActiveProfile(res.record);
         if (onProfileUpdated) onProfileUpdated(res.record);
 
@@ -274,6 +278,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   };
 
   const handleDeleteProfile = async () => {
+    if (!userCanWrite) return;
     setIsDeleting(true);
     try {
       await deleteParamProfile({
@@ -669,11 +674,13 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
 
             <button
               type="button"
+              disabled={!userCanWrite}
               onClick={() => {
+                if (!userCanWrite) return;
                 setCustomPartnerInput(detectedPartner || '');
                 setShowConfigModal(true);
               }}
-              className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-cyan-900/40 to-indigo-900/40 hover:from-cyan-800/60 hover:to-indigo-800/60 text-cyan-200 border border-cyan-700/40 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm hover:border-cyan-400"
+              className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-cyan-900/40 to-indigo-900/40 hover:from-cyan-800/60 hover:to-indigo-800/60 text-cyan-200 border border-cyan-700/40 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm hover:border-cyan-400 disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <CloudUpload className="w-4 h-4 text-cyan-400" />
               <span>Fijar Parámetros en la Nube</span>
@@ -920,9 +927,11 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
                     }`}
                   >
                     {/* Block Header Button */}
-                    <div
+                    <button
+                      type="button"
                       onClick={() => toggleBlockExpanded(motherKey)}
-                      className="p-3 flex items-center justify-between gap-2 cursor-pointer select-none"
+                      aria-expanded={isExpanded}
+                      className="w-full text-left p-3 flex items-center justify-between gap-2 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 rounded-2xl"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
@@ -965,7 +974,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
                           <ChevronDown className="w-4 h-4 text-slate-400" />
                         )}
                       </div>
-                    </div>
+                    </button>
 
                     {/* Block Expanded Inputs */}
                     {isExpanded && (

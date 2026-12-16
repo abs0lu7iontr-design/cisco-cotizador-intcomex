@@ -5,7 +5,7 @@
 // flags UP, signCount monotónico, desafío único y revocación en servidor.
 // ============================================================================
 
-import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
+import { buildEdgeCorsHeaders, isAllowedEdgeOrigin, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import {
   buildEdgeSessionCookie,
   checkEdgeRateLimit,
@@ -229,8 +229,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     const reqUrl = new URL(context.request.url);
-    const expectedOrigin = reqUrl.origin;
-    const expectedRpId = reqUrl.hostname;
+    const reqOrigin = String(context.request.headers.get('Origin') || '').trim();
+    const isTauriOrigin = Boolean(
+      reqOrigin && isAllowedEdgeOrigin(reqOrigin) && reqOrigin.toLowerCase().includes('tauri.localhost')
+    );
+    const expectedOrigin = isTauriOrigin ? reqOrigin : reqUrl.origin;
+    const expectedRpId = isTauriOrigin ? 'tauri.localhost' : reqUrl.hostname;
 
     // Require EDGE_SECURITY_KV for all stateful passkey registration/verification
     if (!env.EDGE_SECURITY_KV) {
@@ -521,13 +525,35 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: 'credentialId requerido.' }, { status: 400, headers: corsHeaders });
       }
       const revokeHash = await sha256Hex(credentialId);
-      const kvKeysToRevoke = [
-        `passkey:${session.username}:${revokeHash}`,
-        `passkey-cid:${revokeHash}`,
-      ];
-      if (credentialId.length <= 400) {
-        kvKeysToRevoke.push(`passkey:${session.username}:${credentialId}`);
+      const userHashedKey = `passkey:${session.username}:${revokeHash}`;
+      const userRawKey = credentialId.length <= 400 ? `passkey:${session.username}:${credentialId}` : '';
+      const cidIndexKey = `passkey-cid:${revokeHash}`;
+
+      const [existingHashed, existingRaw, cidOwnerRaw] = await Promise.all([
+        env.EDGE_SECURITY_KV.get(userHashedKey),
+        userRawKey ? env.EDGE_SECURITY_KV.get(userRawKey) : Promise.resolve(null),
+        env.EDGE_SECURITY_KV.get(cidIndexKey),
+      ]);
+
+      let ownsReverseIndex = Boolean(existingHashed || existingRaw);
+      if (!ownsReverseIndex && cidOwnerRaw) {
+        try {
+          const parsedCid = JSON.parse(cidOwnerRaw) as { username?: string };
+          ownsReverseIndex = String(parsedCid?.username || '').trim().toLowerCase() === session.username;
+        } catch {
+          ownsReverseIndex = String(cidOwnerRaw).trim().toLowerCase() === session.username;
+        }
       }
+
+      if (!ownsReverseIndex) {
+        return Response.json(
+          { success: false, error: 'Credencial no encontrada o no pertenece a tu usuario.' },
+          { status: 403, headers: corsHeaders }
+        );
+      }
+
+      const kvKeysToRevoke = [userHashedKey, cidIndexKey];
+      if (userRawKey) kvKeysToRevoke.push(userRawKey);
       for (const k of kvKeysToRevoke) {
         if (typeof env.EDGE_SECURITY_KV.delete === 'function') {
           await env.EDGE_SECURITY_KV.delete(k);

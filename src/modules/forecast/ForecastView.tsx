@@ -4,7 +4,7 @@
 // Motor Anti-Duplicación, Recordatorios Comerciales y Sincronización Google Sheets
 // ============================================================================
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { downloadContentSafe } from '../../utils/downloadHelper';
 import {
   TrendingUp,
@@ -64,7 +64,9 @@ import {
   importForecastFromExcel,
   formatCommercialDate,
 } from './forecastService';
-import { ForecastModal } from './ForecastModal';
+const ForecastModal = lazy(() =>
+  import('./ForecastModal').then((m) => ({ default: m.ForecastModal }))
+);
 import { getCurrentMonthName, SPANISH_MONTH_NAMES } from '../../utils/dateUtils';
 import { useCiscoAutomatedStore } from '../../core/store';
 import { getPipelineDeals } from '../pipeline/pipelineStorage';
@@ -489,25 +491,29 @@ export function ForecastView() {
             </button>
 
             {/* Cross-Sync Multi-Module */}
-            <button
-              onClick={handleCrossSyncAll}
-              disabled={isLoading}
-              className="px-3 py-2 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-xs font-medium text-indigo-300 flex items-center gap-2 transition-all shadow-sm"
-              title="Cruzar y poblar datos automáticamente con CCW Estimates, BO y DSV sin duplicar"
-            >
-              <Sparkles className="w-4 h-4 text-indigo-400" />
-              <span>Cruzar con Módulos</span>
-            </button>
+            {canWrite(currentUser) && (
+              <button
+                onClick={handleCrossSyncAll}
+                disabled={isLoading}
+                className="px-3 py-2 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-xs font-medium text-indigo-300 flex items-center gap-2 transition-all shadow-sm"
+                title="Cruzar y poblar datos automáticamente con CCW Estimates, BO y DSV sin duplicar"
+              >
+                <Sparkles className="w-4 h-4 text-indigo-400" />
+                <span>Cruzar con Módulos</span>
+              </button>
+            )}
 
             {/* Excel / Google Sheets / CSV Import */}
-            <button
-              onClick={() => setIsImportModalOpen(true)}
-              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-2 transition-all shadow-sm"
-              title="Importar desde Excel (.xlsx, .xls) o Google Sheets/CSV con motor anti-duplicación"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-              <span>Importar Excel / Sheets</span>
-            </button>
+            {canWrite(currentUser) && (
+              <button
+                onClick={() => setIsImportModalOpen(true)}
+                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-2 transition-all shadow-sm"
+                title="Importar desde Excel (.xlsx, .xls) o Google Sheets/CSV con motor anti-duplicación"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                <span>Importar Excel / Sheets</span>
+              </button>
+            )}
 
             {/* Export CSV */}
             <button
@@ -521,13 +527,15 @@ export function ForecastView() {
             </button>
 
             {/* New Record */}
-            <button
-              onClick={handleOpenCreate}
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 transition-all shadow-lg shadow-emerald-950/50"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nuevo Registro</span>
-            </button>
+            {canWrite(currentUser) && (
+              <button
+                onClick={handleOpenCreate}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 transition-all shadow-lg shadow-emerald-950/50"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nuevo Registro</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -593,9 +601,10 @@ export function ForecastView() {
             <span className="text-[10px] text-slate-500">E1: {stats.recordsBodegaE1Count} | ED: {stats.recordsBodegaEdCount}</span>
           </div>
 
-          <div
+          <button
+            type="button"
             onClick={() => setIsRemindersDrawerOpen(true)}
-            className="bg-slate-950/60 border border-amber-500/30 rounded-lg p-3 cursor-pointer hover:bg-slate-900/60 transition-colors"
+            className="w-full text-left bg-slate-950/60 border border-amber-500/30 rounded-lg p-3 cursor-pointer hover:bg-slate-900/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-medium text-amber-400">Recordatorios</span>
@@ -607,7 +616,7 @@ export function ForecastView() {
             <span className="text-[10px] text-rose-400">
               {stats.criticalRemindersCount} críticas por vencer
             </span>
-          </div>
+          </button>
         </div>
 
         {/* Filter Presets Bar */}
@@ -1040,13 +1049,17 @@ export function ForecastView() {
       </div>
 
       {/* Record Creation / Edit Modal */}
-      <ForecastModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onSave={handleSaveRecord}
-        initialRecord={selectedRecord}
-        mode={modalMode}
-      />
+      {isModalOpen && (
+        <Suspense fallback={null}>
+          <ForecastModal
+            isOpen={isModalOpen}
+            onClose={() => setIsModalOpen(false)}
+            onSave={handleSaveRecord}
+            initialRecord={selectedRecord}
+            mode={modalMode}
+          />
+        </Suspense>
+      )}
 
       {/* Reminders & Alerts Drawer */}
       {isRemindersDrawerOpen && (
@@ -1158,14 +1171,15 @@ export function ForecastView() {
                 <FileSpreadsheet className="w-5 h-5 text-emerald-400" />
                 <h3 className="font-bold text-base text-white">Importar Forecast (Excel / Google Sheets / CSV)</h3>
               </div>
-              <button onClick={() => setIsImportModalOpen(false)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setIsImportModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 ✕
               </button>
             </div>
 
             {/* Direct Excel File Upload Area */}
-            <div
-              className="border-2 border-dashed border-emerald-500/40 hover:border-emerald-500/80 bg-emerald-500/5 hover:bg-emerald-500/10 rounded-xl p-5 text-center transition-all cursor-pointer group"
+            <button
+              type="button"
+              className="w-full border-2 border-dashed border-emerald-500/40 hover:border-emerald-500/80 bg-emerald-500/5 hover:bg-emerald-500/10 rounded-xl p-5 text-center transition-all cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               onClick={() => fileInputRef.current?.click()}
             >
               <input
@@ -1182,7 +1196,7 @@ export function ForecastView() {
               <div className="text-[11px] text-slate-400 mt-1">
                 Motor con detección inteligente de 36 columnas y anti-duplicación multi-vectorial
               </div>
-            </div>
+            </button>
 
             <div className="flex items-center gap-2 my-2 text-xs text-slate-500 font-medium">
               <div className="h-px bg-slate-800 flex-1" />

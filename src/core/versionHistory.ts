@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.43.0',
+    date: '2026-12-16',
+    commit: 'feat-v2.43.0-bloques-14-15-16-security-perf-react19-wcag',
+    title: 'Bloques 14, 15 & 16: Integridad Cloud/Desktop/Edge, Boot Ultra-Ligero sin Preload Firebase, Virtualización & React 19.3 + WCAG',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Bloque 14 (Bugs P0/P1/P2, Seguridad & Desktop/Tauri): Protección anti-IDOR 403 en Passkeys, DESKTOP_BRIDGE_SECRET estricto, detail_blocks por defecto sin lecturas redundantes, guardias canWrite/isLocalOnly y CSP/DLLs PyInstaller limpios.',
+      'Bloque 15 (Rendimiento & Boot): Exclusión de vendor-firebase en modulePreload, lazy-loading de componentes de arranque, cero doble parseo SheetJS (skipTypeCheck), virtualización de ExcelSheetPreview y estimación dinámica de altura en InteractiveTable.',
+      'Bloque 16 (React 19.3, Zustand, Edge & WCAG): useEffectEvent en hooks/modales/ECharts, resize rAF en gráficos BI, selector useCurrentUserSession en Zustand, buffers sin GC en PBKDF2 Edge, AbortSignal.timeout() en Workers y semántica WCAG + arranque Desktop diferido.'
+    ]
+  },
+  {
     version: '2.42.1',
     date: '2026-12-15',
     commit: 'feat-v2.42.1-quick-calc-standalone-shortcuts',
     title: 'Acceso Directo Universal a Calculadora Rápida (Sin Necesidad de Cargar Estimate)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Vista Standalone Calculadora Rápida (store.tsx, App.tsx): Nueva ruta quick_calc en VALID_NAV_VIEWS lista para simular SKUs, internación, arancel y margen ROS de inmediato sin cargar un archivo Excel.',

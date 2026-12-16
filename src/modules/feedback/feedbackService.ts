@@ -393,8 +393,8 @@ export async function addFeedbackResponse(
     const cleanMsg = message.trim();
     if (!cleanMsg) return { success: false, error: 'El mensaje de respuesta no puede estar vacío' };
 
-    if (!isAdminRole(currentUser)) {
-      return { success: false, error: 'Solo los Administradores pueden cambiar el estado de los tickets.' };
+    if (String(currentUser?.role || '').trim().toLowerCase() === 'viewer') {
+      return { success: false, error: 'Perfil Solo Lectura (Viewer) no autorizado para responder tickets.' };
     }
     const tickets = await getFeedbackTickets();
     const index = tickets.findIndex((t) => t.id === ticketId);
@@ -402,6 +402,9 @@ export async function addFeedbackResponse(
 
     const currentTicket = tickets[index];
     const isSupport = isAdminRole(currentUser);
+    if (newStatus !== undefined && !isSupport) {
+      return { success: false, error: 'Solo los Administradores pueden cambiar el estado de los tickets.' };
+    }
     const isAuthor = currentTicket.author.username === currentUser.username;
     if (!isSupport && !isAuthor) {
       return { success: false, error: 'Solo el Administrador o el autor puede responder este ticket.' };

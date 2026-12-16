@@ -40,6 +40,7 @@ import { useOfflineMode } from '../core/storage/offlineModeManager';
 import { useEstimatesMirror } from '../hooks/useEstimatesMirror';
 import { getPendingAccessRequestsForUser } from '../modules/notifications/estimateAccessNotificationService';
 import type { SystemHealthAlertSummary } from '../modules/health/healthService';
+import { isAdminRole } from '../utils/accessControl';
 
 const CLOUD_ONLY_VIEWS = new Set<NavViewId>([
   'configuriator',
@@ -85,7 +86,7 @@ export function Sidebar({
 }: SidebarProps) {
   const [isSystemSubmenuOpen, setIsSystemSubmenuOpen] = React.useState(true);
   const { isOffline } = useOfflineMode();
-  const isAdmin = currentUser.role === 'admin';
+  const isAdmin = isAdminRole(currentUser);
   const mirrorEstimates = useEstimatesMirror();
   const resolvedPendingAccessCount =
     pendingAccessCount !== undefined
@@ -492,61 +493,64 @@ export function Sidebar({
           Sistema & Monitoreo
         </div>
         <div className="space-y-1">
-          <button
-            type="button"
-            onClick={() => onSelectView('health')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-              currentView === 'health'
-                ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/25'
-                : healthAlert?.severity === 'critical'
-                  ? 'text-rose-200 bg-rose-950/35 border border-rose-500/40 hover:bg-rose-950/55'
-                  : healthAlert?.severity === 'degraded'
-                    ? 'text-amber-200 bg-amber-950/25 border border-amber-500/35 hover:bg-amber-950/45'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-            }`}
-            title={
-              healthAlert && healthAlert.severity !== 'healthy'
-                ? `${healthAlert.headline} — ${healthAlert.detail}`
-                : 'Monitor de Salud del Sistema'
-            }
-          >
-            <div className="flex items-center space-x-3 truncate">
-              <Activity
-                className={`w-4 h-4 shrink-0 ${
-                  currentView === 'health'
-                    ? 'text-white'
-                    : healthAlert?.severity === 'critical'
-                      ? 'text-rose-400 animate-pulse'
-                      : healthAlert?.severity === 'degraded'
-                        ? 'text-amber-400 animate-pulse'
-                        : 'text-emerald-400'
-                }`}
-              />
-              <span className="truncate">Salud del Sistema</span>
-            </div>
-            {healthAlert?.severity === 'critical' ? (
-              <span className="px-1.5 py-0.5 text-[9px] font-black rounded-full bg-rose-500 text-white shadow-sm animate-pulse shrink-0">
-                ALERTA
-              </span>
-            ) : healthAlert?.severity === 'degraded' ? (
-              <span className="px-1.5 py-0.5 text-[9px] font-black rounded-full bg-amber-500 text-slate-950 shrink-0">
-                REV
-              </span>
-            ) : (
-              currentView === 'health' && <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
-            )}
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => onSelectView('health')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                currentView === 'health'
+                  ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/25'
+                  : healthAlert?.severity === 'critical'
+                    ? 'text-rose-200 bg-rose-950/35 border border-rose-500/40 hover:bg-rose-950/55'
+                    : healthAlert?.severity === 'degraded'
+                      ? 'text-amber-200 bg-amber-950/25 border border-amber-500/35 hover:bg-amber-950/45'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+              }`}
+              title={
+                healthAlert && healthAlert.severity !== 'healthy'
+                  ? `${healthAlert.headline} — ${healthAlert.detail}`
+                  : 'Monitor de Salud del Sistema'
+              }
+            >
+              <div className="flex items-center space-x-3 truncate">
+                <Activity
+                  className={`w-4 h-4 shrink-0 ${
+                    currentView === 'health'
+                      ? 'text-white'
+                      : healthAlert?.severity === 'critical'
+                        ? 'text-rose-400 animate-pulse'
+                        : healthAlert?.severity === 'degraded'
+                          ? 'text-amber-400 animate-pulse'
+                          : 'text-emerald-400'
+                  }`}
+                />
+                <span className="truncate">Salud del Sistema</span>
+              </div>
+              {healthAlert?.severity === 'critical' ? (
+                <span className="px-1.5 py-0.5 text-[9px] font-black rounded-full bg-rose-500 text-white shadow-sm animate-pulse shrink-0">
+                  ALERTA
+                </span>
+              ) : healthAlert?.severity === 'degraded' ? (
+                <span className="px-1.5 py-0.5 text-[9px] font-black rounded-full bg-amber-500 text-slate-950 shrink-0">
+                  REV
+                </span>
+              ) : (
+                currentView === 'health' && <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
+              )}
+            </button>
+          )}
 
           <div
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
               currentView === 'settings'
                 ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/25'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
             }`}
           >
-            <div
-              className="flex items-center space-x-3 truncate flex-1"
+            <button
+              type="button"
               onClick={() => onSelectView('settings')}
+              className="flex items-center space-x-3 truncate flex-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 rounded-lg"
             >
               <Settings
                 className={`w-4 h-4 shrink-0 ${
@@ -554,7 +558,7 @@ export function Sidebar({
                 }`}
               />
               <span className="truncate">Configuración del Sistema</span>
-            </div>
+            </button>
             <button
               type="button"
               onClick={(e) => {

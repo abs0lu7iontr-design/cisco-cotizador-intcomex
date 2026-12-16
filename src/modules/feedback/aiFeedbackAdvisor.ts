@@ -6,6 +6,7 @@
 import { FeedbackTicket } from './types';
 import { buildGeminiGenerateContentUrl, loadAiSettings } from '../configuriator/aiProviderManager';
 import { getEdgeSessionHeaders, getEdgeSessionToken } from '../security/edgeSessionService';
+import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 import { APP_DISPLAY_NAME, getFormattedAppVersion } from '../../core/appVersion';
 
 export interface AiTicketDiagnosis {
@@ -165,7 +166,7 @@ Evalúa si es posible realizar lo solicitado, diagnostica la causa raíz y detal
         },
       };
       const url = canUseEdgeProxy
-        ? '/api/ai-proxy'
+        ? resolveEdgeApiUrl('/api/ai-proxy')
         : buildGeminiGenerateContentUrl(model, activeKey!.apiKey.trim());
 
       const res = await fetch(url, {

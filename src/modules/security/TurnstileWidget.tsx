@@ -3,7 +3,7 @@
 // Renders the interactive Cloudflare Turnstile challenge and controls access gating
 // ============================================================================
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ShieldCheck, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { TURNSTILE_SITE_KEY } from './turnstileService';
 
@@ -79,14 +79,9 @@ export function TurnstileWidget({
 }: TurnstileWidgetProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
-  const onSuccessRef = useRef(onSuccess);
-  const onErrorRef = useRef(onError);
-  const onExpireRef = useRef(onExpire);
-  useEffect(() => {
-    onSuccessRef.current = onSuccess;
-    onErrorRef.current = onError;
-    onExpireRef.current = onExpire;
-  });
+  const emitSuccess = useEffectEvent((token: string) => onSuccess(token));
+  const emitError = useEffectEvent((errorCode: string) => onError?.(errorCode));
+  const emitExpire = useEffectEvent(() => onExpire?.());
 
   const [isLoaded, setIsLoaded] = useState(false);
   const [isVerified, setIsVerified] = useState(false);
@@ -114,7 +109,7 @@ export function TurnstileWidget({
             setIsVerified(true);
             setWidgetError(null);
             setLastErrorCode(null);
-            onSuccessRef.current(token);
+            emitSuccess(token);
           },
           'error-callback': (errorCode: string) => {
             if (!isSubscribed) return;
@@ -133,13 +128,13 @@ export function TurnstileWidget({
             }
 
             setWidgetError(`[Turnstile Error: ${errorCode || 'N/A'}] ${explanation}`);
-            onErrorRef.current?.(errorCode);
+            emitError(errorCode);
           },
           'expired-callback': () => {
             if (!isSubscribed) return;
             setIsVerified(false);
             setWidgetError('El desafío Turnstile expiró. Por favor verifícalo nuevamente.');
-            onExpireRef.current?.();
+            emitExpire();
           },
         });
 
@@ -214,12 +209,12 @@ export function TurnstileWidget({
                 callback: (token: string) => {
                   setIsVerified(true);
                   setWidgetError(null);
-                  onSuccessRef.current(token);
+                  onSuccess(token);
                 },
                 'error-callback': (code: string) => {
                   setLastErrorCode(code);
                   setWidgetError(`[Turnstile Error: ${code}] Desafío no superado.`);
-                  onErrorRef.current?.(code);
+                  onError?.(code);
                 },
               });
               widgetIdRef.current = id;

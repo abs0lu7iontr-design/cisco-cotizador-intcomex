@@ -39,7 +39,7 @@ import { SkuCategoryType, DsvModalFormData } from './types';
 import { DsvIngestionView, ConsolidatedDealRecord } from './ingestion';
 import { saveDsvToCloud, getCloudDsvs, CloudDsvRecord } from '../cloud';
 import { syncBoOrderFromDsvRecord, detectBodegaFromDsvRows } from '../bo/boTrackingService';
-import { useCiscoAutomatedStore } from '../../core/store';
+import { useCurrentUserSession } from '../../core/stores/quoterActiveStore';
 import { openDesktopFileDialog } from '../../core/desktopBridge';
 import { useTableDensityAndZoom } from '../../hooks/useTableDensityAndZoom';
 import { TableDensityZoomControls } from '../../components/TableDensityZoomControls';
@@ -54,7 +54,7 @@ interface ContextMenuState {
 }
 
 export const DsvView: React.FC = () => {
-  const { currentUser } = useCiscoAutomatedStore();
+  const currentUser = useCurrentUserSession();
   const [rawBom, setRawBom] = useState<RawBomParsedResult | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSavingCloud, setIsSavingCloud] = useState(false);
@@ -385,7 +385,7 @@ export const DsvView: React.FC = () => {
 
       const res = await saveDsvToCloud({
         dealId: dealVal,
-        soNumber: dealVal,
+        soNumber: 'SO-PENDING',
         poNumber: 'PO-PENDING',
         partnerId: partnerVal,
         resellerName: partnerVal,

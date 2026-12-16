@@ -159,7 +159,11 @@ export async function requestEdgeSessionToken(
             status: data.status || 200,
           };
         }
-        if (data && !data.isEdgeUnavailable && data.status === 401) {
+        if (
+          data &&
+          !data.isEdgeUnavailable &&
+          (data.status === 401 || data.status === 403 || data.status === 429)
+        ) {
           return {
             success: false,
             error: data.error || 'Error de autenticación Edge.',

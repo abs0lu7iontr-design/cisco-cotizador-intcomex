@@ -77,19 +77,27 @@ const SHA256_K = new Uint32Array([
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ]);
 
-function sha256Sync(msg: Uint8Array): Uint8Array {
+function sha256BlockInto(
+  msg: Uint8Array,
+  out: Uint8Array,
+  w: Uint32Array,
+  scratchBuf: Uint8Array,
+  scratchDv: DataView
+): Uint8Array {
   const l = msg.length;
   const totalLen = ((l + 9 + 63) >> 6) << 6;
-  const buf = new Uint8Array(totalLen);
+  const buf = totalLen <= scratchBuf.length ? scratchBuf : new Uint8Array(totalLen);
+  const dv = totalLen <= scratchBuf.length ? scratchDv : new DataView(buf.buffer);
+  if (totalLen <= scratchBuf.length) {
+    buf.fill(0, l, totalLen);
+  }
   buf.set(msg);
   buf[l] = 0x80;
-  const dv = new DataView(buf.buffer);
   dv.setUint32(totalLen - 8, Math.floor((l * 8) / 0x100000000), false);
   dv.setUint32(totalLen - 4, (l * 8) >>> 0, false);
 
   let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
   let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
-  const w = new Uint32Array(64);
 
   for (let off = 0; off < totalLen; off += 64) {
     for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
@@ -112,13 +120,17 @@ function sha256Sync(msg: Uint8Array): Uint8Array {
     h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
     h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
   }
-  const out = new Uint8Array(32);
   const outDv = new DataView(out.buffer);
   outDv.setUint32(0, h0, false); outDv.setUint32(4, h1, false);
   outDv.setUint32(8, h2, false); outDv.setUint32(12, h3, false);
   outDv.setUint32(16, h4, false); outDv.setUint32(20, h5, false);
   outDv.setUint32(24, h6, false); outDv.setUint32(28, h7, false);
   return out;
+}
+
+function sha256Sync(msg: Uint8Array): Uint8Array {
+  const scratchBuf = new Uint8Array(Math.max(128, (((msg.length + 9 + 63) >> 6) << 6)));
+  return sha256BlockInto(msg, new Uint8Array(32), new Uint32Array(64), scratchBuf, new DataView(scratchBuf.buffer));
 }
 
 function pbkdf2Sha256Sync(passwordBytes: Uint8Array, saltBytes: Uint8Array, iterations: number): Uint8Array {
@@ -129,26 +141,34 @@ function pbkdf2Sha256Sync(passwordBytes: Uint8Array, saltBytes: Uint8Array, iter
     ipad[i] ^= key[i];
     opad[i] ^= key[i];
   }
-  const innerBuf = new Uint8Array(64 + Math.max(32, saltBytes.length + 4));
+  const maxInnerPayload = Math.max(32, saltBytes.length + 4);
+  const innerBuf = new Uint8Array(64 + maxInnerPayload);
   const outerBuf = new Uint8Array(96);
   innerBuf.set(ipad, 0);
   outerBuf.set(opad, 0);
 
-  const hmac = (data: Uint8Array, dataLen: number): Uint8Array => {
+  const w = new Uint32Array(64);
+  const scratchLen = Math.max(192, (((64 + maxInnerPayload + 9 + 63) >> 6) << 6));
+  const scratchBuf = new Uint8Array(scratchLen);
+  const scratchDv = new DataView(scratchBuf.buffer);
+  const innerHashOut = new Uint8Array(32);
+  const uBuf = new Uint8Array(32);
+
+  const hmacInto = (data: Uint8Array, dataLen: number): void => {
     innerBuf.set(data.subarray(0, dataLen), 64);
-    const innerHash = sha256Sync(innerBuf.subarray(0, 64 + dataLen));
-    outerBuf.set(innerHash, 64);
-    return sha256Sync(outerBuf);
+    sha256BlockInto(innerBuf.subarray(0, 64 + dataLen), innerHashOut, w, scratchBuf, scratchDv);
+    outerBuf.set(innerHashOut, 64);
+    sha256BlockInto(outerBuf, uBuf, w, scratchBuf, scratchDv);
   };
 
   const saltBlock = new Uint8Array(saltBytes.length + 4);
   saltBlock.set(saltBytes, 0);
   saltBlock[saltBytes.length + 3] = 1;
-  let u = hmac(saltBlock, saltBlock.length);
-  const out = new Uint8Array(u);
+  hmacInto(saltBlock, saltBlock.length);
+  const out = new Uint8Array(uBuf);
   for (let i = 1; i < iterations; i++) {
-    u = hmac(u, 32);
-    for (let j = 0; j < 32; j++) out[j] ^= u[j];
+    hmacInto(uBuf, 32);
+    for (let j = 0; j < 32; j++) out[j] ^= uBuf[j];
   }
   return out;
 }
@@ -322,8 +342,8 @@ export function resolveFirebaseProjectId(env: EdgeEnv): string {
   return (env.FIREBASE_PROJECT_ID || env.VITE_FIREBASE_PROJECT_ID || 'cisco-automated').trim();
 }
 
-let cachedAdminToken: { token: string; expiresAt: number } | null = null;
-let inFlightAdminTokenPromise: Promise<string | null> | null = null;
+let cachedAdminToken: { rawJson: string; token: string; expiresAt: number } | null = null;
+let inFlightAdminTokenPromise: { rawJson: string; promise: Promise<string | null> } | null = null;
 let cachedServiceAccountKey: {
   rawJson: string;
   clientEmail: string;
@@ -367,13 +387,18 @@ async function getParsedServiceAccountCryptoKey(serviceAccountJson: string): Pro
 
 export async function getFirebaseAdminAccessToken(serviceAccountJson?: string): Promise<string | null> {
   if (!serviceAccountJson || !serviceAccountJson.trim()) return null;
-  if (cachedAdminToken && Date.now() < cachedAdminToken.expiresAt - 60_000) {
+  if (
+    cachedAdminToken &&
+    cachedAdminToken.rawJson === serviceAccountJson &&
+    Date.now() < cachedAdminToken.expiresAt - 60_000
+  ) {
     return cachedAdminToken.token;
   }
-  if (inFlightAdminTokenPromise) {
-    return inFlightAdminTokenPromise;
+  if (inFlightAdminTokenPromise && inFlightAdminTokenPromise.rawJson === serviceAccountJson) {
+    return inFlightAdminTokenPromise.promise;
   }
-  inFlightAdminTokenPromise = (async () => {
+  let pendingPromise: Promise<string | null> | null = null;
+  pendingPromise = (async () => {
     try {
       const parsed = await getParsedServiceAccountCryptoKey(serviceAccountJson);
       if (!parsed) return null;
@@ -396,6 +421,9 @@ export async function getFirebaseAdminAccessToken(serviceAccountJson?: string): 
 
       const res = await fetch(tokenUri, {
         method: 'POST',
+        signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(8000)
+          : undefined,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
           grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
@@ -406,6 +434,7 @@ export async function getFirebaseAdminAccessToken(serviceAccountJson?: string): 
       const data: any = await res.json().catch(() => null);
       if (!data?.access_token) return null;
       cachedAdminToken = {
+        rawJson: serviceAccountJson,
         token: String(data.access_token),
         expiresAt: Date.now() + (Number(data.expires_in) || 3600) * 1000,
       };
@@ -413,10 +442,13 @@ export async function getFirebaseAdminAccessToken(serviceAccountJson?: string): 
     } catch {
       return null;
     } finally {
-      inFlightAdminTokenPromise = null;
+      if (inFlightAdminTokenPromise?.promise === pendingPromise) {
+        inFlightAdminTokenPromise = null;
+      }
     }
   })();
-  return inFlightAdminTokenPromise;
+  inFlightAdminTokenPromise = { rawJson: serviceAccountJson, promise: pendingPromise };
+  return pendingPromise;
 }
 
 export type FirestoreUserLookupResult =

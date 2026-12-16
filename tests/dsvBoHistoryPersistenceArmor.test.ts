@@ -61,7 +61,11 @@ describe('DSV & BO History Persistence Armor (Zero Data Loss)', () => {
   it('5. BoTrackingView.tsx includes Historial Individual subnav tab and renders BoIndividualHistoryView', () => {
     const trackingViewCode = fs.readFileSync(path.resolve('src/modules/bo/BoTrackingView.tsx'), 'utf-8');
 
-    assert.ok(trackingViewCode.includes("import { BoIndividualHistoryView } from './BoIndividualHistoryView'"), 'Must import BoIndividualHistoryView');
+    assert.ok(
+      trackingViewCode.includes("import { BoIndividualHistoryView } from './BoIndividualHistoryView'") ||
+        trackingViewCode.includes("import('./BoIndividualHistoryView')"),
+      'Must import or lazy-load BoIndividualHistoryView'
+    );
     assert.ok(trackingViewCode.includes("activeTab === 'history'"), 'Must handle history tab switch');
     assert.ok(trackingViewCode.includes('Historial Individual de Órdenes BO'), 'Must have button for Historial Individual');
     assert.ok(trackingViewCode.includes('<BoIndividualHistoryView'), 'Must render BoIndividualHistoryView');

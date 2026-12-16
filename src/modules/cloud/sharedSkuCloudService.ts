@@ -81,6 +81,9 @@ export async function publishSharedSkuRules(
   _title?: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    if (String(author?.role || '').trim().toLowerCase() === 'viewer') {
+      return { success: false, error: 'Perfil Solo Lectura (Viewer) no autorizado para modificar reglas SKU.' };
+    }
     const cleanRules: SharedSkuOverrideRecord[] = rules.map((r) => ({
       ...r,
       sku: r.sku.trim().toUpperCase(),
@@ -253,9 +256,13 @@ export async function getSharedSkuRules(): Promise<{
  * Deletes a shared SKU rule from Firestore & local cache with permanent tombstone tracking
  */
 export async function deleteSharedSkuRule(
-  sku: string
+  sku: string,
+  actor?: { role?: string; is_admin?: boolean } | null
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    if (actor && String(actor.role || '').trim().toLowerCase() === 'viewer') {
+      return { success: false, error: 'Perfil Solo Lectura (Viewer) no autorizado para eliminar reglas SKU.' };
+    }
     const cleanSku = sku.trim().toUpperCase();
     // 1. Registrar lápida (tombstone)
     addDeletedSharedSkuId(cleanSku);

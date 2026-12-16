@@ -269,7 +269,7 @@ export function getLocalDsvCache(): CloudDsvRecord[] {
 const LOCAL_DSV_MAX_BYTES = 20_000;
 const DSV_KEYVAL_MAX_ITEMS = 500;
 
-function saveLocalDsvCache(list: CloudDsvRecord[]) {
+export function saveLocalDsvCache(list: CloudDsvRecord[]) {
   try {
     const scopeKey = getActiveProjectScopeKey();
     const deletedIds = getDeletedDsvIds();
@@ -675,6 +675,7 @@ export async function checkV0ExistenceState(
     verifyRemoteIfLocal?: boolean;
     expectedUsername?: string;
     firestore?: Firestore;
+    metadataOnly?: boolean;
   }
 ): Promise<{
   status: 'EXISTS' | 'CONFIRMED_ABSENT' | 'READ_ERROR';
@@ -728,7 +729,9 @@ export async function checkV0ExistenceState(
       const data = canonicalResult.value.data();
       const d = {
         ...data,
-        ...(data.detailManifest ? await readFirestoreEstimateBlocks(canonicalRef.parent.parent!, CANONICAL_V0_TAG, data.detailManifest) : {}),
+        ...(data.detailManifest && !options?.metadataOnly
+          ? await readFirestoreEstimateBlocks(canonicalRef.parent.parent!, CANONICAL_V0_TAG, data.detailManifest)
+          : {}),
       } as EstimateVersionDetail;
       return {
         status: 'EXISTS',
@@ -1125,6 +1128,7 @@ export async function saveEstimateToCloud(
     firestore: options?.firestore,
     projectId: capturedCtx.projectId,
     verifyRemoteIfLocal: !options?.driver && !isLocalOnly && !isAppOffline(),
+    metadataOnly: true,
   });
 
   // If caller explicitly asked to save v0_RAW (`versionNumber === 0`):
@@ -1623,8 +1627,8 @@ export async function saveEstimateToCloud(
         const useBlocks = oversized || Boolean(record.detailManifest || remoteData?.detailManifest || remoteData?.detailStaging);
         if (useBlocks) {
           if (!remoteData?.detailManifest && !remoteData?.detailStaging &&
-            (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_ESTIMATE_BLOCKS_WRITE !== 'true') {
-            throw new Error('Esta configuración todavía no admite cotizaciones grandes en la nube. Se conserva el detalle en este PC.');
+            (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_ESTIMATE_BLOCKS_WRITE === 'false') {
+            throw new Error('La escritura de bloques para cotizaciones grandes está deshabilitada temporalmente por configuración.');
           }
           if (!expectedCloudRevision && remote.exists() && !remoteData?.detailStaging &&
             remoteData?.lastOperationId !== operationId) {
@@ -2761,7 +2765,8 @@ export async function getCloudEstimates(
 
     const runScopedQueries = async () => {
       // Fallback queries compliant with Firestore Security Rules (avoids 1 restricted doc blocking non-admin list)
-      const signedUid = (getAuth(db.app)?.currentUser?.uid || authDiag.uid || '').trim().toLowerCase();
+      const rawSignedUid = (getAuth(db.app)?.currentUser?.uid || authDiag.uid || '').trim();
+      const signedUid = rawSignedUid.toLowerCase();
       const seenIds = new Set<string>();
       const pushDoc = (docSnap: any) => {
         if (!docSnap || seenIds.has(docSnap.id)) return;
@@ -2817,6 +2822,9 @@ export async function getCloudEstimates(
         ...(signedUid
           ? [
               query(colRef, where('creator.username', '==', signedUid), limit(targetMax)),
+              ...(rawSignedUid && rawSignedUid !== signedUid
+                ? [query(colRef, where('creator.username', '==', rawSignedUid), limit(targetMax))]
+                : []),
               query(colRef, where('allowedUsers', 'array-contains', signedUid), limit(targetMax)),
             ]
           : []),
@@ -3816,7 +3824,14 @@ export async function saveDsvToCloud(
     }
 
     const buildDeterministicDsvId = (rec: Omit<CloudDsvRecord, 'id'>, createdTs: string) => {
-      const rawKey = `${rec.dealId || 'NA'}_${rec.soNumber || 'NA'}_${createdTs.slice(0, 19)}`;
+      const cleanDeal = (rec.dealId || '').trim();
+      const cleanSo = (rec.soNumber || '').trim();
+      const hasDealOrSo =
+        (cleanDeal && cleanDeal.toUpperCase() !== 'NA') ||
+        (cleanSo && cleanSo.toUpperCase() !== 'NA');
+      const rawKey = hasDealOrSo
+        ? `${cleanDeal || 'NA'}_${cleanSo || 'NA'}`
+        : `NA_NA_${createdTs.slice(0, 19)}`;
       return 'dsv_' + rawKey.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 96);
     };
     const deterministicDocId = buildDeterministicDsvId(record, cleanCreatedAt);

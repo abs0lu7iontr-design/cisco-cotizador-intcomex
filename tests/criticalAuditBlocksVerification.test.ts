@@ -454,7 +454,11 @@ async function runTests() {
   // QA Web P0/P1/P2 Hardening:
   assert.ok(rulesCode.includes('pbkdf2\\\\$'), 'firestore.rules debe aceptar hashes PBKDF2 además de SHA-256 legacy');
   const turnstileWidgetCode = fs.readFileSync(path.join(rootDir, 'src/modules/security/TurnstileWidget.tsx'), 'utf8');
-  assert.ok(turnstileWidgetCode.includes('onSuccessRef') && turnstileWidgetCode.includes('}, [theme])'), 'TurnstileWidget no debe destruirse al escribir en LoginScreen');
+  assert.ok(
+    (turnstileWidgetCode.includes('emitSuccess') || turnstileWidgetCode.includes('onSuccessRef')) &&
+      turnstileWidgetCode.includes('}, [theme])'),
+    'TurnstileWidget no debe destruirse al escribir en LoginScreen'
+  );
   assert.ok(miningAuditFn.includes('X-Session-Token'), 'mining-audit.ts debe permitir header X-Session-Token en CORS');
   const aiProxyCode = fs.readFileSync(path.join(rootDir, 'functions/api/ai-proxy.ts'), 'utf8');
   assert.ok(aiProxyCode.includes('checkEdgeRateLimit'), 'ai-proxy.ts debe aplicar rate limiting');

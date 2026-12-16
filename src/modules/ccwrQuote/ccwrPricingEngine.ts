@@ -76,7 +76,6 @@ export function recalculateCcwrQuote(
   let totalExtendedNetCost = 0;
   let totalCostoArancel = 0;
   let totalCostoInternacion = 0;
-  let totalCostoGeneral = 0;
   let totalPrecioVenta = 0;
 
   const serialsSet = new Set<string>();
@@ -88,7 +87,6 @@ export function recalculateCcwrQuote(
     totalExtendedNetCost += it.quantity > 0 ? it.extendedNetPrice : 0;
     totalCostoArancel += it.costoArancel * it.quantity;
     totalCostoInternacion += it.costoInternacion * it.quantity;
-    totalCostoGeneral += it.costoTotalUnitario * it.quantity;
     totalPrecioVenta += it.precioVentaExtendido;
 
     if (it.serialNumber) {
@@ -123,18 +121,23 @@ export function recalculateCcwrQuote(
     grp.totalSalePrice = roundFinancial(grp.totalSalePrice);
   }
 
-  const margenBrutoUsd = roundFinancial(totalPrecioVenta - totalCostoGeneral);
-  const margenBrutoPct = totalPrecioVenta > 0 ? roundFinancial((margenBrutoUsd / totalPrecioVenta) * 100) : 0;
+  const roundedExtendedNetCost = roundFinancial(totalExtendedNetCost);
+  const roundedCostoArancel = roundFinancial(totalCostoArancel);
+  const roundedCostoInternacion = roundFinancial(totalCostoInternacion);
+  const roundedCostoGeneral = roundFinancial(roundedExtendedNetCost + roundedCostoArancel + roundedCostoInternacion);
+  const roundedPrecioVenta = roundFinancial(totalPrecioVenta);
+  const margenBrutoUsd = roundFinancial(roundedPrecioVenta - roundedCostoGeneral);
+  const margenBrutoPct = roundedPrecioVenta > 0 ? roundFinancial((margenBrutoUsd / roundedPrecioVenta) * 100) : 0;
 
   const summary: CcwrFinancialSummary = {
     totalItems,
     totalQuantity,
     uniqueSerialsCount: serialsSet.size,
-    totalExtendedNetCost: roundFinancial(totalExtendedNetCost),
-    totalCostoArancel: roundFinancial(totalCostoArancel),
-    totalCostoInternacion: roundFinancial(totalCostoInternacion),
-    totalCostoGeneral: roundFinancial(totalCostoGeneral),
-    totalPrecioVenta: roundFinancial(totalPrecioVenta),
+    totalExtendedNetCost: roundedExtendedNetCost,
+    totalCostoArancel: roundedCostoArancel,
+    totalCostoInternacion: roundedCostoInternacion,
+    totalCostoGeneral: roundedCostoGeneral,
+    totalPrecioVenta: roundedPrecioVenta,
     margenBrutoUsd,
     margenBrutoPct,
     byProduct: Object.values(productGroupMap),

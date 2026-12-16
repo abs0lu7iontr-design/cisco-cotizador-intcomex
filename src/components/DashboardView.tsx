@@ -76,12 +76,13 @@ interface DashboardViewProps {
   onOpenQuoter: () => void;
   onOpenUpload: () => void;
   onOpenQuickCalc?: () => void;
+  isClientMode?: boolean;
 }
 
 export type DashboardPeriodFilter = 'today' | '7d' | 'month' | 'quarter' | 'year' | 'all';
 export type QuarterMode = 'rolling_3m' | 'Q1' | 'Q2' | 'Q3' | 'Q4';
 
-export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc }: DashboardViewProps) {
+export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc, isClientMode = false }: DashboardViewProps) {
   const { currentUser, loadCloudEstimateIntoStore, setCurrentView } = useCiscoAutomatedStore();
 
   // 1. Instant Mirror Snapshot State (Loads in 0ms via React 19 Concurrent External Store)
@@ -187,40 +188,40 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc }: D
   // Distinct available months, years, creators, and partners from the Mirror Snapshot
   const availableMonths = useMemo(() => {
     const set = new Set<string>([currentMonthStr]);
-    mirrorEstimates.forEach((e) => {
+    accessibleMirrorEstimates.forEach((e) => {
       const ym = extractYearMonth(e.createdAt);
       if (ym && ym.length === 7) {
         set.add(ym);
       }
     });
     return Array.from(set).sort().reverse();
-  }, [mirrorEstimates, currentMonthStr]);
+  }, [accessibleMirrorEstimates, currentMonthStr]);
 
   const availableYears = useMemo(() => {
     const set = new Set<string>([currentYearStr]);
-    mirrorEstimates.forEach((e) => {
+    accessibleMirrorEstimates.forEach((e) => {
       const y = extractYear(e.createdAt);
       if (y && y.length === 4) {
         set.add(y);
       }
     });
     return Array.from(set).sort().reverse();
-  }, [mirrorEstimates, currentYearStr]);
+  }, [accessibleMirrorEstimates, currentYearStr]);
 
   const availableCreators = useMemo(() => {
     const map = new Map<string, string>();
-    mirrorEstimates.forEach((e) => {
+    accessibleMirrorEstimates.forEach((e) => {
       const u = (e.creator?.username || '').trim();
       if (u) {
         map.set(u.toLowerCase(), formatShortUserFirstName(e.creator?.fullName || u));
       }
     });
     return Array.from(map.entries());
-  }, [mirrorEstimates]);
+  }, [accessibleMirrorEstimates]);
 
   const availablePartners = useMemo(() => {
-    return getUniqueFormattedPartners(mirrorEstimates);
-  }, [mirrorEstimates]);
+    return getUniqueFormattedPartners(accessibleMirrorEstimates);
+  }, [accessibleMirrorEstimates]);
 
   // Helper to check if an estimate's createdAt falls within a given period
   const matchesTimePeriod = useCallback(
@@ -539,15 +540,17 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc }: D
             <span>Subir Estimate</span>
           </button>
 
-          <button
-            id="btn-dashboard-quick-calc"
-            onClick={() => (onOpenQuickCalc ? onOpenQuickCalc() : setCurrentView('quick_calc'))}
-            className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-bold flex items-center gap-2 border border-emerald-500/30 transition-all cursor-pointer"
-            title="Simular SKU unitario, internación, arancel y margen sin abrir Excel"
-          >
-            <Calculator className="w-3.5 h-3.5" />
-            <span>Calculadora Rápida</span>
-          </button>
+          {!isClientMode && (
+            <button
+              id="btn-dashboard-quick-calc"
+              onClick={() => (onOpenQuickCalc ? onOpenQuickCalc() : setCurrentView('quick_calc'))}
+              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-bold flex items-center gap-2 border border-emerald-500/30 transition-all cursor-pointer"
+              title="Simular SKU unitario, internación, arancel y margen sin abrir Excel"
+            >
+              <Calculator className="w-3.5 h-3.5" />
+              <span>Calculadora Rápida</span>
+            </button>
+          )}
 
           <button
             onClick={onOpenQuoter}
@@ -963,14 +966,15 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc }: D
                 const pct = Math.round((data.revenue / maxPartnerRevenue) * 100);
                 const isSelected = selectedPartner.toLowerCase() === partner.toLowerCase();
                 return (
-                  <div
+                  <button
                     key={partner}
+                    type="button"
                     onClick={() =>
                       setSelectedPartner((prev) =>
                         prev.toLowerCase() === partner.toLowerCase() ? 'all' : partner
                       )
                     }
-                    className={`space-y-1.5 p-2 rounded-xl transition-colors cursor-pointer ${
+                    className={`w-full text-left space-y-1.5 p-2 rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                       isSelected ? 'bg-indigo-950/50 border border-indigo-500/40' : 'hover:bg-slate-800/40'
                     }`}
                     title="Haz clic para filtrar el Dashboard por este Partner"
@@ -993,7 +997,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc }: D
                       <span>{data.count} cotizaciones</span>
                       <span>Ganancia: {fmtCurrency(data.profit)}</span>
                     </div>
-                  </div>
+                  </button>
                 );
               })
             )}
@@ -1021,14 +1025,15 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc }: D
               computedAnalytics.clientEntries.map(([client, data]) => {
                 const pct = Math.round((data.revenue / maxClientRevenue) * 100);
                 return (
-                  <div
+                  <button
                     key={client}
+                    type="button"
                     onClick={() =>
                       setSearchQuery((prev) =>
                         prev.toLowerCase() === client.toLowerCase() ? '' : client
                       )
                     }
-                    className="space-y-1.5 p-2 rounded-xl hover:bg-slate-800/40 transition-colors cursor-pointer"
+                    className="w-full text-left space-y-1.5 p-2 rounded-xl hover:bg-slate-800/40 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                     title="Haz clic para filtrar por este Cliente Final"
                   >
                     <div className="flex items-center justify-between text-xs">
@@ -1049,7 +1054,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc }: D
                       <span>{data.count} cotizaciones</span>
                       <span>Ganancia: {fmtCurrency(data.profit)}</span>
                     </div>
-                  </div>
+                  </button>
                 );
               })
             )}
@@ -1078,10 +1083,11 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc }: D
                 const pct = Math.round((data.revenue / maxCreatorRevenue) * 100);
                 const isSelected = selectedCreator === uKey;
                 return (
-                  <div
+                  <button
                     key={uKey}
+                    type="button"
                     onClick={() => setSelectedCreator((prev) => (prev === uKey ? 'all' : uKey))}
-                    className={`space-y-1.5 p-2 rounded-xl transition-colors cursor-pointer ${
+                    className={`w-full text-left space-y-1.5 p-2 rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                       isSelected ? 'bg-cyan-950/50 border border-cyan-500/40' : 'hover:bg-slate-800/40'
                     }`}
                     title="Haz clic para filtrar por este Usuario / PM"
@@ -1105,7 +1111,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, onOpenQuickCalc }: D
                       <span>{data.count} cotizaciones</span>
                       <span>Ganancia: {fmtCurrency(data.profit)}</span>
                     </div>
-                  </div>
+                  </button>
                 );
               })
             )}

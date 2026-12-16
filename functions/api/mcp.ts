@@ -353,6 +353,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         { status: 400, headers: corsHeaders }
       );
     }
+    if (!rpc || typeof rpc !== 'object' || Array.isArray(rpc) || rpc.jsonrpc !== '2.0') {
+      return Response.json(
+        { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request.' } },
+        { status: 400, headers: corsHeaders }
+      );
+    }
     const id = rpc?.id ?? null;
     const method = String(rpc?.method || '');
 
@@ -396,7 +402,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     return Response.json(
       { jsonrpc: '2.0', id, error: { code: -32601, message: `Método MCP no soportado: ${method}` } },
-      { status: 400, headers: corsHeaders }
+      { status: 200, headers: corsHeaders }
     );
   } catch {
     return Response.json(

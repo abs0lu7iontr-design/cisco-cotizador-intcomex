@@ -35,6 +35,7 @@ import { formatShortUserFirstName } from '../../utils/userNameUtils';
 import { BoOrderTrackingRecord } from './boTrackingTypes';
 import { ProcessedEstimateResult } from '../../core/types';
 import { openDesktopEmailClient } from '../../core/desktopBridge';
+import { canWrite } from '../../utils/accessControl';
 import {
   ChevronDown,
   ChevronUp,
@@ -363,6 +364,7 @@ export const BoRequestModal: React.FC<Props> = ({
 
   // Guardado persistente en la nube al salir del campo SKU activo
   const handleSkuBlur = async (index: number) => {
+    if (!canWrite(currentUser)) return;
     const item = lines[index];
     if (!item || !item.partNumber || !item.sku) return;
 
@@ -393,6 +395,7 @@ export const BoRequestModal: React.FC<Props> = ({
 
   // Guardado persistente en la nube al salir del campo SKU descartado
   const handleDiscardedSkuBlur = async (index: number) => {
+    if (!canWrite(currentUser)) return;
     const item = discardedLines[index];
     if (!item || !item.partNumber || !item.sku) return;
 
@@ -440,6 +443,7 @@ export const BoRequestModal: React.FC<Props> = ({
 
   // Guardar de forma robusta e inmediata todos los SKUs cargados (tabla activa y descartados)
   const syncAllCurrentSkus = async (): Promise<void> => {
+    if (!canWrite(currentUser)) return;
     const allItems: Array<{ partNumber: string; sku: string }> = [];
     for (const l of lines) {
       if (l.partNumber && l.sku && l.sku.trim()) {
@@ -485,6 +489,7 @@ export const BoRequestModal: React.FC<Props> = ({
       estimateId: currentEstimateId,
     });
 
+    if (!canWrite(currentUser)) return;
     const currentPo = partnerPosByLine[motherKey]?.trim();
     const syncRes = await syncBoOrderFromEstimateModal({
       estimate: estimateResult,
@@ -541,27 +546,29 @@ export const BoRequestModal: React.FC<Props> = ({
       estimateId: currentEstimateId,
     };
     const copyRes = await copyBoTableWithDetail(lines, exportOpts);
+    const currentPo = selectedLineFilter !== 'ALL' ? (partnerPosByLine[selectedLineFilter]?.trim() || '') : '';
+    const poDesc = currentPo ? ` - OC ${currentPo}` : '';
 
     // 3. Registrar la transición del Estimate a Back Order (BO) en la base de datos de seguimiento logístico
-    const linesToSync = selectedLineFilter !== 'ALL'
-      ? lines.filter((l) => (l.motherLine || getMotherLineKey(l.lineNumber)) === selectedLineFilter)
-      : lines;
+    if (canWrite(currentUser)) {
+      const linesToSync = selectedLineFilter !== 'ALL'
+        ? lines.filter((l) => (l.motherLine || getMotherLineKey(l.lineNumber)) === selectedLineFilter)
+        : lines;
 
-    const effectiveSyncBodega: 'E1' | 'ED' = linesToSync.some((l) => l.bodega !== 'ED') ? 'E1' : 'ED';
-    const currentPo = selectedLineFilter !== 'ALL' ? partnerPosByLine[selectedLineFilter]?.trim() : '';
-    const poDesc = currentPo ? ` - OC ${currentPo}` : '';
-    const syncRes = await syncBoOrderFromEstimateModal({
-      estimate: estimateResult,
-      clientName: selectedLineFilter !== 'ALL' ? `${effectiveClient} (Línea ${selectedLineFilter}${poDesc})` : effectiveClient,
-      lines: linesToSync,
-      bodega: effectiveSyncBodega,
-      author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
-      partnerName: effectivePartner,
-      actionSource: 'COPY_HTML',
-    });
+      const effectiveSyncBodega: 'E1' | 'ED' = linesToSync.some((l) => l.bodega !== 'ED') ? 'E1' : 'ED';
+      const syncRes = await syncBoOrderFromEstimateModal({
+        estimate: estimateResult,
+        clientName: selectedLineFilter !== 'ALL' ? `${effectiveClient} (Línea ${selectedLineFilter}${poDesc})` : effectiveClient,
+        lines: linesToSync,
+        bodega: effectiveSyncBodega,
+        author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
+        partnerName: effectivePartner,
+        actionSource: 'COPY_HTML',
+      });
 
-    if (syncRes.success && syncRes.record && onOrderSynced) {
-      onOrderSynced(syncRes.record);
+      if (syncRes.success && syncRes.record && onOrderSynced) {
+        onOrderSynced(syncRes.record);
+      }
     }
 
     if (copyRes.success) {
@@ -598,27 +605,30 @@ export const BoRequestModal: React.FC<Props> = ({
     const currentDealId = estimateResult?.headerInfo?.dealId || '';
     const currentEstimateId = estimateResult?.headerInfo?.quoteName || estimateResult?.headerInfo?.estimateId || '';
 
-    // 2. Registrar la transición del Estimate a Back Order (BO) en la base de datos de seguimiento logístico
-    const linesToSync = selectedLineFilter !== 'ALL'
-      ? lines.filter((l) => (l.motherLine || getMotherLineKey(l.lineNumber)) === selectedLineFilter)
-      : lines;
-
-    const effectiveSyncBodega: 'E1' | 'ED' = linesToSync.some((l) => l.bodega !== 'ED') ? 'E1' : 'ED';
     const currentPo = selectedLineFilter !== 'ALL' ? (partnerPosByLine[selectedLineFilter]?.trim() || '') : '';
     const poDesc = currentPo ? ` - OC ${currentPo}` : '';
 
-    const syncRes = await syncBoOrderFromEstimateModal({
-      estimate: estimateResult,
-      clientName: selectedLineFilter !== 'ALL' ? `${effectiveClient} (Línea ${selectedLineFilter}${poDesc})` : effectiveClient,
-      lines: linesToSync,
-      bodega: effectiveSyncBodega,
-      author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
-      partnerName: effectivePartner,
-      actionSource: 'OPEN_OUTLOOK',
-    });
+    // 2. Registrar la transición del Estimate a Back Order (BO) en la base de datos de seguimiento logístico
+    if (canWrite(currentUser)) {
+      const linesToSync = selectedLineFilter !== 'ALL'
+        ? lines.filter((l) => (l.motherLine || getMotherLineKey(l.lineNumber)) === selectedLineFilter)
+        : lines;
 
-    if (syncRes.success && syncRes.record && onOrderSynced) {
-      onOrderSynced(syncRes.record);
+      const effectiveSyncBodega: 'E1' | 'ED' = linesToSync.some((l) => l.bodega !== 'ED') ? 'E1' : 'ED';
+
+      const syncRes = await syncBoOrderFromEstimateModal({
+        estimate: estimateResult,
+        clientName: selectedLineFilter !== 'ALL' ? `${effectiveClient} (Línea ${selectedLineFilter}${poDesc})` : effectiveClient,
+        lines: linesToSync,
+        bodega: effectiveSyncBodega,
+        author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
+        partnerName: effectivePartner,
+        actionSource: 'OPEN_OUTLOOK',
+      });
+
+      if (syncRes.success && syncRes.record && onOrderSynced) {
+        onOrderSynced(syncRes.record);
+      }
     }
 
     const greeting = getBoTimeBasedGreeting();

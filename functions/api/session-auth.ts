@@ -189,9 +189,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     );
     const configuredDesktopSecret = String(context.env.DESKTOP_BRIDGE_SECRET || '').trim();
     const providedDesktopSecret = (context.request.headers.get('X-Desktop-Bridge-Secret') || '').trim();
+    const requireDesktopSecret = isStrictTurnstileHost(context.request);
     const desktopSecretOk = configuredDesktopSecret
       ? Boolean(providedDesktopSecret && timingSafeEqualStr(providedDesktopSecret, configuredDesktopSecret))
-      : true;
+      : !requireDesktopSecret;
     const isNativeDesktopBridge =
       !hasBrowserNavHeaders &&
       body?.desktopClient === true &&
@@ -228,6 +229,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       if (ip && ip !== '0.0.0.0') fd.append('remoteip', ip);
       const tsRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
         method: 'POST',
+        signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(8000)
+          : undefined,
         body: fd,
       });
       const tsData: any = await tsRes.json().catch(() => ({}));

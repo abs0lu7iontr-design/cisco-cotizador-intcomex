@@ -1,11 +1,7 @@
 # Gravity Desktop v2.x - Dependencies
-# Stack: PyWebView (EdgeChromium / WebView2) + SQLite + PBKDF2-SHA256 + SingleFile HTML Bundle
+# Stack: PyWebView (EdgeChromium / WebView2) + SQLite + PBKDF2-SHA256/bcrypt + SingleFile HTML Bundle
 
 pywebview>=5.0
 pyinstaller>=6.0
-openpyxl>=3.1.0
-pandas>=2.0.0
-plotly>=5.0.0
-reportlab>=4.0.0
-supabase>=2.0.0
+bcrypt>=4.1.0
 cryptography>=42.0.0

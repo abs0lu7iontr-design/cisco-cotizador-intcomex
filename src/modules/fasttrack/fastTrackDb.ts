@@ -1177,7 +1177,7 @@ export async function syncFastTrackFromCloud(
     return { success: true, count: localCount, source: 'local' };
   }
 
-  // 3. BLINDAJE CERO-ESTADO: Hidratar con el Catálogo Maestro Oficial Integrado
+  // 3. BLINDAJE CERO-ESTADO: Hidratar localmente sin forzar escritura en Firestore desde roles no-admin/no-PM
   const masterResult = await saveFastTrackCatalog(
     FAST_TRACK_MASTER_SEEDS,
     FAST_TRACK_MASTER_METADATA.fileName,
@@ -1185,7 +1185,7 @@ export async function syncFastTrackFromCloud(
     FAST_TRACK_MASTER_METADATA.validFrom,
     FAST_TRACK_MASTER_METADATA.promotionCode,
     FAST_TRACK_MASTER_METADATA.promotionTitle,
-    true
+    false
   );
 
   return {

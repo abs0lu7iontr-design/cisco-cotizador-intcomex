@@ -1,7 +1,7 @@
 {
   "name": "cisco-automated",
   "private": true,
-  "version": "2.42.1",
+  "version": "2.43.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
@@ -13,7 +13,7 @@
     "build:desktop": "npm run prepare:pages && python -m PyInstaller --noconfirm GravityDesktop.spec",
     "build:dev": "vite build --mode development",
     "build:prod": "vite build --mode production",
-    "preview": "npm run build && wrangler dev",
+    "preview": "npm run prepare:pages && npx wrangler pages dev dist-pages",
     "clean": "node -e \"const fs=require('fs'); for(const p of ['dist','dist-pages','server.js']){ fs.rmSync(p,{recursive:true,force:true}); }\"",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",

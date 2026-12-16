@@ -3,7 +3,7 @@
 // Tablero interactivo para el ciclo de vida logístico de Back Orders Cisco
 // ============================================================================
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useEffectEvent, useMemo, useRef, lazy, Suspense } from 'react';
 import { sanitizeCsvCell, sanitizeSafeHttpUrl } from '../../utils/exportSanitizers';
 import {
   Truck,
@@ -45,17 +45,25 @@ import {
   addBoDailyNote,
   deleteBoTracking,
 } from './boTrackingService';
-import { DealReminderView } from './DealReminderView';
+const DealReminderView = lazy(() =>
+  import('./DealReminderView').then((m) => ({ default: m.DealReminderView }))
+);
 import { DealReminderRecord } from './dealReminderTypes';
-import { BoIndividualHistoryView } from './BoIndividualHistoryView';
+const BoIndividualHistoryView = lazy(() =>
+  import('./BoIndividualHistoryView').then((m) => ({ default: m.BoIndividualHistoryView }))
+);
 import { useCiscoAutomatedStore } from '../../core/store';
 import { downloadContentSafe } from '../../utils/downloadHelper';
 import { useTableDensityAndZoom } from '../../hooks/useTableDensityAndZoom';
 import { TableDensityZoomControls } from '../../components/TableDensityZoomControls';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
 import { canWrite } from '../../utils/accessControl';
-import { CiscoOrderTrackingSyncModal } from './CiscoOrderTrackingSyncModal';
-import { FedExApiConfigModal } from './FedExApiConfigModal';
+const CiscoOrderTrackingSyncModal = lazy(() =>
+  import('./CiscoOrderTrackingSyncModal').then((m) => ({ default: m.CiscoOrderTrackingSyncModal }))
+);
+const FedExApiConfigModal = lazy(() =>
+  import('./FedExApiConfigModal').then((m) => ({ default: m.FedExApiConfigModal }))
+);
 import {
   FedExCachedLiveStatus,
   checkFedExEdgeStatus,
@@ -200,9 +208,8 @@ export function BoTrackingView() {
 
   // Auto-sincronización periódica (al abrir con guías activas + cada 15 min) si FedEx API está configurada
   const autoSyncedInitialRef = React.useRef(false);
-  const handleSyncFedExRef = React.useRef(handleSyncFedEx);
-  React.useEffect(() => {
-    handleSyncFedExRef.current = handleSyncFedEx;
+  const onAutoSyncFedEx = useEffectEvent(() => {
+    handleSyncFedEx({ silentIfUnconfigured: true });
   });
 
   useEffect(() => {
@@ -215,14 +222,14 @@ export function BoTrackingView() {
       autoSyncedInitialRef.current = true;
       checkFedExEdgeStatus().then((st) => {
         if (active && st.configured) {
-          handleSyncFedExRef.current({ silentIfUnconfigured: true });
+          onAutoSyncFedEx();
         }
       }).catch(() => {});
     }
 
     const intervalId = setInterval(() => {
       if (loadFedExConfig().autoSyncEnabled) {
-        handleSyncFedExRef.current({ silentIfUnconfigured: true });
+        onAutoSyncFedEx();
       }
     }, 15 * 60 * 1000);
 
@@ -378,6 +385,7 @@ export function BoTrackingView() {
 
   // Handler para aplicar sincronización desde Cisco API
   const handleApplyCiscoTracking = async (updated: BoOrderTrackingRecord) => {
+    if (!canWrite(currentUser)) return;
     await saveBoTracking(updated);
     await loadData();
     setSelectedOrderForCiscoTracking(null);
@@ -559,39 +567,45 @@ export function BoTrackingView() {
       </div>
 
       {activeTab === 'deal_reminders' ? (
-        <DealReminderView
-          onConvertToBo={(deal: DealReminderRecord) => {
-            newOrderPrefillSourceRef.current = 'deal';
-            setNewOrderForm((prev) => ({
-              ...prev,
-              dealId: deal.dealId,
-              partnerName: deal.partnerName,
-              endCustomerName: deal.endCustomerName,
-              estimateId: deal.estimateId || prev.estimateId,
-              totalSaleUsd: deal.estimatedTotalUsd || prev.totalSaleUsd,
-            }));
-            setActiveTab('orders');
-            setIsNewOrderModalOpen(true);
-          }}
-        />
+        <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">Cargando Monitor de Deals...</div>}>
+          <DealReminderView
+            onConvertToBo={(deal: DealReminderRecord) => {
+              if (!canWrite(currentUser)) return;
+              newOrderPrefillSourceRef.current = 'deal';
+              setNewOrderForm((prev) => ({
+                ...prev,
+                dealId: deal.dealId,
+                partnerName: deal.partnerName,
+                endCustomerName: deal.endCustomerName,
+                estimateId: deal.estimateId || prev.estimateId,
+                totalSaleUsd: deal.estimatedTotalUsd || prev.totalSaleUsd,
+              }));
+              setActiveTab('orders');
+              setIsNewOrderModalOpen(true);
+            }}
+          />
+        </Suspense>
       ) : activeTab === 'history' ? (
         <div className="p-6">
-          <BoIndividualHistoryView
-            orders={orders}
-            isLoading={isLoading}
-            onRefresh={loadData}
-            onOpenNewOrderModal={() => setIsNewOrderModalOpen(true)}
-            onOpenNotesModal={(o) => setSelectedOrderForNotes(o)}
-            onOpenEditModal={(o) => setSelectedOrderForEdit(o)}
-            onDeleteOrder={handleDeleteOrder}
-            tableDensity={tableDensity}
-            tableZoom={tableZoom}
-            headPaddingClass={headPaddingClass}
-            cellPaddingClass={cellPaddingClass}
-            zoomStyle={zoomStyle || {}}
-            onDensityChange={handleSetTableDensity}
-            onZoomChange={handleSetTableZoom}
-          />
+          <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">Cargando Historial Individual BO...</div>}>
+            <BoIndividualHistoryView
+              orders={orders}
+              isLoading={isLoading}
+              canWrite={canWrite(currentUser)}
+              onRefresh={loadData}
+              onOpenNewOrderModal={() => setIsNewOrderModalOpen(true)}
+              onOpenNotesModal={(o) => setSelectedOrderForNotes(o)}
+              onOpenEditModal={(o) => setSelectedOrderForEdit(o)}
+              onDeleteOrder={handleDeleteOrder}
+              tableDensity={tableDensity}
+              tableZoom={tableZoom}
+              headPaddingClass={headPaddingClass}
+              cellPaddingClass={cellPaddingClass}
+              zoomStyle={zoomStyle || {}}
+              onDensityChange={handleSetTableDensity}
+              onZoomChange={handleSetTableZoom}
+            />
+          </Suspense>
         </div>
       ) : (
         <>
@@ -654,13 +668,15 @@ export function BoTrackingView() {
               <span>📡 Cisco Tracking API</span>
             </button>
 
-            <button
-              onClick={() => setIsNewOrderModalOpen(true)}
-              className="inline-flex items-center space-x-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-indigo-600/30 transition-all cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nueva Orden BO</span>
-            </button>
+            {canWrite(currentUser) && (
+              <button
+                onClick={() => setIsNewOrderModalOpen(true)}
+                className="inline-flex items-center space-x-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-indigo-600/30 transition-all cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nueva Orden BO</span>
+              </button>
+            )}
 
             <button
               onClick={handleExportCsv}
@@ -1791,25 +1807,33 @@ export function BoTrackingView() {
       )}
 
       {/* MODAL 4: Sincronización de Tracking con Cisco Orders API (Solo Lectura) */}
-      <CiscoOrderTrackingSyncModal
-        isOpen={isCiscoTrackingModalOpen}
-        onClose={() => {
-          setIsCiscoTrackingModalOpen(false);
-          setSelectedOrderForCiscoTracking(null);
-        }}
-        currentRecord={selectedOrderForCiscoTracking}
-        onApplyTracking={handleApplyCiscoTracking}
-      />
+      {isCiscoTrackingModalOpen && (
+        <Suspense fallback={null}>
+          <CiscoOrderTrackingSyncModal
+            isOpen={isCiscoTrackingModalOpen}
+            onClose={() => {
+              setIsCiscoTrackingModalOpen(false);
+              setSelectedOrderForCiscoTracking(null);
+            }}
+            currentRecord={selectedOrderForCiscoTracking}
+            onApplyTracking={handleApplyCiscoTracking}
+          />
+        </Suspense>
+      )}
 
       {/* MODAL 5: Configuración y Sincronización Automática FedEx Track API v1 */}
-      <FedExApiConfigModal
-        isOpen={isFedExModalOpen}
-        onClose={() => setIsFedExModalOpen(false)}
-        activeFedExOrdersCount={activeFedExGuidesCount}
-        onSyncNow={async () => {
-          await handleSyncFedEx();
-        }}
-      />
+      {isFedExModalOpen && (
+        <Suspense fallback={null}>
+          <FedExApiConfigModal
+            isOpen={isFedExModalOpen}
+            onClose={() => setIsFedExModalOpen(false)}
+            activeFedExOrdersCount={activeFedExGuidesCount}
+            onSyncNow={async () => {
+              await handleSyncFedEx();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

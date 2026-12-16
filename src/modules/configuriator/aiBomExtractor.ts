@@ -918,7 +918,7 @@ async function callGeminiProvider(
       const sendGemini = (includeSchema: boolean, useStream: boolean) => {
         const geminiPayload = buildPayload(includeSchema);
         const url = usingEdgeProxy
-          ? '/api/ai-proxy'
+          ? resolveEdgeApiUrl('/api/ai-proxy')
           : buildGeminiGenerateContentUrl(modelName, cleanKey, { omitQueryKey: true, stream: useStream });
         return executeFetchWithAbortAndBodyTimeout(
           url,
@@ -1043,7 +1043,7 @@ async function callOpenAiCompatibleProvider(
     deepseek: 'https://api.deepseek.com/chat/completions',
   };
 
-  const url = usingEdgeProxy ? '/api/ai-proxy' : endpointMap[keyEntry.provider];
+  const url = usingEdgeProxy ? resolveEdgeApiUrl('/api/ai-proxy') : endpointMap[keyEntry.provider];
   if (!url) throw new Error(`Proveedor ${keyEntry.provider} no soportado.`);
 
   const groundingContext = buildLocalCatalogGroundingSnippet(input.text);

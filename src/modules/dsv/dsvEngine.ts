@@ -186,7 +186,7 @@ export function calculateDsvPrices(
     : baseCategory === 'service' || isCiscoServiceSku(partNumber, description);
 
   if (isService) {
-    const years = durationMonths > 1 ? durationMonths / 12 : 1;
+    const years = durationMonths > 0 ? durationMonths / 12 : 1;
 
     // 1. Columna J: INTACTA
     const discount = durationMonths >= 36 ? 0.4141 : 0.37;
@@ -203,17 +203,31 @@ export function calculateDsvPrices(
 
     const option1_MathNet = roundQuoteAmount(durationList * (1 - distiDisc));
 
-    // 3. Opción 2: Dato Oficial Cisco (Columna AE)
+    // 3. Opción 2: Dato Oficial Cisco (Columna AE, o fallback a Unit/Extended Net del BOM)
     const hasBomDurationNet = itemData?.durationNetPrice !== undefined && itemData.durationNetPrice > 0;
+    const bomQty = itemData?.quantity && itemData.quantity > 0 ? itemData.quantity : 1;
+    const rawUnitNet =
+      itemData?.unitNetPrice !== undefined && itemData.unitNetPrice > 0
+        ? roundQuoteAmount(itemData.unitNetPrice)
+        : undefined;
+    const rawExtendedNet =
+      itemData?.extendedNetPrice !== undefined && itemData.extendedNetPrice > 0
+        ? roundQuoteAmount(itemData.extendedNetPrice / bomQty)
+        : undefined;
+    const hasRealBomNet = hasBomDurationNet || rawUnitNet !== undefined || rawExtendedNet !== undefined;
     const option2_BomNet = hasBomDurationNet
       ? roundQuoteAmount(itemData.durationNetPrice!)
-      : option1_MathNet;
+      : rawUnitNet !== undefined
+        ? rawUnitNet
+        : rawExtendedNet !== undefined
+          ? rawExtendedNet
+          : option1_MathNet;
 
     // 4. Conciliación silenciosa (Tolerancia: $0.02 USD)
     const diff = roundQuoteAmount(Math.abs(option1_MathNet - option2_BomNet));
     let discrepancy: DsvDiscrepancy | null = null;
 
-    if (hasBomDurationNet && diff > 0.02) {
+    if (hasRealBomNet && diff > 0.02) {
       discrepancy = {
         sku: partNumber,
         lineNumber: lineNumber,
@@ -646,8 +660,8 @@ export async function generateCleanDsvWorkbook(
         cell.numFmt = '0';
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
       }
-      // Fechas y Códigos centrados
-      else if ([1, 2, 4, 12, 13, 17, 19, 21, 27, 34, 41, 48].includes(colNumber)) {
+      // Fechas y Códigos centrados (Col 35 = Ship-To Customer ID/Nombre, no Col 34 Bill-To Country oculta)
+      else if ([1, 2, 4, 12, 13, 17, 19, 21, 27, 35, 41, 48].includes(colNumber)) {
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
       } else {
         cell.alignment = { vertical: 'middle', horizontal: 'left' };

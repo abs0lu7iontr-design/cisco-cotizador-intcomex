@@ -2,7 +2,7 @@
 // CISCO AUTOMATED v2.1 - DOWNLOAD MODAL (DESKTOP & CLEAN WEB SEPARATION)
 // ============================================================================
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useEffectEvent, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
 import {
   Download,
   FolderOpen,
@@ -31,8 +31,12 @@ import {
   Shield,
 } from 'lucide-react';
 import type { EstimateExportGroupingOptions } from '../core/excelEngine';
-import { ExecutiveSlideModal } from './ExecutiveSlideModal';
-import { EmailSignatureSettingsModal } from './EmailSignatureSettingsModal';
+const ExecutiveSlideModal = lazy(() =>
+  import('./ExecutiveSlideModal').then((m) => ({ default: m.ExecutiveSlideModal }))
+);
+const EmailSignatureSettingsModal = lazy(() =>
+  import('./EmailSignatureSettingsModal').then((m) => ({ default: m.EmailSignatureSettingsModal }))
+);
 import { Settings } from 'lucide-react';
 import { QuoteParameters, OverrideRuleType, EstimateHeaderInfo } from '../core/types';
 import { getMotherLineKey } from '../core/calculations';
@@ -172,14 +176,11 @@ export function DownloadModal({
   const [partnerName, setPartnerName] = useState(defaultPartner || headerInfo?.companyName || 'Intcomex');
   const [clientName, setClientName] = useState(defaultClient || headerInfo?.customerName || 'Cliente Final');
   const [modelName, setModelName] = useState(defaultModel || 'Cisco');
-  const partnerNameRef = useRef(partnerName);
-  const clientNameRef = useRef(clientName);
-  const modelNameRef = useRef(modelName);
-  useEffect(() => {
-    partnerNameRef.current = partnerName;
-    clientNameRef.current = clientName;
-    modelNameRef.current = modelName;
-  });
+  const getLiveLabelSnapshot = useEffectEvent(() => ({
+    currentPartner: partnerName || defaultPartner || headerInfo?.companyName || 'Intcomex',
+    currentClient: clientName || defaultClient || headerInfo?.customerName || 'Cliente Final',
+    currentModel: modelName || defaultModel || 'Cisco',
+  }));
   const [filename, setFilename] = useState(() =>
     computeCorporateFilename(defaultPartner, defaultClient, defaultModel, params)
   );
@@ -222,29 +223,26 @@ export function DownloadModal({
   const [isSlideModalOpen, setIsSlideModalOpen] = useState(false);
   const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
 
-  // Solution summary analysis
-  const activeItems = processedResult?.items || [];
-  const solutionSummary = categorizeEstimateItems(
-    activeItems,
-    exportFormat === 'by_line' ? selectedLine : 'ALL'
-  );
-  const effectiveRates = resolveEffectiveQuoteRates(params, activeItems);
-  const totalClp = solutionSummary.grandTotal * clpExchangeRate;
+  // Solution summary analysis (memoized para evitar recálculo en cada tecla del formulario)
+  const activeLineScope = exportFormat === 'by_line' ? selectedLine : 'ALL';
+  const { solutionSummary, effectiveRates, totalClp } = useMemo(() => {
+    const activeItems = processedResult?.items || [];
+    const summary = categorizeEstimateItems(activeItems, activeLineScope);
+    const rates = resolveEffectiveQuoteRates(params, activeItems);
+    return {
+      solutionSummary: summary,
+      effectiveRates: rates,
+      totalClp: summary.grandTotal * clpExchangeRate,
+    };
+  }, [processedResult, activeLineScope, params, clpExchangeRate]);
 
   // Actualización reactiva en vivo del nombre de archivo al mover parámetros o cambiar de modo
   useEffect(() => {
-    const currentPartner = partnerNameRef.current || defaultPartner || headerInfo?.companyName || 'Intcomex';
-    const currentClient = clientNameRef.current || defaultClient || headerInfo?.customerName || 'Cliente Final';
-    const currentModel = modelNameRef.current || defaultModel || 'Cisco';
+    const { currentPartner, currentClient, currentModel } = getLiveLabelSnapshot();
     setFilename(computeCorporateFilename(currentPartner, currentClient, currentModel, params));
   }, [
     computeCorporateFilename,
     params,
-    defaultPartner,
-    defaultClient,
-    defaultModel,
-    headerInfo?.companyName,
-    headerInfo?.customerName,
   ]);
 
   const emailNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1368,21 +1366,27 @@ export function DownloadModal({
       </div>
 
       {/* Email Signature Settings Modal */}
-      <EmailSignatureSettingsModal
-        isOpen={isSignatureModalOpen}
-        onClose={() => setIsSignatureModalOpen(false)}
-      />
+      {isSignatureModalOpen && (
+        <Suspense fallback={null}>
+          <EmailSignatureSettingsModal
+            isOpen={isSignatureModalOpen}
+            onClose={() => setIsSignatureModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Executive Summary Slide Deck Modal */}
-      {processedResult && (
-        <ExecutiveSlideModal
-          isOpen={isSlideModalOpen}
-          onClose={() => setIsSlideModalOpen(false)}
-          result={processedResult}
-          params={params}
-          partnerName={partnerName}
-          clientName={clientName}
-        />
+      {processedResult && isSlideModalOpen && (
+        <Suspense fallback={null}>
+          <ExecutiveSlideModal
+            isOpen={isSlideModalOpen}
+            onClose={() => setIsSlideModalOpen(false)}
+            result={processedResult}
+            params={params}
+            partnerName={partnerName}
+            clientName={clientName}
+          />
+        </Suspense>
       )}
     </div>
   );

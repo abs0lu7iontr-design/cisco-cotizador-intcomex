@@ -153,7 +153,7 @@ export async function parseEstimateOffThread(
   fileName: string,
   overrides?: Record<number, OverrideRuleType>,
   promoNetPrices?: Record<number, number>,
-  options?: { forceParams?: boolean }
+  options?: { forceParams?: boolean; skipTypeCheck?: boolean }
 ): Promise<{ result: ProcessedEstimateResult; engine: 'worker' | 'main-thread' }> {
   const store = useUiCommandStore.getState();
   const proxy = getExcelWorkerProxy();

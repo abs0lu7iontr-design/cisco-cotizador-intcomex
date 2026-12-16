@@ -11,12 +11,6 @@ import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
-import { Sidebar } from './components/Sidebar';
-import { Navbar } from './components/Navbar';
-import { SummaryCards } from './components/SummaryCards';
-import { ParameterSidebar } from './components/ParameterSidebar';
-import { InteractiveTable } from './components/InteractiveTable';
-import { ExcelSheetPreview } from './components/ExcelSheetPreview';
 import type { OverrideRuleType } from './core/types';
 import type { QuickCalculatorPrefillItem } from './components/QuickCalculator';
 import { appendWebAuditLog } from './core/webAuditLog';
@@ -39,14 +33,27 @@ import {
   OFFLINE_SYNC_COMPLETED_EVENT,
 } from './core/storage/offlineModeManager';
 import { getOfflineQueueSummary } from './core/storage/offlineSyncQueue';
-import { hasActiveCloudUploads } from './modules/cloud/firestoreService';
-import { joinEstimatePresence } from './modules/cloud/estimatePresenceService';
 import { canWrite, isAdminRole } from './utils/accessControl';
-import {
-  subscribeSystemHealth,
-  triggerBackgroundHealthCheck,
-  SystemHealthAlertSummary,
-} from './modules/health/healthService';
+import type { SystemHealthAlertSummary } from './modules/health/healthService';
+
+const Sidebar = lazy(() =>
+  import('./components/Sidebar').then((m) => ({ default: m.Sidebar }))
+);
+const Navbar = lazy(() =>
+  import('./components/Navbar').then((m) => ({ default: m.Navbar }))
+);
+const SummaryCards = lazy(() =>
+  import('./components/SummaryCards').then((m) => ({ default: m.SummaryCards }))
+);
+const ParameterSidebar = lazy(() =>
+  import('./components/ParameterSidebar').then((m) => ({ default: m.ParameterSidebar }))
+);
+const InteractiveTable = lazy(() =>
+  import('./components/InteractiveTable').then((m) => ({ default: m.InteractiveTable }))
+);
+const ExcelSheetPreview = lazy(() =>
+  import('./components/ExcelSheetPreview').then((m) => ({ default: m.ExcelSheetPreview }))
+);
 
 // Vistas y modales secundarios cargados bajo demanda (Code-Splitting para Web CDN)
 const QuickCalculator = lazy(() =>
@@ -298,11 +305,22 @@ function AuthenticatedApp() {
   useEffect(() => {
     const estId = processedResult?.headerInfo?.estimateId || '';
     if (!currentUser || !estId) return;
-    return joinEstimatePresence(estId, {
-      username: currentUser.username,
-      fullName: currentUser.full_name || currentUser.username,
-      role: currentUser.role,
-    });
+    let cancelled = false;
+    let leavePresence: (() => void) | undefined;
+    import('./modules/cloud/estimatePresenceService')
+      .then(({ joinEstimatePresence }) => {
+        if (cancelled) return;
+        leavePresence = joinEstimatePresence(estId, {
+          username: currentUser.username,
+          fullName: currentUser.full_name || currentUser.username,
+          role: currentUser.role,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      leavePresence?.();
+    };
   }, [processedResult?.headerInfo?.estimateId, currentUser]);
 
   // 30-minute Inactivity Monitor & Auto-Logout Security Layer
@@ -387,55 +405,62 @@ function AuthenticatedApp() {
   const lastNotifiedHealthKeyRef = useRef<string>('');
 
   useEffect(() => {
-    const unsubscribe = subscribeSystemHealth((_report, alert) => {
-      setSystemHealthAlert(alert);
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    import('./modules/health/healthService')
+      .then(({ subscribeSystemHealth }) => {
+        if (!active) return;
+        unsubscribe = subscribeSystemHealth((_report, alert) => {
+          setSystemHealthAlert(alert);
 
-      if (alert.severity === 'healthy') {
-        lastNotifiedHealthKeyRef.current = '';
-        setIsHealthBannerDismissed(false);
-        return;
-      }
+          if (alert.severity === 'healthy') {
+            lastNotifiedHealthKeyRef.current = '';
+            setIsHealthBannerDismissed(false);
+            return;
+          }
 
-      const alertKey = `${alert.severity}:${alert.blockedCollections.join(',')}:${alert.affectedIds.join(',')}`;
-      if (lastNotifiedHealthKeyRef.current !== alertKey) {
-        lastNotifiedHealthKeyRef.current = alertKey;
-        setIsHealthBannerDismissed(false);
-        if (
-          currentView !== 'health' &&
-          (alert.severity === 'critical' || alert.blockedCollections.length > 0)
-        ) {
-          showCloudToast(
-            `⚠️ ${alert.headline} — Revisa Salud del Sistema.`,
-            'error',
-            7000
-          );
-        }
-      }
-    });
-    return unsubscribe;
+          const alertKey = `${alert.severity}:${alert.blockedCollections.join(',')}:${alert.affectedIds.join(',')}`;
+          if (lastNotifiedHealthKeyRef.current !== alertKey) {
+            lastNotifiedHealthKeyRef.current = alertKey;
+            setIsHealthBannerDismissed(false);
+            if (
+              currentView !== 'health' &&
+              (alert.severity === 'critical' || alert.blockedCollections.length > 0)
+            ) {
+              showCloudToast(
+                `⚠️ ${alert.headline} — Revisa Salud del Sistema.`,
+                'error',
+                7000
+              );
+            }
+          }
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, [currentView]);
 
   const activeUsername = currentUser?.username;
   useEffect(() => {
     if (!activeUsername || isOffline) return;
 
-    const initialTimer = setTimeout(() => {
-      triggerBackgroundHealthCheck(true).catch(() => {});
-    }, 2500);
-
-    const periodicTimer = setInterval(() => {
-      triggerBackgroundHealthCheck(true).catch(() => {});
-    }, 10 * 60 * 1000);
-
-    const handleOnlineReconnect = () => {
-      triggerBackgroundHealthCheck(true).catch(() => {});
+    const runHealthCheck = () => {
+      import('./modules/health/healthService')
+        .then(({ triggerBackgroundHealthCheck }) => triggerBackgroundHealthCheck(true))
+        .catch(() => {});
     };
-    window.addEventListener('online', handleOnlineReconnect);
+
+    const initialTimer = setTimeout(runHealthCheck, 2500);
+    const periodicTimer = setInterval(runHealthCheck, 10 * 60 * 1000);
+    window.addEventListener('online', runHealthCheck);
 
     return () => {
       clearTimeout(initialTimer);
       clearInterval(periodicTimer);
-      window.removeEventListener('online', handleOnlineReconnect);
+      window.removeEventListener('online', runHealthCheck);
     };
   }, [activeUsername, isOffline]);
 
@@ -460,8 +485,15 @@ function AuthenticatedApp() {
     window.addEventListener(OFFLINE_QUEUE_UPDATED_EVENT, refreshQueueCount);
     window.addEventListener(OFFLINE_SYNC_COMPLETED_EVENT, refreshQueueCount);
 
+    let hasActiveUploadsSync = () => false;
+    import('./modules/cloud/firestoreService')
+      .then((m) => {
+        if (active) hasActiveUploadsSync = m.hasActiveCloudUploads;
+      })
+      .catch(() => {});
+
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (hasActiveCloudUploads()) {
+      if (hasActiveUploadsSync()) {
         e.preventDefault();
         e.returnValue = '';
       }
@@ -677,7 +709,7 @@ function AuthenticatedApp() {
   };
 
   const handlePipelineClick = async () => {
-    if (processedResult) {
+    if (processedResult && canWrite(currentUser)) {
       try {
         const { importEstimateIntoPipeline } = await import('./modules/pipeline/pipelineService');
         await importEstimateIntoPipeline(processedResult, currentUser);
@@ -694,7 +726,7 @@ function AuthenticatedApp() {
   };
 
   const handleForecastClick = async () => {
-    if (processedResult) {
+    if (processedResult && canWrite(currentUser)) {
       try {
         const [{ getForecastRecords }, { crossSyncEstimateToForecast }, { saveForecastRecord }] =
           await Promise.all([
@@ -1066,7 +1098,7 @@ function AuthenticatedApp() {
               import('./modules/feedback/feedbackService')
                 .then(({ getFeedbackTickets }) => getFeedbackTickets())
                 .then((tickets) => {
-                  const isSupport = currentUser.role === 'admin';
+                  const isSupport = isAdminRole(currentUser);
                   const unread = tickets.filter((t) => {
                     if (isSupport && !t.readBySupport) return true;
                     if (t.author.username === currentUser.username && !t.readByAuthor) return true;
@@ -1155,23 +1187,24 @@ function AuthenticatedApp() {
       {/* Collapsible Navigation Sidebar (Hidden on mobile < md, full on desktop >= md) */}
       {currentUser && (
         <div className="hidden md:flex shrink-0">
-        <Sidebar
-          currentView={currentView}
-          onSelectView={(v) => setCurrentView(v)}
-          currentUser={currentUser}
-          onLogout={logout}
-          isOpen={isNavSidebarOpen}
-          onToggleOpen={() => setIsNavSidebarOpen((prev) => !prev)}
-          activeBoCount={activeBoCount}
-          unreadFeedbackCount={unreadFeedbackCount}
-          healthAlert={systemHealthAlert}
-          onOpenRules={() => setIsRulesModalOpen(true)}
-          onOpenSharedSku={() => setIsSharedSkuManagerOpen(true)}
-          onOpenFastTrack={() => setIsFastTrackAdminModalOpen(true)}
-          onAttemptCloudFeature={handleAttemptCloudFeature}
-          isClientMode={isClientMode}
-        />
-
+          <Suspense fallback={null}>
+            <Sidebar
+              currentView={currentView}
+              onSelectView={(v) => setCurrentView(v)}
+              currentUser={currentUser}
+              onLogout={logout}
+              isOpen={isNavSidebarOpen}
+              onToggleOpen={() => setIsNavSidebarOpen((prev) => !prev)}
+              activeBoCount={activeBoCount}
+              unreadFeedbackCount={unreadFeedbackCount}
+              healthAlert={systemHealthAlert}
+              onOpenRules={() => setIsRulesModalOpen(true)}
+              onOpenSharedSku={() => setIsSharedSkuManagerOpen(true)}
+              onOpenFastTrack={() => setIsFastTrackAdminModalOpen(true)}
+              onAttemptCloudFeature={handleAttemptCloudFeature}
+              isClientMode={isClientMode}
+            />
+          </Suspense>
         </div>
       )}
 
@@ -1180,7 +1213,8 @@ function AuthenticatedApp() {
         {/* Banner de Actualización Automática */}
         <AutoUpdateBanner />
         {/* Navbar */}
-        <Navbar
+        <Suspense fallback={null}>
+          <Navbar
           onUploadClick={handleUploadClick}
           onCiscoCloudClick={() => setIsCiscoCloudModalOpen(true)}
           onDownloadClick={() => setIsDownloadModalOpen(true)}
@@ -1211,6 +1245,7 @@ function AuthenticatedApp() {
           onToggleOfflineMode={handleToggleOfflineMode}
           onOpenOfflineSyncModal={() => setIsOfflineSyncModalOpen(true)}
         />
+        </Suspense>
 
         {/* Floating Cloud Toast Notification */}
         {cloudToast && (
@@ -1325,14 +1360,15 @@ function AuthenticatedApp() {
                   <button
                     type="button"
                     disabled={isRetryingHealth}
-                    onClick={async () => {
-                      setIsRetryingHealth(true);
-                      try {
-                        await triggerBackgroundHealthCheck(true);
-                      } finally {
-                        setIsRetryingHealth(false);
-                      }
-                    }}
+                      onClick={async () => {
+                        setIsRetryingHealth(true);
+                        try {
+                          const { triggerBackgroundHealthCheck } = await import('./modules/health/healthService');
+                          await triggerBackgroundHealthCheck(true);
+                        } finally {
+                          setIsRetryingHealth(false);
+                        }
+                      }}
                     className="px-3 py-1.5 rounded-xl bg-slate-900/70 hover:bg-slate-800 text-slate-100 border border-white/15 font-bold text-[11px] flex items-center space-x-1.5 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isRetryingHealth ? 'animate-spin' : ''}`} />
@@ -1382,7 +1418,8 @@ function AuthenticatedApp() {
                 <DashboardView
                   onOpenQuoter={() => setCurrentView('quoter')}
                   onOpenUpload={() => setCurrentView('upload')}
-                  onOpenQuickCalc={() => setCurrentView('quick_calc')}
+                  onOpenQuickCalc={!isClientMode ? () => setCurrentView('quick_calc') : undefined}
+                  isClientMode={isClientMode}
                 />
               </Suspense>
             </ErrorBoundary>
@@ -1668,12 +1705,14 @@ function AuthenticatedApp() {
                   />
 
                   {/* Summary Metric Cards */}
-                  <SummaryCards
-                    data={processedResult}
-                    params={params}
-                    miningAudit={miningAuditData}
-                    onOpenMiningAudit={() => setIsMiningAuditModalOpen(true)}
-                  />
+                  <Suspense fallback={null}>
+                    <SummaryCards
+                      data={processedResult}
+                      params={params}
+                      miningAudit={miningAuditData}
+                      onOpenMiningAudit={() => setIsMiningAuditModalOpen(true)}
+                    />
+                  </Suspense>
 
                   {processedResult.preserveSavedPrices && !isClientMode && (
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900 p-3 text-sm text-slate-200">
@@ -1690,17 +1729,19 @@ function AuthenticatedApp() {
                     {/* Collapsible Parameter Sidebar - Hidden strictly when in Client Presentation Mode */}
                     {isParamSidebarOpen && !isClientMode && !processedResult.preserveSavedPrices && (
                       <div className="lg:col-span-3">
-                        <ParameterSidebar
-                          params={params}
-                          onChangeParams={setParams}
-                          onToggleCollapse={() => setIsParamSidebarOpen(false)}
-                          items={processedResult.items}
-                          overrides={customOverrideMap}
-                          currentTotal={processedResult.calculatedProductTotal}
-                          detectedPartner={detectedPartner}
-                          activeProfile={activePartnerProfile}
-                          onProfileUpdated={setActivePartnerProfile}
-                        />
+                        <Suspense fallback={<LazyViewFallback />}>
+                          <ParameterSidebar
+                            params={params}
+                            onChangeParams={setParams}
+                            onToggleCollapse={() => setIsParamSidebarOpen(false)}
+                            items={processedResult.items}
+                            overrides={customOverrideMap}
+                            currentTotal={processedResult.calculatedProductTotal}
+                            detectedPartner={detectedPartner}
+                            activeProfile={activePartnerProfile}
+                            onProfileUpdated={setActivePartnerProfile}
+                          />
+                        </Suspense>
                       </div>
                     )}
 
@@ -1802,38 +1843,49 @@ function AuthenticatedApp() {
                         )}
                       </div>
 
-                      {/* Active Tab View (React 19.3 <Activity> preserva estado y scroll al alternar pestañas) */}
-                      <ReactActivity mode={activeQuoterTab === 'excel' ? 'visible' : 'hidden'}>
-                        <ErrorBoundary
-                          fallbackTitle="Error en Vista Excel"
-                          resetKeys={[activeQuoterTab, currentFileName]}
-                          onReturnToSafeView={() => setActiveQuoterTab('table')}
-                          safeViewLabel="Cambiar a Tabla Interactiva"
-                        >
-                          <ExcelSheetPreview
-                            data={processedResult}
-                            params={params}
-                            onSetRowRule={processedResult.preserveSavedPrices ? undefined : setRowRule}
-                            onToggleRowRule={processedResult.preserveSavedPrices ? undefined : cycleRowRule}
-                          />
-                        </ErrorBoundary>
-                      </ReactActivity>
+                        {(() => {
+                          const canEditRules = !processedResult.preserveSavedPrices && canWrite(currentUser);
+                          return (
+                            <>
+                              {/* Active Tab View (React 19.3 <Activity> preserva estado y scroll al alternar pestañas) */}
+                              <ReactActivity mode={activeQuoterTab === 'excel' ? 'visible' : 'hidden'}>
+                                <ErrorBoundary
+                                  fallbackTitle="Error en Vista Excel"
+                                  resetKeys={[activeQuoterTab, currentFileName]}
+                                  onReturnToSafeView={() => setActiveQuoterTab('table')}
+                                  safeViewLabel="Cambiar a Tabla Interactiva"
+                                >
+                                  <Suspense fallback={<LazyViewFallback />}>
+                                    <ExcelSheetPreview
+                                      data={processedResult}
+                                      params={params}
+                                      onSetRowRule={canEditRules ? setRowRule : undefined}
+                                      onToggleRowRule={canEditRules ? cycleRowRule : undefined}
+                                    />
+                                  </Suspense>
+                                </ErrorBoundary>
+                              </ReactActivity>
 
-                      <ReactActivity mode={activeQuoterTab === 'table' ? 'visible' : 'hidden'}>
-                        <ErrorBoundary
-                          fallbackTitle="Error en Tabla Interactiva"
-                          resetKeys={[activeQuoterTab, currentFileName]}
-                          onReturnToSafeView={() => setActiveQuoterTab('excel')}
-                          safeViewLabel="Cambiar a Vista Excel CCW"
-                        >
-                          <InteractiveTable
-                            data={processedResult}
-                            params={params}
-                            onSetRowRule={setRowRule}
-                            onToggleRowRule={cycleRowRule}
-                          />
-                        </ErrorBoundary>
-                      </ReactActivity>
+                              <ReactActivity mode={activeQuoterTab === 'table' ? 'visible' : 'hidden'}>
+                                <ErrorBoundary
+                                  fallbackTitle="Error en Tabla Interactiva"
+                                  resetKeys={[activeQuoterTab, currentFileName]}
+                                  onReturnToSafeView={() => setActiveQuoterTab('excel')}
+                                  safeViewLabel="Cambiar a Vista Excel CCW"
+                                >
+                                  <Suspense fallback={<LazyViewFallback />}>
+                                    <InteractiveTable
+                                      data={processedResult}
+                                      params={params}
+                                      onSetRowRule={canEditRules ? setRowRule : undefined}
+                                      onToggleRowRule={canEditRules ? cycleRowRule : undefined}
+                                    />
+                                  </Suspense>
+                                </ErrorBoundary>
+                              </ReactActivity>
+                            </>
+                          );
+                        })()}
 
                       {activeQuoterTab === 'calculator' && (
                         <ErrorBoundary

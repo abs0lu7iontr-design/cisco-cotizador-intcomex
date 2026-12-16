@@ -42,6 +42,7 @@ import {
 } from './feedbackService';
 import { analyzeTicketWithAi } from './aiFeedbackAdvisor';
 import { canWrite, isAdminRole } from '../../utils/accessControl';
+import { useAccessibleModal } from '../../utils/useAccessibleModal';
 
 interface TicketDetailModalProps {
   ticket: FeedbackTicket | null;
@@ -101,6 +102,10 @@ export function TicketDetailModal({
   const isSupportTeam = isAdminRole(currentUser) && canWrite(currentUser);
   const isAuthor = ticket ? ticket.author.username === currentUser.username : false;
   const userCanWrite = canWrite(currentUser);
+  const { dialogProps, titleId } = useAccessibleModal({
+    isOpen: isOpen && Boolean(ticket),
+    onClose,
+  });
 
   useEffect(() => {
     if (!isOpen || !ticket || !userCanWrite) return;
@@ -222,7 +227,10 @@ export function TicketDetailModal({
   return (
     <>
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in overflow-y-auto">
-        <div className="relative w-full max-w-4xl my-8 bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+        <div
+          {...dialogProps}
+          className="relative w-full max-w-4xl my-8 bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        >
           {/* Header */}
           <div className="p-5 sm:p-6 bg-slate-950/80 border-b border-slate-800 flex items-start justify-between shrink-0">
             <div className="space-y-1.5 max-w-[80%]">
@@ -242,7 +250,7 @@ export function TicketDetailModal({
                   {ticket.type}
                 </span>
               </div>
-              <h2 className="text-base sm:text-lg font-bold text-white tracking-wide leading-snug">
+              <h2 id={titleId} className="text-base sm:text-lg font-bold text-white tracking-wide leading-snug">
                 {ticket.title}
               </h2>
               <p className="text-xs text-slate-400 flex items-center space-x-2">
@@ -676,79 +684,85 @@ export function TicketDetailModal({
             )}
 
             {/* Reply Compose Box */}
-            <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3">
-              <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider">
-                {isSupportTeam ? 'Enviar Feedback o Respuesta al Usuario' : 'Responder al Equipo de Soporte'}
-              </label>
+            {userCanWrite && (
+              <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3">
+                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider">
+                  {isSupportTeam ? 'Enviar Feedback o Respuesta al Usuario' : 'Responder al Equipo de Soporte'}
+                </label>
 
-              <textarea
-                value={replyMessage}
-                onChange={(e) => setReplyMessage(e.target.value)}
-                rows={3}
-                placeholder="Escribe tu mensaje, actualización de estado o confirmación aquí..."
-                className="w-full bg-slate-900 border border-slate-800 rounded-2xl p-3.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-colors resize-none custom-scrollbar"
-              />
+                <textarea
+                  value={replyMessage}
+                  onChange={(e) => setReplyMessage(e.target.value)}
+                  rows={3}
+                  placeholder="Escribe tu mensaje, actualización de estado o confirmación aquí..."
+                  className="w-full bg-slate-900 border border-slate-800 rounded-2xl p-3.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-colors resize-none custom-scrollbar"
+                />
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                {/* Optional Status change upon reply */}
-                <div className="flex items-center space-x-2">
-                  <span className="text-xs text-slate-400">Cambiar estado a:</span>
-                  <select
-                    value={targetStatus}
-                    onChange={(e) => setTargetStatus(e.target.value as TicketStatus)}
-                    className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                  >
-                    <option value="">(Mantener actual: {statusInfo.label})</option>
-                    {(['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED', 'REJECTED'] as TicketStatus[]).map(
-                      (st) => (
-                        <option key={st} value={st}>
-                          {STATUS_LABELS[st].label}
-                        </option>
-                      )
-                    )}
-                  </select>
-                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {/* Optional Status change upon reply (Solo Soporte/Admin) */}
+                  {isSupportTeam ? (
+                    <div className="flex items-center space-x-2">
+                      <span className="text-xs text-slate-400">Cambiar estado a:</span>
+                      <select
+                        value={targetStatus}
+                        onChange={(e) => setTargetStatus(e.target.value as TicketStatus)}
+                        className="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                      >
+                        <option value="">(Mantener actual: {statusInfo.label})</option>
+                        {(['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED', 'REJECTED'] as TicketStatus[]).map(
+                          (st) => (
+                            <option key={st} value={st}>
+                              {STATUS_LABELS[st].label}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-slate-500">Se notificará al equipo administrador.</span>
+                  )}
 
-                <div className="flex items-center space-x-2">
-                  <button
-                    type="button"
-                    onClick={handleCopyFormatted}
-                    className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-colors flex items-center space-x-1.5 cursor-pointer"
-                    title="Copiar resumen del ticket y respuesta"
-                  >
-                    {copiedResponse ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedResponse ? 'Copiado' : 'Copiar'}</span>
-                  </button>
+                  <div className="flex items-center space-x-2">
+                    <button
+                      type="button"
+                      onClick={handleCopyFormatted}
+                      className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-colors flex items-center space-x-1.5 cursor-pointer"
+                      title="Copiar resumen del ticket y respuesta"
+                    >
+                      {copiedResponse ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedResponse ? 'Copiado' : 'Copiar'}</span>
+                    </button>
 
-                  <a
-                    href={sanitizeSafeMailtoUrl(generateOutlookMailtoLink(ticket, replyMessage))}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-colors flex items-center space-x-1.5 cursor-pointer"
-                    title="Enviar respuesta a través de Outlook"
-                  >
-                    <Mail className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>Outlook</span>
-                  </a>
+                    <a
+                      href={sanitizeSafeMailtoUrl(generateOutlookMailtoLink(ticket, replyMessage))}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-colors flex items-center space-x-1.5 cursor-pointer"
+                      title="Enviar respuesta a través de Outlook"
+                    >
+                      <Mail className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Outlook</span>
+                    </a>
 
-                  <button
-                    type="button"
-                    onClick={handleSendReply}
-                    disabled={isSubmitting || !replyMessage.trim()}
-                    className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{isSubmitting ? 'Enviando...' : 'Enviar Respuesta'}</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={handleSendReply}
+                      disabled={isSubmitting || !replyMessage.trim()}
+                      className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{isSubmitting ? 'Enviando...' : 'Enviar Respuesta'}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Footer */}
           <div className="p-4 bg-slate-950/80 border-t border-slate-800 flex items-center justify-between shrink-0">
             <div>
-              {currentUser.role === 'admin' && (
+              {isAdminRole(currentUser) && (
                 <button
                   type="button"
                   onClick={handleDelete}

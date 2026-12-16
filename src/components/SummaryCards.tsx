@@ -166,28 +166,53 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
     return formatCurrencyAmount(converted, currency);
   };
 
-  const totalDelta = data.calculatedProductTotal - data.originalProductTotal;
+  const {
+    totalDelta,
+    netProfit,
+    profitMarginReal,
+    totalItemsCount,
+    intangiblesCount,
+    arancelCount,
+    hardwareCount,
+    ftCount,
+    totalFastTrackSavings,
+  } = React.useMemo(() => {
+    const items = data.items;
+    const totalDeltaVal = data.calculatedProductTotal - data.originalProductTotal;
+    const totalCostVal = items.reduce(
+      (acc, item) => acc + (item.isInfoRow ? 0 : item.costoTotalUnitario * item.qty),
+      0
+    );
+    const netProfitVal = data.calculatedProductTotal - totalCostVal;
+    const profitMarginVal =
+      data.calculatedProductTotal > 0
+        ? (netProfitVal / data.calculatedProductTotal) * 100
+        : 0;
+    const nonInfo = items.filter((i) => !i.isInfoRow);
+    const totalQty = nonInfo.reduce((acc, i) => acc + i.qty, 0);
+    const intangibles = nonInfo.filter((i) => i.isIntangible).length;
+    const arancel = nonInfo.filter((i) => !i.isIntangible && i.llevaArancel).length;
+    const hardware = nonInfo.length - intangibles - arancel;
+    const ft = nonInfo.filter((i) => i.isFastTrackPromo).length;
+    const ftSavings = items.reduce(
+      (acc, i) => acc + (!i.isInfoRow && i.isFastTrackPromo ? i.fastTrackSavings || 0 : 0),
+      0
+    );
+    return {
+      totalDelta: totalDeltaVal,
+      netProfit: netProfitVal,
+      profitMarginReal: profitMarginVal,
+      totalItemsCount: totalQty,
+      intangiblesCount: intangibles,
+      arancelCount: arancel,
+      hardwareCount: hardware,
+      ftCount: ft,
+      totalFastTrackSavings: ftSavings,
+    };
+  }, [data.items, data.calculatedProductTotal, data.originalProductTotal]);
+
   const formattedSaleTotal = currency === 'USD' ? formatCurrency(data.calculatedProductTotal) :
     formatCurrencyAmount(convertQuoteTotal(data, currency, rates), currency);
-  const totalCostSum = data.items.reduce(
-    (acc, item) => acc + (item.isInfoRow ? 0 : item.costoTotalUnitario * item.qty),
-    0
-  );
-  const netProfit = data.calculatedProductTotal - totalCostSum;
-  const profitMarginReal = data.calculatedProductTotal > 0
-    ? (netProfit / data.calculatedProductTotal) * 100
-    : 0;
-
-  const nonInfoItems = data.items.filter((i) => !i.isInfoRow);
-  const totalItemsCount = nonInfoItems.reduce((acc, i) => acc + i.qty, 0);
-  const intangiblesCount = nonInfoItems.filter((i) => i.isIntangible).length;
-  const arancelCount = nonInfoItems.filter((i) => !i.isIntangible && i.llevaArancel).length;
-  const hardwareCount = nonInfoItems.length - intangiblesCount - arancelCount;
-  const ftCount = nonInfoItems.filter((i) => i.isFastTrackPromo).length;
-  const totalFastTrackSavings = data.items.reduce(
-    (acc, i) => acc + (!i.isInfoRow && i.isFastTrackPromo ? i.fastTrackSavings || 0 : 0),
-    0
-  );
 
   return (
     <div className="space-y-3">

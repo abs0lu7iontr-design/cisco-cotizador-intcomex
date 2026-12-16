@@ -4,7 +4,7 @@
 // Cross-tab synchronized via localStorage.
 // ============================================================================
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, useCallback } from 'react';
 
 const LAST_ACTIVITY_KEY = 'cisco_auth_last_activity_ts';
 export const INACTIVITY_LIMIT_MS = 30 * 60 * 1000; // 30 minutes
@@ -27,9 +27,8 @@ export function useSessionInactivity({
   const [secondsRemaining, setSecondsRemaining] = useState(0);
 
   const lastActivityRef = useRef<number>(0);
-  const timeoutCallbackRef = useRef(onTimeout);
-  useEffect(() => {
-    timeoutCallbackRef.current = onTimeout;
+  const handleTimeoutEvent = useEffectEvent(() => {
+    onTimeout();
   });
 
   // Record user activity
@@ -101,7 +100,7 @@ export function useSessionInactivity({
         try {
           localStorage.removeItem(LAST_ACTIVITY_KEY);
         } catch {}
-        timeoutCallbackRef.current();
+        handleTimeoutEvent();
       } else if (remaining <= warningMs) {
         // Warning threshold reached
         setShowWarning(true);

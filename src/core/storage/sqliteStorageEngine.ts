@@ -7,7 +7,6 @@
 
 import type { Database } from 'sql.js';
 import {
-  appendOpfsWalEntry,
   compactOpfsWal,
   readOpfsWalEntries,
   replayWalEntriesIntoDb,
@@ -572,7 +571,7 @@ function entityValue(database: Database, store: string, key: string): string | n
 async function mutateSqlite(
   mutation: (database: Database) => Database | void,
   entity?: { store: string; key: string },
-  walOp?: { op: 'put' | 'delete'; store: string; key: string; payload?: unknown },
+  _walOp?: { op: 'put' | 'delete'; store: string; key: string; payload?: unknown },
 ): Promise<void> {
   const persistent = browserHasPersistence();
   const locks = sqliteLocks();
@@ -632,13 +631,10 @@ async function mutateSqlite(
         if (revision > 0 || fromOpfs) throw new SqlitePersistenceError(lastPersistWarning);
         throw new Error(lastPersistWarning);
       }
-      // Release SAVEPOINT and record WAL ONLY AFTER disk persistence is confirmed
+      // Release SAVEPOINT ONLY AFTER disk persistence is confirmed (OPFS ya escribió snapshot y compactó WAL)
       if (inSavepoint && target === database) {
         database.run('RELEASE SAVEPOINT sp_mutate_sqlite');
         inSavepoint = false;
-      }
-      if (walOp && !(fromOpfs || isOpfsActive)) {
-        await appendOpfsWalEntry(walOp.op, walOp.store, walOp.key, walOp.payload).catch(() => false);
       }
       if (entity && identity) {
         observedKeys.set(identity, fingerprintEntityValue(entityValue(target, entity.store, entity.key)));

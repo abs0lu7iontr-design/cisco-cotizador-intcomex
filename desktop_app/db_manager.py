@@ -1528,13 +1528,14 @@ class DatabaseManager:
                 query = f"""
                     SELECT 
                         COUNT(DISTINCT {scope_expr}) as total_files,
-                        COALESCE(SUM(CASE WHEN is_active_version = 1 AND legacy_duplicate_of IS NULL THEN total_cotizado_intcomex ELSE 0 END), 0) as total_revenue,
-                        COALESCE(SUM(CASE WHEN is_active_version = 1 AND legacy_duplicate_of IS NULL THEN baseline_v0_amount ELSE 0 END), 0) as total_baseline,
-                        COALESCE(SUM(CASE WHEN is_active_version = 1 AND legacy_duplicate_of IS NULL THEN ganancia_intcomex_usd ELSE 0 END), 0) as total_profit
-                    FROM estimates 
-                    WHERE user_id = ?
+                        COALESCE(SUM(CASE WHEN e.is_active_version = 1 AND e.legacy_duplicate_of IS NULL THEN e.total_cotizado_intcomex ELSE 0 END), 0) as total_revenue,
+                        COALESCE(SUM(CASE WHEN e.is_active_version = 1 AND e.legacy_duplicate_of IS NULL THEN e.baseline_v0_amount ELSE 0 END), 0) as total_baseline,
+                        COALESCE(SUM(CASE WHEN e.is_active_version = 1 AND e.legacy_duplicate_of IS NULL THEN e.ganancia_intcomex_usd ELSE 0 END), 0) as total_profit
+                    FROM estimates e
+                    LEFT JOIN users u ON e.user_id = u.id
+                    WHERE (e.user_id = ? OR u.username = ?)
                 """
-                cursor.execute(query, (user_id,))
+                cursor.execute(query, (user_id, user_id))
             row = cursor.fetchone()
             d = dict(row)
             if d.get("total_revenue", 0) == 0 and d.get("total_files", 0) > 0:
@@ -1544,7 +1545,13 @@ class DatabaseManager:
                             COALESCE(SUM(total_cotizado_intcomex), 0) as rev, 
                             COALESCE(SUM(ganancia_intcomex_usd), 0) as prof,
                             COALESCE(SUM(net_cisco_total), 0) as base
-                        FROM (SELECT * FROM estimates GROUP BY {scope_expr})
+                        FROM (
+                            SELECT e.*, ROW_NUMBER() OVER (
+                                PARTITION BY {scope_expr}
+                                ORDER BY e.is_active_version DESC, COALESCE(e.updated_at, e.created_at) DESC, e.id DESC
+                            ) AS rn
+                            FROM estimates e
+                        ) WHERE rn = 1
                     """)
                 else:
                     cursor.execute(f"""
@@ -1552,8 +1559,16 @@ class DatabaseManager:
                             COALESCE(SUM(total_cotizado_intcomex), 0) as rev, 
                             COALESCE(SUM(ganancia_intcomex_usd), 0) as prof,
                             COALESCE(SUM(net_cisco_total), 0) as base
-                        FROM (SELECT * FROM estimates WHERE user_id = ? GROUP BY {scope_expr})
-                    """, (user_id,))
+                        FROM (
+                            SELECT e.*, ROW_NUMBER() OVER (
+                                PARTITION BY {scope_expr}
+                                ORDER BY e.is_active_version DESC, COALESCE(e.updated_at, e.created_at) DESC, e.id DESC
+                            ) AS rn
+                            FROM estimates e
+                            LEFT JOIN users u ON e.user_id = u.id
+                            WHERE (e.user_id = ? OR u.username = ?)
+                        ) WHERE rn = 1
+                    """, (user_id, user_id))
                 sub = cursor.fetchone()
                 if sub:
                     d["total_revenue"] = sub["rev"]
