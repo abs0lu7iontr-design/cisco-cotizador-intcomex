@@ -282,7 +282,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      const sendLimit = await checkEdgeRateLimit(`2fa-send:${username}:${ip}`, 5, 600, context.env);
+      const sendLimit = await checkEdgeRateLimit(`2fa-send:${username}:${ip}`, 5, 600, context.env, { useKv: true });
       if (!sendLimit.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Límite de envíos 2FA excedido. Espera unos minutos.' }),
@@ -352,7 +352,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      const unlockLimit = await checkEdgeRateLimit(`2fa-unlock:${username}:${ip}`, 3, 900, context.env);
+      const unlockLimit = await checkEdgeRateLimit(`2fa-unlock:${username}:${ip}`, 3, 900, context.env, { useKv: true });
       if (!unlockLimit.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Solicitud de desbloqueo ya enviada recientemente.' }),
@@ -431,8 +431,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      const verifyRate = await checkEdgeRateLimit(`2fa-verify:${username}:${reqIp}`, MAX_OTP_ATTEMPTS, 600, context.env);
-      const globalVerifyRate = await checkEdgeRateLimit(`2fa-verify-global:${username}`, 12, 600, context.env);
+      const verifyRate = await checkEdgeRateLimit(`2fa-verify:${username}:${reqIp}`, MAX_OTP_ATTEMPTS, 600, context.env, { useKv: true });
+      const globalVerifyRate = await checkEdgeRateLimit(`2fa-verify-global:${username}`, 12, 600, context.env, { useKv: true });
       if (!verifyRate.allowed || !globalVerifyRate.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Demasiados intentos fallidos de verificación 2FA.' }),
@@ -540,7 +540,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     // ACCIÓN 4: GENERAR CÓDIGO MAESTRO DE CONTINGENCIA (SOLO ADMIN AUTENTICADO + RATE LIMIT)
     if (action === 'generate_admin_override') {
-      const genRate = await checkEdgeRateLimit(`2fa-admin-gen:${reqIp}`, 5, 900, context.env);
+      const genRate = await checkEdgeRateLimit(`2fa-admin-gen:${reqIp}`, 5, 900, context.env, { useKv: true });
       if (!genRate.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Demasiados intentos generando códigos maestros. Intenta más tarde.' }),

@@ -416,7 +416,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       isViewer: role === 'viewer',
     };
 
-    const rl = await checkEdgeRateLimit(`cloud-db:${actor.username}`, 1200, 60, context.env);
+    const rl = await checkEdgeRateLimit(`cloud-db:${actor.username}`, 1200, 60, context.env, { useKv: false });
     if (!rl.allowed) {
       return jsonResponse(
         { success: false, code: 'resource-exhausted', error: 'Límite de operaciones Cloud alcanzado. Espera un momento.' },

@@ -206,7 +206,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     const env = (context.env || {}) as EdgeEnv;
     const ip = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
-    const rate = await checkEdgeRateLimit(`passkey:${ip}`, 25, 300, env);
+    const rate = await checkEdgeRateLimit(`passkey:${ip}`, 25, 300, env, { useKv: true });
     if (!rate.allowed) {
       return Response.json(
         { success: false, error: 'Demasiadas solicitudes Passkey. Intenta en unos minutos.' },

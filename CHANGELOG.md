@@ -6,6 +6,14 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.46.1] - 2026-12-16
+
+### Optimizado (Eliminación de Consumo Diario de Workers KV en Rate Limiting & Polling)
+- **Ahorro del Límite Gratuito Cloudflare Workers KV ([edgeAuth.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/lib/edgeAuth.ts), [cloud-db.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/api/cloud-db.ts), [session-auth.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/api/session-auth.ts), [send-2fa-otp.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/api/send-2fa-otp.ts), [passkey-auth.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/api/passkey-auth.ts)):**
+  - Configurado `checkEdgeRateLimit()` para operar por defecto sobre **Cache API de Cloudflare + memoria por isolate** (`useKv = false` -> **0 escrituras KV** en `/api/cloud-db` y rutas operacionales frecuentes), reservando las escrituras durables en `EDGE_SECURITY_KV` (`{ useKv: true }`) únicamente para guardias críticas de autenticación (login por usuario, Passkeys y 2FA OTP) y protegiendo la cuota gratuita de 1,000 escrituras/día.
+- **Polling Inteligente Visibilidad-Aware ([edgeFirestoreClient.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/cloud/edgeFirestoreClient.ts)):**
+  - Ajustados los intervalos de `onSnapshot` (`partners_xcl` de `30s` a `10 min`, `presence` de `8s` a `15s`, resto a `2 min`) omitiendo refrescos automáticos en pestañas ocultas (`document.visibilityState === 'hidden'`).
+
 ## [v2.46.0] - 2026-12-16
 
 ### Arquitectura & Seguridad (Etapa 1 — Backend-for-Frontend en Cloudflare Pages sobre Firestore REST, Sin Firebase Auth ni SDK en Cliente)

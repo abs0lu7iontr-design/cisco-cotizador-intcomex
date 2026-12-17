@@ -691,10 +691,17 @@ export function onSnapshot<T = DocumentData>(
   onError?: (error: Error) => void
 ): Unsubscribe {
   let active = true;
-  const pollMs = target.path.includes('/presence') ? 8000 : 30000;
+  const pollMs = target.path.includes('/presence')
+    ? 15000
+    : target.path === 'partners_xcl'
+      ? 600000
+      : 120000;
 
-  const pollOnce = async () => {
+  const pollOnce = async (isBackgroundTick = false) => {
     if (!active) return;
+    if (isBackgroundTick && typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return;
+    }
     try {
       const snap =
         target.type === 'document'
@@ -710,9 +717,9 @@ export function onSnapshot<T = DocumentData>(
     }
   };
 
-  void pollOnce();
+  void pollOnce(false);
   const timer =
-    typeof setInterval !== 'undefined' ? setInterval(() => void pollOnce(), pollMs) : null;
+    typeof setInterval !== 'undefined' ? setInterval(() => void pollOnce(true), pollMs) : null;
 
   return () => {
     active = false;

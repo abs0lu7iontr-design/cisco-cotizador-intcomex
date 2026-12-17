@@ -181,7 +181,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const userRate = await checkEdgeRateLimit(`session-auth:user:${username}:${ip}`, 10, 900, context.env);
+    const userRate = await checkEdgeRateLimit(`session-auth:user:${username}:${ip}`, 10, 900, context.env, { useKv: true });
     if (!userRate.allowed) {
       return new Response(
         JSON.stringify({ success: false, error: 'Demasiados intentos para esta cuenta desde tu IP. Espera unos minutos.' }),
@@ -217,7 +217,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       ua.startsWith('CiscoAutomatedDesktop/') &&
       desktopSecretOk;
     if (isNativeDesktopBridge) {
-      const desktopRate = await checkEdgeRateLimit(`session-auth:desktop-ip:${ip}`, 4, 900, context.env);
+      const desktopRate = await checkEdgeRateLimit(`session-auth:desktop-ip:${ip}`, 4, 900, context.env, { useKv: true });
       if (!desktopRate.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Demasiados intentos desde la App Desktop. Reintenta en unos minutos.' }),

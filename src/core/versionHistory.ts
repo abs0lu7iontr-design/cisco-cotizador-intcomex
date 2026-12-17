@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.46.1',
+    date: '2026-12-16',
+    commit: 'fix-v2.46.1-zero-kv-writes-ratelimit-smart-polling',
+    title: 'Protección Cuota Gratuita Workers KV: 0 Escrituras en Cloud DB & Polling Inteligente',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Rate Limit Sin Consumo de Escrituras KV (functions/lib/edgeAuth.ts, cloud-db.ts, session-auth.ts, send-2fa-otp.ts, passkey-auth.ts): checkEdgeRateLimit usa por defecto Cloudflare Cache API + memoria sin escrituras a KV en /api/cloud-db y tráfico frecuente, dejando KV solo para guardias críticas de autenticación ({ useKv: true }).',
+      'Reducción de Polling en Pestañas (edgeFirestoreClient.ts): partners_xcl pasa a refresco de 10 minutos, presence a 15 segundos y suspensión automática cuando la pestaña está oculta (visibilityState === hidden).'
+    ]
+  },
+  {
     version: '2.46.0',
     date: '2026-12-16',
     commit: 'feat-v2.46.0-edge-cloud-db-bff-remove-client-firebase-sdk',
     title: 'Etapa 1 BFF Edge Cloud DB: Fin de "Sesión Firebase Auth Pendiente", -586 KB del Bundle & Multi-Pestaña Sincronizada',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'API Única Cloudflare Pages BFF (functions/api/cloud-db.ts, functions/lib/firestoreRest.ts, functions/api/session-auth.ts): Todo el acceso nube pasa por /api/cloud-db autenticado con sesión Edge única y Service Account en servidor, con RBAC, redacción password_hash, protección v0_RAW/v0 y transacciones ACID.',

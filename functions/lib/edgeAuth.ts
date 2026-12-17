@@ -633,7 +633,8 @@ export async function checkEdgeRateLimit(
   bucket: string,
   maxRequests: number,
   windowSeconds: number,
-  env?: EdgeEnv
+  env?: EdgeEnv,
+  options?: { useKv?: boolean }
 ): Promise<{ allowed: boolean; remaining: number; resetAt: number }> {
   const now = Date.now();
   // Prefer native Cloudflare Workers Rate Limiting binding when attached in production
@@ -650,7 +651,8 @@ export async function checkEdgeRateLimit(
     }
   }
 
-  if (env?.EDGE_SECURITY_KV) {
+  // Only consume Workers KV writes (1,000/day free tier) on explicit low-volume auth guards (useKv: true)
+  if (options?.useKv === true && env?.EDGE_SECURITY_KV) {
     try {
       const kvKey = `rl:${await sha256Hex(bucket)}`;
       const existingRaw = await env.EDGE_SECURITY_KV.get(kvKey);

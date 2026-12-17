@@ -9,6 +9,7 @@ import {
   encodeFirestoreFields,
   normalizeSafeFirestorePath,
 } from '../../functions/lib/firestoreRest';
+import { checkEdgeRateLimit } from '../../functions/lib/edgeAuth';
 import {
   Bytes,
   collection,
@@ -154,5 +155,40 @@ describe('Cisco Automated v2.46.0 — Etapa 1 BFF Edge Cloud DB (Sin Firebase Au
     );
     expect(edgeSessionCode).toContain('cisco_edge_auth_channel');
     expect(edgeSessionCode).toContain('verifyActiveEdgeSessionOnServer');
+  });
+
+  it('v2.46.1: checkEdgeRateLimit evita escrituras a Workers KV salvo { useKv: true } y onSnapshot optimiza polling', async () => {
+    let kvPutCalls = 0;
+    const kvStore = new Map<string, string>();
+    const fakeEnv: any = {
+      EDGE_SECURITY_KV: {
+        get: async (k: string) => kvStore.get(k) ?? null,
+        put: async (k: string, v: string) => {
+          kvPutCalls += 1;
+          kvStore.set(k, v);
+        },
+      },
+    };
+
+    const bucketDefault = `test-default-${Date.now()}`;
+    const r1 = await checkEdgeRateLimit(bucketDefault, 2, 60, fakeEnv);
+    const r2 = await checkEdgeRateLimit(bucketDefault, 2, 60, fakeEnv);
+    const r3 = await checkEdgeRateLimit(bucketDefault, 2, 60, fakeEnv);
+    expect(r1.allowed).toBe(true);
+    expect(r2.allowed).toBe(true);
+    expect(r3.allowed).toBe(false);
+    expect(kvPutCalls).toBe(0);
+
+    const bucketKv = `test-kv-${Date.now()}`;
+    const k1 = await checkEdgeRateLimit(bucketKv, 2, 60, fakeEnv, { useKv: true });
+    expect(k1.allowed).toBe(true);
+    expect(kvPutCalls).toBe(1);
+
+    const edgeClientCode = fs.readFileSync(
+      path.join(rootDir, 'src', 'modules', 'cloud', 'edgeFirestoreClient.ts'),
+      'utf8'
+    );
+    expect(edgeClientCode).toContain('600000');
+    expect(edgeClientCode).toContain("document.visibilityState === 'hidden'");
   });
 });
