@@ -2021,7 +2021,7 @@ export async function saveEstimateToCloud(
       };
       const currentLocal = getLocalEstimatesCache();
       const newerLocal = options?.replayOfflineVersion ? currentLocal.find((item) =>
-        item.id === docId && Number(item.activeVersion ?? 0) > versionNumber
+        item.id === docId && Number(item.activeVersion ?? 0) >= versionNumber && item.lastOperationId !== operationId
       ) : undefined;
       const latestLocal = currentLocal.filter(
         (x) =>

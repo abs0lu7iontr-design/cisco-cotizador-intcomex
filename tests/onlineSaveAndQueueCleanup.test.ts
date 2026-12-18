@@ -51,7 +51,7 @@ import {
   clearOfflineQueue,
   removeQueuedOfflineActionsByEntity,
 } from '../src/core/storage/offlineSyncQueue';
-import { resolveOfflineConflict, OfflineConflictItem } from '../src/core/storage/offlineConflictDetector';
+import { checkItemConflict, resolveOfflineConflict, OfflineConflictItem } from '../src/core/storage/offlineConflictDetector';
 import {
   setManualOfflineMode,
   isAppOffline,
@@ -261,7 +261,12 @@ async function runTests() {
     assert.equal(failed.failedCount, 1);
     assert.equal(failed.remainingCount, 2);
     assert.deepEqual(committed, []);
-    assert.deepEqual((await getPendingOfflineActions()).map((entry) => entry.retryCount), [1, 0]);
+    const [oldest, newer] = await getPendingOfflineActions();
+    assert.deepEqual([oldest.retryCount, newer.retryCount], [1, 0]);
+    const otherWriter = { ...record, id: 'remote-qa', activeVersion: 1, lastOperationId: 'another-client' };
+    assert.ok(await checkItemConflict({ ...oldest, payload: { ...oldest.payload, options: {
+      ...oldest.payload.options, expectedCloudRevision: { version: 1, operationId: 'prior-revision' },
+    } } }, [otherWriter]));
     rejectCommit = false;
     const synced = await flushOfflineQueue({ hasUserConsent: true });
     assert.equal(synced.successCount, 2, synced.errors.join('\n'));

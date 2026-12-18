@@ -101,6 +101,7 @@ export async function checkItemConflict(
         const sameOperation = Boolean(remoteRec.lastOperationId && remoteRec.lastOperationId === item.payload?.options?.operationId);
         if (sameOperation || (matchesExpected && !versionsDiffer)) return null;
         if (
+          (expected && !matchesExpected) ||
           versionsDiffer ||
           (remoteIsNewer && hasMaterialDiff) ||
           (amountDiffers && remoteCreatedTs > safeLocalCreatedTs)
