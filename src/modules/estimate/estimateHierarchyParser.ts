@@ -30,6 +30,31 @@ function normalizeLineNumber(value: any): string {
   return clean;
 }
 
+export function reconcileCcwContractAmounts({ partNumber, description, qty, unitNetCcw, extNetCcw, inheritedTerm = 1, isMotherLine = true }: {
+  partNumber: string;
+  description: string;
+  qty: number;
+  unitNetCcw: number;
+  extNetCcw: number;
+  inheritedTerm?: number;
+  isMotherLine?: boolean;
+}): Pick<ProcessedEstimateLine, 'realUnitCost' | 'detectedDurationMonths' | 'isPeriodicSubscription'> {
+  const sku = partNumber.trim().toUpperCase();
+  const isPrepaid = /^(CON|SVS-|CX-|CXE-|CXS-|DCN-)/.test(sku) ||
+    ((sku.startsWith('C1-') || /^C1[AFP]/.test(sku)) && !/^C1\d{3}/.test(sku)) ||
+    /smartnet|sntc|prepaid/i.test(description);
+  const unitTimesQuantity = unitNetCcw * qty;
+  const ratio = extNetCcw > 0 && unitTimesQuantity > 0 ? extNetCcw / unitTimesQuantity : 0;
+  if (ratio > 1.05) {
+    return { realUnitCost: extNetCcw / qty, detectedDurationMonths: Math.round(ratio), isPeriodicSubscription: !isPrepaid };
+  }
+  if (extNetCcw === 0 && unitNetCcw === 0) {
+    return { realUnitCost: 0, detectedDurationMonths: inheritedTerm, isPeriodicSubscription: !isPrepaid && inheritedTerm > 1 };
+  }
+  return { realUnitCost: unitNetCcw, detectedDurationMonths: ratio > 0 && !isMotherLine ? inheritedTerm : 1,
+    isPeriodicSubscription: false };
+}
+
 export function parseEstimateWithHierarchy(rawRows: any[][]): ProcessedEstimateLine[] {
   // Mapa de plazos por grupo mayor: "1" -> 36, "4" -> 12, etc.
   const parentGroupTerms = new Map<string, number>();
@@ -85,10 +110,6 @@ export function parseEstimateWithHierarchy(rawRows: any[][]): ProcessedEstimateL
     const parentGroup = groupMatch ? groupMatch[1] : '1';
     const inheritedParentTerm = parentGroupTerms.get(parentGroup) || 1;
 
-    let realUnitCost = unitNetCcw;
-    let detectedDurationMonths = 1;
-    let isPeriodicSubscription = false;
-
     // Contenedores padre como MERAKI-SUB con precio 0 se registran sin alterar totales
     if (lineNum.endsWith('.0') && extNetCcw === 0 && unitNetCcw === 0) {
       processedLines.push({
@@ -107,44 +128,9 @@ export function parseEstimateWithHierarchy(rawRows: any[][]): ProcessedEstimateL
       continue;
     }
 
-    const calculatedSimple = unitNetCcw * qty;
-    const upperSku = (partNumber || '').trim().toUpperCase();
-    const lowerDesc = (description || '').trim().toLowerCase();
-    const isCiscoServiceOrPrepaid =
-      upperSku.startsWith('CON-') ||
-      upperSku.startsWith('CON') ||
-      upperSku.startsWith('SVS-') ||
-      upperSku.startsWith('CX-') ||
-      upperSku.startsWith('CXE-') ||
-      upperSku.startsWith('CXS-') ||
-      upperSku.startsWith('DCN-') ||
-      ((upperSku.startsWith('C1-') || /^C1[AFP]/.test(upperSku)) && !/^C1\d{3}/.test(upperSku)) ||
-      lowerDesc.includes('smartnet') ||
-      lowerDesc.includes('sntc') ||
-      lowerDesc.includes('prepaid');
-
-    // Caso A: Líneas con precio donde el ExtNet refleja el plazo total
-    if (extNetCcw > 0 && calculatedSimple > 0) {
-      const ratio = extNetCcw / calculatedSimple;
-
-      if (ratio > 1.05 && !isCiscoServiceOrPrepaid) {
-        // Suscripción periódica Meraki/Cloud detectada (12, 24, 36, 60 meses)
-        isPeriodicSubscription = true;
-        detectedDurationMonths = Math.round(ratio);
-        realUnitCost = extNetCcw / (qty > 0 ? qty : 1);
-      } else {
-        // Hardware estándar, licencias consolidadas o Servicios Cisco SNT (prepagos por plazo)
-        isPeriodicSubscription = false;
-        realUnitCost = (ratio > 1.05 && extNetCcw > 0) ? (extNetCcw / (qty > 0 ? qty : 1)) : unitNetCcw;
-        detectedDurationMonths = ratio > 1.05 ? Math.round(ratio) : (inheritedParentTerm > 1 && !lineNum.endsWith('.0') ? inheritedParentTerm : 1);
-      }
-    } 
-    // Caso B: Líneas a costo cero ($0.00) incluidas en suscripciones (ej. LIC-MT-E-INCL)
-    else if (extNetCcw === 0 && unitNetCcw === 0) {
-      realUnitCost = 0;
-      detectedDurationMonths = inheritedParentTerm;
-      isPeriodicSubscription = !isCiscoServiceOrPrepaid && inheritedParentTerm > 1;
-    }
+    const { realUnitCost, detectedDurationMonths, isPeriodicSubscription } = reconcileCcwContractAmounts({
+      partNumber, description, qty, unitNetCcw, extNetCcw, inheritedTerm: inheritedParentTerm, isMotherLine: lineNum.endsWith('.0'),
+    });
 
     processedLines.push({
       lineNumber: lineNum,

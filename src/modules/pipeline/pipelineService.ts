@@ -13,7 +13,7 @@ import { ProcessedEstimateResult, UserSession } from '../../core/types';
 import { savePipelineDeal, bulkSavePipelineDeals, getPipelineDeals } from './pipelineStorage';
 import {
   parseFlexibleNumber,
-  parseFlexibleDate,
+  getPriceProtectionDaysLeft,
   normalizeMatchKey,
   formatCommercialDate,
 } from '../forecast/forecastService';
@@ -35,8 +35,7 @@ export function calculatePipelineStats(deals: PipelineDealRecord[]): PipelineSta
   let dealsEnNegociacionUsd = 0;
   let dealsPriceProtectionAlertsCount = 0;
 
-  const now = Date.now();
-  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+  const now = new Date();
 
   for (const deal of deals) {
     const rawUsd = parseFlexibleNumber(deal.usd);
@@ -65,13 +64,8 @@ export function calculatePipelineStats(deals: PipelineDealRecord[]): PipelineSta
 
     // Comprobar alertas de Price Protection
     if (deal.priceProtectionExpiryDate) {
-      const expDate = parseFlexibleDate(deal.priceProtectionExpiryDate);
-      if (expDate) {
-        const expTimestamp = expDate.getTime();
-        if (expTimestamp - now <= thirtyDaysMs) {
-          dealsPriceProtectionAlertsCount++;
-        }
-      }
+      const daysLeft = getPriceProtectionDaysLeft(deal.priceProtectionExpiryDate, now);
+      if (daysLeft !== null && daysLeft <= 30) dealsPriceProtectionAlertsCount++;
     }
   }
 
@@ -160,19 +154,15 @@ export function filterPipelineDeals(
 /**
  * Genera recordatorios comerciales y de vencimiento para el Pipeline
  */
-export function generatePipelineReminders(deals: PipelineDealRecord[]): PipelineReminderItem[] {
+export function generatePipelineReminders(deals: PipelineDealRecord[], now = new Date()): PipelineReminderItem[] {
   const reminders: PipelineReminderItem[] = [];
-  const now = new Date();
-  const todayMs = now.getTime();
-  const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
 
   deals.forEach((deal) => {
     // 1. Price Protection Expiration
     if (deal.priceProtectionExpiryDate) {
-      const expDate = parseFlexibleDate(deal.priceProtectionExpiryDate);
-      if (expDate) {
-        const diffMs = expDate.getTime() - todayMs;
-        if (diffMs < 0) {
+      const days = getPriceProtectionDaysLeft(deal.priceProtectionExpiryDate, now);
+      if (days !== null) {
+        if (days < 0) {
           reminders.push({
             id: `REM-PIPE-EXP-${deal.id}`,
             dealId: deal.dealId || deal.id,
@@ -186,8 +176,7 @@ export function generatePipelineReminders(deals: PipelineDealRecord[]): Pipeline
             message: `La protección de precios del Deal ${deal.dealId || deal.id} (${deal.partner}) expiró el ${deal.priceProtectionExpiryDate}.`,
             dueDate: deal.priceProtectionExpiryDate,
           });
-        } else if (diffMs <= fourteenDaysMs) {
-          const days = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
+        } else if (days <= 14) {
           reminders.push({
             id: `REM-PIPE-SOON-${deal.id}`,
             dealId: deal.dealId || deal.id,

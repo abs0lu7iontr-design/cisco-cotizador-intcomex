@@ -10,9 +10,13 @@ import { CiscoGraphQLEstimate, CiscoGraphQLLine } from './types';
 import { ProcessedEstimateResult, EstimateLineItem, QuoteParameters } from '../../core/types';
 import {
   calculateLineItemCosts,
+  calculateMerakiLicenseCosts,
   checkIsIntangible,
+  extractInitialTermMonths,
   formatLeadTime,
+  roundQuoteAmount,
 } from '../../core/calculations';
+import { reconcileCcwContractAmounts } from '../estimate/estimateHierarchyParser';
 
 export const COMMERCE_ENDPOINTS = {
   POE: 'https://capitest.cisco.com/commerce/graphql',
@@ -253,27 +257,28 @@ export function convertCiscoEstimateToProcessedResult(
 
     // Precios (preservar $0 exacto en descuentos 100% y qty = 0 cuando venga explícito)
     const rawQty = lineData.quantity?.measurement;
-    const qty =
-      rawQty !== undefined && rawQty !== null && !Number.isNaN(Number(rawQty))
-        ? Number(rawQty)
-        : 1;
+    const qty = rawQty != null && Number.isFinite(Number(rawQty)) && Number(rawQty) >= 0 ? Number(rawQty) : 1;
     const unitListPrice = Number(lineData.financialDetails?.unitListPrice?.amount) || 0;
-    const discPct = Number(lineData.financialDetails?.discounts?.[0]?.rate?.measurement) || 0;
+    const providedDiscount = Number(lineData.financialDetails?.discounts?.[0]?.rate?.measurement) || 0;
     const rawNetPrice = lineData.financialDetails?.unitNetPrice?.amount;
-    const netCiscoUnit =
-      rawNetPrice !== undefined && rawNetPrice !== null && !Number.isNaN(Number(rawNetPrice))
-        ? Number(rawNetPrice)
-        : unitListPrice * (1 - discPct / 100);
-
-    const calc = calculateLineItemCosts(
-      netCiscoUnit,
-      qty,
-      sku,
-      desc,
-      effectiveParams,
-      undefined,
-      displayLineNumber
-    );
+    const rawExtended = lineData.financialDetails?.extendedNetPrice?.amount;
+    const extendedNetCcw = rawExtended != null && Number.isFinite(Number(rawExtended)) ? Number(rawExtended) : undefined;
+    const unitNetCcw = rawNetPrice != null && Number.isFinite(Number(rawNetPrice)) ? Number(rawNetPrice)
+      : extendedNetCcw !== undefined && qty > 0 ? extendedNetCcw / qty
+      : unitListPrice * (1 - providedDiscount / 100);
+    const discPct = unitListPrice > 0 ? roundQuoteAmount((1 - unitNetCcw / unitListPrice) * 100) : providedDiscount;
+    const contract = reconcileCcwContractAmounts({ partNumber: sku, description: desc, qty,
+      unitNetCcw, extNetCcw: extendedNetCcw ?? unitNetCcw * qty, isMotherLine: isParent });
+    const months = contract.detectedDurationMonths > 1 ? contract.detectedDurationMonths : extractInitialTermMonths(desc);
+    const isPeriodicSubscription = isIntangible && contract.isPeriodicSubscription && months > 1;
+    const lineParams = effectiveParams.parameterMode === 'custom_lines'
+      ? { ...effectiveParams, ...effectiveParams.lineCustomParams?.[`${displayLineNumber.split('.')[0]}.0`] }
+      : effectiveParams;
+    const periodic = isPeriodicSubscription
+      ? calculateMerakiLicenseCosts(unitListPrice, discPct, qty, months, lineParams, undefined, contract.realUnitCost)
+      : undefined;
+    const netCiscoUnit = periodic?.netCiscoUnitCalculated ?? contract.realUnitCost;
+    const calc = periodic ?? calculateLineItemCosts(netCiscoUnit, qty, sku, desc, lineParams, undefined, displayLineNumber);
 
     items.push({
       rowIdx: index + 19,
@@ -281,7 +286,7 @@ export function convertCiscoEstimateToProcessedResult(
       partNumber: sku,
       smartAccountMandatory: 'No',
       description: desc,
-      serviceDurationMonths: '',
+      serviceDurationMonths: months > 1 ? `${months} Months` : '',
       originalLeadTimeDays: leadTimeDays,
       transformedLeadTime,
       unitListPrice,
@@ -289,6 +294,12 @@ export function convertCiscoEstimateToProcessedResult(
       qty,
       netCiscoUnit,
       discPct,
+      realUnitCost: periodic?.costoTotalUnitario ?? contract.realUnitCost,
+      isPeriodicSubscription,
+      detectedDurationMonths: months,
+      months: periodic?.months ?? 1,
+      unitNetPriceCcw: unitNetCcw,
+      extendedNetPriceCcw: extendedNetCcw,
       isIntangible,
       llevaArancel: calc.llevaArancel,
       costoInternacion: calc.costoInternacion,
@@ -300,8 +311,8 @@ export function convertCiscoEstimateToProcessedResult(
     });
   });
 
-  const totalCalculated = items.reduce((sum, item) => sum + item.precioVentaExtendido, 0);
-  const totalOriginal = items.reduce((sum, item) => sum + item.netCiscoUnit * item.qty, 0);
+  const totalCalculated = roundQuoteAmount(items.reduce((sum, item) => sum + item.precioVentaExtendido, 0));
+  const totalOriginal = roundQuoteAmount(items.reduce((sum, item) => sum + item.netCiscoUnit * item.qty, 0));
 
   const estimateId = gqlEstimate.id || 'Cisco-API';
   const partnerName = options.partnerFallback || 'Intcomex';

@@ -490,19 +490,22 @@ export const BoRequestModal: React.FC<Props> = ({
       estimateId: currentEstimateId,
     });
 
-    if (!canWrite(currentUser)) return;
     const currentPo = partnerPosByLine[motherKey]?.trim();
-    const syncRes = await syncBoOrderFromEstimateModal({
-      estimate: estimateResult,
-      clientName: `${effectiveClient} (Línea ${motherKey}${currentPo ? ` - OC ${currentPo}` : ''})`,
-      lines: linesToSync,
-      bodega: blockBodega,
-      author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
-      partnerName: effectivePartner,
-      actionSource: 'COPY_HTML',
-    });
-    if (syncRes.success && syncRes.record && onOrderSynced) {
-      onOrderSynced(syncRes.record);
+    let trackingError = '';
+    if (canWrite(currentUser) && copyRes.success) {
+      const syncRes = await syncBoOrderFromEstimateModal({
+        estimate: estimateResult,
+        clientName: effectiveClient,
+        motherLine: motherKey,
+        clientPoNumber: currentPo,
+        lines: linesToSync,
+        bodega: blockBodega,
+        author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
+        partnerName: effectivePartner,
+        actionSource: 'COPY_HTML',
+      });
+      if (syncRes.success && syncRes.record && onOrderSynced) onOrderSynced(syncRes.record);
+      if (!syncRes.success) trackingError = syncRes.error || 'No se pudo guardar el bloque en Tracking.';
     }
 
     if (copyRes.success) {
@@ -510,8 +513,8 @@ export const BoRequestModal: React.FC<Props> = ({
       const grp = lineGroups.find((g) => g.motherKey === motherKey);
       const poDesc = currentPo ? ` [OC: ${currentPo}]` : '';
       setImportNotice({
-        type: 'success',
-        message: `¡Tabla de Línea ${motherKey}${poDesc} copiada para Outlook (Subtotal: $${formatCLP(grp?.subtotalExtended || 0, 2)} USD)!`,
+        type: trackingError ? 'error' : 'success',
+        message: `Tabla de línea ${motherKey}${poDesc} copiada para Outlook (subtotal: $${formatCLP(grp?.subtotalExtended || 0, 2)} USD). ${trackingError}`.trim(),
       });
       setTimeout(() => {
         setCopied(false);
@@ -548,10 +551,11 @@ export const BoRequestModal: React.FC<Props> = ({
     };
     const copyRes = await copyBoTableWithDetail(lines, exportOpts);
     const currentPo = selectedLineFilter !== 'ALL' ? (partnerPosByLine[selectedLineFilter]?.trim() || '') : '';
-    const poDesc = currentPo ? ` - OC ${currentPo}` : '';
+    let trackingResult = '';
+    let trackingFailed = false;
 
     // 3. Registrar la transición del Estimate a Back Order (BO) en la base de datos de seguimiento logístico
-    if (canWrite(currentUser)) {
+    if (canWrite(currentUser) && copyRes.success) {
       const linesToSync = selectedLineFilter !== 'ALL'
         ? lines.filter((l) => (l.motherLine || getMotherLineKey(l.lineNumber)) === selectedLineFilter)
         : lines;
@@ -559,7 +563,9 @@ export const BoRequestModal: React.FC<Props> = ({
       const effectiveSyncBodega: 'E1' | 'ED' = linesToSync.some((l) => l.bodega !== 'ED') ? 'E1' : 'ED';
       const syncRes = await syncBoOrderFromEstimateModal({
         estimate: estimateResult,
-        clientName: selectedLineFilter !== 'ALL' ? `${effectiveClient} (Línea ${selectedLineFilter}${poDesc})` : effectiveClient,
+        clientName: effectiveClient,
+        motherLine: selectedLineFilter === 'ALL' ? undefined : selectedLineFilter,
+        clientPoNumber: currentPo,
         lines: linesToSync,
         bodega: effectiveSyncBodega,
         author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
@@ -570,18 +576,20 @@ export const BoRequestModal: React.FC<Props> = ({
       if (syncRes.success && syncRes.record && onOrderSynced) {
         onOrderSynced(syncRes.record);
       }
+      trackingFailed = !syncRes.success;
+      trackingResult = syncRes.success ? 'Registro guardado en Tracking.' : syncRes.error || 'No se pudo guardar el registro en Tracking.';
     }
 
     if (copyRes.success) {
       setCopied(true);
       const modeDesc = selectedLineFilter !== 'ALL'
-        ? `Línea ${selectedLineFilter}${poDesc}`
+        ? `Línea ${selectedLineFilter}${currentPo ? ` - OC ${currentPo}` : ''}`
         : viewMode === 'by_line'
         ? 'agrupada con subtotales y OCs por línea'
         : 'vista unificada';
       setImportNotice({
-        type: 'success',
-        message: `¡Tabla BO (${modeDesc}) copiada para Outlook y registrada en Base de Datos & Tracking (Etapa: OC Recibida)!`,
+        type: trackingFailed ? 'error' : 'success',
+        message: `Tabla BO (${modeDesc}) copiada para Outlook. ${trackingResult}`.trim(),
       });
       setTimeout(() => {
         setCopied(false);
@@ -607,7 +615,6 @@ export const BoRequestModal: React.FC<Props> = ({
     const currentEstimateId = estimateResult?.headerInfo?.quoteName || estimateResult?.headerInfo?.estimateId || '';
 
     const currentPo = selectedLineFilter !== 'ALL' ? (partnerPosByLine[selectedLineFilter]?.trim() || '') : '';
-    const poDesc = currentPo ? ` - OC ${currentPo}` : '';
 
     // 2. Registrar la transición del Estimate a Back Order (BO) en la base de datos de seguimiento logístico
     if (canWrite(currentUser)) {
@@ -619,7 +626,9 @@ export const BoRequestModal: React.FC<Props> = ({
 
       const syncRes = await syncBoOrderFromEstimateModal({
         estimate: estimateResult,
-        clientName: selectedLineFilter !== 'ALL' ? `${effectiveClient} (Línea ${selectedLineFilter}${poDesc})` : effectiveClient,
+        clientName: effectiveClient,
+        motherLine: selectedLineFilter === 'ALL' ? undefined : selectedLineFilter,
+        clientPoNumber: currentPo,
         lines: linesToSync,
         bodega: effectiveSyncBodega,
         author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
@@ -1543,17 +1552,27 @@ export const BoRequestModal: React.FC<Props> = ({
                 type="button"
                 onClick={async () => {
                   await syncAllCurrentSkus();
-                  const linesWithCurrentBodega = lines.map((l) => ({ ...l, bodega: currentBodega }));
+                  const motherLine = selectedLineFilter === 'ALL' ? undefined : selectedLineFilter;
+                  const linesToSync = motherLine
+                    ? lines.filter((line) => (line.motherLine || getMotherLineKey(line.lineNumber)) === motherLine)
+                    : lines.map((line) => ({ ...line, bodega: currentBodega }));
+                  const trackingBodega = linesToSync.some((line) => line.bodega !== 'ED') ? 'E1' : 'ED';
                   const syncRes = await syncBoOrderFromEstimateModal({
                     estimate: estimateResult,
                     clientName: capitalizeBusinessName(clientName) || 'Cliente Final',
-                    lines: linesWithCurrentBodega,
-                    bodega: currentBodega,
+                    motherLine,
+                    clientPoNumber: motherLine ? partnerPosByLine[motherLine] : undefined,
+                    lines: linesToSync,
+                    bodega: trackingBodega,
                     author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
                     partnerName: capitalizeBusinessName(partnerName) || detectedPartner || 'Intcomex Partner',
                     actionSource: 'MODAL_ACTION',
                   });
-                  if (syncRes.success && syncRes.record && onOrderSynced) {
+                  if (!syncRes.success) {
+                    setImportNotice({ type: 'error', message: syncRes.error || 'No se pudo guardar el registro en Tracking.' });
+                    return;
+                  }
+                  if (syncRes.record && onOrderSynced) {
                     onOrderSynced(syncRes.record);
                   }
                   onRegisterTracking();

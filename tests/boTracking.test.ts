@@ -268,6 +268,19 @@ console.log('\n--- 5. Simulación de Transición de Etapa y Guía FedEx ---');
   });
   assert.equal(breakEven.record?.grossProfitUsd, 0);
   assert.equal(breakEven.record?.marginPct, 0);
+  const blockInput = (motherLine: string, clientPoNumber: string, total: number) => ({
+    estimate: mockEstimate, clientName: 'Sonda Chile', bodega: 'E1' as const, motherLine, clientPoNumber,
+    lines: [{ sku: '', partNumber: 'C9300-48P-A-CBN', bodega: 'E1' as const, qty: 1,
+      unitNetPrice: total, extendedNetPrice: total, isHardware: true, lineNumber: motherLine, unitLandedCost: 107 }],
+  });
+  const first = await syncBoOrderFromEstimateModal(blockInput('1.0', 'OC-111', 130));
+  const second = await syncBoOrderFromEstimateModal(blockInput('2.0', 'OC-222', 140));
+  const retried = await syncBoOrderFromEstimateModal(blockInput('1.0', 'OC-111', 135));
+  assert.equal(first.success && second.success && retried.success, true);
+  assert.notEqual(first.record?.id, second.record?.id);
+  assert.equal(first.record?.id, retried.record?.id);
+  const blockOrders = (await getBoTrackings()).filter((order) => order.estimateMotherLine).sort((a, b) => a.clientPoNumber.localeCompare(b.clientPoNumber));
+  assert.deepEqual(blockOrders.map((order) => [order.clientPoNumber, order.totalSaleUsd]), [['OC-111', 135], ['OC-222', 140]]);
 
   console.log('✅ Transiciones de etapa, actualización de FedEx y bitácora validadas exitosamente.');
   console.log('\n🎉 ¡TODAS LAS PRUEBAS DE SEGUIMIENTO Y CICLO DE VIDA BO PASARON AL 100%!\n');

@@ -5,7 +5,7 @@
 // Goal Seek, exportación oficial Intcomex de 13 columnas y cruce con Forecast/Pipeline
 // ============================================================================
 
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   FileText,
   Upload,
@@ -89,6 +89,24 @@ export function CcwrQuoteView() {
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const historyOptions = useRef({ params, onlyServicesWithCost });
+  useEffect(() => {
+    historyOptions.current = { params, onlyServicesWithCost };
+  }, [params, onlyServicesWithCost]);
+
+  const openAndSaveQuote = useCallback(async (buffer: ArrayBuffer, name: string, isActive: () => boolean = () => true) => {
+    const parsed = await parseCcwrQuoteOffThread(buffer, name);
+    if (!isActive()) return;
+    const { params: activeParams, onlyServicesWithCost: onlyPriced } = historyOptions.current;
+    const { calculatedItems, summary } = recalculateCcwrQuote(parsed.items, activeParams, onlyPriced);
+    setHeaderInfo(parsed.headerInfo);
+    setItems(parsed.items);
+    setFileName(name);
+    await saveCcwrQuoteHistory({ fileName: name, headerInfo: parsed.headerInfo, items: calculatedItems,
+      params: activeParams, summary, processedAt: new Date().toISOString() });
+    if (isActive()) setFeedbackMessage({ type: 'success',
+      text: `¡Cotización CCW-R #${parsed.headerInfo.quoteNumber} cargada con éxito! ${parsed.items.length} ítems procesados.` });
+  }, []);
 
   // Ingesta automática si el archivo fue redirigido desde el módulo CCW Estimate
   useEffect(() => {
@@ -97,15 +115,7 @@ export function CcwrQuoteView() {
     (async () => {
       try {
         setIsLoading(true);
-        const parsed = await parseCcwrQuoteOffThread(pendingCcwrFile.buffer, pendingCcwrFile.fileName);
-        if (!active) return;
-        setHeaderInfo(parsed.headerInfo);
-        setItems(parsed.items);
-        setFileName(pendingCcwrFile.fileName);
-        setFeedbackMessage({
-          type: 'success',
-          text: `✅ Cotización CCW-R #${parsed.headerInfo.quoteNumber || ''} abierta y procesada con margen inicial del 5%.`,
-        });
+        await openAndSaveQuote(pendingCcwrFile.buffer, pendingCcwrFile.fileName, () => active);
       } catch (err: any) {
         if (!active) return;
         setFeedbackMessage({
@@ -122,7 +132,7 @@ export function CcwrQuoteView() {
     return () => {
       active = false;
     };
-  }, [pendingCcwrFile, setPendingCcwrFile]);
+  }, [pendingCcwrFile, setPendingCcwrFile, openAndSaveQuote]);
 
   // Recalcular finanzas en vivo (con resguardo ante valores temporales inválidos en inputs)
   const { calculatedItems, summary } = useMemo(() => {
@@ -188,28 +198,7 @@ export function CcwrQuoteView() {
         return;
       }
 
-      const parsed = await parseCcwrQuoteOffThread(buffer, file.name);
-      const initialRecalc = recalculateCcwrQuote(parsed.items, params, onlyServicesWithCost);
-
-      setHeaderInfo(parsed.headerInfo);
-      setItems(parsed.items);
-      setFileName(file.name);
-
-      // Guardar en historial con ítems ya valorizados y calculados
-      const processed: ProcessedCcwrQuote = {
-        fileName: file.name,
-        headerInfo: parsed.headerInfo,
-        items: initialRecalc.calculatedItems,
-        params,
-        summary: initialRecalc.summary,
-        processedAt: new Date().toISOString(),
-      };
-      await saveCcwrQuoteHistory(processed);
-
-      setFeedbackMessage({
-        type: 'success',
-        text: `¡Cotización CCW-R #${parsed.headerInfo.quoteNumber} cargada con éxito! ${parsed.items.length} ítems procesados.`,
-      });
+      await openAndSaveQuote(buffer, file.name);
     } catch (err: any) {
       console.error(err);
       setFeedbackMessage({

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium, type Download } from 'playwright-core';
+import * as XLSX from 'xlsx';
 
 const bundle = await build({
   stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
@@ -11,27 +12,38 @@ const bundle = await build({
     import {ParameterSidebar} from './src/components/ParameterSidebar';
     import {CiscoAutomatedProvider, useCiscoAutomatedStore} from './src/core/store';
     import {ForecastView} from './src/modules/forecast/ForecastView';
+    import {getForecastRecords} from './src/modules/forecast/forecastStorage';
     import {FORECAST_36_COLUMNS} from './src/modules/forecast/forecastTypes';
+    import {CcwrQuoteView} from './src/modules/ccwrQuote/CcwrQuoteView';
+    import {getCcwrQuoteHistory} from './src/modules/ccwrQuote/ccwrStorage';
     import {writeProjectScopedStorage} from './src/modules/cloud/firebaseConfig';
     import {LoginScreen} from './src/components/LoginScreen';
     import {ThemeProvider, useAppTheme} from './src/context/ThemeContext';
     import {setManualOfflineMode} from './src/core/storage/offlineModeManager';
     window.setQaOffline = setManualOfflineMode;
+    window.getQaForecast = () => getForecastRecords(true);
+    window.getQaCcwr = getCcwrQuoteHistory;
     function Harness() {
       const [drawer, setDrawer] = useState(false);
       const [otp, setOtp] = useState(false);
       const [view, setView] = useState('dashboard');
       const [forecast, setForecast] = useState(false);
+      const [ccwr, setCcwr] = useState(false);
       const [login, setLogin] = useState(false);
       const [params, setParams] = useState({internacionPct:7,arancelPct:6,margenPct:5});
       const {toggleTheme} = useAppTheme();
-      const {toggleClientMode} = useCiscoAutomatedStore();
+      const {toggleClientMode, setCurrentUser, setPendingCcwrFile} = useCiscoAutomatedStore();
+      window.openRedirectedCcwr = (bytes) => {
+        setPendingCcwrFile({buffer: Uint8Array.from(bytes).buffer, fileName: 'ccwr-redirected.xlsx'});
+        setCcwr(true);
+      };
       const openForecast = () => {
         const date = new Intl.DateTimeFormat('en-GB').format(new Date()).replaceAll('/', '-');
         const record = Object.fromEntries(FORECAST_36_COLUMNS.map(({key, isMoney}) => [key, isMoney ? 0 : '']));
         Object.assign(record, {id:'FC-QA', partner:'Partner sintético QA', deal:'DEAL-QA-001',
           fechaCotizacion:date, createdAt:new Date().toISOString(), updatedAt:new Date().toISOString()});
         writeProjectScopedStorage('cisco_forecast_records_cache_v1', JSON.stringify([record]));
+        setCurrentUser({username:'qa',full_name:'QA',role:'admin'});
         setForecast(true);
       };
       return <><button onClick={() => setDrawer(true)}>Abrir menú QA</button>
@@ -39,6 +51,7 @@ const bundle = await build({
         <button onClick={toggleTheme}>Cambiar tema QA</button>
         <button onClick={toggleClientMode}>Cambiar modo cliente QA</button>
         <button onClick={openForecast}>Abrir Forecast QA</button>
+        <button onClick={() => setCcwr(true)}>Abrir CCW-R QA</button>
         <button onClick={() => setLogin(true)}>Abrir inicio de sesión QA</button>
         <output id="view">{view}</output><output id="margin">{params.margenPct}</output>
         <MobileMenuDrawer isOpen={drawer} onClose={() => setDrawer(false)} currentView={view}
@@ -48,6 +61,7 @@ const bundle = await build({
           onCancel={() => setOtp(false)} />
         <ParameterSidebar params={params} onChange={setParams} />
         {forecast && <ForecastView />}
+        {ccwr && <section id="qa-ccwr"><CcwrQuoteView /></section>}
         {login && <LoginScreen onLoginSuccess={() => {}} />}
       </>;
     }
@@ -57,6 +71,19 @@ const bundle = await build({
   define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"development"' },
   bundle: true, write: false, jsx: 'automatic', format: 'iife', external: ['node:fs', 'node:crypto'],
 });
+
+function ccwrFixture(quoteNumber: string): Buffer {
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+    ['Quote Number', quoteNumber], ['Quote Name', 'QA Servicios'], ['Buy Method', 'Distribution'],
+    ['Deal ID', '97550000'],
+    ['Product Number', 'Product Description', 'PAK/Serial Number', 'Service Level Description',
+      'SKU', 'Quantity', 'Unit List Price', 'Extended Net Price'],
+    ['C9200-24T-E', 'Equipo QA', 'SERIE-QA', 'SmartNet', 'CON-SNT-C920024E', 2, 800, 600],
+  ]), 'CCW-R');
+  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+}
+
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const page = await browser.newPage();
@@ -153,13 +180,39 @@ try {
   assert.equal(csvContents[0].split(/\r?\n/)[0].split(',').length, 36);
   assert.match(csvContents[0], /"DEAL-QA-001"/);
   await page.waitForFunction(() => new Set((window as any).revokedDownloads).size >= 2);
+
+  await page.getByRole('button', { name: 'Importar Excel / Sheets' }).click();
+  await page.getByPlaceholder(/o pega texto CSV\/TSV aquí/).fill('Deal\tSO\tObservación\nDEAL-QA-001\tSO-QA-001\t"QA, primera línea\nsegunda línea"');
+  await page.getByRole('button', { name: 'Importar Sheets/Texto' }).click();
+  await page.getByText(/se enriquecieron 1 registros existentes/).waitFor();
+  const forecast = await page.evaluate(() => (window as any).getQaForecast());
+  const imported = forecast.filter((record: any) => record.deal === 'DEAL-QA-001');
+  assert.equal(imported.length, 1);
+  assert.equal(imported[0].id, 'FC-QA');
+  assert.equal(imported[0].so, 'SO-QA-001');
+  assert.equal(imported[0].observacion, 'QA, primera línea\nsegunda línea');
+  await page.getByRole('button', { name: 'Importar Sheets/Texto' }).waitFor({ state: 'hidden' });
+
+  await page.getByRole('button', { name: 'Abrir CCW-R QA' }).click();
+  await page.locator('#qa-ccwr input[type=file]').setInputFiles({
+    name: 'ccwr-direct.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: ccwrFixture('920000011'),
+  });
+  await page.getByText(/#920000011 cargada con éxito/).waitFor();
+  await page.evaluate((bytes) => (window as any).openRedirectedCcwr(bytes), [...ccwrFixture('920000012')]);
+  await page.getByText(/#920000012 cargada con éxito/).waitFor();
+  const ccwrHistory = await page.evaluate(() => (window as any).getQaCcwr());
+  assert.deepEqual(ccwrHistory.map((quote: any) => [quote.headerInfo.quoteNumber, quote.items.length,
+    quote.summary.totalPrecioVenta]), [['920000012', 1, 631.58], ['920000011', 1, 631.58]]);
+
   await page.evaluate(() => localStorage.setItem('cisco_auth_security_state',
     JSON.stringify({ failedAttempts: 6, lockedUntil: Date.now() + 850 })));
   await page.getByRole('button', { name: 'Abrir inicio de sesión QA' }).click();
   await page.waitForFunction(() => (window as any).lockWrites >= 1);
   assert.equal(await page.evaluate(() => (window as any).lockWrites), 1);
   assert.deepEqual(errors, []);
-  console.log('Chrome Strict Mode: menú, offline, foco, reapertura 2FA, margen, tema, modo cliente, dos CSV y vencimiento del bloqueo.');
+  console.log('Chrome Strict Mode: navegación, margen, importación persistente de Forecast y ambos puntos de entrada al historial CCW-R.');
 } finally {
   await browser.close();
 }

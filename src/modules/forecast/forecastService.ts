@@ -19,10 +19,20 @@ import {
   formatCommercialDate,
   formatCommercialDateHyphen,
   matchesPeriodFilter,
+  parseDateBySource,
 } from '../../utils/dateUtils';
+import { getChileTodayDateKey } from '../../core/chileanExchangeRateService';
 import { sanitizeCsvCell } from '../../utils/exportSanitizers';
 
 export { formatCommercialDate, formatCommercialDateHyphen };
+
+export function allocateForecastId(records: readonly Pick<ForecastRecord, 'id'>[]): string {
+  const max = records.reduce((highest, { id }) => {
+    const number = Number(/^FC-(\d+)$/i.exec(id)?.[1]);
+    return Number.isSafeInteger(number) ? Math.max(highest, number) : highest;
+  }, 0);
+  return max < Number.MAX_SAFE_INTEGER ? `FC-${String(max + 1).padStart(4, '0')}` : `FC-${crypto.randomUUID()}`;
+}
 
 // ----------------------------------------------------------------------------
 // Deduplication & Normalization Match Engine
@@ -401,7 +411,7 @@ export function crossSyncEstimateToForecast(
   }
 
   // Nuevo registro generado desde Estimate
-  const newId = `FC-${String(records.length + 1).padStart(4, '0')}`;
+  const newId = allocateForecastId(records);
   const newRec: ForecastRecord = {
     id: newId,
     fechaLevantamiento: todayStr,
@@ -615,7 +625,7 @@ export function convertPipelineDealsToForecast(
       }
     } else {
       // Agregar nuevo registro
-      const newId = `FC-${String(list.length + 1).padStart(4, '0')}`;
+      const newId = allocateForecastId(list);
       const newRec: ForecastRecord = {
         id: newId,
         fechaLevantamiento: pDeal.fechaLevantamiento,
@@ -671,38 +681,30 @@ export function convertPipelineDealsToForecast(
 // ----------------------------------------------------------------------------
 
 export function parseFlexibleDate(dateStr?: string | number): Date | null {
-  if (dateStr === undefined || dateStr === null) return null;
-  const trimmed = String(dateStr).trim();
-  if (!trimmed || trimmed === '-' || trimmed === 'N/A') return null;
+  const parsed = parseProtectionDate(dateStr);
+  return parsed.iso ? new Date(parsed.iso) : null;
+}
 
-  // Soporte para números de serie de Excel (ej. 46252, 45846)
-  if (/^\d{4,6}(\.\d+)?$/.test(trimmed)) {
-    const num = Number(trimmed);
-    if (num >= 20000 && num <= 100000) {
-      const ms = Math.round((num - 25569) * 86400 * 1000);
-      const d = new Date(ms);
-      if (!isNaN(d.getTime())) return d;
-    }
-  }
+function parseProtectionDate(value?: string | number) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  const iso = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(text);
+  const monthNames = /^(\d{1,2})-([a-z]{3})-(\d{4})$/i.exec(text);
+  const normalized = iso ? iso[1] + '-' + iso[2].padStart(2, '0') + '-' + iso[3].padStart(2, '0')
+    : monthNames ? monthNames[1] + ' ' + ( { jan: 'ene', apr: 'abr', aug: 'ago', dec: 'dic', sep: 'sep' }[monthNames[2].toLowerCase()] || monthNames[2]) + ' ' + monthNames[3]
+    : value;
+  return parseDateBySource(normalized);
+}
 
-  // Formato DD-MM-YYYY o DD/MM/YYYY
-  const dmYMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (dmYMatch) {
-    const day = parseInt(dmYMatch[1], 10);
-    const month = parseInt(dmYMatch[2], 10) - 1;
-    const year = parseInt(dmYMatch[3], 10);
-    return new Date(year, month, day);
+export function getPriceProtectionDaysLeft(value?: string | number, now = new Date()): number | null {
+  const parsed = parseProtectionDate(value);
+  if (!parsed.iso) return null;
+  const dayMs = 86_400_000;
+  if (!parsed.isCalendarDateOnly) {
+    const remaining = Date.parse(parsed.iso) - now.getTime();
+    return remaining < 0 ? -Math.ceil(-remaining / dayMs) : Math.ceil(remaining / dayMs);
   }
-  // Formato YYYY-MM-DD
-  const isoMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-  if (isoMatch) {
-    const year = parseInt(isoMatch[1], 10);
-    const month = parseInt(isoMatch[2], 10) - 1;
-    const day = parseInt(isoMatch[3], 10);
-    return new Date(year, month, day);
-  }
-  const d = new Date(trimmed);
-  return isNaN(d.getTime()) ? null : d;
+  const today = getChileTodayDateKey(now);
+  return (Date.parse(parsed.iso.slice(0, 10)) - Date.parse(today)) / dayMs;
 }
 
 /**
@@ -712,19 +714,15 @@ export function parseFlexibleDate(dateStr?: string | number): Date | null {
  * - Casos u operaciones abiertas
  * - Mes de facturación vencido sin número de orden/venta
  */
-export function generateForecastReminders(records: ForecastRecord[]): ForecastReminderItem[] {
+export function generateForecastReminders(records: ForecastRecord[], now = new Date()): ForecastReminderItem[] {
   const reminders: ForecastReminderItem[] = [];
-  const now = new Date();
-  const todayMs = now.getTime();
-  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
 
   records.forEach((r) => {
     // 1. Recordatorio Price Protection Expiry
     if (r.priceProtectionExpiryDate) {
-      const expDate = parseFlexibleDate(r.priceProtectionExpiryDate);
-      if (expDate) {
-        const diffMs = expDate.getTime() - todayMs;
-        if (diffMs < 0) {
+      const daysLeft = getPriceProtectionDaysLeft(r.priceProtectionExpiryDate, now);
+      if (daysLeft !== null) {
+        if (daysLeft < 0) {
           // Ya expiró
           reminders.push({
             id: `REM-EXP-${r.id}`,
@@ -739,9 +737,8 @@ export function generateForecastReminders(records: ForecastRecord[]): ForecastRe
             dueDate: r.priceProtectionExpiryDate,
             actionLabel: 'Ver Deal',
           });
-        } else if (diffMs <= sevenDaysMs) {
+        } else if (daysLeft <= 7) {
           // Vence en <= 7 días
-          const daysLeft = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
           reminders.push({
             id: `REM-EXP-SOON-${r.id}`,
             forecastId: r.id,
@@ -831,39 +828,87 @@ export function exportForecastToCsv(records: ForecastRecord[]): string {
   return [headerRow, ...rows].join('\r\n');
 }
 
+function parseForecastDelimitedText(text: string): string[][] {
+  const input = text.replace(/^\uFEFF/, '');
+  const counts = new Map([['\t', 0], [';', 0], [',', 0]]);
+  let quoted = false;
+  for (const char of input.trimStart()) {
+    if (char === '"') quoted = !quoted;
+    if (quoted) continue;
+    if (char === '\r' || char === '\n') break;
+    if (counts.has(char)) counts.set(char, counts.get(char)! + 1);
+  }
+  const [delimiter] = [...counts].reduce((best, entry) => entry[1] > best[1] ? entry : best, [',', 0]);
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  quoted = false;
+  for (let i = 0; i < input.length; i++) {
+    const char = input[i];
+    if (char === '"' && (quoted || !field)) {
+      if (quoted && input[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (!quoted && (char === '\r' || char === '\n')) {
+      row.push(field);
+      if (row.some((cell) => cell.trim())) rows.push(row);
+      row = [];
+      field = '';
+      if (char === '\r' && input[i + 1] === '\n') i++;
+    } else if (!quoted && char === delimiter) {
+      row.push(field);
+      field = '';
+    } else {
+      field += char;
+    }
+  }
+  if (quoted) throw new Error('El archivo contiene una celda entre comillas sin cerrar.');
+  row.push(field);
+  if (row.some((cell) => cell.trim())) rows.push(row);
+  return rows;
+}
+
 export function parseCsvToForecastRecords(
   csvText: string,
   existingRecords: ForecastRecord[]
-): { imported: ForecastRecord[]; duplicateCount: number; errors: string[] } {
-  const lines = csvText.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (lines.length < 2) {
-    return { imported: [], duplicateCount: 0, errors: ['El archivo no contiene suficientes filas.'] };
+): { imported: ForecastRecord[]; updated: ForecastRecord[]; duplicateCount: number; errors: string[] } {
+  let table: string[][];
+  try {
+    table = parseForecastDelimitedText(csvText);
+  } catch (error) {
+    return { imported: [], updated: [], duplicateCount: 0, errors: [error instanceof Error ? error.message : String(error)] };
+  }
+  if (table.length < 2) {
+    return { imported: [], updated: [], duplicateCount: 0, errors: ['El archivo no contiene suficientes filas.'] };
   }
 
-  // Parse header line to determine column positions
-  const headerLine = lines[0];
-  const headerTokens = headerLine.split(/[,;\t]/).map((t) => t.replace(/^["']|["']$/g, '').trim().toLowerCase());
-
-  // Mapping from our 36 keys to index
+  const headerTokens = table[0].map(normalizeMatchKey);
   const keyToIndex: Record<string, number> = {};
   FORECAST_36_COLUMNS.forEach((col) => {
-    const idx = headerTokens.findIndex((tok) => tok.includes(col.label.toLowerCase()) || col.label.toLowerCase().includes(tok));
+    const label = normalizeMatchKey(col.label);
+    const aliases = col.key === 'observacion' ? ['observacion'] : col.key === 'dsvSubmission' ? ['dsvsubmission'] : [];
+    const idx = headerTokens.findIndex((tok) => tok === label || aliases.includes(tok));
     if (idx >= 0) keyToIndex[col.key] = idx;
   });
+  if (!['partner', 'deal', 'so', 'usdIntcomex'].some((key) => key in keyToIndex)) {
+    return { imported: [], updated: [], duplicateCount: 0, errors: ['No se reconocen los encabezados del Forecast.'] };
+  }
 
-  const imported: ForecastRecord[] = [];
+  const pool = new Map(existingRecords.map((record) => [record.id, record]));
+  const imported = new Map<string, ForecastRecord>();
+  const updated = new Map<string, ForecastRecord>();
   let duplicateCount = 0;
   const errors: string[] = [];
   const nowIso = new Date().toISOString();
 
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
-    // Simple CSV token splitter supporting quotes
-    const tokens = line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map((t) => t.replace(/^["']|["']$/g, '').trim());
+  for (const tokens of table.slice(1)) {
 
     const getVal = (key: keyof ForecastRecord, def = ''): string => {
       const idx = keyToIndex[key];
-      if (idx !== undefined && idx < tokens.length) return tokens[idx];
+      if (idx !== undefined && idx < tokens.length) return tokens[idx].trim();
       return def;
     };
 
@@ -886,7 +931,12 @@ export function parseCsvToForecastRecords(
     if (!partner && !deal && !so && usd === 0) continue;
 
     // Deduplication check against existing pool
-    const existingMatch = findMatchingForecastRecord([...existingRecords, ...imported], {
+    const knownDeal = normalizeMatchKey(deal);
+    const candidates = [...pool.values()].filter((record) => {
+      const recordDeal = normalizeMatchKey(record.deal);
+      return knownDeal.length < 4 || recordDeal.length < 4 || recordDeal === knownDeal;
+    });
+    const existingMatch = findMatchingForecastRecord(candidates, {
       dealId: deal,
       so,
       numeroVenta: nv,
@@ -900,24 +950,35 @@ export function parseCsvToForecastRecords(
     });
 
     if (existingMatch) {
-      // Reconciliación Inteligente: enriquecer registro existente
-      existingMatch.deal = deal || existingMatch.deal;
-      existingMatch.so = so || existingMatch.so;
-      existingMatch.po = po || existingMatch.po;
-      existingMatch.oc = oc || existingMatch.oc;
-      existingMatch.numeroVenta = nv || existingMatch.numeroVenta;
-      existingMatch.usdIntcomex = usd > 0 ? usd : existingMatch.usdIntcomex;
-      existingMatch.mesFacturacion = mesFact || existingMatch.mesFacturacion;
-      existingMatch.updatedAt = nowIso;
       duplicateCount++;
+      const next = { ...existingMatch, deal: deal || existingMatch.deal, so: so || existingMatch.so,
+        po: po || existingMatch.po, oc: oc || existingMatch.oc, numeroVenta: nv || existingMatch.numeroVenta,
+        usdIntcomex: usd > 0 ? usd : existingMatch.usdIntcomex, mesFacturacion: mesFact || existingMatch.mesFacturacion,
+        pmResponsable: getVal('pmResponsable') || existingMatch.pmResponsable,
+        ejecutivoPartner: getVal('ejecutivoPartner') || existingMatch.ejecutivoPartner,
+        productos: getNum('productos') || existingMatch.productos,
+        suscripciones: getNum('suscripciones') || existingMatch.suscripciones,
+        servicios: getNum('servicios') || existingMatch.servicios,
+        meraki: getNum('meraki') || existingMatch.meraki,
+        am: getVal('am') || existingMatch.am,
+        grupoVentas: getVal('grupoVentas') || existingMatch.grupoVentas,
+        bodega: getVal('bodega') || existingMatch.bodega,
+        credit: getVal('credit') || existingMatch.credit,
+        observacion: getVal('observacion') || existingMatch.observacion,
+      };
+      if (Object.entries(next).some(([key, value]) => value !== existingMatch[key as keyof ForecastRecord])) {
+        next.updatedAt = nowIso;
+        pool.set(next.id, next);
+        (imported.has(next.id) ? imported : updated).set(next.id, next);
+      }
       continue;
     }
 
-    const recId = `FC-${String(existingRecords.length + imported.length + 1).padStart(4, '0')}`;
+    const recId = allocateForecastId([...pool.values()]);
     const newRec: ForecastRecord = {
       id: recId,
-      fechaLevantamiento: getVal('fechaLevantamiento'),
-      fechaCotizacion: getVal('fechaCotizacion'),
+        fechaLevantamiento: getVal('fechaLevantamiento') || fechaCot,
+        fechaCotizacion: fechaCot || getVal('fechaLevantamiento'),
       marca: getVal('marca', 'CISCO'),
       pmResponsable: getVal('pmResponsable', 'Raul Cuevas'),
       partner,
@@ -956,10 +1017,11 @@ export function parseCsvToForecastRecords(
       updatedAt: nowIso,
     };
 
-    imported.push(newRec);
+    pool.set(recId, newRec);
+    imported.set(recId, newRec);
   }
 
-  return { imported, duplicateCount, errors };
+  return { imported: [...imported.values()], updated: [...updated.values()], duplicateCount, errors };
 }
 
 /**
@@ -1094,7 +1156,7 @@ export async function importForecastFromExcel(
         updatedCount++;
       }
     } else {
-      const newId = `FC-${String(pool.length + 1).padStart(4, '0')}`;
+      const newId = allocateForecastId(pool);
       const newRec: ForecastRecord = {
         id: newId,
         fechaLevantamiento: getCol(row, 'fechaLevantamiento', 0) || fechaCot,
@@ -1157,7 +1219,7 @@ export async function importForecastFromExcel(
 export async function importFromGoogleSheetsCsv(
   csvTextOrUrl: string,
   existingRecords: ForecastRecord[]
-): Promise<{ imported: ForecastRecord[]; count: number; duplicatesSkipped: number }> {
+): Promise<{ imported: ForecastRecord[]; updated: ForecastRecord[]; count: number; duplicatesSkipped: number }> {
   let content = csvTextOrUrl.trim();
 
   // Si es URL
@@ -1176,6 +1238,7 @@ export async function importFromGoogleSheetsCsv(
     content = await res.text();
   }
 
-  const { imported, duplicateCount } = parseCsvToForecastRecords(content, existingRecords);
-  return { imported, count: imported.length, duplicatesSkipped: duplicateCount };
+  const { imported, updated, duplicateCount, errors } = parseCsvToForecastRecords(content, existingRecords);
+  if (errors.length) throw new Error(errors.join(' '));
+  return { imported, updated, count: imported.length, duplicatesSkipped: duplicateCount - updated.length };
 }

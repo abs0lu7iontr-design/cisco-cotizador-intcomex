@@ -139,7 +139,8 @@ async function runTests() {
     path.resolve(__dirname, '../src/modules/ccwrQuote/CcwrQuoteView.tsx'),
     'utf8'
   );
-  assert.ok(ccwrViewCode.includes('items: initialRecalc.calculatedItems'), 'CcwrQuoteView debe guardar items calculados');
+  assert.match(ccwrViewCode, /await saveCcwrQuoteHistory\(\{[^}]*\bitems:\s*calculatedItems\b/,
+    'CcwrQuoteView debe guardar items calculados');
 
   const boModalCode = fs.readFileSync(
     path.resolve(__dirname, '../src/modules/bo/BoRequestModal.tsx'),

@@ -15,11 +15,26 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.46.7',
+    date: '2026-12-18',
+    commit: 'fix-v2.46.7-api-excel-commercial-qa',
+    title: 'Paridad API–Excel y correcciones comerciales',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'La API y Excel concilian los contratos mensuales y prepagados con las mismas reglas.',
+      'Forecast conserva los IDs y guarda tanto altas como cambios de Google Sheets, CSV y TSV.',
+      'Tracking BO guarda una entrada por bloque de la cotización y conserva su orden de compra.',
+      'CCW-R guarda su historial desde ambos puntos de entrada.',
+      'Price Protection respeta el calendario chileno y las tasas de cambio tienen un tiempo máximo de espera.',
+    ],
+  },
+  {
     version: '2.46.6',
     date: '2026-12-18',
     commit: 'fix-v2.46.6-commercial-qa-and-digital-lead-times',
     title: 'Correcciones comerciales y plazo de entrega digital',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Desktop guarda la identidad y las revisiones de cada cotización y muestra los fallos de guardado.',

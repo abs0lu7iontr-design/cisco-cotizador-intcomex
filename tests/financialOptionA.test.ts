@@ -21,6 +21,7 @@ import { pricePreventaBom } from '../src/modules/configuriator/pricePreventaBom'
 import type { CcwAssembledRow } from '../src/modules/configuriator/ccwExcelGenerator';
 import { parseRawDealBom } from '../src/modules/dsv/dsvBomParser';
 import { generateCleanDsvWorkbook, transformRawBomToDsv } from '../src/modules/dsv/dsvEngine';
+import { convertCiscoEstimateToProcessedResult } from '../src/modules/ciscoApi/ciscoCommerceService';
 
 const [control, standard, service, tariff, limits, duplicates, dsv, ccwr, history, parity] = fixture.cases;
 const formats = ['xlsx', 'biff8'] as const;
@@ -73,6 +74,39 @@ function preventaRow(line: ReferenceLine): CcwAssembledRow {
     estimatedUnitListUsd: line.list ?? line.net, clientDiscountPct: line.discount ?? 0,
   };
 }
+
+test('API Cisco y Excel conservan los importes de suscripción mensual, prepago y descuento total', async () => {
+  const lines = [
+    { sku: 'LIC-CW-E', desc: 'Meraki Subscription 12 Months', qty: 2, list: 200, net: 100, extended: 2400 },
+    { sku: 'CON-SNT-TEST', desc: 'SmartNet 36 Months | Billing Model: Prepaid', qty: 2, list: 500, net: 300, extended: 600 },
+    { sku: 'LIC-QA-ZERO', desc: 'Software License', qty: 1, list: 200, net: 0, extended: 0 },
+  ];
+  const api = convertCiscoEstimateToProcessedResult({
+    id: 'APIQA12345678', name: 'QA', estimateStatus: 'VALID',
+    lines: lines.map((data, index) => ({ line: {
+      configurationLineReference: { lineId: index + 1, parentLineId: 0 },
+      item: { sku: data.sku, description: data.desc }, quantity: { measurement: data.qty },
+      financialDetails: { unitListPrice: { amount: data.list }, unitNetPrice: { amount: data.net },
+        extendedNetPrice: { amount: data.extended } },
+    } })),
+  }, { quoterParams: baseParams }).result;
+  const amounts = (data: ProcessedEstimateResult) => data.items.map((item) => [item.netCiscoUnit, item.precioVentaExtendido, item.isPeriodicSubscription === true]);
+  assert.deepEqual(amounts(api), [[1200, 2526.32, true], [300, 631.58, false], [0, 0, false]]);
+  assert.deepEqual(amounts(recalculateEstimateResult(api, baseParams)), amounts(api));
+  for (const format of formats) {
+    const input = workbook(format, 'Price Estimate', [
+      ['Price Estimate'], ['Estimate ID', 'APIQA12345678'], ['Deal ID', '92000001'],
+      ['Line Number', 'Part Number', 'Smart Account Mandatory', 'Description', 'Service Duration (Months)',
+        'Lead Time (Days)', 'Unit List Price', 'Pricing Term', 'Qty', 'Unit Net Price', 'Disc (%)', 'Extended Net Price'],
+      ...lines.map((data, index) => [String(index + 1) + '.0', data.sku, '', data.desc, '', '', data.list, '',
+        data.qty, data.net, (1 - data.net / data.list) * 100, data.extended]),
+    ]);
+    const excel = (await parseEstimateWorkbook(input, baseParams, 'qa.' + extOf(format))).result;
+    assert.deepEqual(amounts(excel), amounts(api));
+    assert.equal(excel.finalTotalPrice, api.finalTotalPrice);
+    assert.equal(excel.originalProductTotal, api.originalProductTotal);
+  }
+});
 
 async function sheetOf(buffer: ArrayBuffer): Promise<ExcelJS.Worksheet> {
   const book = new ExcelJS.Workbook();

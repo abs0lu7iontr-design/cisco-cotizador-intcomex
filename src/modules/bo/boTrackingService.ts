@@ -1176,6 +1176,8 @@ export interface SyncBoOrderFromEstimateParams {
   bodega: 'E1' | 'ED';
   author?: string;
   partnerName?: string;
+  motherLine?: string;
+  clientPoNumber?: string;
   actionSource?: 'COPY_HTML' | 'OPEN_OUTLOOK' | 'MODAL_ACTION';
 }
 
@@ -1194,13 +1196,16 @@ export async function syncBoOrderFromEstimateModal(
       bodega,
       author = 'Usuario',
       partnerName,
+      motherLine,
+      clientPoNumber,
       actionSource = 'MODAL_ACTION',
     } = params;
 
     const header = estimate?.headerInfo || ({} as any);
     const resolvedPartner = partnerName || header.companyName || 'Partner Intcomex';
     const resolvedClient = (clientName || header.customerName || header.endUser || 'Cliente Final').trim();
-    const estimateId = header.estimateId || header.quoteName || `EST-${Date.now().toString(36).toUpperCase()}`;
+    const estimateId = [header.estimateId, header.quoteName].find((value) => value && !/^(?:NA|N\/A|-)$/i.test(value.trim()))?.trim() ||
+      estimate?.fileName || `EST-${Date.now().toString(36).toUpperCase()}`;
     const dealId = header.dealId || '';
     const versionTag = estimate?.versionTag || 'v1';
 
@@ -1221,12 +1226,12 @@ export async function syncBoOrderFromEstimateModal(
 
     const existingRecords = await getBoTrackings();
     const isRealDealId = Boolean(dealId && !/^(?:N\/?A|DEAL-N\/?A|-)$/i.test(dealId.trim()));
-    // Buscar si ya existe una orden de seguimiento para este Estimate o Deal real
-    const existingOrder = existingRecords.find(
-      (r) =>
-        (estimateId && r.estimateId === estimateId) ||
-        (isRealDealId && r.dealId && r.dealId === dealId)
-    );
+    const estimateMatches = (r: BoOrderTrackingRecord) => r.estimateId?.trim().toUpperCase() === estimateId.toUpperCase();
+    const block = motherLine?.trim();
+    const po = clientPoNumber?.trim();
+    const existingOrder = block
+      ? existingRecords.find((r) => estimateMatches(r) && r.estimateMotherLine === block)
+      : existingRecords.find((r) => !r.estimateMotherLine && (estimateMatches(r) || (isRealDealId && r.dealId === dealId)));
 
     const nowIso = new Date().toISOString();
     const sourceLabel =
@@ -1258,6 +1263,7 @@ export async function syncBoOrderFromEstimateModal(
         partnerName: resolvedPartner,
         endCustomerName: resolvedClient,
         estimateVersionTag: versionTag,
+        ...(isRealPoNumber(po) ? { clientPoNumber: po! } : {}),
         totalSaleUsd: totalSale,
         grossProfitUsd: grossProfit,
         marginPct,
@@ -1278,16 +1284,21 @@ export async function syncBoOrderFromEstimateModal(
       };
     } else {
       const cleanEstimate = estimateId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30);
-      const trackingId = `BO-${cleanEstimate}-${Date.now().toString(36).toUpperCase()}`;
+      const blockDigest = block && await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([estimateId.toUpperCase(), block])));
+      const trackingId = blockDigest
+        ? `BO-${cleanEstimate}-${Array.from(new Uint8Array(blockDigest).slice(0, 12), (byte) => byte.toString(16).padStart(2, '0')).join('')}`
+        : `BO-${cleanEstimate}-${Date.now().toString(36).toUpperCase()}`;
 
       orderRecord = {
         id: trackingId,
         estimateId,
         estimateVersionTag: versionTag,
+        ...(block ? { estimateMotherLine: block } : {}),
         dealId: dealId || 'DEAL-N/A',
         partnerName: resolvedPartner,
         endCustomerName: resolvedClient,
-        clientPoNumber: 'OC-PENDIENTE', // Requerido por reglas de seguridad Firestore
+        clientPoNumber: isRealPoNumber(po) ? po! : 'OC-PENDIENTE',
+        ...(isRealPoNumber(po) ? { clientPoAddedAt: nowIso } : {}),
         courier: 'FedEx',
         currentStage: 'OC_RECEIVED',
         createdAt: nowIso,
@@ -1368,13 +1379,11 @@ export async function syncBoOrderFromDsvRecord(
     }
 
     const existingRecords = await getBoTrackings();
-    const existingOrder = existingRecords.find(
-      (r) =>
-        (cleanDeal && r.dealId && r.dealId === cleanDeal) ||
-        (cleanDeal && r.estimateId && r.estimateId === cleanDeal) ||
-        (cleanSo && r.ciscoSoNumber && r.ciscoSoNumber === cleanSo) ||
-        (cleanPo && cleanPo !== 'OC-DSV' && cleanPo !== 'PO-PENDING' && r.clientPoNumber === cleanPo)
-    );
+    const exactSo = isRealSoNumber(cleanSo) ? existingRecords.filter((r) => r.ciscoSoNumber === cleanSo) : [];
+    const exactPo = isRealPoNumber(cleanPo) ? existingRecords.filter((r) => r.clientPoNumber === cleanPo &&
+      (!cleanDeal || r.dealId === cleanDeal || r.estimateId === cleanDeal)) : [];
+    const existingOrder = exactSo.length === 1 ? exactSo[0] : exactPo.length === 1 ? exactPo[0] :
+      existingRecords.find((r) => !r.estimateMotherLine && cleanDeal && (r.dealId === cleanDeal || r.estimateId === cleanDeal));
 
     const resolvedDsvBodega =
       bodegaDestino ||

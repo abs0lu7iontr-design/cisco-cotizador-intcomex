@@ -372,12 +372,13 @@ export function ForecastView() {
     try {
       setIsLoading(true);
       const res = await importFromGoogleSheetsCsv(importInput, records);
-      if (res.imported.length > 0) {
-        const merged = await bulkSaveForecastRecords(res.imported);
+      const changes = [...res.imported, ...res.updated];
+      if (changes.length > 0) {
+        const merged = await bulkSaveForecastRecords(changes);
         setRecords(merged);
       }
-      setImportFeedback({ count: res.count, duplicates: res.duplicatesSkipped });
-      if (res.count > 0 || res.duplicatesSkipped > 0) {
+      setImportFeedback({ count: res.count, duplicates: res.updated.length });
+      if (changes.length > 0 || res.duplicatesSkipped > 0) {
         if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
         feedbackTimerRef.current = setTimeout(() => {
           setIsImportModalOpen(false);
@@ -392,7 +393,7 @@ export function ForecastView() {
     }
   };
 
-  // Excel / CSV file upload with intelligent multi-vector anti-duplication
+  // File upload with the same text parser used by pasted Google Sheets data.
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!canWrite(currentUser)) return;
     const file = e.target.files?.[0];
@@ -400,15 +401,23 @@ export function ForecastView() {
 
     try {
       setIsLoading(true);
-      const buffer = await file.arrayBuffer();
-      const res = await importForecastFromExcel(buffer, records);
-      const saved = await bulkSaveForecastRecords(res.imported);
-      setRecords(saved);
-      setImportFeedback({
-        count: res.addedCount,
-        duplicates: res.updatedCount,
-      });
-      if (res.addedCount > 0 || res.updatedCount > 0) {
+      let changes: ForecastRecord[];
+      let count: number;
+      let updatedCount: number;
+      if (/\.(csv|tsv)$/i.test(file.name)) {
+        const res = await importFromGoogleSheetsCsv(await file.text(), records);
+        changes = [...res.imported, ...res.updated];
+        count = res.count;
+        updatedCount = res.updated.length;
+      } else {
+        const res = await importForecastFromExcel(await file.arrayBuffer(), records);
+        changes = res.imported;
+        count = res.addedCount;
+        updatedCount = res.updatedCount;
+      }
+      if (changes.length > 0) setRecords(await bulkSaveForecastRecords(changes));
+      setImportFeedback({ count, duplicates: updatedCount });
+      if (count > 0 || updatedCount > 0) {
         if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
         feedbackTimerRef.current = setTimeout(() => {
           setIsImportModalOpen(false);
@@ -419,7 +428,7 @@ export function ForecastView() {
         fileInputRef.current.value = '';
       }
     } catch (err: any) {
-      alert(`Error procesando archivo Excel: ${err?.message || err}`);
+      alert(`Error procesando el archivo: ${err?.message || err}`);
     } finally {
       setIsLoading(false);
     }
@@ -1187,13 +1196,13 @@ export function ForecastView() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".xlsx, .xls, .csv"
+                accept=".xlsx, .xls, .csv, .tsv"
                 onChange={handleFileUpload}
                 className="hidden"
               />
               <Upload className="w-8 h-8 text-emerald-400 mx-auto mb-2 group-hover:scale-110 transition-transform" />
               <div className="text-xs font-semibold text-emerald-300">
-                Haz clic aquí para cargar archivo Excel (.xlsx, .xls, .csv)
+                Cargar archivo Excel, CSV o TSV
               </div>
               <div className="text-[11px] text-slate-400 mt-1">
                 Motor con detección inteligente de 36 columnas y anti-duplicación multi-vectorial

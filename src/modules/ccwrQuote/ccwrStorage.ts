@@ -6,7 +6,7 @@
 import { ProcessedCcwrQuote } from './ccwrTypes';
 import { ForecastRecord } from '../forecast/forecastTypes';
 import { saveForecastRecord, getForecastRecords } from '../forecast/forecastStorage';
-import { findMatchingForecastRecord } from '../forecast/forecastService';
+import { allocateForecastId, findMatchingForecastRecord } from '../forecast/forecastService';
 import { PipelineDealRecord } from '../pipeline/pipelineTypes';
 import { savePipelineDeal, getPipelineDeals } from '../pipeline/pipelineStorage';
 import { findMatchingPipelineDeal } from '../pipeline/pipelineService';
@@ -21,54 +21,35 @@ import { formatShortUserFirstName } from '../../utils/userNameUtils';
 const CCWR_STORAGE_KEY = 'cisco_ccwr_processed_quotes_v1';
 const IDB_CCWR_KEY_PREFIX = 'ccwr_quotes_idb_v1::';
 
-function generateUniqueForecastId(existingRecords: ForecastRecord[]): string {
-  const existingIds = new Set(existingRecords.map((r) => r.id));
-  let maxNum = 0;
-  for (const r of existingRecords) {
-    const match = /^FC-(\d+)$/i.exec(String(r.id || ''));
-    if (match) {
-      const n = parseInt(match[1], 10);
-      if (n > maxNum) maxNum = n;
-    }
-  }
-  const candidate = `FC-${String(maxNum + 1).padStart(4, '0')}`;
-  if (!existingIds.has(candidate)) {
-    return candidate;
-  }
-  return `FC-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
-}
-
 /**
  * Guarda una cotización CCW-R procesada en IndexedDB + bóveda local del PC.
  */
 export async function saveCcwrQuoteHistory(quote: ProcessedCcwrQuote): Promise<void> {
-  try {
-    const scopeKey = getActiveProjectScopeKey();
-    const existing = await getCcwrQuoteHistory();
-    const filtered = existing.filter(
-      (q) => q.headerInfo.quoteNumber !== quote.headerInfo.quoteNumber
-    );
+  const scopeKey = getActiveProjectScopeKey();
+  const save = async () => {
+    const existing = await getCcwrQuoteHistory(scopeKey);
+    const filtered = existing.filter((q) => q.headerInfo.quoteNumber !== quote.headerInfo.quoteNumber);
     const updated = [quote, ...filtered].slice(0, 100);
-    await idbSet(STORES.KEYVAL, `${IDB_CCWR_KEY_PREFIX}${scopeKey}`, updated);
-    try {
-      // Guardar solo resúmenes ligeros en localStorage (sin arrays items[] completos) para no saturar cuota 5 MB
-      const lightweightSummaries = updated.slice(0, 30).map((q) => ({
-        ...q,
-        items: [],
-      }));
-      writeProjectScopedStorage(CCWR_STORAGE_KEY, JSON.stringify(lightweightSummaries), scopeKey);
-    } catch {}
+    if (!await idbSet(STORES.KEYVAL, `${IDB_CCWR_KEY_PREFIX}${scopeKey}`, updated, { requireDurable: true })) {
+      throw new Error('No se pudo guardar la cotización en el historial de este equipo.');
+    }
+    const lightweightSummaries = updated.slice(0, 30).map((q) => ({ ...q, items: [] }));
+    writeProjectScopedStorage(CCWR_STORAGE_KEY, JSON.stringify(lightweightSummaries), scopeKey);
+  };
+  try {
+    const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+    await (locks ? locks.request(`cisco-ccwr-history:${scopeKey}`, save) : save());
   } catch (err) {
     console.warn('[ccwrStorage] Error guardando historial:', err);
+    throw err;
   }
 }
 
 /**
  * Obtiene el historial de cotizaciones CCW-R guardadas en IndexedDB o almacenamiento local.
  */
-export async function getCcwrQuoteHistory(): Promise<ProcessedCcwrQuote[]> {
+export async function getCcwrQuoteHistory(scopeKey = getActiveProjectScopeKey()): Promise<ProcessedCcwrQuote[]> {
   try {
-    const scopeKey = getActiveProjectScopeKey();
     const idbList = await idbGet<ProcessedCcwrQuote[]>(
       STORES.KEYVAL,
       `${IDB_CCWR_KEY_PREFIX}${scopeKey}`
@@ -76,9 +57,7 @@ export async function getCcwrQuoteHistory(): Promise<ProcessedCcwrQuote[]> {
     if (Array.isArray(idbList) && idbList.length > 0) {
       return idbList;
     }
-    const raw =
-      readProjectScopedStorage(CCWR_STORAGE_KEY, scopeKey) ||
-      (typeof localStorage !== 'undefined' ? localStorage.getItem(CCWR_STORAGE_KEY) : null);
+    const raw = readProjectScopedStorage(CCWR_STORAGE_KEY, scopeKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -126,7 +105,7 @@ export async function linkCcwrToForecast(
   }
 
   // Si no existe, crear registro nuevo con ID garantizado sin colisión
-  const newId = generateUniqueForecastId(existingRecords);
+  const newId = allocateForecastId(existingRecords);
   const newRec: ForecastRecord = {
     id: newId,
     fechaLevantamiento: quote.headerInfo.quoteDate || nowIso.slice(0, 10),

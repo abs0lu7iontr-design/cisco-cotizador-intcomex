@@ -285,6 +285,16 @@ const mockPipelineDeals: PipelineDealRecord[] = [
 const pipelineReminders = generatePipelineReminders(mockPipelineDeals);
 assert.strictEqual(pipelineReminders.length, 1, 'Pipeline debe reportar 1 recordatorio de vencimiento');
 assert.strictEqual(pipelineReminders[0].type, 'PRICE_PROTECTION_EXPIRED');
+const afternoonInChile = new Date('2026-12-18T23:30:00Z');
+const nextDayInChile = new Date('2026-12-19T04:00:00Z');
+const validPipelineDate = { ...mockPipelineDeals[0], priceProtectionExpiryDate: '18-Dic-2026' };
+assert.ok(generatePipelineReminders([validPipelineDate], afternoonInChile).some((alert) => alert.type === 'PRICE_PROTECTION_SOON'));
+assert.ok(generatePipelineReminders([validPipelineDate], nextDayInChile).some((alert) => alert.type === 'PRICE_PROTECTION_EXPIRED'));
+const forecastToday = { ...INITIAL_FORECAST_SEEDS[0], priceProtectionExpiryDate: '18/12/2026' };
+assert.ok(generateForecastReminders([forecastToday], afternoonInChile).some((alert) => alert.type === 'EXPIRY' && alert.severity === 'WARNING'));
+assert.ok(generateForecastReminders([forecastToday], nextDayInChile).some((alert) => alert.type === 'EXPIRY' && alert.severity === 'CRITICAL'));
+assert.equal(generateForecastReminders([{ ...forecastToday, priceProtectionExpiryDate: '31/02/2026' }], afternoonInChile)
+  .some((alert) => alert.type === 'EXPIRY'), false);
 
 console.log('  ✅ Motor de recordatorios validado tanto en Forecast como en Pipeline.');
 
@@ -300,6 +310,20 @@ assert.ok(csvExport.includes('"2Celectricidad"'), 'CSV debe contener registros e
 const { imported, duplicateCount } = parseCsvToForecastRecords(csvExport, INITIAL_FORECAST_SEEDS);
 assert.strictEqual(duplicateCount, 5, 'Debe detectar que los 5 registros ya existen y omitir duplicados');
 assert.strictEqual(imported.length, 0, 'No debe importar duplicados');
+
+const firstQa = { ...INITIAL_FORECAST_SEEDS[0], id: 'FC-0001', deal: '87650001', so: '', po: '', oc: '', numeroVenta: '' };
+const thirdQa = { ...firstQa, id: 'FC-0003', deal: '87650003', partner: 'QA Gamma', endUser: 'Gamma QA' };
+const newQa = { ...firstQa, deal: '87650004', partner: 'QA Delta', endUser: 'Delta QA', observacion: 'Revisar "Cisco", primero\nConfirmar OC' };
+const parsedRoundTrip = parseCsvToForecastRecords(exportForecastToCsv([newQa]), [firstQa, thirdQa]);
+assert.equal(parsedRoundTrip.imported[0].id, 'FC-0004');
+assert.equal(parsedRoundTrip.imported[0].observacion, newQa.observacion);
+const idempotentUpdate = parseCsvToForecastRecords('Deal\tSO\tObservación\n87650001\tSOSHEETS01\t"Texto, con ""comillas""\ny salto"', [firstQa, thirdQa]);
+assert.equal(idempotentUpdate.imported.length, 0);
+assert.equal(idempotentUpdate.updated[0].so, 'SOSHEETS01');
+assert.equal(idempotentUpdate.updated[0].observacion, 'Texto, con "comillas"\ny salto');
+assert.equal(firstQa.so, '');
+assert.equal(parseCsvToForecastRecords('Deal;SO\n87650001;SOSHEETS02', [firstQa]).updated[0].so, 'SOSHEETS02');
+assert.ok(parseCsvToForecastRecords('Deal,SO\n87650001,"sin cerrar', [firstQa]).errors.length);
 
 console.log('  ✅ Exportación e Importación CSV de 36 columnas verificada.');
 

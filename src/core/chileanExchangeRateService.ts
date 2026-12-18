@@ -33,6 +33,31 @@ export interface OfficialChileanRatesSnapshot {
 }
 
 const DAILY_CACHE_STORAGE_KEY = 'cisco_bcch_daily_rates_v2';
+const RATE_REQUEST_DEADLINE_MS = 12_000;
+
+async function readRateResponse<T>(url: string, deadline: number, maximumMs: number): Promise<T | null> {
+  const remaining = Math.min(maximumMs, deadline - Date.now());
+  if (remaining <= 0) return null;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const response = fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal })
+      .then(async (result): Promise<T | null> => {
+        if (result.ok) return await result.json() as T;
+        void result.body?.cancel().catch(() => {});
+        return null;
+      });
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        resolve(null);
+        controller.abort();
+      }, remaining);
+    });
+    return await Promise.race([response, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Obtiene la clave de fecha actual en horario de Chile (YYYY-MM-DD)
@@ -165,25 +190,13 @@ export async function fetchDailyOfficialChileanRates(
   const todayKey = getChileTodayDateKey();
 
   // 1. Intento Primario: mindicador.cl (API oficial de indicadores del Banco Central de Chile)
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 7000);
-    let response: Response;
+  const deadline = Date.now() + RATE_REQUEST_DEADLINE_MS;
+  for (const [url, source] of [['https://mindicador.cl/api', 'mindicador.cl'], ['https://findic.cl/api/', 'findic.cl']]) {
     try {
-      response = await fetch('https://mindicador.cl/api', {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timeoutId);
-    }
-
-    if (response.ok) {
-      const data = (await response.json()) as {
+      const data = await readRateResponse<{
         dolar?: { valor?: number; fecha?: string };
         uf?: { valor?: number; fecha?: string };
-      };
+      }>(url, deadline, 5_000);
       const rawUsd = Number(data?.dolar?.valor);
       const rawUf = Number(data?.uf?.valor);
       if (rawUsd > 300 && rawUf > 10000) {
@@ -198,80 +211,26 @@ export async function fetchDailyOfficialChileanRates(
           indicatorDate: rawDate,
           fetchedDayKey: todayKey,
           fetchedAtIso: new Date().toISOString(),
-          sourceName: 'Banco Central de Chile (mindicador.cl)',
+          sourceName: `Banco Central de Chile (${source})`,
           isManualOverride: false,
         };
         saveCachedDailyOfficialRates(snapshot);
         return snapshot;
       }
+    } catch {
+      // Continúa con la siguiente fuente.
     }
-  } catch {
-    // Continúa al espejo secundario
-  }
-
-  // 2. Intento Secundario: findic.cl (Espejo oficial de indicadores Banco Central de Chile)
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 7000);
-    let response: Response;
-    try {
-      response = await fetch('https://findic.cl/api/', {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timeoutId);
-    }
-
-    if (response.ok) {
-      const data = (await response.json()) as {
-        dolar?: { valor?: number; fecha?: string };
-        uf?: { valor?: number; fecha?: string };
-      };
-      const rawUsd = Number(data?.dolar?.valor);
-      const rawUf = Number(data?.uf?.valor);
-      if (rawUsd > 300 && rawUf > 10000) {
-        const rawDate = typeof data?.dolar?.fecha === 'string'
-          ? data.dolar.fecha.slice(0, 10)
-          : todayKey;
-        const snapshot: OfficialChileanRatesSnapshot = {
-          dolarObservadoOficial: roundFinancial(rawUsd),
-          spreadClp: USD_TO_CLP_FRONTEND_SPREAD,
-          dolarAplicadoClp: applyFrontendUsdClpSpread(rawUsd, USD_TO_CLP_FRONTEND_SPREAD),
-          ufOficialClp: roundFinancial(rawUf),
-          indicatorDate: rawDate,
-          fetchedDayKey: todayKey,
-          fetchedAtIso: new Date().toISOString(),
-          sourceName: 'Banco Central de Chile (findic.cl)',
-          isManualOverride: false,
-        };
-        saveCachedDailyOfficialRates(snapshot);
-        return snapshot;
-      }
-    }
-  } catch {
-    // Continúa al respaldo terciario
   }
 
   // 3. Intento Terciario: cl.dolarapi.com (Cotización oficial USD Chile) + UF de última caché
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6000);
-    const response = await fetch('https://cl.dolarapi.com/v1/cotizaciones/usd', {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-
-    if (response.ok) {
-      const data = (await response.json()) as {
+    const data = await readRateResponse<{
         compra?: number;
         ultimoCierre?: number;
         venta?: number;
         fechaActualizacion?: string;
-      };
+      }>('https://cl.dolarapi.com/v1/cotizaciones/usd', deadline, 5_000);
+    if (data) {
       const rawUsd = Number(data?.compra || data?.ultimoCierre || data?.venta);
       const previousCache = getCachedDailyOfficialRates(false);
       const fallbackUf = previousCache?.ufOficialClp || 41146.83;

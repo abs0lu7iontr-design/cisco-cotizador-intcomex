@@ -6,6 +6,16 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.46.7] - 2026-12-18
+
+### Corregido
+
+- La API de Cisco y Excel concilian el costo mensual de una suscripción, el total del contrato y los servicios prepagados con las mismas reglas. En Excel, cada SKU conserva su modelo de facturación.
+- Forecast asigna IDs sin reutilizar un número ya ocupado, guarda las actualizaciones de Google Sheets y admite CSV y TSV con comillas y saltos de línea.
+- Tracking BO guarda por separado cada línea madre seleccionada y su orden de compra. Repetir el mismo bloque actualiza su entrada.
+- CCW-R confirma el guardado en el historial desde el selector o al abrir un archivo redirigido por el cotizador.
+- Price Protection vence al terminar el día en Chile si la fuente solo indica fecha. Las tasas de cambio tienen un límite de espera y conservan el respaldo existente.
+
 ## [v2.46.6] - 2026-12-18
 
 ### Corregido

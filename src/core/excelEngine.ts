@@ -1467,7 +1467,17 @@ export async function parseEstimateWorkbook(
     let merakiResult: ReturnType<typeof calculateMerakiLicenseCosts> | null = null;
 
     // Look-ahead estrictamente local (solo fila siguiente) para no mezclar licencias
-    const nextDesc1 = colMap.colDesc > 0 ? getCellString(worksheet.getCell(r + 1, colMap.colDesc)) : '';
+    const readMetadataRow = (row: number) => {
+      const part = getDistinctColumnString(worksheet, row, colMap.colPart);
+      const desc = getDistinctColumnString(worksheet, row, colMap.colDesc);
+      const hasPrice = [colMap.colList, colMap.colNet, colMap.colExt].some(
+        (column) => getDistinctColumnNumeric(worksheet, row, column) !== 0,
+      );
+      return !hasPrice && (isInformationalRow(part, desc) || isSubscriptionBillingInfoRow(part, desc))
+        ? { part, desc } : undefined;
+    };
+    const next1 = readMetadataRow(r + 1);
+    const nextDesc1 = next1?.desc ?? '';
 
     const isExplicitPrepaid =
       /Billing\s*Model\s*[-:]\s*Prepaid/i.test(nextDesc1) ||
@@ -1504,14 +1514,12 @@ export async function parseEstimateWorkbook(
 
     if (shouldCalculatePeriodic) {
       try {
-        const nextPart1 = colMap.colPart > 0 ? getCellString(worksheet.getCell(r + 1, colMap.colPart)) : '';
-        const nextDesc2 = colMap.colDesc > 0 ? getCellString(worksheet.getCell(r + 2, colMap.colDesc)) : '';
-        const nextPart2 = colMap.colPart > 0 ? getCellString(worksheet.getCell(r + 2, colMap.colPart)) : '';
+        const next2 = next1 ? readMetadataRow(r + 2) : undefined;
 
         // Extrae el número entero de meses truncando el ".00"
         const months = detectedDurationMonths > 1
           ? detectedDurationMonths
-          : extractInitialTermMonths(nextDesc1, nextPart1, nextDesc2, nextPart2, description, serviceDuration);
+          : extractInitialTermMonths(nextDesc1, next1?.part, next2?.desc, next2?.part, description, serviceDuration);
 
         detectedDurationMonths = months;
         isPeriodicSubscription = true;
