@@ -197,14 +197,30 @@ async function authorizeWriteOp(
 
   const top = segments[0];
 
-  // Physical deletion of users is prohibited
+  // Physical deletion of canonical users is prohibited; admins may purge strictly duplicate non-canonical user docs
   if (top === 'users') {
     if (op.type === 'delete') {
+      const targetDocId = String(segments[1] || '').trim();
+      if (actor.isAdmin && targetDocId) {
+        const targetDoc = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+        const canonicalUsername = String(targetDoc.data?.username || '').trim().toLowerCase();
+        if (targetDoc.exists && canonicalUsername && targetDocId !== canonicalUsername) {
+          const canonicalDoc = await fetchExistingFirestoreDoc(
+            projectId,
+            adminToken,
+            `users/${canonicalUsername}`,
+            transaction
+          );
+          if (canonicalDoc.exists) {
+            return { ok: true };
+          }
+        }
+      }
       return {
         ok: false,
         status: 403,
         code: 'permission-denied',
-        error: 'El borrado físico de cuentas de usuario está prohibido.',
+        error: 'El borrado físico de cuentas de usuario está prohibido (solo se permite purgar duplicados no canónicos).',
       };
     }
     const targetUsername = String(segments[1] || '').trim().toLowerCase();
@@ -286,6 +302,9 @@ async function authorizeWriteOp(
 
     // Root confidential write guard when updating existing restricted/localOnly docs
     if (segments.length === 2 && (op.type === 'set' || op.type === 'update')) {
+      if (actor.isAdmin) {
+        return { ok: true };
+      }
       const existing = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
       if (existing.exists && existing.data && !canReadEstimateHeader(existing.data, actor)) {
         return {

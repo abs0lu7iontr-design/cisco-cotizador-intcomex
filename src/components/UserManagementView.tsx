@@ -24,6 +24,7 @@ import { getAdminOverrideCode } from '../modules/security';
 import {
   getCloudUsers,
   saveCloudUser,
+  purgeDuplicateCloudUserDoc,
   hashPasswordSecure,
   CloudUserRecord,
 } from '../modules/cloud';
@@ -67,6 +68,35 @@ export function UserManagementView() {
   const [adminGeneratedCode, setAdminGeneratedCode] = useState<string | null>(null);
   const [isGeneratingUnlockCode, setIsGeneratingUnlockCode] = useState<boolean>(false);
   const [codeCopied, setCodeCopied] = useState<boolean>(false);
+  const [purgingDuplicateUser, setPurgingDuplicateUser] = useState<string | null>(null);
+
+  const handlePurgeDuplicates = async (user: UserRecord) => {
+    const dupIds = Array.isArray(user.duplicateDocIds) ? user.duplicateDocIds : [];
+    if (dupIds.length === 0) return;
+    setPurgingDuplicateUser(user.username);
+    try {
+      let cleaned = 0;
+      let lastErr = '';
+      for (const dupId of dupIds) {
+        const res = await purgeDuplicateCloudUserDoc(dupId, user.username);
+        if (res.success) cleaned++;
+        else lastErr = res.error || 'Error eliminando duplicado';
+      }
+      if (cleaned > 0) {
+        showToast(
+          `Se eliminó ${cleaned} registro(s) duplicado(s) de '@${user.username}' en la nube.`,
+          'success'
+        );
+        fetchUsers();
+      } else {
+        showToast(lastErr || 'No se pudo eliminar el registro duplicado.', 'error');
+      }
+    } catch (err: any) {
+      showToast('Error: ' + (err?.message || 'Fallo eliminando duplicado'), 'error');
+    } finally {
+      setPurgingDuplicateUser(null);
+    }
+  };
 
   const handleGenerateOverride = async () => {
     if (!adminAuthUsername.trim() || !adminAuthPassword.trim()) {
@@ -527,7 +557,7 @@ export function UserManagementView() {
                   const isActive = u.is_active !== 0;
                   return (
                     <tr
-                      key={u.username}
+                      key={u.id || u.username}
                       className={`hover:bg-slate-800/40 transition-colors ${
                         !isActive ? 'opacity-60 bg-slate-950/50' : ''
                       }`}
@@ -546,12 +576,25 @@ export function UserManagementView() {
                             {u.username.substring(0, 2)}
                           </div>
                           <div>
-                            <div className="font-bold text-white text-xs flex items-center gap-1.5">
+                            <div className="font-bold text-white text-xs flex items-center gap-1.5 flex-wrap">
                               <span>{u.full_name}</span>
                               {(u.username === 'admin' || u.username === 'mskill') && (
                                 <span className="px-1.5 py-0.2 rounded text-[9px] bg-rose-950 text-rose-300 border border-rose-800/50 font-bold">
                                   Root Admin
                                 </span>
+                              )}
+                              {Array.isArray(u.duplicateDocIds) && u.duplicateDocIds.length > 0 && (
+                                <button
+                                  type="button"
+                                  disabled={purgingDuplicateUser === u.username}
+                                  onClick={() => handlePurgeDuplicates(u)}
+                                  title={`Documento(s) duplicado(s) en Firestore: ${u.duplicateDocIds.join(', ')}. Haz clic para limpiar.`}
+                                  className="px-2 py-0.5 rounded-md text-[9px] bg-amber-950/90 hover:bg-amber-900 text-amber-300 border border-amber-600/50 font-bold cursor-pointer transition-colors disabled:opacity-50"
+                                >
+                                  {purgingDuplicateUser === u.username
+                                    ? 'Limpiando...'
+                                    : `Limpiar ${u.duplicateDocIds.length} duplicado(s)`}
+                                </button>
                               )}
                             </div>
                             <div className="text-[11px] text-slate-400 font-mono">@{u.username}</div>

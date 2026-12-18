@@ -143,6 +143,7 @@ export interface UserRecord {
   is_active: number | boolean;
   created_at?: string;
   last_login?: string;
+  duplicateDocIds?: string[];
 }
 
 export interface DashboardMetrics {

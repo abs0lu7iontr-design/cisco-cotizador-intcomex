@@ -1124,11 +1124,17 @@ export async function saveEstimateToCloud(
   }
 
   // Check v0 state (Item 2: distinguish EXISTS, CONFIRMED_ABSENT, READ_ERROR)
+  // Fast-path: if local v0 is already confirmed immutable in cloud for v1+ edits, skip 2 extra remote GETs on every download
+  const canTrustLocalImmutableV0 = Boolean(
+    versionNumber > 0 &&
+    existingLocal?.syncedToCloud &&
+    existingLocal?.v0Status === 'PRESENT_IMMUTABLE'
+  );
   const v0Check = await checkV0ExistenceState(docId, {
     driver: options?.driver,
     firestore: options?.firestore,
     projectId: capturedCtx.projectId,
-    verifyRemoteIfLocal: !options?.driver && !isLocalOnly && !isAppOffline(),
+    verifyRemoteIfLocal: !options?.driver && !isLocalOnly && !isAppOffline() && !canTrustLocalImmutableV0,
     metadataOnly: true,
   });
 
@@ -1917,6 +1923,12 @@ export async function saveEstimateToCloud(
         } catch (firstErr: any) {
           if (options?.preservePreviousVersions) throw firstErr;
           const firstMsg = formatFirestoreErrorText(firstErr);
+          const isEdgeBff = db?.type === 'edge-bff';
+          // En modo Edge BFF (/api/cloud-db), los errores 403/401 son deterministas desde servidor:
+          // evitar el bucle legacy de reintentos y sondeo campo-por-campo (25+ peticiones secuenciales, 20-60s).
+          if (isEdgeBff && isPermissionOrAuthError(firstMsg)) {
+            throw firstErr;
+          }
           if (!isAppOffline() && isRetryableAuthOrCloudError(firstMsg)) {
             await new Promise((r) => setTimeout(r, 350));
             await ensureFirebaseAuthSession({ forceRefresh: true }).catch(() => false);
@@ -2908,7 +2920,9 @@ export async function getCloudEstimates(
       }
     };
 
-    if (authDiag.admin) {
+    // En modo Edge BFF (/api/cloud-db), el servidor ya filtra estimates restringidos por actor (canReadEstimateHeader),
+    // por lo que PM/Preventa pueden usar la consulta paginada rápida (250/página) en vez de 3 queries paralelas de 1500 docs.
+    if (authDiag.admin || db?.type === 'edge-bff') {
       try {
         await runPagedAdminQuery();
       } catch {
@@ -4366,14 +4380,48 @@ export async function getCloudUsers(): Promise<{ success: boolean; data: CloudUs
       return { success: true, data: localUsers };
     }
 
-    const remoteUsers: CloudUserRecord[] = [];
+    const byUsername = new Map<string, CloudUserRecord>();
+    const dupIdsByUsername = new Map<string, string[]>();
     snapshot.forEach((docSnap) => {
       const { password_hash: _omitHash, ...data } = docSnap.data() as CloudUserRecord;
-      remoteUsers.push({
+      const cleanUsername = String(data.username || docSnap.id).trim().toLowerCase();
+      if (!cleanUsername) return;
+      const candidate: CloudUserRecord = {
         ...data,
         id: docSnap.id,
-        username: (data.username || docSnap.id).toLowerCase(),
-      });
+        username: cleanUsername,
+      };
+      const existing = byUsername.get(cleanUsername);
+      if (!existing) {
+        byUsername.set(cleanUsername, candidate);
+        return;
+      }
+      const existingIsCanonical = existing.id === cleanUsername;
+      const candidateIsCanonical = candidate.id === cleanUsername;
+      let winner = existing;
+      let loser = candidate;
+      if (!existingIsCanonical && candidateIsCanonical) {
+        winner = candidate;
+        loser = existing;
+      } else if (existingIsCanonical === candidateIsCanonical) {
+        const existingTs = String(existing.updated_at || existing.created_at || '');
+        const candidateTs = String(candidate.updated_at || candidate.created_at || '');
+        if (candidateTs > existingTs) {
+          winner = candidate;
+          loser = existing;
+        }
+      }
+      byUsername.set(cleanUsername, winner);
+      const list = dupIdsByUsername.get(cleanUsername) || [];
+      if (loser.id && loser.id !== cleanUsername && !list.includes(loser.id)) {
+        list.push(loser.id);
+      }
+      dupIdsByUsername.set(cleanUsername, list);
+    });
+
+    const remoteUsers: CloudUserRecord[] = Array.from(byUsername.values()).map((u) => {
+      const dups = dupIdsByUsername.get(u.username);
+      return dups && dups.length > 0 ? { ...u, duplicateDocIds: dups } : u;
     });
 
     saveLocalUsersCache(remoteUsers);
@@ -4436,6 +4484,35 @@ export async function saveCloudUser(
   } catch (err: any) {
     console.warn('[Firestore Cloud Warning - saveCloudUser]:', err);
     return { success: false, error: err?.message || 'Error guardando usuario' };
+  }
+}
+
+export async function purgeDuplicateCloudUserDoc(
+  duplicateDocId: string,
+  canonicalUsername: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const cleanDocId = String(duplicateDocId || '').trim();
+    const cleanUser = String(canonicalUsername || '').trim().toLowerCase();
+    if (!cleanDocId || !cleanUser || cleanDocId === cleanUser) {
+      return {
+        success: false,
+        error: 'Solo se permite eliminar documentos duplicados cuyo ID sea distinto al usuario canónico.',
+      };
+    }
+    if (isAppOffline()) {
+      return { success: false, error: 'Se requiere conexión Online para limpiar usuarios duplicados.' };
+    }
+    await ensureFirebaseAuthSession().catch(() => false);
+    const { db, isReady } = getFirestoreInstance();
+    if (!isReady || !db) {
+      return { success: false, error: 'Servicio Cloud DB no disponible.' };
+    }
+    await withTimeout(deleteDoc(doc(db, USERS_COLLECTION, cleanDocId)), 4000);
+    return { success: true };
+  } catch (err: any) {
+    console.warn('[Firestore Cloud Warning - purgeDuplicateCloudUserDoc]:', err);
+    return { success: false, error: err?.message || 'Error eliminando documento duplicado.' };
   }
 }
 

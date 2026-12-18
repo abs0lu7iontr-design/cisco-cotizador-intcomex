@@ -503,8 +503,8 @@ export function DownloadModal({
             folder: res.folder,
             message: `Guardado en: gravity_storage › ${cleanPartner} › ${cleanClient} › ${res.month || ''} › ${res.filename || cleanFile}`,
           });
-          await persistToCloudAfterDownload(cleanFile);
           setIsSaving(false);
+          void persistToCloudAfterDownload(cleanFile);
         } else {
           setErrorMessage(res?.error || 'Error guardando el archivo.');
           setIsSaving(false);
@@ -514,8 +514,8 @@ export function DownloadModal({
         setSaveSuccess({
           message: `Archivo '${cleanFile}' descargado exitosamente en tu carpeta de Descargas.`,
         });
-        await persistToCloudAfterDownload(cleanFile);
         setIsSaving(false);
+        void persistToCloudAfterDownload(cleanFile);
       }
     } catch (err: any) {
       console.error('Error exportando estimate:', err);
@@ -535,8 +535,8 @@ export function DownloadModal({
         const res = await saveDesktopExcelFile(cleanFile, targetBuffer);
         if (res?.success) {
           setSaveSuccess({ filepath: res.filePath, message: `Guardado en: ${res.filePath}` });
-          await persistToCloudAfterDownload(cleanFile);
           setIsSaving(false);
+          void persistToCloudAfterDownload(cleanFile);
         } else if (!res?.cancelled) {
           setErrorMessage(res?.error || 'Error al guardar.');
           setIsSaving(false);
@@ -546,8 +546,8 @@ export function DownloadModal({
       } else {
         await browserDownload(cleanFile, targetBuffer);
         setSaveSuccess({ message: `Archivo '${cleanFile}' descargado exitosamente.` });
-        await persistToCloudAfterDownload(cleanFile);
         setIsSaving(false);
+        void persistToCloudAfterDownload(cleanFile);
       }
     } catch (err: any) {
       setErrorMessage('Error: ' + err?.message);
@@ -810,10 +810,9 @@ export function DownloadModal({
                 )}
                 <button
                   onClick={onClose}
-                  disabled={cloudSyncStatus === 'syncing'}
-                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-[10px] cursor-pointer shadow-lg transition-all"
+                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] cursor-pointer shadow-lg transition-all"
                 >
-                  {cloudSyncStatus === 'syncing' ? 'Sincronizando...' : 'Listo'}
+                  {cloudSyncStatus === 'syncing' ? 'Listo (subiendo en 2° plano)' : 'Listo'}
                 </button>
               </div>
             </div>

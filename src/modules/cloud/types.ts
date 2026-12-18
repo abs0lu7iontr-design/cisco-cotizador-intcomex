@@ -243,6 +243,7 @@ export interface CloudUserRecord {
   created_at: string;
   last_login?: string;
   updated_at?: string;
+  duplicateDocIds?: string[];
 }
 
 export interface SharedSkuOverrideRecord {

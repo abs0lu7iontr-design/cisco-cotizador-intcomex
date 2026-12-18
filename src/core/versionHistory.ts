@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.46.2',
+    date: '2026-12-17',
+    commit: 'fix-v2.46.2-pm-download-speed-and-user-dedup',
+    title: 'Descarga Rápida sin Bloqueos para Cuentas PM & Limpieza de Usuarios Duplicados RBAC',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Velocidad de Descarga y Sincronización PM (firestoreService.ts, DownloadModal.tsx, cloud-db.ts): Consulta paginada rápida en getCloudEstimates para todos los roles BFF (fin de 3 mega-queries de 1500 docs), fast-path v0_RAW inmutable, eliminación del bucle legacy de 25+ peticiones en errores 403/401 y subida a la nube no bloqueante tras descargar el Excel.',
+      'Deduplicación y Purga Segura de Usuarios RBAC (firestoreService.ts, UserManagementView.tsx, cloud-db.ts): getCloudUsers unifica cuentas repetidas priorizando el documento canónico users/{username} y habilita al administrador un botón de 1 clic para purgar documentos duplicados no-canónicos en Firestore.'
+    ]
+  },
+  {
     version: '2.46.1',
     date: '2026-12-16',
     commit: 'fix-v2.46.1-zero-kv-writes-ratelimit-smart-polling',
     title: 'Protección Cuota Gratuita Workers KV: 0 Escrituras en Cloud DB & Polling Inteligente',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Rate Limit Sin Consumo de Escrituras KV (functions/lib/edgeAuth.ts, cloud-db.ts, session-auth.ts, send-2fa-otp.ts, passkey-auth.ts): checkEdgeRateLimit usa por defecto Cloudflare Cache API + memoria sin escrituras a KV en /api/cloud-db y tráfico frecuente, dejando KV solo para guardias críticas de autenticación ({ useKv: true }).',

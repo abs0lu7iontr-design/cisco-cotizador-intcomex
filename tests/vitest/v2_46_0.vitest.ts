@@ -191,4 +191,35 @@ describe('Cisco Automated v2.46.0 — Etapa 1 BFF Edge Cloud DB (Sin Firebase Au
     expect(edgeClientCode).toContain('600000');
     expect(edgeClientCode).toContain("document.visibilityState === 'hidden'");
   });
+
+  it('v2.46.2: deduplicación de usuarios duplicados y descarga rápida sin bloqueos para PM en modo BFF', () => {
+    const fsCode = fs.readFileSync(
+      path.join(rootDir, 'src', 'modules', 'cloud', 'firestoreService.ts'),
+      'utf8'
+    );
+    const cloudDbCode = fs.readFileSync(
+      path.join(rootDir, 'functions', 'api', 'cloud-db.ts'),
+      'utf8'
+    );
+    const downloadModalCode = fs.readFileSync(
+      path.join(rootDir, 'src', 'components', 'DownloadModal.tsx'),
+      'utf8'
+    );
+    const userMgmtCode = fs.readFileSync(
+      path.join(rootDir, 'src', 'components', 'UserManagementView.tsx'),
+      'utf8'
+    );
+
+    // 1. Deduplicación y purga controlada de documentos duplicados en users
+    expect(fsCode).toContain('duplicateDocIds');
+    expect(fsCode).toContain('export async function purgeDuplicateCloudUserDoc');
+    expect(cloudDbCode).toContain('targetDocId !== canonicalUsername');
+    expect(userMgmtCode).toContain('purgeDuplicateCloudUserDoc');
+
+    // 2. Optimización PM: consulta paginada en BFF, fast-path v0, sin bucle legacy de 25 campos y descarga no bloqueante
+    expect(fsCode).toContain("if (authDiag.admin || db?.type === 'edge-bff')");
+    expect(fsCode).toContain('canTrustLocalImmutableV0');
+    expect(fsCode).toContain("if (isEdgeBff && isPermissionOrAuthError(firstMsg))");
+    expect(downloadModalCode).toContain('void persistToCloudAfterDownload(cleanFile)');
+  });
 });

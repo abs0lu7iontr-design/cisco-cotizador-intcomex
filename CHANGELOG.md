@@ -6,6 +6,17 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.46.2] - 2026-12-17
+
+### Corregido & Optimizado (Velocidad de Descarga para Cuentas PM & Deduplicación de Usuarios RBAC)
+- **Descarga Instantánea y Sincronización Rápida para Usuarios PM ([firestoreService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/cloud/firestoreService.ts), [DownloadModal.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/components/DownloadModal.tsx), [cloud-db.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/api/cloud-db.ts)):**
+  - Habilitada la consulta paginada rápida (`250` docs/página) en `getCloudEstimates()` para todos los roles bajo el BFF `edge-bff` (ya que `/api/cloud-db` filtra en servidor las cotizaciones restringidas), eliminando las 3 mega-consultas paralelas sin paginación (`limit(1500)`) que ralentizaban las cuentas PM/Preventa.
+  - Eliminado el bucle legacy de reintentos y sondeo campo-por-campo (`25+` peticiones secuenciales / `20-60s` de bloqueo) en `saveEstimateToCloud()` cuando el BFF devuelve un `403/401` determinista, y agregado fast-path para omitir doble `GET` remoto de `v0_RAW`/`v0` cuando ya está confirmado inmutable en caché local.
+  - Desacoplada la subida a la nube en `DownloadModal` para ejecutarse en segundo plano sin bloquear el cierre ni el botón `"Listo"` una vez descargado el Excel.
+- **Deduplicación y Limpieza de Usuarios Duplicados en RBAC ([firestoreService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/cloud/firestoreService.ts), [UserManagementView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/components/UserManagementView.tsx), [cloud-db.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/api/cloud-db.ts)):**
+  - Deduplicación automática por `username` canónico en `getCloudUsers()` priorizando el documento `users/{username}` y detectando documentos duplicados no-canónicos (`duplicateDocIds`).
+  - Agregada autorización estricta en `/api/cloud-db` y acción de 1 clic **"Limpiar duplicado"** en *Gestión de Usuarios (RBAC)* para que un administrador pueda purgar documentos duplicados no-canónicos en Firestore conservando intacta la cuenta canónica.
+
 ## [v2.46.1] - 2026-12-16
 
 ### Optimizado (Eliminación de Consumo Diario de Workers KV en Rate Limiting & Polling)
