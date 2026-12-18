@@ -1,10 +1,10 @@
 {
   "name": "cisco-automated",
-  "version": "2.46.5",
-  "git_commit": "6630f88",
+  "version": "2.46.6",
+  "git_commit": "832be17",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-18T15:58:46.270Z",
-  "release_notes": "• Fix Definitivo del Bloqueo `\"Generando Excel optimizado\"` ([excelEngine.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/core/excelEngine.ts)):\n• En cotizaciones con ~15+ líneas (`sys_metadata >= 4096` caracteres), `encodeSysMetadataPayload()` y `decodeSysMetadataPayload()` hacían `await writer.write()` / `await writer.close()` antes de consumir `cs.readable` / `ds.readable`, provocando un deadlock permanente por *backpressure* en Chromium/Edge tanto en el Web Worker como en el hilo principal.\n• Corregido consumiendo `new Response(stream.readable).arrayBuffer()` en paralelo con `writer.write().then(() => writer.close())` mediante `Promise.all`, restaurando descargas en `< 1s` para cualquier tamaño de BOM.",
+  "build_timestamp": "2026-12-18T22:52:10.095Z",
+  "release_notes": "• Desktop conserva la identidad y las revisiones de las cotizaciones y muestra los fallos de guardado.\n• Tracking BO calcula la ganancia con el costo de las líneas incluidas. Inteligencia de Demanda respeta los ceros y requiere una SO de Cisco para tratar un Estimate como venta real.\n• Pipeline y Forecast muestran las subidas confirmadas y los pendientes de reintento. La cola offline exige almacenamiento persistente.\n• Pipeline conserva los porcentajes decimales y el cero explícito. CCW-R valida fechas de calendario y el historial distingue los datos locales de los recuperados desde la nube.\n• El plazo estimado se resuelve por línea. Hardware conserva el tránsito y los intangibles usan entrega digital también en cotizaciones mixtas.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop"
