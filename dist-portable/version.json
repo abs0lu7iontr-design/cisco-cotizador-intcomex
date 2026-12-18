@@ -1,10 +1,10 @@
 {
   "name": "cisco-automated",
-  "version": "2.46.6",
-  "git_commit": "832be17",
+  "version": "2.46.7",
+  "git_commit": "1e4da06",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-18T22:52:10.095Z",
-  "release_notes": "• Desktop conserva la identidad y las revisiones de las cotizaciones y muestra los fallos de guardado.\n• Tracking BO calcula la ganancia con el costo de las líneas incluidas. Inteligencia de Demanda respeta los ceros y requiere una SO de Cisco para tratar un Estimate como venta real.\n• Pipeline y Forecast muestran las subidas confirmadas y los pendientes de reintento. La cola offline exige almacenamiento persistente.\n• Pipeline conserva los porcentajes decimales y el cero explícito. CCW-R valida fechas de calendario y el historial distingue los datos locales de los recuperados desde la nube.\n• El plazo estimado se resuelve por línea. Hardware conserva el tránsito y los intangibles usan entrega digital también en cotizaciones mixtas.",
+  "build_timestamp": "2026-12-18T23:33:24.387Z",
+  "release_notes": "• La API de Cisco y Excel concilian el costo mensual de una suscripción, el total del contrato y los servicios prepagados con las mismas reglas. En Excel, cada SKU conserva su modelo de facturación.\n• Forecast asigna IDs sin reutilizar un número ya ocupado, guarda las actualizaciones de Google Sheets y admite CSV y TSV con comillas y saltos de línea.\n• Tracking BO guarda por separado cada línea madre seleccionada y su orden de compra. Repetir el mismo bloque actualiza su entrada.\n• CCW-R confirma el guardado en el historial desde el selector o al abrir un archivo redirigido por el cotizador.\n• Price Protection vence al terminar el día en Chile si la fuente solo indica fecha. Las tasas de cambio tienen un límite de espera y conservan el respaldo existente.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop"
