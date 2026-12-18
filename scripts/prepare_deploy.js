@@ -30,19 +30,17 @@ console.log('🚀 [deploy-prep] Iniciando preparación de artefactos de desplieg
 console.log('📦 [deploy-prep] 1/4 Generando metadatos de versión y Git...');
 await runNodeScript([path.join(rootDir, 'scripts', 'generate_build_info.js')]);
 
-// 2 & 3. Compilar bundle portable single-file (dist-portable/) y versión web chunked (dist/) EN PARALELO
+// 2 & 3. Vite bloquea dos compilaciones simultáneas del mismo proyecto.
 const distPortableDir = path.join(rootDir, 'dist-portable');
-console.log('⚡🌐 [deploy-prep] 2-3/4 Compilando bundle portable y build web Cloudflare en paralelo...');
-await Promise.all([
-  runNodeScript([viteCliPath, 'build'], {
-    VITE_SINGLE_FILE: 'true',
-    VITE_OUT_DIR: 'dist-portable',
-  }),
-  runNodeScript([viteCliPath, 'build'], {
-    VITE_SINGLE_FILE: 'false',
-    VITE_OUT_DIR: 'dist',
-  }),
-]);
+console.log('⚡🌐 [deploy-prep] 2-3/4 Compilando bundle portable y build web Cloudflare...');
+await runNodeScript([viteCliPath, 'build'], {
+  VITE_SINGLE_FILE: 'true',
+  VITE_OUT_DIR: 'dist-portable',
+});
+await runNodeScript([viteCliPath, 'build'], {
+  VITE_SINGLE_FILE: 'false',
+  VITE_OUT_DIR: 'dist',
+});
 
 const portableHtmlPath = path.join(distPortableDir, 'index.html');
 if (!fs.existsSync(portableHtmlPath)) {
@@ -114,7 +112,7 @@ for (const target of desktopTargets) {
   }
 }
 
-// El build web chunked a dist/ ya se ejecutó en paralelo en el paso 2-3.
+// El build web chunked a dist/ ya se ejecutó en el paso 2-3.
 
 // 4. Armar directorio dist-pages para Cloudflare Pages
 console.log('📁 [deploy-prep] 4/4 Estructurando dist-pages para CDN de Cloudflare Pages...');
