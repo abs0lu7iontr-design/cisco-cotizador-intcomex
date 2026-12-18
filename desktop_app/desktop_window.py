@@ -10,7 +10,7 @@ import webview
 from datetime import datetime
 from typing import Dict, Any, Optional
 
-APP_VERSION = "2.46.2"
+APP_VERSION = "2.46.3"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -799,7 +799,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.46.2",
+            "version": "2.46.3",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -815,7 +815,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.46.2")
+        current_version = local_meta.get("version", "2.46.3")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 

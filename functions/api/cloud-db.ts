@@ -8,6 +8,7 @@
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import {
   checkEdgeRateLimit,
+  deriveScopedEdgeSecret,
   EdgeEnv,
   getFirebaseAdminAccessToken,
   normalizeRoleName,
@@ -398,6 +399,31 @@ function jsonResponse(body: Record<string, unknown>, status: number, corsHeaders
   });
 }
 
+type EstimatePageBoundary = { documentName: string; createdAt: Record<string, unknown> };
+
+async function estimateCursorCipher(env: EdgeEnv) {
+  const secret = await deriveScopedEdgeSecret(env, 'estimate-history-cursor-v1', 'EDGE_SESSION_SECRET');
+  if (!secret) throw new Error('No se pudo preparar el cursor del historial.');
+  const key = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  return crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+async function encodeEstimateCursor(key: CryptoKey, context: Uint8Array<ArrayBuffer>, boundary: EstimatePageBoundary) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: context }, key,
+    new TextEncoder().encode(JSON.stringify(boundary)));
+  const bytes = new Uint8Array(iv.length + encrypted.byteLength);
+  bytes.set(iv);
+  bytes.set(new Uint8Array(encrypted), iv.length);
+  return btoa(String.fromCharCode(...bytes));
+}
+
+async function decodeEstimateCursor(key: CryptoKey, context: Uint8Array<ArrayBuffer>, token: string): Promise<EstimatePageBoundary> {
+  const bytes = Uint8Array.from(atob(token), (char) => char.charCodeAt(0));
+  const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.subarray(0, 12), additionalData: context }, key, bytes.subarray(12));
+  return JSON.parse(new TextDecoder().decode(decrypted));
+}
+
 export const onRequestOptions: PagesFunction<EdgeEnv> = async (context) => {
   return new Response(null, {
     status: 204,
@@ -582,9 +608,28 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         typeof body.startAfterDocPath === 'string' && body.startAfterDocPath.trim()
           ? body.startAfterDocPath.trim()
           : undefined;
+      const trackEstimatePage = body.trackEstimatePage === true;
+      const cursorToken = body.estimatePageCursor;
+      if (trackEstimatePage && (pathCheck.path !== 'estimates' || filters.length || orderByClauses.length !== 1 ||
+          orderByClauses[0].field !== 'createdAt' || orderByClauses[0].direction !== 'desc' ||
+          !Number.isInteger(limitVal) || limitVal! < 1 || limitVal! > 250 || startAfterVals.length || startAfterDocPath ||
+          (cursorToken !== undefined && (typeof cursorToken !== 'string' || cursorToken.length > 4096)))) {
+        return jsonResponse({ success: false, code: 'invalid-argument', error: 'Paginación de historial inválida.' }, 400, corsHeaders);
+      }
+      const cursorKey = trackEstimatePage ? await estimateCursorCipher(context.env) : null;
+      const cursorContext = new TextEncoder().encode(JSON.stringify([projectId, actor.username]));
+      let pageBoundary: EstimatePageBoundary | undefined;
+      if (cursorKey && cursorToken !== undefined) {
+        try {
+          pageBoundary = await decodeEstimateCursor(cursorKey, cursorContext, cursorToken);
+        } catch {
+          return jsonResponse({ success: false, code: 'invalid-argument', error: 'Cursor de historial inválido. Vuelve a cargar el historial.' }, 400, corsHeaders);
+        }
+      }
+      let nextEstimatePageCursor: string | null = null;
 
       const useSimplePaginatedList =
-        filters.length === 0 &&
+        !trackEstimatePage && filters.length === 0 &&
         orderByClauses.length === 0 &&
         startAfterVals.length === 0 &&
         !startAfterDocPath &&
@@ -649,11 +694,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           projectId,
           collectionId,
           filters,
-          orderBy: orderByClauses,
+          orderBy: trackEstimatePage ? [...orderByClauses, { field: '__name__', direction: 'desc' }] : orderByClauses,
           limit: limitVal,
           startAfter: startAfterVals,
           startAfterDocPath,
         });
+        if (pageBoundary) {
+          structuredQuery.startAt = { before: false, values: [pageBoundary.createdAt, { referenceValue: pageBoundary.documentName }] };
+        }
 
         const res = await fetch(queryUrl, {
           method: 'POST',
@@ -674,6 +722,13 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
         const rawRows = await res.json().catch(() => []);
         const rows: any[] = Array.isArray(rawRows) ? rawRows : [];
+        if (cursorKey) {
+          const scanned = rows.filter((row) => row?.document?.name);
+          const last = scanned.at(-1)?.document;
+          if (scanned.length >= limitVal! && last?.fields?.createdAt) {
+            nextEstimatePageCursor = await encodeEstimateCursor(cursorKey, cursorContext, { documentName: last.name, createdAt: last.fields.createdAt });
+          }
+        }
         for (const entry of rows) {
           const d = entry?.document;
           if (!d?.name) continue;
@@ -695,7 +750,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         }
       }
 
-      return jsonResponse({ success: true, docs: docsOut }, 200, corsHeaders);
+      return jsonResponse({ success: true, docs: docsOut, ...(trackEstimatePage ? { nextEstimatePageCursor } : {}) }, 200, corsHeaders);
     }
 
     // ------------------------------------------------------------------

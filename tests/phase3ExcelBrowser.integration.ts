@@ -6,9 +6,9 @@ import { chromium } from 'playwright-core';
 import * as XLSX from 'xlsx';
 import fixture from './fixtures/excel-compatibility.json';
 
-const webRoot = path.resolve('dist');
+const webRoot = path.resolve(process.env.QA_WEB_ROOT || 'dist');
 const web = new URL('http://localhost:4199/');
-const portable = pathToFileURL(path.resolve('scratch/phase3-portable/index.html'));
+const portable = pathToFileURL(path.resolve(process.env.QA_PORTABLE_HTML || 'dist-portable/index.html'));
 const mimeTypes: Record<string, string> = {
   '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json',
 };

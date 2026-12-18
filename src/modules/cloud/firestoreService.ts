@@ -62,6 +62,7 @@ import {
 } from '../../core/storage/offlineModeManager';
 import {
   enqueueOfflineAction,
+  getPendingOfflineActions,
   removeQueuedOfflineActionsByEntity,
 } from '../../core/storage/offlineSyncQueue';
 import { idbSet, idbGet, idbDelete, STORES } from '../../core/storage/indexedDbStorage';
@@ -1018,6 +1019,7 @@ export async function saveEstimateToCloud(
     storageScope?: 'cloud' | 'local_only';
     autoIncrementIfExisting?: boolean;
     preservePreviousVersions?: boolean;
+    replayOfflineVersion?: boolean;
     isBackgroundAutoSave?: boolean;
     expectedCloudRevision?: CloudEstimateRecord['cloudBaseRevision'];
     firestore?: Firestore;
@@ -1115,6 +1117,16 @@ export async function saveEstimateToCloud(
     rawTag === LEGACY_V0_TAG || versionNumber === 0 ? CANONICAL_V0_TAG : rawTag;
 
   const operationId = options?.operationId ?? crypto.randomUUID();
+  const estimateQueueKey = `estimate:${docId}`;
+  const pendingEstimateActions = !isLocalOnly && !options?.driver && !options?.replayOfflineVersion && !isAppOffline()
+    ? (await getPendingOfflineActions({ projectScopeKey: capturedCtx.projectScopeKey })).filter((item) =>
+        item.action === 'save_estimate' && (item.entityKey === estimateQueueKey ||
+          (record.estimateId && record.estimateId !== 'NA' && item.entityKey === `EST:${record.estimateId.trim().toUpperCase()}`)))
+    : [];
+  const hasEarlierPendingVersion = pendingEstimateActions.some((item) => item.payload?.options?.operationId !== operationId);
+  if (options?.isBackgroundAutoSave && pendingEstimateActions.length > 0) {
+    return { success: false, id: docId, versionNumber, versionTag, operationId, syncStatus: 'PENDING_SYNC' };
+  }
   const expectedCloudRevision = options?.expectedCloudRevision ?? record.cloudBaseRevision ??
     existingLocal?.cloudBaseRevision ?? (existingLocal?.syncedToCloud ? estimateRevision(existingLocal) : undefined);
 
@@ -1448,7 +1460,8 @@ export async function saveEstimateToCloud(
         x.id !== docId &&
         !(record.estimateId && record.estimateId !== 'NA' && x.estimateId === record.estimateId)
     );
-    if (isProjectContextCurrent(capturedCtx)) {
+    if (isProjectContextCurrent(capturedCtx) &&
+        !(options?.replayOfflineVersion && Number(existingLocal?.activeVersion ?? 0) > versionNumber)) {
       saveLocalEstimatesCache([pendingLocalRecord, ...filteredLocal]);
     }
   }
@@ -1604,8 +1617,8 @@ export async function saveEstimateToCloud(
           }
         : getFirestoreInstance();
       if (projectId) activeCloudProjectId = projectId;
-      if (isManualOrNetworkOffline) {
-        if (!isFlushingOfflineQueueNow() && !options?.isBackgroundAutoSave) {
+      if (isManualOrNetworkOffline || hasEarlierPendingVersion) {
+        if (!options?.replayOfflineVersion && !options?.isBackgroundAutoSave && isProjectContextCurrent(capturedCtx)) {
           await enqueueOfflineAction(
             'save_estimate',
             {
@@ -1619,21 +1632,25 @@ export async function saveEstimateToCloud(
               },
             },
             {
-              entityKey: `estimate:${docId}`,
+              entityKey: estimateQueueKey,
               summary: `Estimate ${record.estimateId || docId} (${versionTag})`,
             }
           );
+          return {
+            success: true,
+            id: docId,
+            versionNumber,
+            versionTag,
+            operationId,
+            syncStatus: 'PENDING_SYNC',
+            v0Status,
+            error: hasEarlierPendingVersion
+              ? 'Guardado en este PC. Se sincronizará después de las versiones anteriores.'
+              : 'Modo Offline: Guardado en este PC y encolado para subir al volver Online',
+          };
         }
-        return {
-          success: true,
-          id: docId,
-          versionNumber,
-          versionTag,
-          operationId,
-          syncStatus: 'PENDING_SYNC',
-          v0Status,
-          error: 'Modo Offline: Guardado en este PC y encolado para subir al volver Online',
-        };
+        return { success: false, id: docId, versionNumber, versionTag, operationId, syncStatus: 'LOCAL_ONLY', v0Status,
+          error: 'La sincronización de la cotización no está disponible en el contexto actual.' };
       }
 
       if (!isReady || !db) {
@@ -1704,7 +1721,13 @@ export async function saveEstimateToCloud(
               ]);
               const rootData = currentRoot.data();
               if (rootData?.lastOperationId === operationId && currentVersion.exists()) return;
-              if (currentVersion.exists() || Number(rootData?.activeVersion ?? 0) >= versionNumber) {
+              if (options.replayOfflineVersion && expectedCloudRevision) {
+                const currentRevision = estimateRevision(rootData);
+                if (currentRevision.operationId !== expectedCloudRevision.operationId || currentRevision.version !== expectedCloudRevision.version) {
+                  throw new Error('La cotización cambió en otro cliente. Actualiza el historial antes de guardar.');
+                }
+              }
+              if (currentVersion.exists() || (currentRoot.exists() && Number(rootData?.activeVersion ?? 0) >= versionNumber)) {
                 throw new Error('La versión ya existe. Vuelve a abrir el historial antes de guardar el recálculo.');
               }
               transaction.set(docRef, sanitizedRootPayload, { merge: true });
@@ -1996,20 +2019,24 @@ export async function saveEstimateToCloud(
         cloudBaseRevision: estimateRevision(pendingLocalRecord),
         v0Status,
       };
-      const latestLocal = getLocalEstimatesCache().filter(
+      const currentLocal = getLocalEstimatesCache();
+      const newerLocal = options?.replayOfflineVersion ? currentLocal.find((item) =>
+        item.id === docId && Number(item.activeVersion ?? 0) > versionNumber
+      ) : undefined;
+      const latestLocal = currentLocal.filter(
         (x) =>
           x.id !== docId &&
           !(record.estimateId && record.estimateId !== 'NA' && x.estimateId === record.estimateId)
       );
-      saveLocalEstimatesCache([syncedRecord, ...latestLocal]);
+      saveLocalEstimatesCache([newerLocal ? { ...newerLocal, cloudBaseRevision: syncedRecord.cloudBaseRevision } : syncedRecord, ...latestLocal]);
     }
 
-    if (!options?.driver && !isFlushingOfflineQueueNow()) {
+    if (!options?.driver && !options?.replayOfflineVersion && isProjectContextCurrent(capturedCtx)) {
       const cleanupKeys = [`estimate:${docId}`];
       if (record.estimateId && record.estimateId !== 'NA') {
         cleanupKeys.push(`EST:${record.estimateId.trim().toUpperCase()}`);
       }
-      await removeQueuedOfflineActionsByEntity(cleanupKeys).catch(() => {});
+      await removeQueuedOfflineActionsByEntity(cleanupKeys, operationId).catch(() => {});
     }
 
     lastEstimatesCloudFetchAt = 0;
@@ -2098,7 +2125,8 @@ export async function saveEstimateToCloud(
     const shouldQueueOffline =
       !isDriverCall &&
       !options?.isBackgroundAutoSave &&
-      !isFlushingOfflineQueueNow() &&
+      !options?.replayOfflineVersion &&
+      isProjectContextCurrent(capturedCtx) &&
       firestoreConfigured &&
       (isAppOffline() ||
         isTransientConnectivityError(errFull) ||
@@ -2115,7 +2143,9 @@ export async function saveEstimateToCloud(
         : 'PENDING_SYNC'
       : 'LOCAL_ONLY';
 
-    if (isProjectContextCurrent(capturedCtx) && !shouldDeferLocalPreCache) {
+    const localAfterFailure = isProjectContextCurrent(capturedCtx) ? getLocalEstimatesCache() : undefined;
+    if (localAfterFailure && !shouldDeferLocalPreCache && !(options?.replayOfflineVersion &&
+        localAfterFailure.some((item) => item.id === docId && Number(item.activeVersion ?? 0) > versionNumber))) {
       // If atomic commit failed (non-timeout), revert header activeVersionTag to previous persisted version if one existed
       const revertedLocal: CloudEstimateRecord =
         !isTimeout && existingLocal && existingLocal.syncedToCloud
@@ -2134,7 +2164,7 @@ export async function saveEstimateToCloud(
               lastOperationId: operationId,
             };
 
-      const latestLocal = getLocalEstimatesCache().filter(
+      const latestLocal = localAfterFailure.filter(
         (x) =>
           x.id !== docId &&
           !(record.estimateId && record.estimateId !== 'NA' && x.estimateId === record.estimateId)
@@ -2156,7 +2186,7 @@ export async function saveEstimateToCloud(
           },
         },
         {
-          entityKey: `estimate:${docId}`,
+          entityKey: estimateQueueKey,
           summary: `Estimate ${record.estimateId || docId} (${versionTag})`,
         }
       );
@@ -2264,6 +2294,14 @@ export async function saveModifiedEstimateVersion(
  * Inspects whether an Estimate ID already exists in Cloud / Local Cache,
  * returning version status, active version, next version number, and baseline amount.
  */
+export async function getCloudEstimateHeader(docId: string): Promise<CloudEstimateRecord | null> {
+  const { db, isReady } = getFirestoreInstance();
+  if (!isReady || !db || isAppOffline()) return null;
+  await ensureFirebaseAuthSession().catch(() => false);
+  const snapshot = await withTimeout(getDoc(doc(db, ESTIMATES_COLLECTION, docId)), 4500);
+  return snapshot.exists() ? { ...(snapshot.data() as Omit<CloudEstimateRecord, 'id'>), id: docId } : null;
+}
+
 export async function getEstimateVersionInfo(
   estimateId?: string,
   dealId?: string,
@@ -2279,17 +2317,7 @@ export async function getEstimateVersionInfo(
         x.estimateId?.trim().toUpperCase() === estimateId.trim().toUpperCase())
   );
 
-  let remoteData: Partial<CloudEstimateRecord> | null = null;
-  const { db, isReady } = getFirestoreInstance();
-  if (isReady && db && !isAppOffline()) {
-    try {
-      await ensureFirebaseAuthSession().catch(() => false);
-      const snap = await withTimeout(getDoc(doc(db, ESTIMATES_COLLECTION, docId)), 4500);
-      if (snap.exists()) {
-        remoteData = snap.data() as Partial<CloudEstimateRecord>;
-      }
-    } catch {}
-  }
+  const remoteData = await getCloudEstimateHeader(docId).catch(() => null);
 
   const existing = remoteData || existingLocal;
   if (!existing) {
@@ -2772,6 +2800,9 @@ export async function getCloudEstimates(
 
     const runPagedAdminQuery = async () => {
       let lastDocSnap: any = null;
+      let estimatePageCursor: string | undefined;
+      const seenCursors = new Set<string>();
+      const useEdgeCursor = db.type === 'edge-bff';
       let keepPaging = true;
 
       while (keepPaging && remoteList.length < targetMax) {
@@ -2786,10 +2817,9 @@ export async function getCloudEstimates(
             )
           : query(colRef, orderBy('createdAt', 'desc'), limit(pageLimit));
 
-        const snapshot = await withTimeout(getDocs(q), 8000);
-        if (snapshot.empty) {
-          break;
-        }
+        const snapshot = await withTimeout(getDocs(q, useEdgeCursor && !lastDocSnap
+          ? { estimatePage: { cursor: estimatePageCursor } }
+          : undefined), 8000);
 
         snapshot.forEach((docSnap) => {
           const data = docSnap.data() as Omit<CloudEstimateRecord, 'id'>;
@@ -2839,9 +2869,16 @@ export async function getCloudEstimates(
           });
         });
 
-        lastDocSnap = snapshot.docs[snapshot.docs.length - 1];
-        if (snapshot.docs.length < pageLimit) {
-          keepPaging = false;
+        if (snapshot.nextEstimatePageCursor !== undefined) {
+          const nextCursor = snapshot.nextEstimatePageCursor;
+          if (nextCursor && seenCursors.has(nextCursor)) throw new Error('El cursor de historial no avanzó.');
+          if (nextCursor) seenCursors.add(nextCursor);
+          estimatePageCursor = nextCursor ?? undefined;
+          keepPaging = Boolean(nextCursor);
+        } else {
+          // Older deployments still return only the visible rows.
+          lastDocSnap = snapshot.docs.at(-1);
+          keepPaging = snapshot.docs.length === pageLimit;
         }
       }
     };

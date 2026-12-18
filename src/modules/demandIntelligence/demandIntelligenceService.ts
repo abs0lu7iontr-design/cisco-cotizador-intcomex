@@ -534,11 +534,12 @@ export async function generateDemandIntelligenceReport(
     if (Array.isArray(q.items)) {
       for (const item of q.items) {
         if (!item.serviceSku) continue;
+        const qty = item.quantity ?? 1;
+        if (!Number.isFinite(qty) || qty <= 0) continue;
         const entry = getOrCreateEntry(item.serviceSku, item.serviceLevelDescription || item.productDescription, true);
         if (!entry) continue;
 
-        const qty = item.quantity || 1;
-        const price = item.precioVentaExtendido || item.extendedNetPrice || 0;
+        const price = item.precioVentaExtendido ?? item.extendedNetPrice ?? 0;
         entry.ordersSet.add(`CCWR:${qId}`);
         entry.quotedUnits += qty;
         entry.quotedUsd += price;

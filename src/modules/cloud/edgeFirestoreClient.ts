@@ -187,6 +187,7 @@ export interface QuerySnapshot<T = DocumentData> {
   readonly size: number;
   readonly empty: boolean;
   readonly metadata: { fromCache: boolean; hasPendingWrites: boolean };
+  readonly nextEstimatePageCursor?: string | null;
   forEach(callback: (result: QueryDocumentSnapshot<T>) => void): void;
 }
 
@@ -485,7 +486,8 @@ export async function getDocFromServer<T = DocumentData>(
 }
 
 export async function getDocs<T = DocumentData>(
-  target: CollectionReference<T> | Query<T>
+  target: CollectionReference<T> | Query<T>,
+  options?: { estimatePage: { cursor?: string } }
 ): Promise<QuerySnapshot<T>> {
   const q = target as Query<T>;
   const res = await callCloudDbRpc(target.firestore, {
@@ -496,6 +498,7 @@ export async function getDocs<T = DocumentData>(
     ...(typeof q._limit === 'number' ? { limit: q._limit } : {}),
     ...(Array.isArray(q._startAfter) ? { startAfter: serializeForEdge(q._startAfter) } : {}),
     ...(q._startAfterDocPath ? { startAfterDocPath: q._startAfterDocPath } : {}),
+    ...(options ? { trackEstimatePage: true, estimatePageCursor: options.estimatePage.cursor } : {}),
   });
 
   const rawDocs: Array<{ id: string; path: string; data: Record<string, any> }> = Array.isArray(res.docs) ? res.docs : [];
@@ -516,6 +519,8 @@ export async function getDocs<T = DocumentData>(
     size: docSnaps.length,
     empty: docSnaps.length === 0,
     metadata: { fromCache: false, hasPendingWrites: false },
+    nextEstimatePageCursor: typeof res.nextEstimatePageCursor === 'string' ? res.nextEstimatePageCursor :
+      res.nextEstimatePageCursor === null ? null : undefined,
     forEach: (cb) => docSnaps.forEach(cb),
   };
 }

@@ -7,7 +7,7 @@
 import { OfflineQueueItem, OfflineActionType } from './offlineSyncQueue';
 import { notifyOfflineQueueChanged } from './offlineModeManager';
 import { idbGet, idbSet, idbDelete, STORES } from './indexedDbStorage';
-import { getEstimateVersionInfo, getCloudEstimates } from '../../modules/cloud/firestoreService';
+import { buildEstimateDocId, getCloudEstimateHeader } from '../../modules/cloud/firestoreService';
 import { CloudEstimateRecord } from '../../modules/cloud/types';
 
 export interface ConflictRecordSummary {
@@ -57,21 +57,10 @@ export async function checkItemConflict(
     if (!estId || localRec?.isLocalOnly) return null;
 
     try {
-      let cloudList = prefetchedCloudEstimates;
-      if (!cloudList) {
-        const cloudRes = await getCloudEstimates();
-        cloudList = cloudRes.success && Array.isArray(cloudRes.data) ? cloudRes.data : [];
-      }
-
-      let remoteRec = cloudList.find(
-        (c) => c.estimateId && c.estimateId !== 'NA' && c.estimateId === estId
-      );
-      if (!remoteRec) {
-        const vInfo = await getEstimateVersionInfo(estId, localRec.dealId, localRec.originalFileName);
-        if (vInfo && vInfo.exists) {
-          remoteRec = cloudList.find((c) => c.id === vInfo.docId);
-        }
-      }
+      const docId = buildEstimateDocId(localRec.estimateId, localRec.dealId, localRec.originalFileName);
+      const remoteRec = prefetchedCloudEstimates
+        ? prefetchedCloudEstimates.find((record) => record.id === docId || (estId !== 'NA' && record.estimateId === estId))
+        : await getCloudEstimateHeader(docId);
 
       if (remoteRec) {
         const remoteCreatedTs = remoteRec.createdAt ? new Date(remoteRec.createdAt).getTime() : 0;
@@ -106,6 +95,11 @@ export async function checkItemConflict(
         const safeLocalCreatedTs = Number.isFinite(localCreatedTs) ? localCreatedTs : 0;
 
         const hasMaterialDiff = versionsDiffer || amountDiffers || itemsCountDiffers || differentAuthor;
+        const expected = item.payload?.options?.expectedCloudRevision || localRec.cloudBaseRevision;
+        const matchesExpected = expected && (remoteRec.lastOperationId ?? null) === expected.operationId &&
+          (remoteRec.activeVersion ?? null) === expected.version;
+        const sameOperation = Boolean(remoteRec.lastOperationId && remoteRec.lastOperationId === item.payload?.options?.operationId);
+        if (sameOperation || (matchesExpected && !versionsDiffer)) return null;
         if (
           versionsDiffer ||
           (remoteIsNewer && hasMaterialDiff) ||
@@ -203,15 +197,8 @@ export async function detectAllOfflineConflicts(
   queueItems: OfflineQueueItem[]
 ): Promise<OfflineConflictItem[]> {
   const conflicts: OfflineConflictItem[] = [];
-  let prefetchedEstimates: CloudEstimateRecord[] | undefined;
   let prefetchedTrackings: any[] | undefined;
-
-  if (queueItems.some((i) => i.action === 'save_estimate' && !i.payload?._forceOverwrite)) {
-    try {
-      const cloudRes = await getCloudEstimates();
-      prefetchedEstimates = cloudRes.success && Array.isArray(cloudRes.data) ? cloudRes.data : [];
-    } catch {}
-  }
+  const seenEstimates = new Set<string>();
 
   if (queueItems.some((i) => i.action === 'save_bo_tracking' && !i.payload?._forceOverwrite)) {
     try {
@@ -222,7 +209,14 @@ export async function detectAllOfflineConflicts(
 
   for (const item of queueItems) {
     try {
-      const conflict = await checkItemConflict(item, prefetchedEstimates, prefetchedTrackings);
+      if (item.action === 'save_estimate') {
+        const record = item.payload?.record || item.payload;
+        const docId = buildEstimateDocId(record?.estimateId, record?.dealId, record?.originalFileName);
+        // La primera revisión pendiente es la única que se compara con la versión actual de la nube.
+        if (seenEstimates.has(docId)) continue;
+        seenEstimates.add(docId);
+      }
+      const conflict = await checkItemConflict(item, undefined, prefetchedTrackings);
       if (conflict) {
         conflicts.push(conflict);
       }

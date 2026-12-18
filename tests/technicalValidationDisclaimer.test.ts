@@ -155,9 +155,4 @@ async function runTests() {
   console.log('\n🎉 TODOS LOS TESTS DE CLÁUSULAS DE PIE DE PÁGINA PASARON EXITOSAMENTE!');
 }
 
-runTests().catch((e) => {
-  console.error('❌ Error en tests:', e);
-  process.exit(1);
-});
-
-process.exit(0);
+await runTests();

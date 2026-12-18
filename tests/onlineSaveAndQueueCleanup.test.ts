@@ -47,6 +47,7 @@ import { optimizeAndMigrateLocalStorage } from '../src/core/storage/modernStorag
 import {
   enqueueOfflineAction,
   getPendingOfflineActions,
+  flushOfflineQueue,
   clearOfflineQueue,
   removeQueuedOfflineActionsByEntity,
 } from '../src/core/storage/offlineSyncQueue';
@@ -56,6 +57,7 @@ import {
   isAppOffline,
 } from '../src/core/storage/offlineModeManager';
 import { CloudEstimateRecord } from '../src/modules/cloud/types';
+import { getActiveFirebaseConfig, saveActiveFirebaseConfig } from '../src/modules/cloud/firebaseConfig';
 
 function makeSampleEstimate(overrides: Partial<Omit<CloudEstimateRecord, 'id'>> = {}): Omit<CloudEstimateRecord, 'id'> {
   return {
@@ -210,6 +212,66 @@ async function runTests() {
   ]);
   assert.equal(removed, 2, 'Debe limpiar ambas entradas pendientes al sincronizarse');
   assert.equal((await getPendingOfflineActions()).length, 0, 'Cola debe quedar en 0 pendientes');
+
+  const revisionEstimate = makeSampleEstimate({ estimateId: 'EST-OFFLINE-ORDER' });
+  const firstOperation = { operationId: 'qa-offline-v1' };
+  const secondOperation = { operationId: 'qa-offline-v2' };
+  setManualOfflineMode(true);
+  const firstOffline = await saveEstimateToCloud({ ...revisionEstimate, activeVersion: 1 }, firstOperation);
+  assert.equal(firstOffline.syncStatus, 'PENDING_SYNC');
+  setManualOfflineMode(false);
+  const secondOffline = await saveEstimateToCloud({ ...revisionEstimate, activeVersion: 2 }, secondOperation);
+  assert.equal(secondOffline.syncStatus, 'PENDING_SYNC');
+  const versions = await getPendingOfflineActions();
+  assert.deepEqual(versions.map((entry) => entry.payload.record.activeVersion), [1, 2]);
+  assert.equal(await enqueueOfflineAction('save_estimate', versions[0].payload, { entityKey: versions[0].entityKey }), versions[0].id);
+  assert.equal(await removeQueuedOfflineActionsByEntity([versions[0].entityKey!], firstOperation.operationId), 1);
+  assert.deepEqual((await getPendingOfflineActions()).map((entry) => entry.payload.options.operationId), [secondOperation.operationId]);
+  await clearOfflineQueue();
+
+  const prevConfig = getActiveFirebaseConfig();
+  const realFetch = globalThis.fetch;
+  const documents = new Map<string, Record<string, unknown>>();
+  const committed: string[] = [];
+  let rejectCommit = true;
+  try {
+    saveActiveFirebaseConfig({ projectId: 'qa-offline-versions', apiKey: 'qa-only' });
+    globalThis.fetch = async (_input, init) => {
+      const rpc = JSON.parse(String(init?.body));
+      if (rpc.action === 'get_doc') {
+        const data = documents.get(rpc.path);
+        return Response.json({ success: true, exists: Boolean(data), data });
+      }
+      if (rpc.action === 'begin_tx') return Response.json({ success: true, transaction: 'qa-tx' });
+      if (rpc.action === 'rollback_tx') return Response.json({ success: true });
+      assert.equal(rpc.action, 'commit_ops');
+      if (rejectCommit) return Response.json({ success: false, code: 'unavailable', error: 'Sin conexión QA' }, { status: 503 });
+      for (const op of rpc.ops) {
+        documents.set(op.path, { ...documents.get(op.path), ...op.data });
+        if (op.path.includes('/versions/')) committed.push(op.path.split('/').at(-1)!);
+      }
+      return Response.json({ success: true });
+    };
+    setManualOfflineMode(true);
+    const record = makeSampleEstimate({ estimateId: 'EST-REPLAY-ORDER' });
+    await saveEstimateToCloud({ ...record, activeVersion: 1 }, { operationId: 'qa-replay-1' });
+    await saveEstimateToCloud({ ...record, activeVersion: 2 }, { operationId: 'qa-replay-2' });
+    setManualOfflineMode(false);
+    const failed = await flushOfflineQueue({ hasUserConsent: true });
+    assert.equal(failed.failedCount, 1);
+    assert.equal(failed.remainingCount, 2);
+    assert.deepEqual(committed, []);
+    assert.deepEqual((await getPendingOfflineActions()).map((entry) => entry.retryCount), [1, 0]);
+    rejectCommit = false;
+    const synced = await flushOfflineQueue({ hasUserConsent: true });
+    assert.equal(synced.successCount, 2, synced.errors.join('\n'));
+    assert.equal(synced.remainingCount, 0);
+    assert.deepEqual(committed, ['v1', 'v2']);
+  } finally {
+    globalThis.fetch = realFetch;
+    saveActiveFirebaseConfig(prevConfig);
+    setManualOfflineMode(false);
+  }
 
   // 6. Heavy versions vault (>20 KB) must offload to SQLite/IDB without bloating 5 MB LocalStorage
   localStorage.clear();

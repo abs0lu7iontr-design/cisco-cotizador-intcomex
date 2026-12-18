@@ -115,9 +115,4 @@ async function runTests() {
   console.log('\n🎉 TODOS LOS TESTS DE INTEGRIDAD DE RESTAURACIÓN DE PARÁMETROS PASARON EXITOSAMENTE!');
 }
 
-runTests().catch((err) => {
-  console.error('❌ Error en tests:', err);
-  process.exit(1);
-});
-
-process.exit(0);
+await runTests();

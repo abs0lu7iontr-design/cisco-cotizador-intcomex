@@ -194,6 +194,9 @@ async function runAllQaScenarios(): Promise<void> {
       restoreRes.collectionResults.fastTrackMetadata.restoredLocally >= 1,
       'Debe restaurar metadatos Fast Track en caché local'
     );
+    assert.equal(restoreRes.collectionResults.fastTrackMetadata.synced, 0);
+    assert.equal(restoreRes.collectionResults.fastTrackMetadata.pending, 0);
+    assert.ok(getPendingBackupSyncQueue().every((entry) => entry.collection !== 'fastTrackMetadata'));
 
     const replaceRes = await restoreAllDatabasesFromSnapshot(snapshot, {
       syncToCloud: false,
@@ -204,6 +207,16 @@ async function runAllQaScenarios(): Promise<void> {
       1,
       'En modo replace debe dejar exactamente el usuario del snapshot'
     );
+    let cloudFastTrackCalls = 0;
+    const withCloud = await restoreAllDatabasesFromSnapshot(snapshot, {
+      syncToCloud: true,
+      cloudSyncAdapter: { syncItem: async (collection) => {
+        if (collection === 'fastTrackMetadata') cloudFastTrackCalls++;
+        return { status: 'synced' };
+      } },
+    });
+    assert.equal(cloudFastTrackCalls, 0);
+    assert.equal(withCloud.collectionResults.fastTrackMetadata.synced, 0);
 
     const retryRes = await retryPendingBackupSync();
     assert.strictEqual(typeof retryRes.retried, 'number');
@@ -630,7 +643,9 @@ try:
         lf.write(b"legacy-bytes")
 
     resolved_legacy = fp.resolve_estimate_filepath("Intcomex", "Banco de Chile", "LegacyQuote.xlsx", month_name="Agosto")
-    assert resolved_legacy == os.path.abspath(legacy_file), f"Failed to resolve legacy file: {resolved_legacy}"
+    assert resolved_legacy and os.path.samefile(resolved_legacy, legacy_file), f"Failed to resolve legacy file: {resolved_legacy}"
+    with open(resolved_legacy, "rb") as restored:
+        assert restored.read() == b"legacy-bytes"
 
     listed = fp.list_stored_estimates("Intcomex", "Banco de Chile")
     assert len(listed) == 4, f"Expected 4 stored files (2025, 2026 v1, 2026 v2, legacy), got {len(listed)}"

@@ -37,6 +37,8 @@ import {
 } from '../src/modules/demandIntelligence/demandIntelligenceService';
 import { SkuDemandItem } from '../src/modules/demandIntelligence/demandTypes';
 import { isMainLineItem } from '../src/core/calculations';
+import { linkCcwrToForecast, linkCcwrToPipeline, saveCcwrQuoteHistory } from '../src/modules/ccwrQuote/ccwrStorage';
+import { DEFAULT_CCWR_PARAMS, type CcwrLineItem, type ProcessedCcwrQuote } from '../src/modules/ccwrQuote/ccwrTypes';
 
 console.log('🧪 Iniciando Suite de Pruebas: Inteligencia de Demanda & Planificador de Stock (v2.13.1)...');
 
@@ -295,6 +297,38 @@ async function runReportTest() {
     assert.notEqual(item.stockRecommendation.priority, 'NOT_APPLICABLE');
     assert.ok(item.stockRecommendation.suggestedUnits > 0);
   }
+
+  const ccwr = {
+    fileName: 'qa-renovacion.xlsx',
+    headerInfo: { quoteNumber: '987654321', quoteDate: '2026-04-15', endCustomerName: 'QA CCW-R' },
+    params: DEFAULT_CCWR_PARAMS,
+    processedAt: '2026-04-15T12:00:00Z',
+    summary: {
+      totalItems: 3, totalQuantity: 3, uniqueSerialsCount: 0, totalExtendedNetCost: 130,
+      totalCostoArancel: 0, totalCostoInternacion: 0, totalCostoGeneral: 130, totalPrecioVenta: 80,
+      margenBrutoUsd: 0, margenBrutoPct: 0, byProduct: [],
+    },
+    items: [
+      { serviceSku: 'CON-SNT-QAZEROQTY', quantity: 0, extendedNetPrice: 200, precioVentaExtendido: 230 },
+      { serviceSku: 'CON-SNT-QAZEROSALE', quantity: 2, extendedNetPrice: 50, precioVentaExtendido: 0 },
+      { serviceSku: 'CON-SNT-QALEGACY', quantity: 1, extendedNetPrice: 80 },
+    ] as CcwrLineItem[],
+  } satisfies ProcessedCcwrQuote;
+  await saveCcwrQuoteHistory(ccwr);
+  const ccwrReport = await generateDemandIntelligenceReport();
+  assert.equal(ccwrReport.topLicenseItems.some((item) => item.partNumber === 'CON-SNT-QAZEROQTY'), false);
+  const zeroSale = ccwrReport.topLicenseItems.find((item) => item.partNumber === 'CON-SNT-QAZEROSALE');
+  assert.equal(zeroSale?.quotedUnits, 2);
+  assert.equal(zeroSale?.quotedUsd, 0);
+  assert.equal(ccwrReport.topLicenseItems.find((item) => item.partNumber === 'CON-SNT-QALEGACY')?.quotedUsd, 80);
+
+  const forecast = await linkCcwrToForecast(ccwr);
+  assert.equal(forecast.isNew, true);
+  assert.equal(forecast.record.mesFacturacion, '');
+  const pipeline = await linkCcwrToPipeline(ccwr);
+  assert.equal(pipeline.isNew, true);
+  assert.equal(pipeline.deal.mesCierre, '');
+  assert.equal(pipeline.deal.mesFacturacion, '');
 
   console.log('  ✅ Test 5: Generación integral de DemandIntelligenceSummary completada (sin accesorios).');
 }

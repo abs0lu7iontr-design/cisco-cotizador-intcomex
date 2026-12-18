@@ -15,11 +15,27 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.46.3',
+    date: '2026-12-18',
+    commit: 'fix-v2.46.3-persistence-history-and-qa',
+    title: 'Correcciones de persistencia, historial y CCW-R',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'SQLite confirma las escrituras y recupera la última revisión en cada pestaña.',
+      'La cola offline conserva y sincroniza en orden todas las versiones de la cotización.',
+      'El historial conserva su continuidad aunque existan páginas sin registros visibles.',
+      'La restauración informa los resultados locales de Fast Track.',
+      'CCW-R deja los meses nuevos por definir e Inteligencia de Demanda respeta las cantidades y ventas en cero.',
+      'QA ejecuta todas las verificaciones asíncronas y compara archivos de escritorio de forma compatible con Windows.',
+    ],
+  },
+  {
     version: '2.46.2',
     date: '2026-12-17',
     commit: 'fix-v2.46.2-pm-download-speed-and-user-dedup',
     title: 'Descarga Rápida sin Bloqueos para Cuentas PM & Limpieza de Usuarios Duplicados RBAC',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Velocidad de Descarga y Sincronización PM (firestoreService.ts, DownloadModal.tsx, cloud-db.ts): Consulta paginada rápida en getCloudEstimates para todos los roles BFF (fin de 3 mega-queries de 1500 docs), fast-path v0_RAW inmutable, eliminación del bucle legacy de 25+ peticiones en errores 403/401 y subida a la nube no bloqueante tras descargar el Excel.',

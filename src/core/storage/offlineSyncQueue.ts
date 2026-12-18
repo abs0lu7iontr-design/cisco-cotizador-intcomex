@@ -13,7 +13,6 @@ import {
   notifyOfflineSyncCompleted,
 } from './offlineModeManager';
 import {
-  getActiveFirebaseConfig,
   getActiveProjectScopeKey,
   isDefaultFirebaseProject,
   captureProjectContext,
@@ -183,24 +182,28 @@ export async function enqueueOfflineAction(
   payload: any,
   meta?: OfflineActionMetadata
 ): Promise<string> {
+  const { projectScopeKey: activeScopeKey, projectId: activeProjectId } = captureProjectContext();
   const work = async (): Promise<string> => {
-    const activeScopeKey = getActiveProjectScopeKey();
-    const activeProjectId = getActiveFirebaseConfig().projectId || 'default_local';
-    const existingItems = await getPendingOfflineActions();
+    const existingItems = await getPendingOfflineActions({ projectScopeKey: activeScopeKey });
     const entityKey = meta?.entityKey;
     let effectivePayload = payload;
 
-    if (entityKey) {
-      const matching = existingItems.filter((item) => item.entityKey === entityKey);
-      for (const prev of matching) {
-        if ((action === 'bulk_save_pipeline' || action === 'bulk_save_forecast') && prev.action === action) {
-          effectivePayload = mergeBulkPayload(action, prev.payload, effectivePayload);
-        }
-        await idbDelete(STORES.OFFLINE_QUEUE, prev.id);
+    const operationId = payload?.options?.operationId;
+    const matching = entityKey ? existingItems.filter((item) => item.entityKey === entityKey && (
+      action !== 'save_estimate' || (item.action === action && operationId && item.payload?.options?.operationId === operationId)
+    )) : [];
+    if (action === 'save_estimate' && matching.length > 0) return matching[0].id;
+    for (const prev of matching) {
+      if ((action === 'bulk_save_pipeline' || action === 'bulk_save_forecast') && prev.action === action) {
+        effectivePayload = mergeBulkPayload(action, prev.payload, effectivePayload);
       }
     }
 
-    const id = `sync_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const now = Date.now();
+    const lastEstimateTime = action === 'save_estimate' && entityKey
+      ? existingItems.filter((item) => item.action === action && item.entityKey === entityKey).at(-1)?.createdAt
+      : undefined;
+    const id = `sync_${now}_${Math.random().toString(36).substring(2, 9)}`;
     const item: OfflineQueueItem = {
       id,
       action,
@@ -210,17 +213,22 @@ export async function enqueueOfflineAction(
       moduleLabel: meta?.moduleLabel || getOfflineModuleLabel(action),
       summary: meta?.summary || buildDefaultSummary(action, effectivePayload),
       payload: effectivePayload,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
+      createdAt: lastEstimateTime === undefined ? now : Math.max(now, lastEstimateTime + 1),
+      updatedAt: now,
       retryCount: 0,
     };
 
     await idbSet(STORES.OFFLINE_QUEUE, id, item);
+    for (const prev of matching) await idbDelete(STORES.OFFLINE_QUEUE, prev.id);
     notifyOfflineQueueChanged();
     console.log(`[OfflineQueue] Acción guardada en PC (${action} @ ${activeScopeKey}):`, id);
     return id;
   };
-  const next = enqueueChain.then(work, work);
+  const withLock = () => {
+    const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+    return locks ? locks.request(`cisco-offline-enqueue:${activeScopeKey}`, work) : work();
+  };
+  const next = enqueueChain.then(withLock, withLock);
   enqueueChain = next.catch(() => {});
   return next;
 }
@@ -231,11 +239,13 @@ export async function enqueueOfflineAction(
  */
 export async function getPendingOfflineActions(options?: {
   allProjects?: boolean;
+  projectScopeKey?: string;
 }): Promise<OfflineQueueItem[]> {
+  const scope = options?.projectScopeKey ?? getActiveProjectScopeKey();
   const items = await idbGetAll<OfflineQueueItem>(STORES.OFFLINE_QUEUE);
   const filtered = options?.allProjects
     ? items
-    : items.filter((item) => itemBelongsToProjectScope(item, getActiveProjectScopeKey()));
+    : items.filter((item) => itemBelongsToProjectScope(item, scope));
   return filtered.sort((a, b) => a.createdAt - b.createdAt);
 }
 
@@ -276,7 +286,7 @@ export async function clearOfflineQueue(): Promise<void> {
  * Elimina de la cola offline cualquier elemento pendiente cuyo `entityKey` coincida
  * con alguna de las claves provistas (por ejemplo cuando el registro se subió con éxito en Modo Online).
  */
-export async function removeQueuedOfflineActionsByEntity(entityKeys: string[]): Promise<number> {
+export async function removeQueuedOfflineActionsByEntity(entityKeys: string[], operationId?: string): Promise<number> {
   const normalizedTargets = new Set(
     entityKeys
       .map((k) => String(k || '').trim())
@@ -287,7 +297,8 @@ export async function removeQueuedOfflineActionsByEntity(entityKeys: string[]): 
   const pending = await getPendingOfflineActions();
   let removedCount = 0;
   for (const item of pending) {
-    if (item.entityKey && normalizedTargets.has(item.entityKey.trim())) {
+    if (item.entityKey && normalizedTargets.has(item.entityKey.trim()) &&
+        (operationId === undefined || (item.action === 'save_estimate' && item.payload?.options?.operationId === operationId))) {
       await idbDelete(STORES.OFFLINE_QUEUE, item.id);
       removedCount += 1;
     }
@@ -298,7 +309,9 @@ export async function removeQueuedOfflineActionsByEntity(entityKeys: string[]): 
   return removedCount;
 }
 
-async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean; error?: string; updatedPayload?: any }> {
+type QueueResult = { ok: boolean; error?: string; updatedPayload?: any; estimateRevision?: { operationId: string; version: number } };
+
+async function executeQueuedItem(item: OfflineQueueItem): Promise<QueueResult> {
   switch (item.action) {
     case 'save_estimate': {
       const rawRecord = item.payload?.record || item.payload;
@@ -310,6 +323,8 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean;
       const baseOptions = item.payload?.options || {};
       const resolvedOptions = {
         ...baseOptions,
+        preservePreviousVersions: true,
+        replayOfflineVersion: true,
         ...(strayRecordNote && !baseOptions.note ? { note: String(strayRecordNote) } : {}),
         ...(item.payload?._forceOverwrite ? { autoIncrementIfExisting: false } : {}),
       };
@@ -317,7 +332,12 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<{ ok: boolean;
       if (!res.success || res.syncStatus !== 'SYNCED') {
         return { ok: false, error: res.error || 'Firestore aún no disponible para Estimate' };
       }
-      return { ok: true };
+      return {
+        ok: true,
+        ...(res.operationId && res.versionNumber !== undefined
+          ? { estimateRevision: { operationId: res.operationId, version: res.versionNumber } }
+          : {}),
+      };
     }
 
     case 'save_bo_tracking': {
@@ -583,16 +603,18 @@ export async function flushOfflineQueue(options?: {
       } catch {}
 
       setFlushingOfflineQueueNow(true);
+      const blockedEstimates = new Set<string>();
       try {
         for (let idx = 0; idx < items.length; idx++) {
           if (!isProjectContextCurrent(flushProjectCtx)) {
             errors.push('Cambio de proyecto Firebase detectado durante la sincronización: envío detenido para evitar cruce de datos.');
             break;
           }
-          const item = items[idx];
-          const existsInQueue = await idbGet<OfflineQueueItem>(STORES.OFFLINE_QUEUE, item.id).catch(() => null);
-          if (!existsInQueue) {
-            options?.onProgress?.(idx + 1, items.length, item);
+          const queued = items[idx];
+          const item = await idbGet<OfflineQueueItem>(STORES.OFFLINE_QUEUE, queued.id).catch(() => null);
+          const estimateKey = item?.action === 'save_estimate' ? item.entityKey : undefined;
+          if (!item || (estimateKey && blockedEstimates.has(estimateKey))) {
+            options?.onProgress?.(idx + 1, items.length, queued);
             continue;
           }
           const itemVersionTs = item.updatedAt || item.createdAt || 0;
@@ -601,6 +623,7 @@ export async function flushOfflineQueue(options?: {
             item.retryCount = 0;
           }
           if (!options?.resetRetries && (item.retryCount || 0) >= MAX_OFFLINE_RETRIES) {
+            if (estimateKey) blockedEstimates.add(estimateKey);
             failedCount++;
             errors.push(
               `${item.summary || item.action}: Máximo de reintentos (${MAX_OFFLINE_RETRIES}) alcanzado (${item.lastError || 'error persistente'}).`
@@ -611,6 +634,26 @@ export async function flushOfflineQueue(options?: {
           try {
             const res = await executeQueuedItem(item);
             if (res.ok) {
+              if (estimateKey && res.estimateRevision) {
+                const currentQueue = await getPendingOfflineActions({ projectScopeKey: flushProjectCtx.projectScopeKey });
+                const pending = currentQueue.find((candidate) => candidate.id !== item.id &&
+                  candidate.action === 'save_estimate' && candidate.entityKey === estimateKey);
+                if (pending) {
+                  const record = pending.payload?.record || pending.payload;
+                  const nextVersion = Math.max(Number(record.activeVersion) || 0, res.estimateRevision.version + 1);
+                  const nextRecord = nextVersion === record.activeVersion ? record : {
+                    ...record, activeVersion: nextVersion, activeVersionTag: `v${nextVersion}`,
+                  };
+                  await idbSet(STORES.OFFLINE_QUEUE, pending.id, {
+                    ...pending,
+                    payload: {
+                      ...(pending.payload?.record ? pending.payload : {}),
+                      record: nextRecord,
+                      options: { ...pending.payload?.options, expectedCloudRevision: res.estimateRevision },
+                    },
+                  });
+                }
+              }
               // Verificar si la entidad recibió una edición concurrente mientras se subía
               const latestQueued = await idbGet<OfflineQueueItem>(STORES.OFFLINE_QUEUE, item.id).catch(() => null);
               if (!latestQueued || (latestQueued.updatedAt || latestQueued.createdAt || 0) <= itemVersionTs) {
@@ -618,6 +661,7 @@ export async function flushOfflineQueue(options?: {
               }
               successCount++;
             } else {
+              if (estimateKey) blockedEstimates.add(estimateKey);
               const errMsg = res.error || 'Fallo desconocido al subir cambio offline';
               const isNonRetryableAuth = /permission-denied|permisos insuficientes|missing or insufficient permissions/i.test(errMsg);
               const latestQueued = await idbGet<OfflineQueueItem>(STORES.OFFLINE_QUEUE, item.id).catch(() => null);
@@ -634,6 +678,7 @@ export async function flushOfflineQueue(options?: {
               errors.push(`${item.summary || item.action}: ${errMsg}`);
             }
           } catch (err: any) {
+            if (estimateKey) blockedEstimates.add(estimateKey);
             const errMsg = err?.message || String(err);
             const isNonRetryableAuth = /permission-denied|permisos insuficientes|missing or insufficient permissions/i.test(errMsg);
             const latestQueued = await idbGet<OfflineQueueItem>(STORES.OFFLINE_QUEUE, item.id).catch(() => null);

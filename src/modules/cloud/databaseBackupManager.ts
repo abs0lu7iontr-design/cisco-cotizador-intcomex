@@ -396,8 +396,7 @@ const defaultFirestoreSyncAdapter: CloudSyncCollectionAdapter = {
             : { status: 'failed', error: res.error || 'Error sincronizando usuario' };
         }
         case 'fastTrackMetadata': {
-          // Fast Track metadata is local configuration metadata; catalog chunks are managed separately
-          return { status: 'synced' };
+          return { status: 'failed', error: 'Los metadatos Fast Track de este respaldo son locales.' };
         }
         default:
           return { status: 'synced' };
@@ -989,42 +988,33 @@ export async function restoreAllDatabasesFromSnapshot(
   // 10. Restaurar Metadatos Fast Track (sin anunciar recuperación del catálogo completo de SKUs)
   const ftMeta = backup.data.fastTrackMetadata;
   let restoredFtKeys = 0;
+  let failedFtKeys = 0;
   if (ftMeta && typeof ftMeta === 'object') {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        if (isReplace) {
-          for (const storageKey of Object.values(FAST_TRACK_STORAGE_KEY_MAP)) {
-            localStorage.removeItem(storageKey);
-          }
+    for (const metaKey of Object.keys(FAST_TRACK_STORAGE_KEY_MAP) as Array<keyof FastTrackMetadataSnapshot>) {
+      const value = ftMeta[metaKey];
+      const hasValue = value !== null && value !== undefined && String(value).trim() !== '';
+      const storageKey = FAST_TRACK_STORAGE_KEY_MAP[metaKey];
+      try {
+        if (hasValue) {
+          localStorage.setItem(storageKey, String(value));
+          restoredFtKeys++;
+        } else if (isReplace) {
+          localStorage.removeItem(storageKey);
         }
-        (Object.keys(FAST_TRACK_STORAGE_KEY_MAP) as Array<keyof FastTrackMetadataSnapshot>).forEach(
-          (metaKey) => {
-            const val = ftMeta[metaKey];
-            if (val !== null && val !== undefined && String(val).trim() !== '') {
-              localStorage.setItem(FAST_TRACK_STORAGE_KEY_MAP[metaKey], String(val));
-              restoredFtKeys += 1;
-            }
-          }
-        );
-      } else {
-        restoredFtKeys = countPopulatedFastTrackKeys(ftMeta);
+      } catch {
+        failedFtKeys++;
       }
-    } catch {}
+    }
   }
-  const { isReady: fsReady } = getFirestoreInstance();
-  const isBrowserOfflineForMeta =
-    typeof navigator !== 'undefined' && 'onLine' in navigator && navigator.onLine === false;
-  const canSyncFtMeta = Boolean(syncToCloud && fsReady && !isBrowserOfflineForMeta);
-
   restoredStats.fastTrackMetadata = restoredFtKeys;
   collectionResults.fastTrackMetadata = {
     collection: 'fastTrackMetadata',
     restoredLocally: restoredFtKeys,
-    synced: restoredFtKeys > 0 && canSyncFtMeta ? restoredFtKeys : 0,
-    pending: restoredFtKeys > 0 && !canSyncFtMeta ? restoredFtKeys : 0,
-    failed: 0,
+    synced: 0,
+    pending: 0,
+    failed: failedFtKeys,
     scopeNote:
-      'Solo se restauraron metadatos Fast Track (vigencia, nombre de archivo, código promocional). El catálogo completo de productos Fast Track no está incluido en este respaldo JSON.',
+      'Los metadatos Fast Track (vigencia, nombre de archivo y código promocional) se restauran en este equipo. El catálogo se gestiona por separado.',
   };
 
   savePendingBackupSyncQueue(Array.from(pendingQueueMap.values()));
@@ -1036,18 +1026,18 @@ export async function restoreAllDatabasesFromSnapshot(
   const fastTrackCatalogNotice =
     'Nota Fast Track: El respaldo contiene únicamente los metadatos de configuración Fast Track (el catálogo completo de productos se gestiona por separado en IndexedDB/Cloud).';
 
-  const statusSuffix =
-    totalFailed > 0
-      ? ` Se detectaron ${totalFailed} fallo(s) de sincronización en la nube (disponibles para reintento).`
-      : totalPending > 0
-      ? ` ${totalPending} registro(s) quedaron pendientes de sincronización cloud.`
-      : '';
+  const cloudFailures = totalFailed - failedFtKeys;
+  const statusSuffix = [
+    failedFtKeys > 0 ? `No se pudieron restaurar ${failedFtKeys} claves Fast Track en este equipo.` : '',
+    cloudFailures > 0 ? `Se detectaron ${cloudFailures} fallo(s) de sincronización en la nube.` : '',
+    totalPending > 0 ? `${totalPending} registro(s) quedaron pendientes de sincronización cloud.` : '',
+  ].filter(Boolean).join(' ');
 
   return {
     success: totalFailed === 0,
     hasPartialFailures: totalFailed > 0,
     hasPendingSync: totalPending > 0,
-    message: `Base de datos restaurada localmente con éxito.${statusSuffix} ${fastTrackCatalogNotice}`,
+    message: [failedFtKeys > 0 ? 'La restauración local terminó con errores.' : 'Base de datos restaurada localmente con éxito.', statusSuffix, fastTrackCatalogNotice].filter(Boolean).join(' '),
     fastTrackScope: 'metadata_only',
     fastTrackCatalogNotice,
     restoredStats,

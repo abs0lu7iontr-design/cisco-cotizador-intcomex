@@ -6,6 +6,17 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.46.3] - 2026-12-18
+
+### Corregido
+
+- SQLite confirma las escrituras en disco y las pestañas consultan la última revisión persistida.
+- La cola offline conserva cada versión de una cotización y las sincroniza en orden, con reintentos separados por cotización.
+- El historial en la nube continúa después de páginas sin cotizaciones visibles para el usuario.
+- El respaldo informa los resultados locales de Fast Track y los distingue de los pendientes de sincronización.
+- CCW-R deja los meses comerciales por definir al crear registros y respeta los ceros de cantidad y venta en Inteligencia de Demanda.
+- Las pruebas completan sus verificaciones asíncronas y reconocen la misma ruta de Windows aunque cambien sus mayúsculas.
+
 ## [v2.46.2] - 2026-12-17
 
 ### Corregido & Optimizado (Velocidad de Descarga para Cuentas PM & Deduplicación de Usuarios RBAC)
