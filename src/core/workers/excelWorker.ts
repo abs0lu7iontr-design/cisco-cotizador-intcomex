@@ -28,6 +28,10 @@ function toExactArrayBuffer(raw: ArrayBuffer | Uint8Array): ArrayBuffer {
 }
 
 const excelWorkerApi = {
+  async ping(): Promise<true> {
+    return true;
+  },
+
   async parseEstimate(
     arrayBuffer: ArrayBuffer,
     params: QuoteParameters,
@@ -66,7 +70,17 @@ const excelWorkerApi = {
       preCalculatedResult,
       exportOptions
     );
-    return Comlink.transfer(out, [out.modifiedBuffer]);
+    const exactBuf = toExactArrayBuffer(out.modifiedBuffer);
+    return Comlink.transfer(
+      {
+        result: {
+          ...out.result,
+          workbookBuffer: undefined,
+        },
+        modifiedBuffer: exactBuf,
+      },
+      [exactBuf]
+    );
   },
 
   async synthesizeOfficialWorkbook(

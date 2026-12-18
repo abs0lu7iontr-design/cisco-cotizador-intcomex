@@ -222,4 +222,28 @@ describe('Cisco Automated v2.46.0 — Etapa 1 BFF Edge Cloud DB (Sin Firebase Au
     expect(fsCode).toContain("if (isEdgeBff && isPermissionOrAuthError(firstMsg))");
     expect(downloadModalCode).toContain('void persistToCloudAfterDownload(cleanFile)');
   });
+
+  it('v2.46.4: handshake rápido 4s en Excel Web Worker, transfer seguro y protección contra HTML en caché sw.js', () => {
+    const workerCode = fs.readFileSync(
+      path.join(rootDir, 'src', 'core', 'workers', 'excelWorker.ts'),
+      'utf8'
+    );
+    const workerClientCode = fs.readFileSync(
+      path.join(rootDir, 'src', 'core', 'workers', 'excelWorkerClient.ts'),
+      'utf8'
+    );
+    const swCode = fs.readFileSync(path.join(rootDir, 'public', 'sw.js'), 'utf8');
+    const downloadModalCode = fs.readFileSync(
+      path.join(rootDir, 'src', 'components', 'DownloadModal.tsx'),
+      'utf8'
+    );
+
+    expect(workerCode).toContain('async ping()');
+    expect(workerCode).toContain('const exactBuf = toExactArrayBuffer(out.modifiedBuffer)');
+    expect(workerClientCode).toContain('WORKER_STARTUP_TIMEOUT_MS = 4_000');
+    expect(workerClientCode).toContain('WORKER_OPERATION_TIMEOUT_MS = 15_000');
+    expect(workerClientCode).toContain('getReadyExcelWorkerProxy');
+    expect(downloadModalCode).toContain('rawWorkbookBuffer && rawWorkbookBuffer.byteLength > 0');
+    expect(swCode).toContain('isUnexpectedHtmlAsset');
+  });
 });

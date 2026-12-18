@@ -33,10 +33,12 @@ import { logTelemetry } from '../telemetryLogger';
 
 declare const __IS_SINGLE_FILE__: boolean | undefined;
 
-const WORKER_OPERATION_TIMEOUT_MS = 45_000;
+const WORKER_STARTUP_TIMEOUT_MS = 4_000;
+const WORKER_OPERATION_TIMEOUT_MS = 15_000;
 
 let workerInstance: Worker | null = null;
 let workerProxy: Comlink.Remote<ExcelWorkerApi> | null = null;
+let workerReadyPromise: Promise<boolean> | null = null;
 let workerDisabled = false;
 const activeRejectors = new Set<(err: Error) => void>();
 
@@ -52,7 +54,11 @@ function rejectAllPendingWorkerCalls(reason: string): void {
   activeRejectors.clear();
 }
 
-function runWithWorkerGuards<T>(promise: Promise<T>, label: string): Promise<T> {
+function runWithWorkerGuards<T>(
+  promise: Promise<T>,
+  label: string,
+  timeoutMs: number = WORKER_OPERATION_TIMEOUT_MS
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     const onFail = (err: Error) => {
@@ -65,8 +71,8 @@ function runWithWorkerGuards<T>(promise: Promise<T>, label: string): Promise<T> 
     activeRejectors.add(onFail);
 
     const timer = setTimeout(() => {
-      onFail(new Error(`Excel Web Worker timeout (${WORKER_OPERATION_TIMEOUT_MS}ms) during ${label}`));
-    }, WORKER_OPERATION_TIMEOUT_MS);
+      onFail(new Error(`Excel Web Worker timeout (${timeoutMs}ms) during ${label}`));
+    }, timeoutMs);
 
     promise.then(
       (value) => {
@@ -122,6 +128,23 @@ function getExcelWorkerProxy(): Comlink.Remote<ExcelWorkerApi> | null {
   }
 }
 
+async function getReadyExcelWorkerProxy(): Promise<Comlink.Remote<ExcelWorkerApi> | null> {
+  const proxy = getExcelWorkerProxy();
+  if (!proxy) return null;
+  if (!workerReadyPromise) {
+    workerReadyPromise = runWithWorkerGuards(proxy.ping(), 'ping', WORKER_STARTUP_TIMEOUT_MS)
+      .then(() => true)
+      .catch((err) => {
+        logTelemetry('warn', 'ExcelWorker', 'Worker startup handshake failed; using main-thread fallback', err);
+        workerDisabled = true;
+        terminateExcelWorker('Excel Web Worker startup failed');
+        return false;
+      });
+  }
+  const ready = await workerReadyPromise;
+  return ready && workerProxy ? workerProxy : null;
+}
+
 function isWorkerTransportError(err: unknown): boolean {
   const msg = String(err instanceof Error ? err.message : err || '');
   const name = err instanceof Error ? err.name : '';
@@ -129,7 +152,7 @@ function isWorkerTransportError(err: unknown): boolean {
   if (/ccw-r|no contiene ninguna hoja|central directory|margen comercial inv[aá]lido|dsv|bom|encabezado/i.test(msg)) {
     return false;
   }
-  return /worker|timeout|messageerror|datacloneerror|network|import|script|terminated/i.test(msg);
+  return /worker|timeout|messageerror|datacloneerror|clone|postmessage|network|import|script|terminated|mime|failed to fetch|syntaxerror|unexpected token|ping/i.test(msg);
 }
 
 export function terminateExcelWorker(reason?: string): void {
@@ -142,6 +165,7 @@ export function terminateExcelWorker(reason?: string): void {
   }
   workerInstance = null;
   workerProxy = null;
+  workerReadyPromise = null;
   if (reason) {
     rejectAllPendingWorkerCalls(reason);
   }
@@ -156,7 +180,7 @@ export async function parseEstimateOffThread(
   options?: { forceParams?: boolean; skipTypeCheck?: boolean }
 ): Promise<{ result: ProcessedEstimateResult; engine: 'worker' | 'main-thread' }> {
   const store = useUiCommandStore.getState();
-  const proxy = getExcelWorkerProxy();
+  const proxy = await getReadyExcelWorkerProxy();
 
   if (proxy) {
     try {
@@ -215,7 +239,7 @@ async function runOffThreadWithFallback<T>(
   fallbackCall: () => Promise<T>
 ): Promise<T> {
   const store = useUiCommandStore.getState();
-  const proxy = getExcelWorkerProxy();
+  const proxy = await getReadyExcelWorkerProxy();
   if (proxy) {
     try {
       store.setExcelWorkerProgress({
@@ -410,7 +434,7 @@ export async function generateOptimizedOffThread(
   exportOptions?: EstimateExportGroupingOptions
 ) {
   const store = useUiCommandStore.getState();
-  const proxy = getExcelWorkerProxy();
+  const proxy = await getReadyExcelWorkerProxy();
 
   if (proxy) {
     try {
@@ -450,6 +474,12 @@ export async function generateOptimizedOffThread(
     }
   }
 
+  store.setExcelWorkerProgress({
+    active: true,
+    label: `Generando Excel optimizado (${fileName})...`,
+    percent: 55,
+    engine: 'main-thread',
+  });
   try {
     const { generateOptimizedWorkbook } = await import('../excelEngine');
     return await generateOptimizedWorkbook(

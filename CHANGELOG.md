@@ -6,6 +6,15 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.46.4] - 2026-12-18
+
+### Corregido (Bloqueo "Exportando y Guardando..." en Excel Web Worker & Caché Service Worker)
+- **Handshake Rápido y Fallback Inmediato en Excel Web Worker ([excelWorker.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/core/workers/excelWorker.ts), [excelWorkerClient.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/core/workers/excelWorkerClient.ts), [DownloadModal.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/components/DownloadModal.tsx)):**
+  - Agregado handshake `ping()` de `4s` (`WORKER_STARTUP_TIMEOUT_MS`) antes de enviar tareas al Web Worker, con fallback inmediato al hilo principal si el worker no arranca o falla por error de carga/MIME/red/clonado, evitando esperas silenciosas de `45s` en `"Exportando y Guardando..."`.
+  - Reducido el timeout de operación del worker de `45s` a `15s`, limpiada la referencia duplicada `workbookBuffer` en `generateOptimized()` antes de `Comlink.transfer()` y validado `rawWorkbookBuffer.byteLength > 0` en `DownloadModal`.
+- **Protección Anti-HTML en Caché de Assets ([sw.js](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/public/sw.js)):**
+  - Bloqueado el almacenamiento en caché de respuestas `text/html` (SPA fallback tras despliegues nuevos) para rutas `/assets/*.js`, `.css` y `.wasm`, evitando que un chunk antiguo de `excelWorker` quede envenenado en el Service Worker.
+
 ## [v2.46.3] - 2026-12-18
 
 ### Corregido

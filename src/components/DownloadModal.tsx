@@ -359,7 +359,7 @@ export function DownloadModal({
   };
 
   const getTargetBuffer = async (): Promise<ArrayBuffer> => {
-    if (rawWorkbookBuffer) {
+    if (rawWorkbookBuffer && rawWorkbookBuffer.byteLength > 0) {
       const { generateOptimizedOffThread } = await import('../core/workers/excelWorkerClient');
       const { modifiedBuffer } = await generateOptimizedOffThread(
         rawWorkbookBuffer,

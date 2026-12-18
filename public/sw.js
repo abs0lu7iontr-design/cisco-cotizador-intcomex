@@ -170,6 +170,16 @@ self.addEventListener('fetch', (event) => {
 
           return fetch(request)
             .then((networkResponse) => {
+              const contentType = (networkResponse?.headers?.get('content-type') || '').toLowerCase();
+              const isUnexpectedHtmlAsset =
+                contentType.includes('text/html') &&
+                (isHashedAsset ||
+                  url.pathname.endsWith('.js') ||
+                  url.pathname.endsWith('.css') ||
+                  url.pathname.endsWith('.wasm'));
+              if (isUnexpectedHtmlAsset) {
+                return Response.error();
+              }
               if (networkResponse && networkResponse.status === 200) {
                 event.waitUntil(
                   cache.put(request, networkResponse.clone()).catch(() => undefined)

@@ -1,10 +1,10 @@
 {
   "name": "cisco-automated",
-  "version": "2.46.3",
-  "git_commit": "a86b2df",
+  "version": "2.46.4",
+  "git_commit": "6c338a0",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-18T13:20:16.555Z",
-  "release_notes": "• SQLite confirma las escrituras en disco y las pestañas consultan la última revisión persistida.\n• La cola offline conserva cada versión de una cotización y las sincroniza en orden, con reintentos separados por cotización.\n• El historial en la nube continúa después de páginas sin cotizaciones visibles para el usuario.\n• El respaldo informa los resultados locales de Fast Track y los distingue de los pendientes de sincronización.\n• CCW-R deja los meses comerciales por definir al crear registros y respeta los ceros de cantidad y venta en Inteligencia de Demanda.\n• Las pruebas completan sus verificaciones asíncronas y reconocen la misma ruta de Windows aunque cambien sus mayúsculas.",
+  "build_timestamp": "2026-12-18T14:40:51.243Z",
+  "release_notes": "• Handshake Rápido y Fallback Inmediato en Excel Web Worker ([excelWorker.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/core/workers/excelWorker.ts), [excelWorkerClient.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/core/workers/excelWorkerClient.ts), [DownloadModal.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/components/DownloadModal.tsx)):\n• Agregado handshake `ping()` de `4s` (`WORKER_STARTUP_TIMEOUT_MS`) antes de enviar tareas al Web Worker, con fallback inmediato al hilo principal si el worker no arranca o falla por error de carga/MIME/red/clonado, evitando esperas silenciosas de `45s` en `\"Exportando y Guardando...\"`.\n• Reducido el timeout de operación del worker de `45s` a `15s`, limpiada la referencia duplicada `workbookBuffer` en `generateOptimized()` antes de `Comlink.transfer()` y validado `rawWorkbookBuffer.byteLength > 0` en `DownloadModal`.\n• Protección Anti-HTML en Caché de Assets ([sw.js](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/public/sw.js)):\n• Bloqueado el almacenamiento en caché de respuestas `text/html` (SPA fallback tras despliegues nuevos) para rutas `/assets/*.js`, `.css` y `.wasm`, evitando que un chunk antiguo de `excelWorker` quede envenenado en el Service Worker.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop"

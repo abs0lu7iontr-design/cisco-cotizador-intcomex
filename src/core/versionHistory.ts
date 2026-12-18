@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.46.4',
+    date: '2026-12-18',
+    commit: 'fix-v2.46.4-excel-worker-handshake-fallback-sw-html-guard',
+    title: 'Fix Bloqueo "Exportando y Guardando...": Handshake 4s en Excel Worker & Protección Caché SW',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Excel Web Worker Sin Bloqueos (excelWorker.ts, excelWorkerClient.ts, DownloadModal.tsx): Handshake ping() de 4s con fallback automático instantáneo al hilo principal ante fallos de carga/MIME/clonado, timeout reducido de 45s a 15s, eliminación de referencia duplicada workbookBuffer en Comlink.transfer y validación de rawWorkbookBuffer.byteLength > 0.',
+      'Protección Service Worker (public/sw.js): Impide cachear respuestas text/html (SPA fallback) bajo rutas /assets/*.js/.css/.wasm tras un nuevo despliegue.'
+    ]
+  },
+  {
     version: '2.46.3',
     date: '2026-12-18',
     commit: 'fix-v2.46.3-persistence-history-and-qa',
     title: 'Correcciones de persistencia, historial y CCW-R',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'SQLite confirma las escrituras y recupera la última revisión en cada pestaña.',
