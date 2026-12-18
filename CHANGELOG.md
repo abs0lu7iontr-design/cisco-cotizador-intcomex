@@ -6,6 +6,16 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.46.6] - 2026-12-18
+
+### Corregido
+
+- Desktop conserva la identidad y las revisiones de las cotizaciones y muestra los fallos de guardado.
+- Tracking BO calcula la ganancia con el costo de las líneas incluidas. Inteligencia de Demanda respeta los ceros y requiere una SO de Cisco para tratar un Estimate como venta real.
+- Pipeline y Forecast muestran las subidas confirmadas y los pendientes de reintento. La cola offline exige almacenamiento persistente.
+- Pipeline conserva los porcentajes decimales y el cero explícito. CCW-R valida fechas de calendario y el historial distingue los datos locales de los recuperados desde la nube.
+- El plazo estimado se resuelve por línea. Hardware conserva el tránsito y los intangibles usan entrega digital también en cotizaciones mixtas.
+
 ## [v2.46.5] - 2026-12-18
 
 ### Corregido (Deadlock de `CompressionStream` / `DecompressionStream` en Chromium al Exportar Estimates Grandes)

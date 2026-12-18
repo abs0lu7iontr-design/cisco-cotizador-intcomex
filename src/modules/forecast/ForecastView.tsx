@@ -338,10 +338,12 @@ export function ForecastView() {
     try {
       setIsSyncingCloud(true);
       setCrossSyncStatus('Sincronizando matriz Forecast con Cloud Firestore...');
-      const res = await syncForecastWithCloud();
+      const res = await syncForecastWithCloud(true);
       await loadRecords();
       setCrossSyncStatus(
-        `¡Sincronización Cloud completada! ${res.count} oportunidades consolidadas desde ${res.source === 'cloud' ? 'la Nube' : 'el almacenamiento local'}.`
+        res.failedCount ? `Sincronización parcial. ${res.uploadedCount ?? 0} subidas y ${res.failedCount} pendientes de reintento.`
+          : res.source === 'cloud' ? `Sincronización completada. ${res.count} oportunidades consolidadas.`
+          : `Se muestran ${res.count} oportunidades del almacenamiento local. ${res.error || 'La nube no está disponible.'}`
       );
       if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
       statusTimerRef.current = setTimeout(() => setCrossSyncStatus(null), 5000);

@@ -6,56 +6,35 @@
 import * as XLSX from 'xlsx';
 import { CcwrHeaderInfo, CcwrLineItem } from './ccwrTypes';
 import { safeParseFloat, roundFinancial, roundQuoteAmount } from '../../core/calculations';
+import { parseDateBySource } from '../../utils/dateUtils';
 
 const SPANISH_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const ENGLISH_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+export function parseCcwrCalendarDate(value: unknown, date1904 = false): Date | null {
+  const text = typeof value === 'string' ? value.trim() : '';
+  const textual = /^(\d{1,2})[- ]([a-z]{3})[- ,]+(\d{4})$/i.exec(text);
+  let input = value;
+  if (textual) {
+    const month = textual[2].toLowerCase();
+    const index = Math.max(SPANISH_MONTHS.indexOf(month), ENGLISH_MONTHS.indexOf(month));
+    if (index === -1) return null;
+    input = `${textual[3]}-${String(index + 1).padStart(2, '0')}-${textual[1].padStart(2, '0')}`;
+  } else {
+    const isoDate = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T ]\d)/.exec(text);
+    if (isoDate) input = `${isoDate[1]}-${isoDate[2].padStart(2, '0')}-${isoDate[3].padStart(2, '0')}`;
+  }
+  const parsed = parseDateBySource(input, { source: typeof value === 'number' ? 'excel_serial' : 'auto', date1904 });
+  return parsed.iso ? new Date(parsed.iso) : null;
+}
 
 /**
  * Convierte un número de serie de fecha de Excel o string a formato legible Intcomex "DD-mmm-YYYY" (ej: "03-nov-2026")
  */
-export function formatCcwrDate(val: any): string {
-  if (val === null || val === undefined || val === '') return '';
-
-  if (typeof val === 'number' && val > 30000 && val < 60000) {
-    // Serial de fecha Excel
-    const date = new Date(Math.round((val - 25569) * 86400 * 1000));
-    if (!isNaN(date.getTime())) {
-      const day = String(date.getUTCDate()).padStart(2, '0');
-      const month = SPANISH_MONTHS[date.getUTCMonth()];
-      const year = date.getUTCFullYear();
-      return `${day}-${month}-${year}`;
-    }
-  }
-
-  const str = String(val).trim();
-  if (!str) return '';
-
-  // Si ya viene como "03-nov-2026" o similar
-  if (/^\d{2}-[a-zA-Z]{3}-\d{4}$/.test(str)) {
-    return str.toLowerCase();
-  }
-
-  // Evitar desplazamiento de zona horaria en fechas ISO "YYYY-MM-DD" o timestamp ISO UTC
-  const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/);
-  if (isoMatch) {
-    const year = Number(isoMatch[1]);
-    const mIdx = Number(isoMatch[2]) - 1;
-    const dayNum = Number(isoMatch[3]);
-    if (mIdx >= 0 && mIdx <= 11 && dayNum >= 1 && dayNum <= 31) {
-      return `${String(dayNum).padStart(2, '0')}-${SPANISH_MONTHS[mIdx]}-${year}`;
-    }
-  }
-
-  // Parsear fecha tradicional o textual usando UTC para fechas sin hora local explícita
-  const parsed = Date.parse(str);
-  if (!isNaN(parsed)) {
-    const d = new Date(parsed);
-    const day = String(d.getUTCDate()).padStart(2, '0');
-    const month = SPANISH_MONTHS[d.getUTCMonth()];
-    const year = d.getUTCFullYear();
-    return `${day}-${month}-${year}`;
-  }
-
-  return str;
+export function formatCcwrDate(val: unknown, date1904 = false): string {
+  const date = parseCcwrCalendarDate(val, date1904);
+  if (!date) return '';
+  return `${String(date.getUTCDate()).padStart(2, '0')}-${SPANISH_MONTHS[date.getUTCMonth()]}-${date.getUTCFullYear()}`;
 }
 
 /**
@@ -74,6 +53,7 @@ export function parseCcwrWorkbook(
   _fileName: string = 'Cotizacion_CCWR.xlsx'
 ): { headerInfo: CcwrHeaderInfo; items: CcwrLineItem[] } {
   const wb = XLSX.read(new Uint8Array(fileBuffer), { type: 'array' });
+  const date1904 = Boolean(wb.Workbook?.WBProps?.date1904);
   const sheetName = wb.SheetNames[0];
   if (!sheetName) {
     throw new Error('El archivo Excel no contiene ninguna hoja válida.');
@@ -104,9 +84,9 @@ export function parseCcwrWorkbook(
       } else if (cellText === 'quote name' && nextCell) {
         headerInfo.quoteName = nextCell;
       } else if (cellText === 'date' && nextCell) {
-        headerInfo.quoteDate = formatCcwrDate(row[c + 1]);
+        headerInfo.quoteDate = formatCcwrDate(row[c + 1], date1904);
       } else if (cellText === 'price protection expiry date' && nextCell) {
-        headerInfo.priceProtectionExpiryDate = formatCcwrDate(row[c + 1]);
+        headerInfo.priceProtectionExpiryDate = formatCcwrDate(row[c + 1], date1904);
       } else if (cellText === 'buy method' && nextCell) {
         headerInfo.buyMethod = nextCell;
       } else if (cellText === 'quote net amount' && nextCell) {
@@ -253,8 +233,8 @@ export function parseCcwrWorkbook(
       serviceLevelDescription: cleanStr(row[idxServiceDesc]) || 'BAS 8X5XNBD',
       serviceSku: sku,
       serviceType: cleanStr(row[idxServiceType]),
-      startDate: formatCcwrDate(row[idxStartDate]),
-      endDate: formatCcwrDate(row[idxEndDate]),
+      startDate: formatCcwrDate(row[idxStartDate], date1904),
+      endDate: formatCcwrDate(row[idxEndDate], date1904),
       quantity: qty,
       unitListPrice: safeParseFloat(row[idxUnitList]),
       proratedListPrice: safeParseFloat(row[idxProrated]),

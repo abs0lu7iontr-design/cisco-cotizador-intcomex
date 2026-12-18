@@ -642,6 +642,7 @@ function AuthenticatedApp() {
         qty: it.qty,
         unitSalePrice: it.precioVentaUnitario,
         extendedSalePrice: it.precioVentaExtendido,
+        unitLandedCost: it.costoTotalUnitario,
         isIntangible: it.isIntangible,
         isHardware: !it.isIntangible,
         lineNumber: it.lineNumber,

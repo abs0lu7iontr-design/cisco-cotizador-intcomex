@@ -1334,6 +1334,7 @@ class DatabaseManager:
         scope_key = self.compute_commercial_scope_key(estimate_data)
         idemp_key = self.compute_estimate_idempotency_key(scope_key, ver_tag, estimate_data, items)
         allow_draft_overwrite = bool(estimate_data.get("allow_draft_overwrite", False))
+        append_revision = ver_num > 0 and bool(estimate_data.get("append_version_on_conflict")) and not allow_draft_overwrite
 
         requested_id = str(estimate_data.get("id") or "").strip()
         est_id = requested_id if requested_id else f"est-{uuid.uuid4().hex}"
@@ -1346,13 +1347,32 @@ class DatabaseManager:
 
                 # 1. Idempotency check by `idempotency_key`
                 cursor.execute(
-                    "SELECT id, commercial_scope_key, version_tag FROM estimates WHERE idempotency_key = ? AND legacy_duplicate_of IS NULL",
+                    "SELECT id, commercial_scope_key, version_tag, is_active_version FROM estimates "
+                    "WHERE idempotency_key = ? AND legacy_duplicate_of IS NULL",
                     (idemp_key,),
                 )
                 existing_by_idemp = cursor.fetchone()
-                if existing_by_idemp:
+                if existing_by_idemp and (not append_revision or existing_by_idemp["is_active_version"]):
                     conn.commit()
                     return existing_by_idemp["id"]
+
+                if append_revision:
+                    cursor.execute(
+                        "SELECT id, version_number, version_tag, idempotency_key FROM estimates "
+                        "WHERE commercial_scope_key = ? AND legacy_duplicate_of IS NULL",
+                        (scope_key,),
+                    )
+                    versions = cursor.fetchall()
+                    if any(row["version_tag"] == ver_tag for row in versions):
+                        latest = max(versions, key=lambda row: row["version_number"])
+                        if latest["version_number"] > ver_num and latest["idempotency_key"]:
+                            retry_key = self.compute_estimate_idempotency_key(scope_key, latest["version_tag"], estimate_data, items)
+                            if latest["idempotency_key"] == retry_key:
+                                conn.commit()
+                                return latest["id"]
+                        ver_num = latest["version_number"] + 1
+                        ver_tag = f"v{ver_num}"
+                        idemp_key = self.compute_estimate_idempotency_key(scope_key, ver_tag, estimate_data, items)
 
                 # 2. Check if `(commercial_scope_key, version_tag)` already exists
                 cursor.execute(

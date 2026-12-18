@@ -11,6 +11,7 @@ import {
   CategoryDemandSummary,
 } from './demandTypes';
 import { getBoTrackings } from '../bo/boTrackingService';
+import { isRealSoNumber } from '../bo/boTrackingTypes';
 import { getForecastRecords } from '../forecast/forecastStorage';
 import { getPipelineDeals } from '../pipeline/pipelineStorage';
 import { getEstimatesMirrorSnapshot } from '../cloud/firestoreService';
@@ -397,17 +398,26 @@ export async function generateDemandIntelligenceReport(
   };
 
   // 1. Process Estimates History (Detailed BOM Line Items)
+  const normalizeEstimateId = (value?: string) => {
+    const id = (value || '').trim().toUpperCase();
+    return /^(?:NA|N\/A|-)$/.test(id) ? '' : id;
+  };
   const boEstimateIds = new Set(
-    boOrders.map((b) => (b.estimateId || '').trim().toUpperCase()).filter(Boolean)
+    boOrders.filter((b) => isRealSoNumber(b.ciscoSoNumber))
+      .map((b) => normalizeEstimateId(b.estimateId)).filter(Boolean)
   );
+  const estimatesWithDetails = new Set<string>();
 
   for (const est of estimatesList) {
-    const estId = (est.estimateId || est.id || '').toUpperCase();
-    const isConvertedToBo = boEstimateIds.has(estId);
+    const commercialId = normalizeEstimateId(est.estimateId);
+    const estId = commercialId || est.id;
+    const isConvertedToBo = boEstimateIds.has(commercialId);
 
     if (Array.isArray(est.items)) {
       for (const item of est.items) {
-        if (!item.partNumber) continue;
+        if (!item.partNumber || item.isInfoRow) continue;
+        const qty = Number(item.qty ?? 1);
+        if (!Number.isFinite(qty) || qty <= 0) continue;
 
         // FILTRO ESTRICTO DE LÍNEAS HIJAS ("HIJOS") Y ACCESORIOS QUE YA VIENEN DENTRO DEL EQUIPO:
         // En Cisco CCW, los accesorios que ya vienen incluidos dentro del chasis del equipo
@@ -428,9 +438,9 @@ export async function generateDemandIntelligenceReport(
           continue;
         }
 
-        const qty = Math.max(1, Number(item.qty) || 1);
-        const unitPrice = Number(item.precioVentaUnitario || item.netCiscoUnit) || 0;
-        const extPrice = Number(item.precioVentaExtendido) || unitPrice * qty;
+        const unitPrice = Number(item.precioVentaUnitario ?? item.netCiscoUnit) || 0;
+        const extPrice = Number(item.precioVentaExtendido ?? unitPrice * qty) || 0;
+        if (commercialId) estimatesWithDetails.add(commercialId);
 
         entry.ordersSet.add(`EST:${estId}`);
         if (unitPrice > 0) entry.unitPrices.push(unitPrice);
@@ -452,8 +462,9 @@ export async function generateDemandIntelligenceReport(
 
   // 2. Process Tracking BO Orders (Real confirmed hardware & software)
   for (const bo of boOrders) {
+    if (estimatesWithDetails.has(normalizeEstimateId(bo.estimateId))) continue;
     const boId = bo.id || bo.clientPoNumber || 'BO';
-    const isConfirmedSo = Boolean(bo.ciscoSoNumber && bo.ciscoSoNumber !== 'PENDIENTE' && !bo.ciscoSoNumber.includes('PEND'));
+    const isConfirmedSo = isRealSoNumber(bo.ciscoSoNumber);
 
     // Check if BO notes contain specific part numbers
     const boText = `${bo.estimateId} ${bo.partnerName} ${bo.endCustomerName} ${(bo.notes || []).map((n) => n.comment).join(' ')}`.toUpperCase();

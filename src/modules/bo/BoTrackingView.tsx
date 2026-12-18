@@ -44,6 +44,7 @@ import {
   updateBoTrackingStage,
   addBoDailyNote,
   deleteBoTracking,
+  calculateEstimateBoProfit,
 } from './boTrackingService';
 const DealReminderView = lazy(() =>
   import('./DealReminderView').then((m) => ({ default: m.DealReminderView }))
@@ -260,7 +261,7 @@ export function BoTrackingView() {
         estimatedShipDate: '',
         estimatedArrivalDate: '',
         totalSaleUsd: processedResult.calculatedProductTotal || 0,
-        grossProfitUsd: Math.max(0, (processedResult.calculatedProductTotal || 0) - (processedResult.originalProductTotal || 0)),
+        grossProfitUsd: calculateEstimateBoProfit(validItems, processedResult.calculatedProductTotal ?? 0),
         bodegaDestino: validItems.length > 0 && !hasHardware ? 'ED' : 'E1',
       });
     }

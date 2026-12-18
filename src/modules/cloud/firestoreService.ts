@@ -62,6 +62,7 @@ import {
 } from '../../core/storage/offlineModeManager';
 import {
   enqueueOfflineAction,
+  OfflineQueuePersistenceError,
   getPendingOfflineActions,
   removeQueuedOfflineActionsByEntity,
 } from '../../core/storage/offlineSyncQueue';
@@ -2122,8 +2123,10 @@ export async function saveEstimateToCloud(
       }
     }
     const isDriverCall = Boolean(options?.driver);
-    const shouldQueueOffline =
+    let queueError = err instanceof OfflineQueuePersistenceError ? err : undefined;
+    let queued =
       !isDriverCall &&
+      !queueError &&
       !options?.isBackgroundAutoSave &&
       !options?.replayOfflineVersion &&
       isProjectContextCurrent(capturedCtx) &&
@@ -2133,11 +2136,23 @@ export async function saveEstimateToCloud(
         (isPermissionIssue && !hasFirebaseUser) ||
         errFull.toLowerCase().includes('resource-exhausted'));
 
+    if (queued) {
+      try {
+        await enqueueOfflineAction('save_estimate', {
+          record: { ...record, activeVersion: versionNumber, activeVersionTag: versionTag },
+          options: { operationId, expectedCloudRevision, preservePreviousVersions: options?.preservePreviousVersions,
+            autoIncrementIfExisting: false, rawV0Snapshot: options?.rawV0Snapshot },
+        }, { entityKey: estimateQueueKey, summary: `Estimate ${record.estimateId || docId} (${versionTag})` });
+      } catch (error) {
+        queued = false;
+        queueError = error instanceof OfflineQueuePersistenceError ? error : new OfflineQueuePersistenceError(error);
+      }
+    }
     const fallbackStatus: 'PENDING_SYNC' | 'UNCERTAIN_COMMIT' | 'LOCAL_ONLY' = isDriverCall
       ? isTimeout
         ? 'UNCERTAIN_COMMIT'
         : 'PENDING_SYNC'
-      : shouldQueueOffline
+      : queued
       ? isTimeout
         ? 'UNCERTAIN_COMMIT'
         : 'PENDING_SYNC'
@@ -2172,26 +2187,6 @@ export async function saveEstimateToCloud(
       saveLocalEstimatesCache([revertedLocal, ...latestLocal]);
     }
 
-    if (shouldQueueOffline) {
-      await enqueueOfflineAction(
-        'save_estimate',
-        {
-          record: { ...record, activeVersion: versionNumber, activeVersionTag: versionTag },
-          options: {
-            operationId,
-            expectedCloudRevision,
-            preservePreviousVersions: options?.preservePreviousVersions,
-            autoIncrementIfExisting: false,
-            rawV0Snapshot: options?.rawV0Snapshot,
-          },
-        },
-        {
-          entityKey: estimateQueueKey,
-          summary: `Estimate ${record.estimateId || docId} (${versionTag})`,
-        }
-      );
-    }
-
     console.warn('[Firestore Cloud Warning - saveEstimate]:', err);
     if (isDriverCall) {
       return {
@@ -2213,13 +2208,13 @@ export async function saveEstimateToCloud(
       operationId,
       syncStatus: fallbackStatus,
       v0Status,
-      error: shouldQueueOffline
+      error: queueError?.message ?? (queued
         ? isPermissionIssue && !hasFirebaseUser
           ? `Sesión Firebase expirada o sin credenciales activas (UID=${authDiag.uid || 'ninguno'}, role=${authDiag.role || 'ninguno'}); cierra sesión e inicia sesión nuevamente. Respaldado en PC y encolado en "pendientes".`
           : `Respaldado en PC y encolado en "pendientes" para reintentar subida (${errMsg})`
         : isPermissionIssue
         ? `Permisos insuficientes en Firestore (${errMsg}) [UID=${authDiag.uid || 'none'}, role=${authDiag.role || 'none'}, admin=${authDiag.admin}, v=${versionTag}${permDiagExtra}]. Verifica tu sesión o si el Estimate es privado de otro usuario.`
-        : `No se pudo subir a la Nube (${errMsg}). Respaldo conservado solo en este PC.`,
+        : `No se pudo subir a la Nube (${errMsg}). Respaldo conservado solo en este PC.`),
     };
   }
 }
@@ -4035,7 +4030,7 @@ export async function saveDsvToCloud(
  */
 export async function getCloudDsvs(
   limitCount: number = 200
-): Promise<{ success: boolean; data: CloudDsvRecord[]; error?: string }> {
+): Promise<{ success: boolean; data: CloudDsvRecord[]; fromCacheOnly?: boolean; error?: string }> {
   try {
     if (inMemoryDsvCache.length === 0) {
       await hydrateDsvCacheFromIndexedDb();
@@ -4048,6 +4043,7 @@ export async function getCloudDsvs(
       return {
         success: true,
         data: localCache,
+        fromCacheOnly: true,
         error: isAppOffline()
           ? 'Modo Offline activo: mostrando registros DSV locales del PC.'
           : error
@@ -4105,6 +4101,7 @@ export async function getCloudDsvs(
     return {
       success: true,
       data: getLocalDsvCache(),
+      fromCacheOnly: true,
       error: `Mostrando registros locales (Aviso Cloud: ${err?.message || 'Sin conexión'})`,
     };
   }

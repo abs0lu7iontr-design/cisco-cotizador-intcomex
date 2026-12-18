@@ -15,6 +15,7 @@ import {
   getLocalBoTrackingCache,
   saveLocalBoTrackingCache,
   getBoTrackings,
+  syncBoOrderFromEstimateModal,
   updateBoTrackingStage,
   updateBoTrackingCourier,
   addBoDailyNote,
@@ -158,11 +159,11 @@ const mockEstimate: ProcessedEstimateResult = {
     quoteName: 'OE169047114NP',
   },
   versionTag: 'v1',
-  calculatedProductTotal: 25000,
-  originalProductTotal: 20000,
+  calculatedProductTotal: 120,
+  originalProductTotal: 100,
   serviceTotal: 0,
   subscriptionTotal: 0,
-  finalTotalPrice: 25000,
+  finalTotalPrice: 120,
   headerRowIndex: 5,
   items: [
     {
@@ -176,16 +177,16 @@ const mockEstimate: ProcessedEstimateResult = {
       transformedLeadTime: '14 días',
       unitListPrice: 5000,
       pricingTerm: '1',
-      qty: 2,
-      netCiscoUnit: 2000,
+      qty: 1,
+      netCiscoUnit: 100,
       discPct: 60,
       isIntangible: false,
       llevaArancel: true,
-      costoInternacion: 140,
-      costoArancel: 120,
-      costoTotalUnitario: 2260,
-      precioVentaUnitario: 2600,
-      precioVentaExtendido: 5200,
+      costoInternacion: 7,
+      costoArancel: 0,
+      costoTotalUnitario: 107,
+      precioVentaUnitario: 120,
+      precioVentaExtendido: 120,
       isInfoRow: false,
     },
   ],
@@ -205,9 +206,9 @@ assert.strictEqual(createdOrder.clientPoNumber, 'OC-45892', 'OC del cliente debe
 assert.strictEqual(createdOrder.ciscoSoNumber, 'SO-99201', 'SO de Cisco debe coincidir');
 assert.strictEqual(createdOrder.bodegaDestino, 'E1', 'Hardware debe asignar bodega E1');
 assert.strictEqual(createdOrder.currentStage, 'OC_RECEIVED', 'Etapa inicial debe ser OC_RECEIVED');
-assert.strictEqual(createdOrder.totalSaleUsd, 25000, 'Total venta debe coincidir');
-assert.strictEqual(createdOrder.grossProfitUsd, 5000, 'Margen bruto debe calcularse correctamente ($25000 - $20000)');
-assert.strictEqual(createdOrder.marginPct, 20.0, 'Margen porcentual debe ser 20.0%');
+assert.strictEqual(createdOrder.totalSaleUsd, 120);
+assert.strictEqual(createdOrder.grossProfitUsd, 13, 'La ganancia debe descontar la internación incluida en el costo');
+assert.strictEqual(createdOrder.marginPct, 10.8);
 assert.strictEqual(createdOrder.notes.length, 1, 'Debe incluir nota de registro inicial');
 assert.strictEqual(createdOrder.notes[0].author, 'carlos_pm', 'Autor de la nota inicial debe coincidir');
 console.log('✅ Creación de registro BO desde Estimate verificado al 100%.');
@@ -260,6 +261,13 @@ console.log('\n--- 5. Simulación de Transición de Etapa y Guía FedEx ---');
     'URL de FedEx debe contener el número de guía'
   );
   assert.ok(updated.notes.length >= 3, 'Debe tener al menos 3 notas en bitácora');
+  const breakEven = await syncBoOrderFromEstimateModal({
+    estimate: mockEstimate, clientName: 'Sonda Chile', bodega: 'E1',
+    lines: [{ sku: '', partNumber: 'C9300-48P-A-CBN', bodega: 'E1', qty: 1,
+      unitNetPrice: 107, extendedNetPrice: 107, isHardware: true, lineNumber: '1' }],
+  });
+  assert.equal(breakEven.record?.grossProfitUsd, 0);
+  assert.equal(breakEven.record?.marginPct, 0);
 
   console.log('✅ Transiciones de etapa, actualización de FedEx y bitácora validadas exitosamente.');
   console.log('\n🎉 ¡TODAS LAS PRUEBAS DE SEGUIMIENTO Y CICLO DE VIDA BO PASARON AL 100%!\n');

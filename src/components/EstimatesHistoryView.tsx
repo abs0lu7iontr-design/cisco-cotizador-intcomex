@@ -422,7 +422,7 @@ export function EstimatesHistoryView() {
 
     try {
       const [estRes, dsvRes] = await Promise.all([
-        getCloudEstimates(1500),
+        getCloudEstimates(1500, undefined, isManualRefresh),
         getCloudDsvs(500),
       ]);
 
@@ -430,14 +430,17 @@ export function EstimatesHistoryView() {
         setDsvRecords(dsvRes.data);
       }
 
-      setIsFromCacheOnly(Boolean(estRes.fromCacheOnly));
-
-      if (estRes.error || dsvRes.error) {
-        setCloudStatusNote(estRes.error || dsvRes.error || 'Modo local activo');
-      }
+      const estimatesFromCloud = estRes.success && !estRes.fromCacheOnly && !estRes.error;
+      const dsvsFromCloud = dsvRes.success && !dsvRes.fromCacheOnly && !dsvRes.error;
+      setIsFromCacheOnly(!estimatesFromCloud);
+      const status = [
+        !estimatesFromCloud && `Cotizaciones: ${estRes.error || 'se muestran los datos locales disponibles'}.`,
+        !dsvsFromCloud && `DSV: ${dsvRes.error || 'se muestran los datos locales disponibles'}.`,
+      ].filter(Boolean).join(' ');
+      setCloudStatusNote(status || null);
 
       if (isManualRefresh) {
-        showToast('Historial actualizado desde la nube.', 'success');
+        showToast(status || 'Historial de cotizaciones y DSV actualizado desde la nube.', status ? 'warning' : 'success');
       }
     } catch (e: any) {
       console.error('Error fetching history:', e);

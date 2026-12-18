@@ -4,9 +4,9 @@
 // Provides 3-way conflict resolution: Keep Cloud, Overwrite Local, or Fork Version.
 // ============================================================================
 
-import { OfflineQueueItem, OfflineActionType } from './offlineSyncQueue';
+import { persistOfflineQueueItem, type OfflineQueueItem, type OfflineActionType } from './offlineSyncQueue';
 import { notifyOfflineQueueChanged } from './offlineModeManager';
-import { idbGet, idbSet, idbDelete, STORES } from './indexedDbStorage';
+import { idbGet, idbDelete, STORES } from './indexedDbStorage';
 import { buildEstimateDocId, getCloudEstimateHeader } from '../../modules/cloud/firestoreService';
 import { CloudEstimateRecord } from '../../modules/cloud/types';
 
@@ -305,7 +305,7 @@ export async function resolveOfflineConflict(
           ? existingItem.summary
           : `[Sobrescritura Forzada] ${existingItem.summary || conflict.entityTitle}`,
       };
-      await idbSet(STORES.OFFLINE_QUEUE, conflict.queueItemId, updatedItem);
+      await persistOfflineQueueItem(updatedItem);
       notifyOfflineQueueChanged();
       return {
         success: true,
@@ -361,7 +361,7 @@ export async function resolveOfflineConflict(
           },
           summary: `[Nueva Versión ${forkTag}] ${existingItem.summary || conflict.entityTitle}`,
         };
-        await idbSet(STORES.OFFLINE_QUEUE, conflict.queueItemId, updatedItem);
+        await persistOfflineQueueItem(updatedItem);
         notifyOfflineQueueChanged();
         return {
           success: true,
@@ -392,7 +392,7 @@ export async function resolveOfflineConflict(
         },
         summary: `[Copia Bifurcada] ${existingItem.summary || conflict.entityTitle}`,
       };
-      await idbSet(STORES.OFFLINE_QUEUE, conflict.queueItemId, updatedItem);
+      await persistOfflineQueueItem(updatedItem);
       notifyOfflineQueueChanged();
       return {
         success: true,

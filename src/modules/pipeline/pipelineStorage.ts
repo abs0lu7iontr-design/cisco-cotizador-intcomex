@@ -575,24 +575,27 @@ export async function deletePipelineDeal(id: string): Promise<boolean> {
 }
 
 const PIPELINE_SYNC_TTL_MS = 30_000;
-let pipelineSyncInFlight: Promise<{ count: number; source: 'cloud' | 'local'; uploadedCount?: number }> | null = null;
+type PipelineSyncResult = {
+  count: number;
+  source: 'cloud' | 'local';
+  uploadedCount?: number;
+  failedCount?: number;
+  error?: string;
+};
+let pipelineSyncInFlight: Promise<PipelineSyncResult> | null = null;
 let lastPipelineSyncAt = 0;
 let lastPipelineSyncScope = '';
 
 /**
  * Sincroniza bidireccionalmente el pipeline con Firestore Cloud sin truncamiento ni orderBy restrictivo.
  */
-export async function syncPipelineWithCloud(forceRefresh = false): Promise<{
-  count: number;
-  source: 'cloud' | 'local';
-  uploadedCount?: number;
-}> {
+export async function syncPipelineWithCloud(forceRefresh = false): Promise<PipelineSyncResult> {
   const projectScope = getActiveProjectScopeKey();
-  if (!forceRefresh && pipelineSyncInFlight && lastPipelineSyncScope === projectScope) {
+  if (pipelineSyncInFlight && lastPipelineSyncScope === projectScope) {
     return pipelineSyncInFlight;
   }
 
-  const run = (async (): Promise<{ count: number; source: 'cloud' | 'local'; uploadedCount?: number }> => {
+  const run = (async (): Promise<PipelineSyncResult> => {
     const localDeals = await getPipelineDeals(true);
     const stones = getTombstones(projectScope);
 
@@ -628,17 +631,19 @@ export async function syncPipelineWithCloud(forceRefresh = false): Promise<{
         const userCreatedDeals = localDeals.filter((d) => !seedIds.has(d.id));
         if (userCreatedDeals.length > 0) {
           const pushRes = await pushPipelineDealsBatchToCloud(userCreatedDeals);
-          lastPipelineSyncAt = Date.now();
+          lastPipelineSyncAt = pushRes.success ? Date.now() : 0;
           lastPipelineSyncScope = projectScope;
           return {
             count: localDeals.length,
             source: pushRes.uploaded > 0 ? 'cloud' : 'local',
             uploadedCount: pushRes.uploaded,
+            failedCount: userCreatedDeals.length - pushRes.uploaded,
+            error: pushRes.error,
           };
         }
         lastPipelineSyncAt = Date.now();
         lastPipelineSyncScope = projectScope;
-        return { count: localDeals.length, source: 'local' };
+        return { count: localDeals.length, source: 'cloud', uploadedCount: 0, failedCount: 0 };
       }
 
       const cloudDealsMap = new Map<string, PipelineDealRecord>();
@@ -678,22 +683,22 @@ export async function syncPipelineWithCloud(forceRefresh = false): Promise<{
         (a, b) => new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime()
       );
 
-      if (pendingToPush.length > 0) {
-        await pushPipelineDealsBatchToCloud(pendingToPush);
-      }
+      const pushRes = await pushPipelineDealsBatchToCloud(pendingToPush);
 
       if (mergedList.length > 0) {
         writeProjectScopedStorage(LOCAL_PIPELINE_SEEDED_KEY, 'true', projectScope);
       }
       await persistDurableDeals(mergedList, projectScope);
       isHydrated = true;
-      lastPipelineSyncAt = Date.now();
+      lastPipelineSyncAt = pushRes.success ? Date.now() : 0;
       lastPipelineSyncScope = projectScope;
 
-      return { count: mergedList.length, source: 'cloud', uploadedCount: pendingToPush.length };
+      return { count: mergedList.length, source: 'cloud', uploadedCount: pushRes.uploaded,
+        failedCount: pendingToPush.length - pushRes.uploaded, error: pushRes.error };
     } catch (err) {
       console.warn('[PipelineStorage] Fallback a datos locales tras error de sincronización nube:', err);
-      return { count: localDeals.length, source: 'local' };
+      lastPipelineSyncAt = 0;
+      return { count: localDeals.length, source: 'local', error: err instanceof Error ? err.message : String(err) };
     }
   })();
 

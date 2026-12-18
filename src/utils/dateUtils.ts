@@ -207,10 +207,8 @@ export function excelSerialToIso(
   options?: { date1904?: boolean }
 ): { iso: string; isCalendarDateOnly: boolean } | null {
   if (typeof serial !== 'number' || !Number.isFinite(serial)) return null;
-  // Valid Excel serial range: 1 (1900-01-01) through ~2958465 (9999-12-31)
-  if (serial < 1 || serial > 2958465) return null;
-
   const is1904 = Boolean(options?.date1904);
+  if (serial < (is1904 ? 0 : 1) || serial > 2958465) return null;
   const wholeDays = Math.floor(serial);
   const fractionalDay = serial - wholeDays;
   const totalSecondsInDay = Math.round(fractionalDay * 86400);

@@ -6,6 +6,7 @@
 // ============================================================================
 
 import ExcelJS from 'exceljs';
+import { parseCcwrCalendarDate } from './ccwrParser';
 import {
   CcwrHeaderInfo,
   CcwrLineItem,
@@ -32,32 +33,11 @@ export const CCWR_EXPORT_COLUMNS = [
   { header: 'Dirección Cliente Final', key: 'endCustomerAddress', minWidth: 20, maxWidth: 52 },
 ];
 
-const SPANISH_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const ENGLISH_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-
 /**
  * Parsea un string de fecha en formato "DD-mmm-YYYY" o ISO a un objeto Date
  */
 export function parseCcwrDateToDate(dateStr: string): Date | null {
-  if (!dateStr) return null;
-  const parts = dateStr.trim().split('-');
-  if (parts.length === 3) {
-    const day = parseInt(parts[0], 10);
-    const monthStr = parts[1].toLowerCase();
-    const year = parseInt(parts[2], 10);
-    let monthIdx = SPANISH_MONTHS.indexOf(monthStr);
-    if (monthIdx === -1) {
-      monthIdx = ENGLISH_MONTHS.indexOf(monthStr);
-    }
-    if (!isNaN(day) && monthIdx !== -1 && !isNaN(year)) {
-      return new Date(Date.UTC(year, monthIdx, day));
-    }
-  }
-  const timestamp = Date.parse(dateStr);
-  if (!isNaN(timestamp)) {
-    return new Date(timestamp);
-  }
-  return null;
+  return parseCcwrCalendarDate(dateStr);
 }
 
 /**

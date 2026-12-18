@@ -218,16 +218,16 @@ describe('QA Golden Rules: Cisco CCW Lead Time Conversion & Anti-Degradation', (
     assert.ok(item2, 'Debe encontrarse item 1.1 (IOT-OTHER)');
     assert.strictEqual(
       item2.transformedLeadTime,
-      '7 semanas a pedido',
-      'El lead time de IOT-OTHER debe preservarse en 7 semanas a pedido'
+      PURE_LICENSING_MAX_LEAD_TIME_LABEL,
+      'IOT-OTHER está clasificado como intangible y usa plazo digital'
     );
 
     const item4 = parsed.items.find((i) => i.lineNumber === '1.3');
     assert.ok(item4, 'Debe encontrarse item 1.3 (IE3500_SW)');
     assert.strictEqual(
       item4.transformedLeadTime,
-      '6 semanas a pedido',
-      'El lead time de IE3500_SW debe preservarse en 6 semanas a pedido'
+      PURE_LICENSING_MAX_LEAD_TIME_LABEL,
+      'IE3500_SW está clasificado como intangible y usa plazo digital'
     );
   });
 
@@ -350,7 +350,7 @@ describe('QA Golden Rules: Cisco CCW Lead Time Conversion & Anti-Degradation', (
     assert.strictEqual(licItem?.transformedLeadTime, PURE_LICENSING_MAX_LEAD_TIME_LABEL);
   });
 
-  it('Regla 12: Si el BOM SÍ incluye hardware físico, las licencias NO se acortan a 5 días', () => {
+  it('Regla 12: Un BOM mixto conserva el tránsito del hardware y el plazo digital de licencias y servicios', async () => {
     const mixedItems: EstimateLineItem[] = [
       {
         rowIdx: 14,
@@ -426,7 +426,14 @@ describe('QA Golden Rules: Cisco CCW Lead Time Conversion & Anti-Degradation', (
       params
     );
 
-    const licInMixedBom = recomputed.items.find((i) => i.partNumber === 'LIC-MS120-24P-1YR');
-    assert.strictEqual(licInMixedBom?.transformedLeadTime, '4 a 5 semanas a pedido');
+    const service = { ...mixedItems[1], rowIdx: 18, lineNumber: '3.0', partNumber: 'CON-SNT-MS12024', description: 'Cisco SmartNet Support' };
+    const withService = recalculateEstimateResult({ ...recomputed, items: [...recomputed.items, service] }, params);
+    assert.deepStrictEqual(withService.items.map((item) => item.transformedLeadTime), [
+      '4 a 5 semanas a pedido', PURE_LICENSING_MAX_LEAD_TIME_LABEL, PURE_LICENSING_MAX_LEAD_TIME_LABEL,
+    ]);
+    const workbook = await synthesizeOfficialEstimateWorkbook(withService, params);
+    const { result } = await parseEstimateWorkbook(workbook, params, recomputed.fileName);
+    assert.deepStrictEqual(result.items.map((item) => item.transformedLeadTime), withService.items.map((item) => item.transformedLeadTime));
+    assert.strictEqual(result.finalTotalPrice, withService.finalTotalPrice);
   });
 });

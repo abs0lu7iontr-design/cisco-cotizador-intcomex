@@ -286,6 +286,20 @@ def test_item7_version_uniqueness_and_idempotency():
         id_na_a = db.save_estimate_record(na_quote_a, items)
         id_na_b = db.save_estimate_record(na_quote_b, items)
         assert id_na_a != id_na_b, "Unrelated quotes with 'N/A' Cisco ID must not be grouped together"
+        updated_na_quote = {**na_quote_a, "append_version_on_conflict": True, "total_cotizado_intcomex": 4321.0}
+        id_na_a_v2 = db.save_estimate_record(updated_na_quote, items)
+        assert id_na_a_v2 != id_na_a
+        assert db.save_estimate_record(updated_na_quote, items) == id_na_a_v2
+        with db.get_connection() as conn:
+            versions = conn.execute(
+                "SELECT version_tag, is_active_version FROM estimates WHERE id IN (?, ?) ORDER BY version_number",
+                (id_na_a, id_na_a_v2),
+            ).fetchall()
+            assert [(row["version_tag"], row["is_active_version"]) for row in versions] == [("v1", 0), ("v2", 1)]
+        restored_price = {**na_quote_a, "append_version_on_conflict": True}
+        id_na_a_v3 = db.save_estimate_record(restored_price, items)
+        assert id_na_a_v3 not in (id_na_a, id_na_a_v2)
+        assert db.save_estimate_record(restored_price, items) == id_na_a_v3
 
         kpis = db.get_user_kpis(is_admin=True)
         assert kpis["total_files"] == 3, "KPIs must count 3 distinct commercial scopes (EST-IDEMP-700, NA-A, NA-B)"
@@ -296,7 +310,7 @@ def test_item7_version_uniqueness_and_idempotency():
         page_1 = db.get_estimates_list(is_admin=True, limit=2, offset=0)
         page_2 = db.get_estimates_list(is_admin=True, limit=2, offset=2)
         assert len(page_1) == 2
-        assert len(page_2) == total_cnt - 2
+        assert len(page_2) == min(2, total_cnt - 2)
         assert {r["id"] for r in page_1}.isdisjoint({r["id"] for r in page_2})
 
     print("✓ SQLite Item 7 (Version Uniqueness, Single Active Version & 'N/A' Isolation) passed")

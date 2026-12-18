@@ -33,6 +33,7 @@ import {
 } from './boTrackingTypes';
 import { ProcessedEstimateResult } from '../../core/types';
 import { BoLineItem } from './boTypes';
+import { roundQuoteAmount } from '../../core/calculations';
 import { sanitizeForFirestore } from '../cloud/firestoreService';
 import { detectSkuCategory } from '../dsv/dsvSkuClassifier';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
@@ -1103,9 +1104,11 @@ export async function deleteBoTracking(orderId: string): Promise<{ success: bool
   }
 }
 
-/**
- * Genera un nuevo registro de seguimiento pre-llenado a partir del Estimate actual
- */
+export function calculateEstimateBoProfit(items: readonly { costoTotalUnitario: number; qty: number }[], totalSale: number): number {
+  return roundQuoteAmount(totalSale - items.reduce((sum, item) => sum + item.costoTotalUnitario * item.qty, 0));
+}
+
+/** Genera un registro de seguimiento prellenado a partir del Estimate actual. */
 export function createBoTrackingRecordFromEstimate(
   estimate: ProcessedEstimateResult,
   clientPoNumber: string,
@@ -1126,8 +1129,7 @@ export function createBoTrackingRecordFromEstimate(
 
   const validItems = (estimate.items || []).filter((it) => !it.isInfoRow && it.qty > 0);
   const totalSale = estimate.calculatedProductTotal || estimate.finalTotalPrice || 0;
-  const netCisco = estimate.originalProductTotal || 0;
-  const grossProfit = Math.max(0, totalSale - netCisco);
+  const grossProfit = calculateEstimateBoProfit(validItems, totalSale);
 
   const hasHardware = validItems.some((it) => !it.isIntangible);
   const bodegaDestino = hasHardware ? 'E1' : 'ED';
@@ -1204,10 +1206,18 @@ export async function syncBoOrderFromEstimateModal(
 
     const activeLines = lines.filter((l) => (Number(l.qty) || 0) > 0);
     const totalSale = activeLines.reduce((acc, l) => acc + (Number(l.extendedNetPrice) || 0), 0);
-    const netCisco = estimate?.originalProductTotal || 0;
-    const grossProfit = Math.max(0, totalSale - netCisco);
+    const costsByLine = new Map(estimate?.items.filter((item) => !item.isInfoRow)
+      .map((item) => [item.lineNumber, item.costoTotalUnitario]));
+    let totalCost = 0;
+    let hasCompleteCosts = true;
+    for (const line of activeLines) {
+      const cost = line.unitLandedCost ?? costsByLine.get(line.lineNumber ?? '');
+      if (cost === undefined || !Number.isFinite(cost)) hasCompleteCosts = false;
+      else totalCost += cost * line.qty;
+    }
+    const grossProfit = hasCompleteCosts ? roundQuoteAmount(totalSale - totalCost) : 0;
     const marginPct =
-      totalSale > 0 && grossProfit > 0 ? Number(((grossProfit / totalSale) * 100).toFixed(1)) : 0;
+      totalSale > 0 ? Number(((grossProfit / totalSale) * 100).toFixed(1)) : 0;
 
     const existingRecords = await getBoTrackings();
     const isRealDealId = Boolean(dealId && !/^(?:N\/?A|DEAL-N\/?A|-)$/i.test(dealId.trim()));
@@ -1248,9 +1258,9 @@ export async function syncBoOrderFromEstimateModal(
         partnerName: resolvedPartner,
         endCustomerName: resolvedClient,
         estimateVersionTag: versionTag,
-        totalSaleUsd: totalSale > 0 ? totalSale : reconciled.totalSaleUsd,
-        grossProfitUsd: grossProfit > 0 ? grossProfit : reconciled.grossProfitUsd,
-        marginPct: marginPct > 0 ? marginPct : reconciled.marginPct,
+        totalSaleUsd: totalSale,
+        grossProfitUsd: grossProfit,
+        marginPct,
         itemsCount: activeLines.length > 0 ? activeLines.length : reconciled.itemsCount,
         bodegaDestino: bodega,
         updatedAt: nowIso,

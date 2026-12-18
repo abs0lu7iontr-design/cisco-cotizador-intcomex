@@ -15,11 +15,26 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.46.6',
+    date: '2026-12-18',
+    commit: 'fix-v2.46.6-commercial-qa-and-digital-lead-times',
+    title: 'Correcciones comerciales y plazo de entrega digital',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Desktop guarda la identidad y las revisiones de cada cotización y muestra los fallos de guardado.',
+      'Tracking BO calcula la ganancia con el costo de las líneas incluidas. Inteligencia de Demanda respeta los ceros y requiere una SO de Cisco para contabilizar la venta.',
+      'Pipeline y Forecast muestran las subidas confirmadas y los pendientes. La cola offline exige almacenamiento persistente.',
+      'Pipeline conserva los porcentajes decimales. CCW-R valida fechas y el historial indica cuándo muestra datos locales.',
+      'El tránsito se aplica por línea física. Las licencias y servicios muestran entrega digital también en cotizaciones mixtas.',
+    ],
+  },
+  {
     version: '2.46.5',
     date: '2026-12-18',
     commit: 'fix-v2.46.5-chromium-compressionstream-deadlock-excel-export',
     title: 'Fix Definitivo Bloqueo al Descargar Estimates de 15+ Líneas (Deadlock CompressionStream en Chromium)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Exportación Excel Instantánea para Cualquier Tamaño de BOM (src/core/excelEngine.ts): Corregido deadlock por backpressure en CompressionStream/DecompressionStream dentro de encodeSysMetadataPayload y decodeSysMetadataPayload al iniciar la lectura de readable en paralelo con writer.write/close mediante Promise.all.'

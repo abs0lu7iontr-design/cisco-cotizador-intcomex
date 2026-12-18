@@ -153,6 +153,22 @@ function itemBelongsToProjectScope(item: OfflineQueueItem, targetScopeKey: strin
 
 let enqueueChain: Promise<unknown> = Promise.resolve();
 
+export class OfflineQueuePersistenceError extends Error {
+  constructor(cause?: unknown) {
+    super('No se pudo guardar la operación pendiente en el almacenamiento de este equipo.', { cause });
+    this.name = 'OfflineQueuePersistenceError';
+  }
+}
+
+export async function persistOfflineQueueItem(item: OfflineQueueItem): Promise<void> {
+  try {
+    if (await idbSet(STORES.OFFLINE_QUEUE, item.id, item, { requireDurable: true })) return;
+  } catch (error) {
+    throw new OfflineQueuePersistenceError(error);
+  }
+  throw new OfflineQueuePersistenceError();
+}
+
 function mergeBulkPayload(action: OfflineActionType, prevPayload: any, nextPayload: any): any {
   const isPipeline = action === 'bulk_save_pipeline';
   const listKey = isPipeline ? 'deals' : 'records';
@@ -218,7 +234,7 @@ export async function enqueueOfflineAction(
       retryCount: 0,
     };
 
-    await idbSet(STORES.OFFLINE_QUEUE, id, item);
+    await persistOfflineQueueItem(item);
     for (const prev of matching) await idbDelete(STORES.OFFLINE_QUEUE, prev.id);
     notifyOfflineQueueChanged();
     console.log(`[OfflineQueue] Acción guardada en PC (${action} @ ${activeScopeKey}):`, id);
@@ -644,7 +660,7 @@ export async function flushOfflineQueue(options?: {
                   const nextRecord = nextVersion === record.activeVersion ? record : {
                     ...record, activeVersion: nextVersion, activeVersionTag: `v${nextVersion}`,
                   };
-                  await idbSet(STORES.OFFLINE_QUEUE, pending.id, {
+                  await persistOfflineQueueItem({
                     ...pending,
                     payload: {
                       ...(pending.payload?.record ? pending.payload : {}),
@@ -672,7 +688,7 @@ export async function flushOfflineQueue(options?: {
                 item.retryCount = isNonRetryableAuth ? MAX_OFFLINE_RETRIES : item.retryCount + 1;
                 item.lastError = errMsg;
                 item.updatedAt = Date.now();
-                await idbSet(STORES.OFFLINE_QUEUE, item.id, item);
+                await persistOfflineQueueItem(item);
               }
               failedCount++;
               errors.push(`${item.summary || item.action}: ${errMsg}`);
@@ -686,7 +702,7 @@ export async function flushOfflineQueue(options?: {
               item.retryCount = isNonRetryableAuth ? MAX_OFFLINE_RETRIES : item.retryCount + 1;
               item.lastError = errMsg;
               item.updatedAt = Date.now();
-              await idbSet(STORES.OFFLINE_QUEUE, item.id, item);
+              await persistOfflineQueueItem(item).catch((error) => errors.push(error.message));
             }
             failedCount++;
             errors.push(`${item.summary || item.action}: ${errMsg}`);

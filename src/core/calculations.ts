@@ -430,62 +430,52 @@ export function formatLeadTime(leadTimeDays: number | string): string {
 }
 
 /**
- * Regla de Lead Time para BOMs 100% Intangibles (solo licencias/servicios, sin hardware físico):
- * - Si NO existe hardware tangible ni arancel en el BOM (`isPureLicensingQuote(items) === true`),
- *   ninguna licencia debe mostrar plazos semanales de internación física (> 5 días / "X semanas a pedido").
- *   Ítems con > 2 días o texto en semanas pasan a "Hasta 5 días (Digital)", preservando vacíos ("") si eran <= 2 días.
- * - Si el BOM SÍ incluye hardware físico, se respetan los plazos normales y se restauran si un override
- *   reactivó hardware sobre un ítem previamente acotado.
+ * Resuelve el plazo por línea. El tránsito físico corresponde solo al hardware.
+ * Mantiene la política comercial de entrega digital y el plazo de fábrica para un cambio de clasificación.
  */
 export function resolveEstimateItemsLeadTimes<
   T extends {
     isInfoRow?: boolean;
     isIntangible?: boolean;
-    costoInternacion?: number;
-    llevaArancel?: boolean;
     originalLeadTimeDays?: number | string;
     transformedLeadTime: string;
   }
 >(items: T[]): T[] {
   if (!items || items.length === 0) return items;
-  const onlyIntangibleBom = isPureLicensingQuote(items);
-
   let changed = false;
   const next = items.map((item) => {
-    if (item.isInfoRow) return item;
-    const rawDays =
-      typeof item.originalLeadTimeDays === 'number'
-        ? (Number.isFinite(item.originalLeadTimeDays) ? item.originalLeadTimeDays : 0)
-        : safeParseFloat(String(item.originalLeadTimeDays ?? ''));
-    const curText = String(item.transformedLeadTime || '').trim();
-
-    if (onlyIntangibleBom) {
-      if (rawDays > 2 || /semana|pedido/i.test(curText)) {
-        if (curText !== PURE_LICENSING_MAX_LEAD_TIME_LABEL) {
-          changed = true;
-          return {
-            ...item,
-            transformedLeadTime: PURE_LICENSING_MAX_LEAD_TIME_LABEL,
-          };
-        }
-      }
-      return item;
-    }
-
-    if (curText === PURE_LICENSING_MAX_LEAD_TIME_LABEL && rawDays > 2) {
-      const restored = formatLeadTime(rawDays);
-      if (restored !== curText) {
-        changed = true;
-        return {
-          ...item,
-          transformedLeadTime: restored,
-        };
-      }
-    }
-    return item;
+    const transformedLeadTime = resolveEstimateItemLeadTime(item);
+    if (transformedLeadTime === item.transformedLeadTime) return item;
+    changed = true;
+    return { ...item, transformedLeadTime };
   });
-
   return changed ? next : items;
+}
+
+export function resolveEstimateItemLeadTime(item: {
+  isInfoRow?: boolean;
+  isIntangible?: boolean;
+  partNumber?: string;
+  description?: string;
+  originalLeadTimeDays?: number | string;
+  transformedLeadTime: string;
+}): string {
+  if (item.isInfoRow) return item.transformedLeadTime;
+  const rawDays = typeof item.originalLeadTimeDays === 'number'
+    ? (Number.isFinite(item.originalLeadTimeDays) ? item.originalLeadTimeDays : 0)
+    : safeParseFloat(String(item.originalLeadTimeDays ?? ''));
+  const curText = String(item.transformedLeadTime || '').trim();
+
+  // Software components can carry a legacy hardware cost classification in saved Excel files.
+  const softwareComponent = /[_-]SW$/i.test(item.partNumber || '') && /^software\b/i.test(item.description?.trim() || '');
+  if (item.isIntangible || softwareComponent) {
+    if (/digital/i.test(curText)) return curText;
+    if (rawDays > 2 || /semana|pedido/i.test(curText)) return PURE_LICENSING_MAX_LEAD_TIME_LABEL;
+    return item.transformedLeadTime;
+  }
+
+  if (/digital/i.test(curText) && item.isIntangible === false) return formatLeadTime(rawDays);
+  return item.transformedLeadTime;
 }
 
 export function normalizeOverrideRule(rule?: string): OverrideRuleType | undefined {

@@ -614,7 +614,13 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           return;
         }
         setProcessedResult(result);
-        persistProcessedEstimateHistory(result, fileName, currentUser);
+        if (canWrite(currentUser)) {
+          try {
+            await persistProcessedEstimateHistory(result, fileName, currentUser, result.versionTag || estimateVersionTag);
+          } catch (error) {
+            if (seqId === computeSeqRef.current) setErrorMessage(`No se pudo guardar el historial de la cotización. ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
       } catch (err: unknown) {
         if (seqId !== computeSeqRef.current) return;
         console.error('Error recalculating estimate:', err);
@@ -639,7 +645,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         }
       }
     },
-    [currentUser, fastTrackPromoMap]
+    [currentUser, fastTrackPromoMap, estimateVersionTag]
   );
 
   const isLoadingBufferRef = useRef<boolean>(false);
@@ -880,9 +886,16 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           );
           effectiveResult = recomputedResult;
           setProcessedResult(recomputedResult);
-          persistProcessedEstimateHistory(recomputedResult, fileName, currentUser);
         } else {
           setProcessedResult(rawResult);
+        }
+        if (canWrite(currentUser) && !effectiveResult.preserveSavedPrices) {
+          try {
+            await persistProcessedEstimateHistory(effectiveResult, fileName, currentUser, currentVerTag);
+          } catch (error) {
+            if (currentLoadSeq !== loadSeqRef.current) return;
+            setErrorMessage(`No se pudo guardar el historial de la cotización. ${error instanceof Error ? error.message : String(error)}`);
+          }
         }
 
         try {
@@ -1605,10 +1618,16 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       setIsRecalculated(true);
       setIsDetectedAuditModalOpen(false);
       setErrorMessage(null);
+      if (canWrite(currentUser)) {
+        const loadSequence = loadSeqRef.current;
+        void persistProcessedEstimateHistory(next, currentFileName || next.fileName, currentUser, `v${nextVersion}`).catch((error) => {
+          if (loadSequence === loadSeqRef.current) setErrorMessage(`No se pudo guardar el historial de la cotización. ${error instanceof Error ? error.message : String(error)}`);
+        });
+      }
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'No se pudo recalcular la versión.');
     }
-  }, [processedResult, params, customOverrideMap, fastTrackPromoMap, estimateVersionNumber]);
+  }, [processedResult, params, customOverrideMap, fastTrackPromoMap, estimateVersionNumber, currentFileName, currentUser]);
 
   const loadPriorAuditMargins = useCallback(async () => {
     if (!detectedAudit) return;

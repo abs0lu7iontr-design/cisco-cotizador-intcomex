@@ -600,24 +600,27 @@ export async function resetForecastToSeeds(): Promise<ForecastRecord[]> {
 }
 
 const FORECAST_SYNC_TTL_MS = 30_000;
-let forecastSyncInFlight: Promise<{ count: number; source: 'cloud' | 'local'; uploadedCount?: number }> | null = null;
+type ForecastSyncResult = {
+  count: number;
+  source: 'cloud' | 'local';
+  uploadedCount?: number;
+  failedCount?: number;
+  error?: string;
+};
+let forecastSyncInFlight: Promise<ForecastSyncResult> | null = null;
 let lastForecastSyncAt = 0;
 let lastForecastSyncScope = '';
 
 /**
  * Sincroniza bidireccionalmente el Forecast con Firestore Cloud sin truncamiento ni orderBy restrictivo.
  */
-export async function syncForecastWithCloud(forceRefresh = false): Promise<{
-  count: number;
-  source: 'cloud' | 'local';
-  uploadedCount?: number;
-}> {
+export async function syncForecastWithCloud(forceRefresh = false): Promise<ForecastSyncResult> {
   const projectScope = getActiveProjectScopeKey();
-  if (!forceRefresh && forecastSyncInFlight && lastForecastSyncScope === projectScope) {
+  if (forecastSyncInFlight && lastForecastSyncScope === projectScope) {
     return forecastSyncInFlight;
   }
 
-  const run = (async (): Promise<{ count: number; source: 'cloud' | 'local'; uploadedCount?: number }> => {
+  const run = (async (): Promise<ForecastSyncResult> => {
     const localRecords = await getForecastRecords(true);
     const stones = getTombstones(projectScope);
 
@@ -652,17 +655,19 @@ export async function syncForecastWithCloud(forceRefresh = false): Promise<{
         const userCreatedRecords = localRecords.filter((r) => !seedIds.has(r.id));
         if (userCreatedRecords.length > 0) {
           const pushRes = await pushForecastRecordsBatchToCloud(userCreatedRecords);
-          lastForecastSyncAt = Date.now();
+          lastForecastSyncAt = pushRes.success ? Date.now() : 0;
           lastForecastSyncScope = projectScope;
           return {
             count: localRecords.length,
             source: pushRes.uploaded > 0 ? 'cloud' : 'local',
             uploadedCount: pushRes.uploaded,
+            failedCount: userCreatedRecords.length - pushRes.uploaded,
+            error: pushRes.error,
           };
         }
         lastForecastSyncAt = Date.now();
         lastForecastSyncScope = projectScope;
-        return { count: localRecords.length, source: 'local' };
+        return { count: localRecords.length, source: 'cloud', uploadedCount: 0, failedCount: 0 };
       }
 
       const cloudRecordsMap = new Map<string, ForecastRecord>();
@@ -699,22 +704,22 @@ export async function syncForecastWithCloud(forceRefresh = false): Promise<{
         (a, b) => new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime()
       );
 
-      if (pendingToPush.length > 0) {
-        await pushForecastRecordsBatchToCloud(pendingToPush);
-      }
+      const pushRes = await pushForecastRecordsBatchToCloud(pendingToPush);
 
       if (mergedList.length > 0) {
         writeProjectScopedStorage(LOCAL_FORECAST_SEEDED_KEY, 'true', projectScope);
       }
       await persistDurableRecords(mergedList, projectScope);
       isHydrated = true;
-      lastForecastSyncAt = Date.now();
+      lastForecastSyncAt = pushRes.success ? Date.now() : 0;
       lastForecastSyncScope = projectScope;
 
-      return { count: mergedList.length, source: 'cloud', uploadedCount: pendingToPush.length };
+      return { count: mergedList.length, source: 'cloud', uploadedCount: pushRes.uploaded,
+        failedCount: pendingToPush.length - pushRes.uploaded, error: pushRes.error };
     } catch (err) {
       console.warn('[ForecastStorage] Fallback a datos locales tras error de sincronización nube:', err);
-      return { count: localRecords.length, source: 'local' };
+      lastForecastSyncAt = 0;
+      return { count: localRecords.length, source: 'local', error: err instanceof Error ? err.message : String(err) };
     }
   })();
 

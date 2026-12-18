@@ -39,7 +39,7 @@ export interface DesktopPyWebViewApi {
   save_sku_override?: (sku: string, rule: OverrideRuleType) => Promise<unknown>;
   get_current_user?: () => Promise<UserSession | null>;
   logout_user?: () => Promise<unknown>;
-  save_processed_estimate?: (payloadJson: string) => Promise<unknown>;
+  save_processed_estimate?: (payloadJson: string) => Promise<{ success: boolean; error?: string }>;
 }
 
 interface WindowWithPyWebView {
@@ -199,11 +199,12 @@ export function isLocalHistoryEstimateEntry(val: unknown): val is LocalHistoryEs
   return typeof obj.original_filename === 'string' && typeof obj.id === 'string';
 }
 
-export function persistProcessedEstimateHistory(
+export async function persistProcessedEstimateHistory(
   result: ProcessedEstimateResult,
   fileName: string,
-  currentUser: UserSession | null
-): void {
+  currentUser: UserSession | null,
+  versionTag = result.versionTag || 'v1'
+): Promise<void> {
   const { resolvedPartner: partnerName, resolvedClient: clientName } =
     resolveFallbackPartnerAndClient(
       result,
@@ -215,10 +216,13 @@ export function persistProcessedEstimateHistory(
     result.items.reduce((a, b) => a + (b.isInfoRow ? 0 : b.costoTotalUnitario * b.qty), 0);
 
   const desktopApi = getDesktopPyWebViewApi();
+  const estimateId = result.headerInfo.estimateId?.trim() || 'N/A';
+  const versionNumber = Number(/^v(\d+)(?:_RAW)?$/i.exec(versionTag)?.[1] ?? 1);
+  let desktopSave: Promise<void> | undefined;
   if (desktopApi?.save_processed_estimate) {
     try {
       const payload = {
-        estimate_id_cisco: result.headerInfo.estimateId || '011682708571Z',
+        estimate_id_cisco: estimateId,
         deal_id: result.headerInfo.dealId || 'NA',
         partner_name: partnerName,
         client_final_name: clientName,
@@ -228,15 +232,20 @@ export function persistProcessedEstimateHistory(
         total_cotizado_intcomex: result.calculatedProductTotal,
         recargo_reglas_usd: result.calculatedProductTotal - result.originalProductTotal,
         ganancia_intcomex_usd: gananciaUsd,
+        version_number: versionNumber,
+        version_tag: versionTag,
+        append_version_on_conflict: versionNumber > 0,
         items: result.items,
       };
-      desktopApi.save_processed_estimate(JSON.stringify(payload));
+      desktopSave = desktopApi.save_processed_estimate(JSON.stringify(payload)).then((response) => {
+        if (!response?.success) throw new Error(response?.error || 'SQLite no confirmó la escritura.');
+      });
     } catch (e) {
-      console.warn('DB record save note:', e);
+      desktopSave = Promise.reject(e);
     }
   }
 
-  if (typeof localStorage === 'undefined') return;
+  if (typeof localStorage === 'undefined') return desktopSave;
   try {
     const localHistRaw = localStorage.getItem(LOCAL_ESTIMATES_HISTORY_KEY);
     const parsedList: unknown = localHistRaw ? JSON.parse(localHistRaw) : [];
@@ -246,7 +255,7 @@ export function persistProcessedEstimateHistory(
 
     const record: LocalHistoryEstimateEntry = {
       id: 'est-' + Date.now(),
-      estimate_id_cisco: result.headerInfo.estimateId || '011682708571Z',
+      estimate_id_cisco: estimateId,
       deal_id: result.headerInfo.dealId || 'NA',
       partner_name: partnerName,
       client_final_name: clientName,
@@ -270,7 +279,9 @@ export function persistProcessedEstimateHistory(
     );
   } catch (e) {
     console.warn('Local history storage note:', e);
+    if (!desktopSave) throw e;
   }
+  await desktopSave;
 }
 
 // ============================================================================

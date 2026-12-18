@@ -255,11 +255,13 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
   const handleSyncCloud = async () => {
     setIsSyncing(true);
     try {
-      const res = await syncPipelineWithCloud();
+      const res = await syncPipelineWithCloud(true);
       await loadDeals(true);
       setFeedback({
-        type: 'success',
-        text: `Sincronización en la nube completada: ${res.count} oportunidades unificadas.`,
+        type: res.source === 'cloud' && !res.failedCount ? 'success' : 'error',
+        text: res.failedCount ? `Sincronización parcial. ${res.uploadedCount ?? 0} subidas y ${res.failedCount} pendientes de reintento.`
+          : res.source === 'cloud' ? `Sincronización completada. ${res.count} oportunidades unificadas.`
+          : `Se muestran ${res.count} oportunidades del almacenamiento local. ${res.error || 'La nube no está disponible.'}`,
       });
     } catch (err: any) {
       setFeedback({ type: 'error', text: `Error al sincronizar: ${err?.message || err}` });

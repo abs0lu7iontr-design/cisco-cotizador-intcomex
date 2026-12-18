@@ -148,7 +148,7 @@ export async function readIndexedDbBackup<T>(key: string): Promise<T | null> {
  * Tier 1: SQLite Relacional WASM + OPFS en disco.
  * Tier 2: Respaldo secundario en IndexedDB / Memoria.
  */
-export async function idbSet<T>(storeName: StoreName, key: string, value: T): Promise<boolean> {
+export async function idbSet<T>(storeName: StoreName, key: string, value: T, options?: { requireDurable?: boolean }): Promise<boolean> {
   deletedInSqliteKeys.delete(deletedKeyToken(storeName, key));
   clearedInSqliteStores.delete(storeName);
 
@@ -165,6 +165,7 @@ export async function idbSet<T>(storeName: StoreName, key: string, value: T): Pr
     console.warn(`[StorageAdapter] Fallback desde SQLite en set(${storeName}, ${key}):`, err);
   }
 
+  const writeFallback = () => fallbackLocalStorageSet(storeName, key, value, options?.requireDurable);
   // 2. Fallback a IndexedDB
   const db = await getIndexedDb();
   if (db) {
@@ -181,23 +182,14 @@ export async function idbSet<T>(storeName: StoreName, key: string, value: T): Pr
         store.put(value, store.keyPath ? undefined : key);
 
         tx.oncomplete = () => done(true);
-        tx.onerror = () => {
-          fallbackLocalStorageSet(storeName, key, value);
-          done(true);
-        };
-        tx.onabort = () => {
-          fallbackLocalStorageSet(storeName, key, value);
-          done(true);
-        };
+        tx.onabort = () => done(writeFallback());
       } catch {
-        fallbackLocalStorageSet(storeName, key, value);
-        done(true);
+        done(writeFallback());
       }
     });
   }
 
-  fallbackLocalStorageSet(storeName, key, value);
-  return true;
+  return writeFallback();
 }
 
 async function saveToSecondaryIdb<T>(storeName: StoreName, key: string, value: T): Promise<void> {
@@ -320,9 +312,11 @@ export async function idbDelete(storeName: StoreName, key: string): Promise<bool
  * Obtiene todos los registros de un store (SQLite con fallback a IndexedDB).
  */
 export async function idbGetAll<T>(storeName: StoreName): Promise<T[]> {
+  const mergeQueueRecords = storeName === STORES.OFFLINE_QUEUE;
+  let sqliteRecords: T[] = [];
   try {
-    const sqliteRecords = await sqliteGetAll<T>(storeName);
-    if (sqliteRecords.length > 0) {
+    sqliteRecords = await sqliteGetAll<T>(storeName);
+    if (!mergeQueueRecords && sqliteRecords.length > 0) {
       return sqliteRecords;
     }
   } catch {}
@@ -360,7 +354,7 @@ export async function idbGetAll<T>(storeName: StoreName): Promise<T[]> {
         const recKey = key || ((value as any)?.id ? String((value as any).id) : '');
         return !recKey || !deletedInSqliteKeys.has(deletedKeyToken(storeName, recKey));
       });
-      if (filtered.length > 0) {
+      if (!mergeQueueRecords && filtered.length > 0) {
         void (async () => {
           for (const { key, value } of filtered) {
             if (!key) continue;
@@ -371,11 +365,22 @@ export async function idbGetAll<T>(storeName: StoreName): Promise<T[]> {
           }
         })();
       }
-      return filtered.map((p) => p.value);
+      if (!mergeQueueRecords) return filtered.map((p) => p.value);
+      return mergeOfflineQueueRecords([...fallbackGetAll<T>(storeName), ...filtered.map((p) => p.value), ...sqliteRecords]);
     }
   }
 
-  return fallbackGetAll<T>(storeName);
+  const fallbackRecords = fallbackGetAll<T>(storeName);
+  return mergeQueueRecords ? mergeOfflineQueueRecords([...fallbackRecords, ...sqliteRecords]) : fallbackRecords;
+}
+
+function mergeOfflineQueueRecords<T>(records: T[]): T[] {
+  const byId = new Map<string, T>();
+  for (const record of records) {
+    const id = (record as { id?: string } | null)?.id;
+    if (id && !deletedInSqliteKeys.has(deletedKeyToken(STORES.OFFLINE_QUEUE, id))) byId.set(id, record);
+  }
+  return [...byId.values()];
 }
 
 /**
@@ -423,17 +428,19 @@ function getFallbackKey(storeName: string, key: string): string {
   return `idb_fallback_${storeName}_${key}`;
 }
 
-function fallbackLocalStorageSet<T>(storeName: string, key: string, value: T): void {
+function fallbackLocalStorageSet<T>(storeName: string, key: string, value: T, requireDurable = false): boolean {
   const fbKey = getFallbackKey(storeName, key);
   try {
     const serialized = JSON.stringify(value);
     // Preservar LocalStorage ultra-ligero (< 25 KB) para evitar saturación del límite de 5 MB
     if (typeof localStorage !== 'undefined' && serialized.length < 25_000) {
       localStorage.setItem(fbKey, serialized);
-      return;
+      return true;
     }
   } catch {}
+  if (requireDurable) return false;
   inMemoryFallback.set(fbKey, JSON.parse(JSON.stringify(value)));
+  return true;
 }
 
 function fallbackLocalStorageGet<T>(storeName: string, key: string): T | null {

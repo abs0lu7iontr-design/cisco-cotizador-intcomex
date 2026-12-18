@@ -1667,7 +1667,7 @@ export async function parseEstimateWorkbook(
   // Unified rounding policy: total must strictly match the sum of rounded line items (precioVentaExtendido)
   const finalCalculatedProductTotal = roundedProductTotal;
 
-  // Regla Lead Time Digital: si todo el BOM es intangible (sin hardware físico), las licencias no exceden 5 días
+  // Resolver el plazo con la clasificación efectiva de cada línea.
   const leadResolvedItems = resolveEstimateItemsLeadTimes(items);
   for (let i = 0; i < items.length; i++) {
     items[i].transformedLeadTime = leadResolvedItems[i].transformedLeadTime;

@@ -577,14 +577,16 @@ export async function importPipelineFromExcel(
     return parseFlexibleNumber(val);
   };
 
-  const parsePct = (val: any): number => {
-    if (typeof val === 'number') {
-      return val <= 1 && val > 0 ? Math.round(val * 100) : Math.round(val);
+  const parsePct = (val: unknown, rowNumber: number): number | undefined => {
+    const text = String(val ?? '').trim();
+    if (!text) return undefined;
+    const percent = /^([+-]?\d+(?:[.,]\d+)?)\s*%?$/.exec(text);
+    let amount = percent ? Number(percent[1].replace(',', '.')) : NaN;
+    if (typeof val === 'number' && amount > 0 && amount <= 1) amount *= 100;
+    if (!Number.isFinite(amount) || amount < 0 || amount > 100) {
+      throw new Error(`Fila ${rowNumber}: el porcentaje de avance debe estar entre 0 y 100.`);
     }
-    if (!val) return 30;
-    const str = String(val).replace(/[%,\s]/g, '').trim();
-    const n = parseInt(str, 10);
-    return isNaN(n) ? 30 : n;
+    return amount;
   };
 
   const cleanStr = (val: any): string => {
@@ -661,7 +663,7 @@ export async function importPipelineFromExcel(
     const usd = parseNum(getCol(row, 'usd', 7));
     const mesCierre = cleanStr(getCol(row, 'mesCierre', 8));
     const mesFact = cleanStr(getCol(row, 'mesFacturacion', 9));
-    const avance = parsePct(getCol(row, 'porcentajeAvance', 10));
+    const avance = parsePct(getCol(row, 'porcentajeAvance', 10), headerRowIdx + i + 2);
     const dealId = cleanStr(getCol(row, 'dealId', 11));
     const prodSub = parseNum(getCol(row, 'productosSuscripciones', 12));
     const servicios = parseNum(getCol(row, 'servicios', 13));
@@ -699,7 +701,7 @@ export async function importPipelineFromExcel(
           pmResponsable: pm || existing.pmResponsable,
           ejecutivoPartner: ejecutivoPartner || existing.ejecutivoPartner,
           usd: finalUsd > 0 ? finalUsd : existing.usd,
-          porcentajeAvance: avance || existing.porcentajeAvance,
+          porcentajeAvance: avance ?? existing.porcentajeAvance,
           mesCierre: mesCierre || existing.mesCierre,
           mesFacturacion: mesFact || existing.mesFacturacion,
           productosSuscripciones: prodSub > 0 ? prodSub : existing.productosSuscripciones,
@@ -730,7 +732,7 @@ export async function importPipelineFromExcel(
         usd: finalUsd,
         mesCierre,
         mesFacturacion: mesFact,
-        porcentajeAvance: avance,
+        porcentajeAvance: avance ?? 30,
         dealId,
         productosSuscripciones: prodSub,
         servicios,

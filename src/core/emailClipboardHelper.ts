@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { ProcessedEstimateResult, EstimateHeaderInfo } from './types';
+import { resolveEstimateItemLeadTime } from './calculations';
 import { isValidSimpleEmail } from '../utils/exportSanitizers';
 import {
   EmailSignatureProfile,
@@ -295,7 +296,7 @@ export function generateEstimateEmailHtml(
       const bg = isEven ? '#ffffff' : '#f8fafc';
       const isSub = String(item.lineNumber || '').includes('.');
       const indent = isSub ? 'padding-left: 12px;' : '';
-      const leadTime = escapeHtml(item.transformedLeadTime || 'Estándar');
+      const leadTime = escapeHtml(resolveEstimateItemLeadTime(item) || (item.isIntangible ? 'Entrega digital' : 'Estándar'));
 
       // Descripción oficial Cisco limpia (sin etiquetas internas como "(Licencia)" o "(Arancel 6%)")
       const cleanDesc = escapeHtml((item.description || '-').trim());
@@ -467,7 +468,7 @@ export function generateEstimatePlainText(
   const linesText = activeItems
     .map(
       (item, idx) =>
-        `${item.lineNumber || idx + 1}\t${item.partNumber}\t${(item.description || '-').trim()}\t${item.transformedLeadTime || 'Estándar'}\t${item.qty}\t${formatUsdCurrency(
+        `${item.lineNumber || idx + 1}\t${item.partNumber}\t${(item.description || '-').trim()}\t${resolveEstimateItemLeadTime(item) || (item.isIntangible ? 'Entrega digital' : 'Estándar')}\t${item.qty}\t${formatUsdCurrency(
           item.precioVentaUnitario
         )}\t${formatUsdCurrency(item.precioVentaExtendido)}`
     )

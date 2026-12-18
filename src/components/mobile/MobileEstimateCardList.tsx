@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { EstimateLineItem, OverrideRuleType } from '../../core/types';
-import { isMainLineItem } from '../../core/calculations';
+import { isMainLineItem, resolveEstimateItemLeadTime } from '../../core/calculations';
 import {
   Clock,
   ChevronRight,
@@ -132,7 +132,7 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
               <div className="flex items-center justify-between text-[10px] text-slate-400 mt-2 font-mono">
                 <span className="flex items-center gap-1">
                   <Clock className="w-3 h-3 text-slate-500 shrink-0" />
-                  <span className="truncate max-w-[170px]">{item.transformedLeadTime || '175 días (27 sem)'}</span>
+                  <span className="truncate max-w-[170px]">{resolveEstimateItemLeadTime(item) || (item.isIntangible ? 'Entrega digital' : '—')}</span>
                 </span>
 
                 {!isClientMode && (
@@ -221,7 +221,7 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
                 </div>
                 <div className="flex justify-between items-center text-[11px] pt-1 border-t border-indigo-500/20 text-slate-400">
                   <span>Lead Time Estimado:</span>
-                  <span className="text-slate-200">{selectedItem.transformedLeadTime || '175 días Miami'}</span>
+                  <span className="text-slate-200">{resolveEstimateItemLeadTime(selectedItem) || (selectedItem.isIntangible ? 'Entrega digital' : '—')}</span>
                 </div>
               </div>
 

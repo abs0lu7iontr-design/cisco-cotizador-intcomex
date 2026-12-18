@@ -21,6 +21,7 @@ import {
   checkIsIntangible,
   roundFinancial,
   roundQuoteAmount,
+  resolveEstimateItemLeadTime,
 } from '../../core/calculations';
 
 export interface ProposalExportMetadata {
@@ -395,7 +396,7 @@ export async function generateCommercialPdfBuffer(
     page.drawText(fitPdfText(item.lineNumber || '', rowFont, 6.8, cols[0].w - 2), { x: cols[0].x, y: y - 9, size: 6.8, font: rowFont, color: slateText });
     page.drawText(fitPdfText(item.partNumber || '', rowFont, 6.8, cols[1].w - 2), { x: cols[1].x, y: y - 9, size: 6.8, font: rowFont, color: darkNavy });
     page.drawText(fitPdfText(item.description || '', fontRegular, 6.8, cols[2].w - 2), { x: cols[2].x, y: y - 9, size: 6.8, font: fontRegular, color: slateText });
-    page.drawText(fitPdfText(item.transformedLeadTime || '-', fontRegular, 6.3, cols[3].w - 2), { x: cols[3].x, y: y - 9, size: 6.3, font: fontRegular, color: mutedText });
+    page.drawText(fitPdfText(resolveEstimateItemLeadTime(item) || '-', fontRegular, 6.3, cols[3].w - 2), { x: cols[3].x, y: y - 9, size: 6.3, font: fontRegular, color: mutedText });
     drawRightAlignedAmount(page, String(item.qty || 0), cols[4], y - 9, rowFont, darkNavy, 6.8);
     drawRightAlignedAmount(page, formatPdfTableAmount(unitConverted, currency), cols[5], y - 9, fontRegular, slateText, 6.8);
     drawRightAlignedAmount(page, formatPdfTableAmount(extConverted, currency), cols[6], y - 9, fontBold, darkNavy, 6.8);

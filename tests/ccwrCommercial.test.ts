@@ -41,6 +41,10 @@ assert.strictEqual(formatCcwrDate(46693), '02-nov-2027', 'Serial Excel 46693 deb
 assert.strictEqual(formatCcwrDate('03-nov-2026'), '03-nov-2026');
 assert.strictEqual(formatCcwrDate(''), '');
 assert.strictEqual(formatCcwrDate(null), '');
+assert.strictEqual(formatCcwrDate('2024-02-29'), '29-feb-2024');
+assert.strictEqual(formatCcwrDate('31-Feb-2026'), '');
+assert.strictEqual(formatCcwrDate('2026-02-31'), '');
+assert.strictEqual(formatCcwrDate(0, true), '01-ene-1904');
 console.log('  ✅ Formato de fechas normalizado a especificación Intcomex (DD-mmm-YYYY).');
 
 // ----------------------------------------------------------------------------

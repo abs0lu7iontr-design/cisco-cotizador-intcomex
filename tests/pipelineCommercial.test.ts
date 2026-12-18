@@ -389,7 +389,7 @@ const excelRows = [
     '1,085,000',
     'Julio',
     'Julio',
-    '25%',
+    '0%',
     '80156257',
     '1,085,000',
     '0',
@@ -411,7 +411,7 @@ const excelRows = [
     '95,000',
     'Agosto',
     'Agosto',
-    '40%',
+    '12,5%',
     '99998888',
     '75,000',
     '20,000',
@@ -431,6 +431,13 @@ const excelBuffer = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
 const importResult = await importPipelineFromExcel(excelBuffer);
 assert.strictEqual(importResult.addedCount, 1, 'Debe haber agregado solo 1 oportunidad nueva');
 assert.strictEqual(importResult.updatedCount, 1, 'Debe haber actualizado 1 oportunidad existente sin duplicar');
+assert.strictEqual(importResult.deals.find((deal) => deal.dealId === '80156257')?.porcentajeAvance, 0);
+assert.strictEqual(importResult.deals.find((deal) => deal.dealId === '99998888')?.porcentajeAvance, 12.5);
+excelRows[2][10] = '';
+const blankProgressBook = XLSX.utils.book_new();
+XLSX.utils.book_append_sheet(blankProgressBook, XLSX.utils.aoa_to_sheet(excelRows), 'Pipeline');
+const blankProgress = await importPipelineFromExcel(XLSX.write(blankProgressBook, { type: 'array', bookType: 'xlsx' }));
+assert.strictEqual(blankProgress.deals.find((deal) => deal.dealId === '99998888')?.porcentajeAvance, 12.5);
 
 console.log('  ✅ Motor Anti-Duplicación y reconciliación Excel validado exitosamente en Pipeline.');
 

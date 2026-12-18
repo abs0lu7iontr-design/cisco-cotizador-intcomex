@@ -12,6 +12,7 @@ export interface BoLineItem {
   qty: number;               // Cantidad
   unitNetPrice: number;      // Precio de venta unitario final (con margen e internación)
   extendedNetPrice: number;  // Precio de venta extendido final (con margen e internación)
+  unitLandedCost?: number;
   isHardware: boolean;
   isServiceOrLicense?: boolean;
   isExcludedZeroCost?: boolean;
@@ -181,6 +182,7 @@ export function resolveWarehouseForLines(
     extendedNetPrice?: number;
     unitSalePrice?: number;
     extendedSalePrice?: number;
+    unitLandedCost?: number;
     isIntangible?: boolean;
     isHardware?: boolean;
     initialTermMonths?: number;
@@ -221,6 +223,7 @@ export function resolveWarehouseForLines(
       qty: line.qty,
       unitNetPrice: finalUnitPrice,
       extendedNetPrice: finalExtendedPrice,
+      unitLandedCost: line.unitLandedCost,
       isHardware: isLineHw,
       isServiceOrLicense,
       isExcludedZeroCost,

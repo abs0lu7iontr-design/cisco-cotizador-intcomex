@@ -8,6 +8,7 @@ import {
   getMotherLineKey,
   isCloudSubscriptionSku,
   isCiscoServiceItem,
+  resolveEstimateItemLeadTime,
 } from '../../core/calculations';
 import { INTCOMEX_LOGO_RAW_BASE64 } from '../../lib/intcomexLogoBase64';
 
@@ -439,7 +440,7 @@ export function generateCommercialPdfHtml(options: {
             <td class="text-center ${isMain ? 'font-bold' : ''}">${escapePrintHtml(item.lineNumber || '')}</td>
             <td class="${isMain ? 'font-bold' : 'indent-part'}">${escapePrintHtml(item.partNumber || '')}</td>
             <td class="desc-cell">${escapePrintHtml(item.description || '')}</td>
-            <td class="text-center text-slate">${escapePrintHtml(item.transformedLeadTime || '-')}</td>
+            <td class="text-center text-slate">${escapePrintHtml(resolveEstimateItemLeadTime(item) || '-')}</td>
             <td class="text-center">${Number(item.qty ?? 1)}</td>
             <td class="text-right">${escapePrintHtml(formatUSD(item.precioVentaUnitario))}</td>
             <td class="text-right font-medium">${escapePrintHtml(formatUSD(item.precioVentaExtendido))}</td>
@@ -480,7 +481,7 @@ export function generateCommercialPdfHtml(options: {
             <td class="text-center ${isMain ? 'font-bold' : ''}">${escapePrintHtml(item.lineNumber || '')}</td>
             <td class="${isMain ? 'font-bold' : 'indent-part'}">${escapePrintHtml(item.partNumber || '')}</td>
             <td class="desc-cell">${escapePrintHtml(item.description || '')}</td>
-            <td class="text-center text-slate">${escapePrintHtml(item.transformedLeadTime || '-')}</td>
+            <td class="text-center text-slate">${escapePrintHtml(resolveEstimateItemLeadTime(item) || '-')}</td>
             <td class="text-center">${Number(item.qty ?? 1)}</td>
             <td class="text-right">${escapePrintHtml(formatUSD(item.precioVentaUnitario))}</td>
             <td class="text-right font-medium">${escapePrintHtml(formatUSD(item.precioVentaExtendido))}</td>
