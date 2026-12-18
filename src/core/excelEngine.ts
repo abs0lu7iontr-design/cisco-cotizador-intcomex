@@ -302,10 +302,13 @@ async function encodeSysMetadataPayload(jsonStr: string): Promise<string> {
   }
   try {
     const cs = new CompressionStream('gzip');
+    // Iniciar lectura de cs.readable ANTES de escribir en writable para evitar deadlock por backpressure en Chromium
+    const readPromise = new Response(cs.readable).arrayBuffer();
     const writer = cs.writable.getWriter();
-    await writer.write(new TextEncoder().encode(jsonStr));
-    await writer.close();
-    const compressedBuf = await new Response(cs.readable).arrayBuffer();
+    const [compressedBuf] = await Promise.all([
+      readPromise,
+      writer.write(new TextEncoder().encode(jsonStr)).then(() => writer.close()),
+    ]);
     const gzPayload = `gz:${uint8ToBase64(new Uint8Array(compressedBuf))}`;
     return gzPayload.length < plainB64.length ? gzPayload : plainB64;
   } catch {
@@ -321,12 +324,15 @@ async function decodeSysMetadataPayload(rawCell: string): Promise<string> {
     try {
       const compressedBytes = base64ToUint8(rawCell.slice(3));
       const ds = new DecompressionStream('gzip');
+      // Iniciar lectura de ds.readable ANTES de escribir en writable para evitar deadlock por backpressure en Chromium
+      const readPromise = new Response(ds.readable).arrayBuffer();
       const writer = ds.writable.getWriter();
       const copy = new Uint8Array(compressedBytes.byteLength);
       copy.set(compressedBytes);
-      await writer.write(copy);
-      await writer.close();
-      const decompressedBuf = await new Response(ds.readable).arrayBuffer();
+      const [decompressedBuf] = await Promise.all([
+        readPromise,
+        writer.write(copy).then(() => writer.close()),
+      ]);
       return new TextDecoder().decode(decompressedBuf);
     } catch {
       // Fallback en caso de formato inesperado

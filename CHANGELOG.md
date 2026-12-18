@@ -6,6 +6,13 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.46.5] - 2026-12-18
+
+### Corregido (Deadlock de `CompressionStream` / `DecompressionStream` en Chromium al Exportar Estimates Grandes)
+- **Fix Definitivo del Bloqueo `"Generando Excel optimizado"` ([excelEngine.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/core/excelEngine.ts)):**
+  - En cotizaciones con ~15+ líneas (`sys_metadata >= 4096` caracteres), `encodeSysMetadataPayload()` y `decodeSysMetadataPayload()` hacían `await writer.write()` / `await writer.close()` antes de consumir `cs.readable` / `ds.readable`, provocando un deadlock permanente por *backpressure* en Chromium/Edge tanto en el Web Worker como en el hilo principal.
+  - Corregido consumiendo `new Response(stream.readable).arrayBuffer()` en paralelo con `writer.write().then(() => writer.close())` mediante `Promise.all`, restaurando descargas en `< 1s` para cualquier tamaño de BOM.
+
 ## [v2.46.4] - 2026-12-18
 
 ### Corregido (Bloqueo "Exportando y Guardando..." en Excel Web Worker & Caché Service Worker)

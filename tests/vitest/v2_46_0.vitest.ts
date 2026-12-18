@@ -246,4 +246,16 @@ describe('Cisco Automated v2.46.0 — Etapa 1 BFF Edge Cloud DB (Sin Firebase Au
     expect(downloadModalCode).toContain('rawWorkbookBuffer && rawWorkbookBuffer.byteLength > 0');
     expect(swCode).toContain('isUnexpectedHtmlAsset');
   });
+
+  it('v2.46.5: encodeSysMetadataPayload y decodeSysMetadataPayload consumen readable en paralelo (sin deadlock Chromium)', () => {
+    const excelEngineCode = fs.readFileSync(
+      path.join(rootDir, 'src', 'core', 'excelEngine.ts'),
+      'utf8'
+    );
+    expect(excelEngineCode).toContain('const readPromise = new Response(cs.readable).arrayBuffer();');
+    expect(excelEngineCode).toContain('const readPromise = new Response(ds.readable).arrayBuffer();');
+    expect(excelEngineCode).not.toContain(
+      'await writer.close();\n    const compressedBuf = await new Response(cs.readable).arrayBuffer();'
+    );
+  });
 });

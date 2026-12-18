@@ -15,11 +15,22 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.46.5',
+    date: '2026-12-18',
+    commit: 'fix-v2.46.5-chromium-compressionstream-deadlock-excel-export',
+    title: 'Fix Definitivo Bloqueo al Descargar Estimates de 15+ Líneas (Deadlock CompressionStream en Chromium)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Exportación Excel Instantánea para Cualquier Tamaño de BOM (src/core/excelEngine.ts): Corregido deadlock por backpressure en CompressionStream/DecompressionStream dentro de encodeSysMetadataPayload y decodeSysMetadataPayload al iniciar la lectura de readable en paralelo con writer.write/close mediante Promise.all.'
+    ]
+  },
+  {
     version: '2.46.4',
     date: '2026-12-18',
     commit: 'fix-v2.46.4-excel-worker-handshake-fallback-sw-html-guard',
     title: 'Fix Bloqueo "Exportando y Guardando...": Handshake 4s en Excel Worker & Protección Caché SW',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Excel Web Worker Sin Bloqueos (excelWorker.ts, excelWorkerClient.ts, DownloadModal.tsx): Handshake ping() de 4s con fallback automático instantáneo al hilo principal ante fallos de carga/MIME/clonado, timeout reducido de 45s a 15s, eliminación de referencia duplicada workbookBuffer en Comlink.transfer y validación de rawWorkbookBuffer.byteLength > 0.',
