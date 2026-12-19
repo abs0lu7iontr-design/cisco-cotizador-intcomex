@@ -647,11 +647,12 @@ export async function syncForecastWithCloud(forceRefresh = false): Promise<Forec
       // Consultar colección completa sin orderBy para no excluir registros antiguos sin campo updatedAt
       const snap = await withTimeout(getDocs(collection(firestoreDb, FORECAST_COLLECTION)), 8000);
 
+      const { INITIAL_FORECAST_SEEDS } = await import('./forecastSeeds');
+      const seedIds = new Set(INITIAL_FORECAST_SEEDS.map((s) => s.id));
+
       if (snap.empty) {
         // Nunca auto-empujar semillas de demostración hacia una colección Firestore vacía;
         // solo subir registros reales creados por usuarios.
-        const { INITIAL_FORECAST_SEEDS } = await import('./forecastSeeds');
-        const seedIds = new Set(INITIAL_FORECAST_SEEDS.map((s) => s.id));
         const userCreatedRecords = localRecords.filter((r) => !seedIds.has(r.id));
         if (userCreatedRecords.length > 0) {
           const pushRes = await pushForecastRecordsBatchToCloud(userCreatedRecords);
@@ -688,8 +689,10 @@ export async function syncForecastWithCloud(forceRefresh = false): Promise<Forec
         if (stones.has(local.id)) continue;
         const cloud = mergedMap.get(local.id);
         if (!cloud) {
-          mergedMap.set(local.id, local);
-          pendingToPush.push(local);
+          if (!seedIds.has(local.id)) {
+            mergedMap.set(local.id, local);
+            pendingToPush.push(local);
+          }
         } else {
           const localTime = new Date(local.updatedAt || local.createdAt || 0).getTime();
           const cloudTime = new Date(cloud.updatedAt || cloud.createdAt || 0).getTime();

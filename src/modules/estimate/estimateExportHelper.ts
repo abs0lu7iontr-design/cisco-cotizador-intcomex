@@ -133,7 +133,7 @@ export function categorizeEstimateItems(
       it.isIntangible !== undefined
         ? Boolean(it.isIntangible)
         : checkIsIntangible(it.partNumber, it.description) || isCloudSubscriptionSku(it.partNumber);
-    if (isCiscoServiceItem(it.partNumber, it.description)) {
+    if (effectiveIsIntangible && isCiscoServiceItem(it.partNumber, it.description)) {
       servicesTotal += extNet;
       servicesCount++;
       if (hasValue) {

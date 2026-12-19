@@ -39,7 +39,7 @@ export const CiscoCloudEstimateImportModal: React.FC<Props> = ({
   onClose,
   onSuccess,
 }) => {
-  const { loadDirectEstimateIntoStore } = useCiscoAutomatedStore();
+  const { loadDirectEstimateIntoStore, params } = useCiscoAutomatedStore();
   const { showToast } = useToast();
 
   const [estimateIdInput, setEstimateIdInput] = useState('');
@@ -83,6 +83,7 @@ export const CiscoCloudEstimateImportModal: React.FC<Props> = ({
         environment: envMode,
         partnerFallback: partnerName.trim() || 'Intcomex Chile',
         clientFallback: clientName.trim() || undefined,
+        quoterParams: params,
       });
 
       if (!res.success) {

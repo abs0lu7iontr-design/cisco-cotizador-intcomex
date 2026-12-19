@@ -435,15 +435,29 @@ export async function getDealReminders(): Promise<DealReminderRecord[]> {
 
       // 2. Fusionar con registros locales (preservando aprobados y deals recientes no sincronizados)
       const dealSeedIds = new Set(SEED_DEAL_REMINDERS.map((s) => s.id));
+      let pendingDealIds = new Set<string>();
+      try {
+        const { getPendingOfflineActions } = await import('../../core/storage/offlineSyncQueue');
+        const queued = await getPendingOfflineActions();
+        pendingDealIds = new Set(
+          queued
+            .filter(
+              (q) =>
+                typeof q.entityKey === 'string' &&
+                (q.entityKey.startsWith('deal_reminder:') || q.entityKey.startsWith('deal:'))
+            )
+            .map((q) => String(q.entityKey).split(':').slice(1).join(':'))
+        );
+      } catch {}
       const pendingSyncToCloud: DealReminderRecord[] = [];
       for (const lr of localRecords) {
         if (deletedIds.has(lr.id)) continue;
 
         const existingCloud = mergedMap.get(lr.id);
         if (!existingCloud) {
-          // Existe localmente pero no en Firestore -> PRESERVAR y auto-sincronizar (salvo semillas demo)
-          mergedMap.set(lr.id, lr);
-          if (!dealSeedIds.has(lr.id)) {
+          // Solo preservar/re-subir si tiene escritura offline pendiente (evita resucitar registros borrados por otro usuario)
+          if (!dealSeedIds.has(lr.id) && pendingDealIds.has(lr.id)) {
+            mergedMap.set(lr.id, lr);
             pendingSyncToCloud.push(lr);
           }
         } else {

@@ -19,6 +19,9 @@ export interface ProcessedEstimateLine {
 }
 
 function parseSafeNum(val: any): number {
+  if (val && typeof val === 'object' && 'result' in val && val.result !== undefined) {
+    return safeParseFloat(val.result);
+  }
   return safeParseFloat(val);
 }
 

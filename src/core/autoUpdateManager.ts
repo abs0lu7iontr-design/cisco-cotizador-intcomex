@@ -224,7 +224,11 @@ export async function checkAndApplyUpdateOnLogout(): Promise<void> {
     // Si ya sabíamos que hay una actualización lista
     if (currentUpdateState.hasUpdate) {
       console.log('[AutoUpdateManager] Aplicando actualización pendiente durante el cierre de sesión...');
-      await applyUpdateNow();
+      if (isDesktopApp()) {
+        await applyDesktopUpdate(currentUpdateState.downloadUrl, true);
+      } else {
+        await applyUpdateNow();
+      }
       return;
     }
 
@@ -238,7 +242,7 @@ export async function checkAndApplyUpdateOnLogout(): Promise<void> {
       if (checkRes && checkRes.has_update) {
         console.log('[AutoUpdateManager] Nueva versión detectada al cerrar sesión. Aplicando actualización...');
         if (isDesktopApp()) {
-          await applyDesktopUpdate(checkRes.download_url);
+          await applyDesktopUpdate(checkRes.download_url, true);
         } else if (!isTauriRuntime() && typeof window !== 'undefined') {
           const url = new URL(window.location.href);
           url.searchParams.set('v_sync', Date.now().toString());

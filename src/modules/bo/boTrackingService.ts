@@ -676,14 +676,24 @@ export async function getBoTrackings(forceRefresh = false): Promise<BoOrderTrack
         }
 
         const boSeedIds = new Set(SEED_BO_ORDERS.map((s) => s.id));
+        let pendingBoIds = new Set<string>();
+        try {
+          const { getPendingOfflineActions } = await import('../../core/storage/offlineSyncQueue');
+          const queued = await getPendingOfflineActions();
+          pendingBoIds = new Set(
+            queued
+              .filter((q) => typeof q.entityKey === 'string' && q.entityKey.startsWith('bo_order:'))
+              .map((q) => String(q.entityKey).slice('bo_order:'.length))
+          );
+        } catch {}
         for (const lr of localRecords) {
           if (deletedIds.has(lr.id)) continue;
 
           const existingCloud = mergedMap.get(lr.id);
           if (!existingCloud) {
-            mergedMap.set(lr.id, lr);
-            // Nunca empujar automáticamente las semillas demo hacia Firestore productivo
-            if (!boSeedIds.has(lr.id)) {
+            // Solo preservar/re-subir si tiene escritura offline pendiente (evita resucitar registros borrados por otro usuario)
+            if (!boSeedIds.has(lr.id) && pendingBoIds.has(lr.id)) {
+              mergedMap.set(lr.id, lr);
               pendingSyncToCloudMap.set(lr.id, lr);
             }
           } else {

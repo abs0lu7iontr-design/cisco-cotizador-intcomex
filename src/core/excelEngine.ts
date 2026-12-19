@@ -1102,7 +1102,7 @@ export async function parseEstimateWorkbook(
     rowArr[5] = colMap.colLead > 0 ? worksheet.getCell(r, colMap.colLead).value : '';
     rowArr[6] = unitList;
     rowArr[7] = getDistinctColumnString(worksheet, r, colMap.colTerm);
-    rowArr[8] = colMap.colQty > 0 ? worksheet.getCell(r, colMap.colQty).value : 1;
+    rowArr[8] = colMap.colQty > 0 ? getDistinctColumnNumeric(worksheet, r, colMap.colQty) : 1;
     rowArr[9] = unitNet;
     rowArr[10] = getDistinctColumnNumeric(worksheet, r, colMap.colDisc);
     rowArr[11] = extNet;
@@ -1363,7 +1363,9 @@ export async function parseEstimateWorkbook(
 
       netCiscoUnit = hasPromo ? promoNetPrices![r] : healedPera;
       unitListPrice = snap.manzana;    // List price original
-      discPct = snap.cereza;           // Descuento original
+      discPct = hasPromo && snap.manzana > 0
+        ? roundFinancial((1 - promoNetPrices![r] / snap.manzana) * 100)
+        : snap.cereza;           // Descuento original
       rawNetCiscoUnit = healedPera;
       if (snap.mango) detectedDurationMonths = snap.mango;
       isPeriodicSubscription = healedSandia;
@@ -1535,7 +1537,9 @@ export async function parseEstimateWorkbook(
         // Al re-importar un libro ya cotizado (isPreviouslyProcessed), rawExtCost es Precio Venta con margen incluido,
         // por lo que jamás debe usarse como costo neto base si rawNetCiscoUnit ya fue restaurado.
         const fallbackContractNet =
-          !isPreviouslyProcessed && rawExtCost > 0 && qty > 0 && rawExtCost > rawNetCiscoUnit * qty * 1.05
+          hasPromo && netCiscoUnit > 0
+            ? netCiscoUnit * months
+            : !isPreviouslyProcessed && rawExtCost > 0 && qty > 0 && rawExtCost > rawNetCiscoUnit * qty * 1.05
             ? rawExtCost / qty
             : (rawNetCiscoUnit > 0 ? rawNetCiscoUnit * months : 0);
         merakiResult = calculateMerakiLicenseCosts(
@@ -2495,7 +2499,7 @@ export async function generateOptimizedWorkbook(
     safeUnmerge(worksheet, 'A3:D3');
     const creatorName = (normalizedHeader.customerName || '').trim();
     const companyName = (normalizedHeader.companyName || '').trim();
-    worksheet.getCell('A3').value = [creatorName, companyName].filter(Boolean).join(' | ');
+    worksheet.getCell('A3').value = sanitizeExcelText([creatorName, companyName].filter(Boolean).join(' | '));
     worksheet.getCell('A3').font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
     worksheet.getCell('A3').alignment = { horizontal: 'left', vertical: 'middle' };
     worksheet.getCell('A3').border = undefined as any;
@@ -2508,7 +2512,7 @@ export async function generateOptimizedWorkbook(
       .filter(Boolean)
       .join(', ');
       
-    worksheet.getCell('A4').value = fullAddress;
+    worksheet.getCell('A4').value = sanitizeExcelText(fullAddress);
     worksheet.getCell('A4').font = { name: 'Arial', size: 9, color: { argb: 'FF334155' } };
     worksheet.getCell('A4').alignment = { horizontal: 'left', vertical: 'middle' };
     worksheet.getCell('A4').border = undefined as any;
@@ -2516,7 +2520,7 @@ export async function generateOptimizedWorkbook(
 
     // Fila 5: Teléfono de Contacto
     safeUnmerge(worksheet, 'A5:D5');
-    worksheet.getCell('A5').value = normalizedHeader.phone || '';
+    worksheet.getCell('A5').value = sanitizeExcelText(normalizedHeader.phone || '');
     worksheet.getCell('A5').font = { name: 'Arial', size: 9, color: { argb: 'FF475569' } };
     worksheet.getCell('A5').alignment = { horizontal: 'left', vertical: 'middle' };
     worksheet.getCell('A5').border = undefined as any;
@@ -2534,7 +2538,7 @@ export async function generateOptimizedWorkbook(
 
     // Rows 8-10: Clean Date & Metadata (Columns A and E-G)
     const cleanDate = (normalizedHeader.date || '').replace(/^date:\s*/i, '').trim();
-    worksheet.getCell('A8').value = 'Date: ' + (cleanDate || '18-Aug-2026');
+    worksheet.getCell('A8').value = sanitizeExcelText('Date: ' + (cleanDate || '18-Aug-2026'));
     worksheet.getCell('A8').font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF334155' } };
     worksheet.getCell('A8').border = undefined as any;
 
@@ -2543,7 +2547,7 @@ export async function generateOptimizedWorkbook(
     worksheet.getCell('E8').alignment = { horizontal: 'right', vertical: 'middle' };
     worksheet.getCell('E8').border = undefined as any;
     safeUnmerge(worksheet, 'F8:G8');
-    worksheet.getCell('F8').value = headerInfo.estimateId;
+    worksheet.getCell('F8').value = sanitizeExcelText(headerInfo.estimateId);
     worksheet.getCell('F8').font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
     worksheet.getCell('F8').alignment = { horizontal: 'left', vertical: 'middle' };
     worksheet.getCell('F8').border = undefined as any;
@@ -2554,7 +2558,7 @@ export async function generateOptimizedWorkbook(
     worksheet.getCell('E9').alignment = { horizontal: 'right', vertical: 'middle' };
     worksheet.getCell('E9').border = undefined as any;
     safeUnmerge(worksheet, 'F9:G9');
-    worksheet.getCell('F9').value = headerInfo.dealId;
+    worksheet.getCell('F9').value = sanitizeExcelText(headerInfo.dealId);
     worksheet.getCell('F9').font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
     worksheet.getCell('F9').alignment = { horizontal: 'left', vertical: 'middle' };
     worksheet.getCell('F9').border = undefined as any;
@@ -2565,7 +2569,7 @@ export async function generateOptimizedWorkbook(
     worksheet.getCell('E10').alignment = { horizontal: 'right', vertical: 'middle' };
     worksheet.getCell('E10').border = undefined as any;
     safeUnmerge(worksheet, 'F10:G10');
-    worksheet.getCell('F10').value = headerInfo.priceList;
+    worksheet.getCell('F10').value = sanitizeExcelText(headerInfo.priceList);
     worksheet.getCell('F10').font = { name: 'Arial', size: 8.5, color: { argb: 'FF334155' } };
     worksheet.getCell('F10').alignment = { horizontal: 'left', vertical: 'middle' };
     worksheet.getCell('F10').border = undefined as any;
@@ -2952,7 +2956,7 @@ export async function synthesizeOfficialEstimateWorkbook(
   const normalizedHeaderClean = normalizeEstimateHeaderInfo(headerInfo);
   const creatorName = (normalizedHeaderClean.customerName || '').trim();
   const companyName = (normalizedHeaderClean.companyName || '').trim();
-  worksheet.getCell('A3').value = [creatorName, companyName].filter(Boolean).join(' | ') || 'Intcomex';
+  worksheet.getCell('A3').value = sanitizeExcelText([creatorName, companyName].filter(Boolean).join(' | ') || 'Intcomex');
   worksheet.getCell('A3').font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
   worksheet.getCell('A3').alignment = { horizontal: 'left', vertical: 'middle' };
   worksheet.mergeCells('A3:D3');
@@ -2963,7 +2967,7 @@ export async function synthesizeOfficialEstimateWorkbook(
     .filter(Boolean)
     .join(', ');
   if (fullAddress) {
-    worksheet.getCell('A4').value = fullAddress;
+    worksheet.getCell('A4').value = sanitizeExcelText(fullAddress);
     worksheet.getCell('A4').font = { name: 'Arial', size: 9, color: { argb: 'FF334155' } };
     worksheet.getCell('A4').alignment = { horizontal: 'left', vertical: 'middle' };
     worksheet.mergeCells('A4:D4');
@@ -2971,7 +2975,7 @@ export async function synthesizeOfficialEstimateWorkbook(
 
   // Row 5: Phone
   if (normalizedHeaderClean.phone) {
-    worksheet.getCell('A5').value = normalizedHeaderClean.phone;
+    worksheet.getCell('A5').value = sanitizeExcelText(normalizedHeaderClean.phone);
     worksheet.getCell('A5').font = { name: 'Arial', size: 9, color: { argb: 'FF475569' } };
     worksheet.getCell('A5').alignment = { horizontal: 'left', vertical: 'middle' };
     worksheet.mergeCells('A5:D5');
@@ -2986,13 +2990,13 @@ export async function synthesizeOfficialEstimateWorkbook(
 
   // Rows 8-10: Date & Metadata
   const cleanDate = (normalizedHeaderClean.date || '').replace(/^date:\s*/i, '').trim();
-  worksheet.getCell('A8').value = 'Date: ' + (cleanDate || new Date().toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' }));
+  worksheet.getCell('A8').value = sanitizeExcelText('Date: ' + (cleanDate || new Date().toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' })));
   worksheet.getCell('A8').font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF334155' } };
 
   worksheet.getCell('E8').value = 'Estimate ID:';
   worksheet.getCell('E8').font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF334155' } };
   worksheet.getCell('E8').alignment = { horizontal: 'right', vertical: 'middle' };
-  worksheet.getCell('F8').value = headerInfo.estimateId || 'N/A';
+  worksheet.getCell('F8').value = sanitizeExcelText(headerInfo.estimateId || 'N/A');
   worksheet.getCell('F8').font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
   worksheet.getCell('F8').alignment = { horizontal: 'left', vertical: 'middle' };
   worksheet.mergeCells('F8:G8');
@@ -3000,7 +3004,7 @@ export async function synthesizeOfficialEstimateWorkbook(
   worksheet.getCell('E9').value = 'Deal ID:';
   worksheet.getCell('E9').font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF334155' } };
   worksheet.getCell('E9').alignment = { horizontal: 'right', vertical: 'middle' };
-  worksheet.getCell('F9').value = headerInfo.dealId || 'N/A';
+  worksheet.getCell('F9').value = sanitizeExcelText(headerInfo.dealId || 'N/A');
   worksheet.getCell('F9').font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
   worksheet.getCell('F9').alignment = { horizontal: 'left', vertical: 'middle' };
   worksheet.mergeCells('F9:G9');
@@ -3008,7 +3012,7 @@ export async function synthesizeOfficialEstimateWorkbook(
   worksheet.getCell('E10').value = 'Price List:';
   worksheet.getCell('E10').font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF334155' } };
   worksheet.getCell('E10').alignment = { horizontal: 'right', vertical: 'middle' };
-  worksheet.getCell('F10').value = headerInfo.priceList || 'GLOBAL PRICE LIST';
+  worksheet.getCell('F10').value = sanitizeExcelText(headerInfo.priceList || 'GLOBAL PRICE LIST');
   worksheet.getCell('F10').font = { name: 'Arial', size: 8.5, color: { argb: 'FF334155' } };
   worksheet.getCell('F10').alignment = { horizontal: 'left', vertical: 'middle' };
   worksheet.mergeCells('F10:G10');

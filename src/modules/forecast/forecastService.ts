@@ -224,8 +224,8 @@ export function findMatchingForecastRecord(
           return r;
         }
 
-        // Sub-criterio D: Fallback cuando no se suministraron montos ni fechas discriminatorias
-        if (candidateUsd === 0 && !candidateMes && !candidateFecha) {
+        // Sub-criterio D: Fallback solo cuando no se suministraron montos, fechas ni sourceEstimateId discriminatorios
+        if (candidateUsd === 0 && !candidateMes && !candidateFecha && !candidate.sourceEstimateId) {
           return r;
         }
       }
@@ -376,8 +376,11 @@ export function crossSyncEstimateToForecast(
   const h = estimate.headerInfo;
   const match = findMatchingForecastRecord(records, {
     dealId: h.dealId,
+    sourceEstimateId: h.estimateId,
     partner: h.companyName || h.customerName,
     endUser: h.endUser,
+    usd: estimate.finalTotalPrice || estimate.calculatedProductTotal || 0,
+    fechaCotizacion: h.date,
   });
 
   const nowIso = new Date().toISOString();
@@ -599,6 +602,8 @@ export function convertPipelineDealsToForecast(
       dealId: pDeal.dealId,
       partner: pDeal.partner,
       endUser: pDeal.endUser,
+      usd: pDeal.usd,
+      mesFacturacion: pDeal.mesFacturacion || pDeal.mesCierre,
     });
 
     if (match) {

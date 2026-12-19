@@ -2723,11 +2723,15 @@ export async function checkSkusInFastTrackDbBatch(
 ): Promise<Record<string, FastTrackProduct | null>> {
   const result: Record<string, FastTrackProduct | null> = {};
   if (!skus || skus.length === 0) return result;
-  if (!isFastTrackAuditEnabled() || getFastTrackExpirationStatus().isExpired) {
+  if (!isFastTrackAuditEnabled()) {
     for (const s of skus) result[s] = null;
     return result;
   }
   await ensureFastTrackHydrated().catch(() => {});
+  if (getFastTrackExpirationStatus().isExpired) {
+    for (const s of skus) result[s] = null;
+    return result;
+  }
 
   const candidatesBySku = new Map<string, string[]>();
   const allCandidates: string[] = [];

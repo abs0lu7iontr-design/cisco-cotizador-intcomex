@@ -307,6 +307,9 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     setPendingUserSession(null);
     setPendingTwoFactorChallenge(undefined);
     clearEdgeSessionToken();
+    try {
+      void (window as any).pywebview?.api?.logout_user?.();
+    } catch {}
     setErrorMsg('Verificación 2FA cancelada. Se requiere autenticación de doble factor para conexiones internacionales.');
   };
 
@@ -412,6 +415,9 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                 edgeRes.status === 403 &&
                 (edgeRes.code === 'DESKTOP_SECRET_REQUIRED' || edgeRes.code === 'TURNSTILE_REQUIRED');
               if (!isDesktopBridgeUnprovisioned) {
+                try {
+                  await (window as any).pywebview?.api?.logout_user?.();
+                } catch {}
                 setErrorMsg(
                   edgeRes.error ||
                     'No se pudo validar tu sesión con el servidor de seguridad Edge. Intenta nuevamente.'
@@ -427,6 +433,9 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           }
 
           if (currentGeo.requires2FA && !isOffline && !twoFactorChallenge) {
+            try {
+              await (window as any).pywebview?.api?.logout_user?.();
+            } catch {}
             setErrorMsg(
               '🔐 Verificación 2FA internacional requerida por seguridad. Habilita el servidor Edge / CISCO_DESKTOP_BRIDGE_SECRET para autenticar fuera de Chile.'
             );
@@ -437,6 +446,9 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           if (currentGeo.requires2FA && !isOffline && twoFactorChallenge) {
             const otpRes = await sendTwoFactorOtp(cleanUser, res.user.email || '', currentGeo, twoFactorChallenge);
             if (!otpRes.success) {
+              try {
+                await (window as any).pywebview?.api?.logout_user?.();
+              } catch {}
               setErrorMsg(
                 otpRes.error ||
                   'No se pudo enviar el código de verificación 2FA. Revisa tu conexión o correo.'
@@ -1047,7 +1059,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             )}
           </button>
 
-          {!isOffline && isWebAuthnSupported() && (
+          {!isOffline && isWebAuthnSupported() && !(window as any).pywebview?.api && (
             <button
               type="button"
               disabled={isLocked || isLoading || !username.trim()}

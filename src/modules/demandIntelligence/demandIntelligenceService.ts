@@ -408,9 +408,28 @@ export async function generateDemandIntelligenceReport(
   );
   const estimatesWithDetails = new Set<string>();
 
+  // Deduplicar estimates por commercialId conservando la revisión más reciente
+  const latestEstimatesMap = new Map<string, (typeof estimatesList)[number]>();
   for (const est of estimatesList) {
-    const commercialId = normalizeEstimateId(est.estimateId);
-    const estId = commercialId || est.id;
+    const cId = normalizeEstimateId(est.estimateId || '');
+    const key = cId || est.id || '';
+    const prev = latestEstimatesMap.get(key);
+    if (!prev) {
+      latestEstimatesMap.set(key, est);
+    } else {
+      const prevVer = prev.activeVersion ?? 0;
+      const curVer = est.activeVersion ?? 0;
+      const prevTs = String(prev.updatedAt || prev.createdAt || '');
+      const curTs = String(est.updatedAt || est.createdAt || '');
+      if (curVer > prevVer || (curVer === prevVer && curTs > prevTs)) {
+        latestEstimatesMap.set(key, est);
+      }
+    }
+  }
+
+  for (const est of latestEstimatesMap.values()) {
+    const commercialId = normalizeEstimateId(est.estimateId || '');
+    const estId = commercialId || est.id || '';
     const isConvertedToBo = boEstimateIds.has(commercialId);
 
     if (Array.isArray(est.items)) {
@@ -503,6 +522,8 @@ export async function generateDemandIntelligenceReport(
 
   // 3. Process Forecast Records (158+ records with SO, PO, DetalleProductos)
   for (const fc of forecastRecords) {
+    const fcEstId = normalizeEstimateId(fc.sourceEstimateId);
+    if (fcEstId && (estimatesWithDetails.has(fcEstId) || boEstimateIds.has(fcEstId))) continue;
     const fcId = fc.id || fc.deal || 'FC';
     const hasSo = Boolean(fc.so && fc.so.trim() !== '' && fc.so !== '-' && fc.so !== 'N/A');
     const isWon = hasSo || ['ADJUDICADO', 'FACTURADO', 'CERRADO', 'OK'].includes((fc.observacion || '').toUpperCase().trim());
@@ -510,33 +531,34 @@ export async function generateDemandIntelligenceReport(
     const detalle = (fc.detalleProductos || '').toUpperCase();
     if (!detalle) continue;
 
-    // Detect hardware families mentioned in Forecast
-    const checkProductMention = (token: string, pnFallback: string, descFallback: string, isIntangible = false) => {
-      if (detalle.includes(token)) {
-        const entry = getOrCreateEntry(pnFallback, descFallback, isIntangible);
-        if (entry) {
-          entry.ordersSet.add(`FC:${fcId}`);
-          const units = 2; // Estimación promedio por deal
-          const usdShare = fc.usdIntcomex ? Math.round(fc.usdIntcomex / 2) : 0;
-          if (isWon) {
-            entry.realSoldUnits += units;
-            entry.realSoldUsd += usdShare;
-          } else {
-            entry.quotedUnits += units;
-            entry.quotedUsd += usdShare;
-            entry.dampedQuotedUnits += dampQuotationQuantity(units, 8);
-          }
+    const candidates: Array<{ matches: boolean; pnFallback: string; descFallback: string; isIntangible: boolean }> = [
+      { matches: /\b9200\b|C9200/.test(detalle), pnFallback: 'C9200L-24P-4G-E', descFallback: 'Cisco Catalyst 9200L 24-port PoE+', isIntangible: false },
+      { matches: /\b9300\b|C9300/.test(detalle), pnFallback: 'C9300-48P-A', descFallback: 'Cisco Catalyst 9300 48-port PoE+ Network Advantage', isIntangible: false },
+      { matches: /\bC1000\b|\bCATALYST\s*1000\b/.test(detalle), pnFallback: 'C1000-24T-4G-L', descFallback: 'Cisco Catalyst 1000 24-port Data', isIntangible: false },
+      { matches: detalle.includes('MERAKI'), pnFallback: 'MS130-24P', descFallback: 'Cisco Meraki MS130-24P Cloud Switch', isIntangible: false },
+      { matches: detalle.includes('WI-FI') || detalle.includes('WIFI'), pnFallback: 'CW9164I-A', descFallback: 'Cisco Catalyst CW9164I Wi-Fi 6E AP', isIntangible: false },
+      { matches: detalle.includes('SMARTNET'), pnFallback: 'CON-SNT-C9200L24', descFallback: 'Cisco SmartNet 8x5xNBD Service', isIntangible: true },
+      { matches: /\bDNA\b/.test(detalle), pnFallback: 'C1-C9200L-DNA-E-3Y', descFallback: 'Cisco DNA Essentials 3 Year Term', isIntangible: true },
+    ];
+    const matched = candidates.filter((c) => c.matches);
+    if (matched.length === 0) continue;
+
+    const usdShare = fc.usdIntcomex ? Math.round(fc.usdIntcomex / matched.length) : 0;
+    for (const m of matched) {
+      const entry = getOrCreateEntry(m.pnFallback, m.descFallback, m.isIntangible);
+      if (entry) {
+        entry.ordersSet.add(`FC:${fcId}`);
+        const units = 2; // Estimación promedio por deal
+        if (isWon) {
+          entry.realSoldUnits += units;
+          entry.realSoldUsd += usdShare;
+        } else {
+          entry.quotedUnits += units;
+          entry.quotedUsd += usdShare;
+          entry.dampedQuotedUnits += dampQuotationQuantity(units, 8);
         }
       }
-    };
-
-    checkProductMention('9200', 'C9200L-24P-4G-E', 'Cisco Catalyst 9200L 24-port PoE+');
-    checkProductMention('9300', 'C9300-48P-A', 'Cisco Catalyst 9300 48-port PoE+ Network Advantage');
-    checkProductMention('1000', 'C1000-24T-4G-L', 'Cisco Catalyst 1000 24-port Data');
-    checkProductMention('MERAKI', 'MS130-24P', 'Cisco Meraki MS130-24P Cloud Switch');
-    checkProductMention('WI-FI', 'CW9164I-A', 'Cisco Catalyst CW9164I Wi-Fi 6E AP');
-    checkProductMention('SMARTNET', 'CON-SNT-C9200L24', 'Cisco SmartNet 8x5xNBD Service', true);
-    checkProductMention('DNA', 'C1-C9200L-DNA-E-3Y', 'Cisco DNA Essentials 3 Year Term', true);
+    }
   }
 
   // 4. Process CCW-R Quotes (SmartNet & Subscription lines)

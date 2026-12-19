@@ -2660,8 +2660,44 @@ export async function getCloudEstimates(
       const isOfflineNow = isAppOffline();
 
     const dedupMap = new Map<string, CloudEstimateRecord>();
+    const deletedIds = new Set(getDeletedEstimateIds(currentScope));
+    // Seed with localCache first so full-item BOMs & version summaries are never overwritten by 0-item PyWebView stubs
+    for (const l of localCache) {
+      if ((l.id && deletedIds.has(l.id)) || (l.estimateId && l.estimateId !== 'NA' && deletedIds.has(l.estimateId))) {
+        continue;
+      }
+      const key =
+        l.estimateId && l.estimateId !== 'NA'
+          ? `EST:${l.estimateId.trim().toUpperCase()}`
+          : `ID:${l.id}`;
+      if (!dedupMap.has(key)) {
+        const actVer = l.activeVersion !== undefined ? l.activeVersion : 1;
+        const actVerTag = l.activeVersionTag || (actVer === 0 ? 'v0_RAW' : `v${actVer}`);
+        const baseV0 = Number(
+          l.baselineV0Amount ??
+            l.financialSummary?.totalNetCisco ??
+            l.financialSummary?.totalCotizadoIntcomex ??
+            0
+        );
+        const curAmt = Number(
+          l.currentAmount ??
+            l.financialSummary?.totalCotizadoIntcomex ??
+            baseV0
+        );
+        dedupMap.set(key, {
+          ...l,
+          activeVersion: actVer,
+          activeVersionTag: actVerTag,
+          baselineV0Amount: baseV0,
+          currentAmount: curAmt,
+          versionsCount:
+            l.versionsCount ??
+            (l.versionsSummary?.length || (actVer > 0 ? actVer : 1)),
+        });
+      }
+    }
 
-    // 1. Ingest Desktop SQLite estimates if running within PyWebView desktop app
+    // 1. Ingest Desktop SQLite estimates if running within PyWebView desktop app (only when not already in localCache)
     if (typeof window !== 'undefined' && (window as any).pywebview?.api?.get_estimates_list) {
       try {
         const desktopEsts = await (window as any).pywebview.api.get_estimates_list();
@@ -2676,6 +2712,10 @@ export async function getCloudEstimates(
             ) {
               continue;
             }
+            const stubId = `est_${(estId || fName || Date.now().toString()).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}`;
+            if (deletedIds.has(stubId) || (estId && deletedIds.has(estId))) {
+              continue;
+            }
             const key =
               estId && estId.toUpperCase() !== 'NA'
                 ? `EST:${estId.toUpperCase()}`
@@ -2683,7 +2723,7 @@ export async function getCloudEstimates(
             if (!dedupMap.has(key)) {
               const dCreatedAt = normalizeIsoTimestamp(d.created_at);
               dedupMap.set(key, {
-                id: `est_${(estId || fName || Date.now().toString()).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}`,
+                id: stubId,
                 dealId: String(d.deal_id || 'NA'),
                 estimateId: estId || 'NA',
                 partnerName: String(d.partner_name || d.company_name || 'Intcomex Partner'),
@@ -2731,38 +2771,6 @@ export async function getCloudEstimates(
     }
 
     if (!isReady || !db || isOfflineNow) {
-      // Offline / Local Cache Mode: seed with localCache + desktopEsts
-      for (const l of localCache) {
-        const key =
-          l.estimateId && l.estimateId !== 'NA'
-            ? `EST:${l.estimateId.trim().toUpperCase()}`
-            : `ID:${l.id}`;
-        if (!dedupMap.has(key)) {
-          const actVer = l.activeVersion !== undefined ? l.activeVersion : 1;
-          const actVerTag = l.activeVersionTag || (actVer === 0 ? 'v0_RAW' : `v${actVer}`);
-          const baseV0 = Number(
-            l.baselineV0Amount ??
-              l.financialSummary?.totalNetCisco ??
-              l.financialSummary?.totalCotizadoIntcomex ??
-              0
-          );
-          const curAmt = Number(
-            l.currentAmount ??
-              l.financialSummary?.totalCotizadoIntcomex ??
-              baseV0
-          );
-          dedupMap.set(key, {
-            ...l,
-            activeVersion: actVer,
-            activeVersionTag: actVerTag,
-            baselineV0Amount: baseV0,
-            currentAmount: curAmt,
-            versionsCount:
-              l.versionsCount ??
-              (l.versionsSummary?.length || (actVer > 0 ? actVer : 1)),
-          });
-        }
-      }
       const mergedLocal = Array.from(dedupMap.values()).sort(
         compareEstimateRecordsDeterministic
       );
@@ -3772,6 +3780,17 @@ export async function deleteCloudEstimate(
       deletedVersionsCount = allVerIds.length;
     } else {
       const { db, isReady } = getFirestoreInstance();
+      if (isAppOffline() || !isReady || !db) {
+        return {
+          success: false,
+          completed: false,
+          partialDeletePending: true,
+          lifecycleState: 'PENDING_DELETE',
+          error: isAppOffline()
+            ? 'Modo Offline: eliminación pendiente de confirmar en la nube.'
+            : 'Cloud DB no disponible: eliminación pendiente de reintento.',
+        };
+      }
       if (isReady && db) {
         for (const tDocId of targetDocIds) {
           if (tDocId.startsWith('cloud-est-')) continue;

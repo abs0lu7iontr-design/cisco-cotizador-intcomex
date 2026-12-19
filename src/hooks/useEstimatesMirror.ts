@@ -169,15 +169,26 @@ export function mergeAndDeduplicateEstimates(records: CloudEstimateRecord[]): Cl
   });
 }
 
+function buildIdbRecordsFingerprint(records: CloudEstimateRecord[]): string {
+  if (!records || records.length === 0) return '0';
+  let sumTs = 0;
+  for (let i = 0; i < records.length; i++) {
+    const r = records[i];
+    const marker = String(r.updatedAt || r.createdAt || r.activeVersionTag || '');
+    sumTs = (sumTs * 31 + marker.length + (r.activeVersion || 0) + (r.currentAmount || 0)) | 0;
+  }
+  return `${records.length}:${sumTs}`;
+}
+
 function buildMirrorFingerprint(
   scopeKey: string,
-  idbCount: number,
+  idbFingerprint: string,
   rawPrimary: string,
   rawVault: string,
   rawMirror: string,
   rawLegacy: string
 ): string {
-  return `${scopeKey}:::${idbCount}:::${rawPrimary.length}:::${rawVault.length}:::${rawMirror.length}:::${rawLegacy.length}:::${rawPrimary.slice(0, 32)}:::${rawPrimary.slice(-32)}`;
+  return `${scopeKey}:::${idbFingerprint}:::${rawPrimary.length}:::${rawVault.length}:::${rawMirror.length}:::${rawLegacy.length}:::${rawPrimary.slice(0, 32)}:::${rawPrimary.slice(-32)}`;
 }
 
 /**
@@ -189,9 +200,16 @@ export function getEstimatesMirrorSnapshot(): CloudEstimateRecord[] {
     const scopeKey = getActiveProjectScopeKey();
     const idbRecords = getCollectionRecordsSync<CloudEstimateRecord>('estimates', scopeKey);
 
+    const idbFingerprint = buildIdbRecordsFingerprint(idbRecords);
+
     if (typeof localStorage === 'undefined') {
+      const noLsFingerprint = `${scopeKey}:::no_ls:::${idbFingerprint}`;
+      if (cachedHash === noLsFingerprint) {
+        return cachedSnapshot;
+      }
       if (idbRecords.length > 0) {
         cachedSnapshot = mergeAndDeduplicateEstimates(idbRecords);
+        cachedHash = noLsFingerprint;
       }
       return cachedSnapshot;
     }
@@ -205,7 +223,7 @@ export function getEstimatesMirrorSnapshot(): CloudEstimateRecord[] {
     // Fast path: O(1) fingerprint check prevents creating 10-20 MB strings on every render pass
     const currentFingerprint = buildMirrorFingerprint(
       scopeKey,
-      idbRecords.length,
+      idbFingerprint,
       rawPrimary,
       rawVault,
       rawMirror,
@@ -313,8 +331,8 @@ export function healEstimatesMirrorVaults(): void {
     // porque el dataset completo ya se preserva en el store de IndexedDB
     if (best.length > 30_000) {
       try {
-        localStorage.removeItem(LOCAL_ESTIMATES_VAULT_KEY);
-        localStorage.removeItem(LOCAL_ESTIMATES_MIRROR_KEY);
+        removeProjectScopedStorage(LOCAL_ESTIMATES_VAULT_KEY, scopeKey);
+        removeProjectScopedStorage(LOCAL_ESTIMATES_MIRROR_KEY, scopeKey);
       } catch {}
       return;
     }
@@ -413,7 +431,7 @@ export function saveEstimatesMirrorSnapshot(
     const postLegacy = readProjectScopedStorage(LOCAL_ESTIMATES_LEGACY_KEY, scopeKey) || '';
     cachedHash = buildMirrorFingerprint(
       scopeKey,
-      idbEntries.length,
+      buildIdbRecordsFingerprint(cleanList),
       postPrimary,
       postVault,
       postMirror,

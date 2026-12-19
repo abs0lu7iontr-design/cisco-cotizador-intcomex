@@ -177,11 +177,23 @@ export function UserManagementView() {
           newRole
         );
         if (res && res.success) {
+          const cleanNewUser = newUsername.trim().toLowerCase();
+          const hash = await hashPasswordSecure(newPassword);
+          await saveCloudUser({
+            username: cleanNewUser,
+            full_name: newFullName.trim(),
+            email: newEmail.trim(),
+            role: newRole,
+            password_hash: hash,
+            is_active: 1,
+            created_at: new Date().toISOString(),
+          }).catch(() => ({ success: false }));
           showToast(`Usuario '${newUsername}' creado con rol ${newRole.toUpperCase()}.`);
           setShowCreateModal(false);
           setNewUsername('');
           setNewFullName('');
           setNewEmail('');
+          setNewPassword('');
           fetchUsers();
           return;
         } else {
@@ -250,6 +262,18 @@ export function UserManagementView() {
           editIsActive
         );
         if (res && res.success) {
+          const cleanTargetUser = selectedUserForAction.username.toLowerCase();
+          const passwordHash = editPassword.trim() ? await hashPasswordSecure(editPassword.trim()) : undefined;
+          await saveCloudUser({
+            username: cleanTargetUser,
+            full_name: editFullName.trim(),
+            email: editEmail.trim(),
+            role: editRole,
+            ...(passwordHash ? { password_hash: passwordHash } : {}),
+            is_active: editIsActive ? 1 : 0,
+            created_at: selectedUserForAction.created_at || new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }).catch(() => ({ success: false }));
           showToast(res.message);
           setShowEditModal(false);
           fetchUsers();
@@ -302,6 +326,20 @@ export function UserManagementView() {
           targetRole
         );
         if (res && res.success) {
+          await saveCloudUser({
+            username: selectedUserForAction.username.toLowerCase(),
+            full_name: selectedUserForAction.full_name,
+            email: selectedUserForAction.email,
+            role: targetRole,
+            is_active:
+              typeof selectedUserForAction.is_active === 'boolean'
+                ? selectedUserForAction.is_active
+                  ? 1
+                  : 0
+                : (selectedUserForAction.is_active ?? 1),
+            created_at: selectedUserForAction.created_at || new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }).catch(() => ({ success: false }));
           showToast(res.message);
           setShowRoleModal(false);
           fetchUsers();
@@ -358,8 +396,26 @@ export function UserManagementView() {
           resetPasswordVal
         );
         if (res && res.success) {
+          const cleanTargetUser = selectedUserForAction.username.toLowerCase();
+          const newHash = await hashPasswordSecure(resetPasswordVal);
+          await saveCloudUser({
+            username: cleanTargetUser,
+            full_name: selectedUserForAction.full_name,
+            email: selectedUserForAction.email,
+            role: selectedUserForAction.role,
+            password_hash: newHash,
+            is_active:
+              typeof selectedUserForAction.is_active === 'boolean'
+                ? selectedUserForAction.is_active
+                  ? 1
+                  : 0
+                : (selectedUserForAction.is_active ?? 1),
+            created_at: selectedUserForAction.created_at || new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }).catch(() => ({ success: false }));
           showToast(`Contraseña de '${selectedUserForAction.username}' reseteada con éxito.`);
           setShowResetModal(false);
+          setResetPasswordVal('');
           return;
         } else {
           showToast(res?.message || 'Error reseteando contraseña.', 'error');
@@ -413,6 +469,15 @@ export function UserManagementView() {
           nextState
         );
         if (res && res.success) {
+          await saveCloudUser({
+            username: user.username.toLowerCase(),
+            full_name: user.full_name,
+            email: user.email,
+            role: user.role,
+            is_active: nextState ? 1 : 0,
+            created_at: user.created_at || new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }).catch(() => ({ success: false }));
           showToast(res.message);
           fetchUsers();
           return;

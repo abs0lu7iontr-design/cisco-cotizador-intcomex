@@ -163,9 +163,9 @@ export function calculateCcwrGoalSeekMargin(
 
   // 1. Validar piso mínimo (Margen 0%) y precomputar tuplas [costoTotalUnitario, qty] una sola vez
   const minResult = recalculateCcwrQuote(items, { ...baseParams, margenPct: 0.0 }, onlyServicesWithCost);
-  const floorCost = minResult.summary.totalCostoGeneral;
+  const floorCost = minResult.summary.totalPrecioVenta;
 
-  if (targetTotalSalePrice < floorCost) {
+  if (targetTotalSalePrice < floorCost - 0.01) {
     return {
       targetMarginPct: 0.0,
       achievedTotal: floorCost,

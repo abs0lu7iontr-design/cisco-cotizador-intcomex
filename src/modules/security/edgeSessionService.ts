@@ -96,7 +96,8 @@ export async function verifyActiveEdgeSessionOnServer(): Promise<{
   if (current && getEdgeSessionToken()) {
     return { authenticated: true, username: current.username, role: current.role };
   }
-  if (typeof window === 'undefined' || !window.location?.protocol?.startsWith('http')) {
+  const hasPyWebViewBridge = typeof window !== 'undefined' && Boolean((window as any).pywebview?.api);
+  if (typeof window === 'undefined' || (!window.location?.protocol?.startsWith('http') && hasPyWebViewBridge)) {
     return current ? { authenticated: true, username: current.username, role: current.role } : { authenticated: false };
   }
   try {
@@ -167,9 +168,9 @@ export async function logoutEdgeSession(): Promise<void> {
   if (typeof window === 'undefined') {
     return;
   }
-  if (!window.location?.protocol?.startsWith('http')) {
-    const pyApi = (window as any).pywebview?.api;
-    if (pyApi && typeof pyApi.edge_logout === 'function' && token) {
+  const pyApi = (window as any).pywebview?.api;
+  if (!window.location?.protocol?.startsWith('http') && pyApi) {
+    if (typeof pyApi.edge_logout === 'function' && token) {
       try {
         await pyApi.edge_logout(token);
       } catch {}
@@ -222,9 +223,9 @@ export async function requestEdgeSessionToken(
   if (typeof window === 'undefined') {
     return { success: false, isEdgeUnavailable: true };
   }
-  if (!window.location?.protocol?.startsWith('http')) {
-    const pyApi = (window as any).pywebview?.api;
-    if (pyApi && typeof pyApi.edge_session_auth === 'function' && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+  const pyApi = (window as any).pywebview?.api;
+  if (!window.location?.protocol?.startsWith('http') && pyApi) {
+    if (typeof pyApi.edge_session_auth === 'function' && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
       try {
         const data: any = await pyApi.edge_session_auth(
           username,

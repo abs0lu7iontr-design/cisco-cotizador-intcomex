@@ -1154,25 +1154,12 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     });
 
     for (const row of assembledRows) {
-      const rowList = row.estimatedTotalListUsd || 0;
+      const eff = resolveEffectiveRowPricing(row, numericGlobalDisc, isPureGplMode);
+      const rowList = eff.totalListUsd;
       totalListUsd += rowList;
-      if (isPureGplMode) {
-        totalEstimatedNetUsd += rowList;
-        if (row.isParent && row.fastTrackInfo) fastTrackCount += 1;
-      } else if (typeof row.clientDiscountPct === 'number' && row.clientDiscountPct > 0) {
-        totalEstimatedNetUsd += rowList * (1 - row.clientDiscountPct / 100);
-        if (row.fastTrackInfo && rowList > 0) fastTrackCount += 1;
-      } else if (row.fastTrackInfo && rowList > 0) {
+      totalEstimatedNetUsd += eff.totalNetUsd;
+      if (!isPureGplMode && row.fastTrackInfo && (row.isParent || rowList > 0) && eff.effectiveDiscountPct > 0) {
         fastTrackCount += 1;
-        const disc = (row.fastTrackInfo.distributorDiscount || numericGlobalDisc || 45) / 100;
-        totalEstimatedNetUsd += rowList * (1 - disc);
-      } else {
-        // Usar el descuento del analizador interactivo CCW (en CON-SNT SmartNet el descuento típico en CCW es ~22.65%)
-        const isSupport = row.partNumber.startsWith('CON-');
-        const effectivePct = isSupport
-          ? Math.min(numericGlobalDisc, 22.65)
-          : numericGlobalDisc;
-        totalEstimatedNetUsd += rowList * (1 - effectivePct / 100);
       }
     }
 

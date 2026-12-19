@@ -414,8 +414,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       baseUrl,
       apiKey,
       secretKey,
-      Boolean(body.forceRefresh),
-      env.EDGE_SECURITY_KV
+      Boolean(usingServerCreds && body.forceRefresh),
+      usingServerCreds ? env.EDGE_SECURITY_KV : undefined
     );
     if (!authResult.ok) {
       return new Response(

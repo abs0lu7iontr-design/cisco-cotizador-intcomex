@@ -314,7 +314,8 @@ export function query<T = DocumentData>(
   const filters: SerializedWhere[] = [...(base._filters || [])];
   const orderClauses: SerializedOrder[] = [...(base._orderBy || [])];
   let limitNum: number | undefined = base._limit;
-  let startAfterVals: unknown[] | undefined = base._startAfter ? [...base._startAfter] : undefined;
+  let startAfterDocRef: any = null;
+  let explicitStartAfterValues: unknown[] | undefined = base._startAfter ? [...base._startAfter] : undefined;
   let startAfterDocPath: string | undefined = base._startAfterDocPath;
 
   for (const c of constraints) {
@@ -328,17 +329,35 @@ export function query<T = DocumentData>(
     } else if (c.kind === 'startAfter' && Array.isArray(c.cursorValues) && c.cursorValues.length > 0) {
       const first = c.cursorValues[0] as any;
       if (first && typeof first === 'object' && first.ref?.path && typeof first.data === 'function') {
-        const snapData = first.data() || {};
-        startAfterVals = orderClauses.map((o) => {
-          const val = snapData[o.field];
-          return val !== undefined ? val : null;
-        });
-        startAfterDocPath = String(first.ref.path);
+        startAfterDocRef = first;
+        explicitStartAfterValues = undefined;
       } else {
-        startAfterVals = c.cursorValues;
+        startAfterDocRef = null;
+        explicitStartAfterValues = c.cursorValues;
         startAfterDocPath = undefined;
       }
     }
+  }
+
+  let startAfterVals: unknown[] | undefined = explicitStartAfterValues;
+  if (startAfterDocRef) {
+    const snapData = startAfterDocRef.data() || {};
+    startAfterVals = orderClauses.map((o) => {
+      if (o.field === '__name__') {
+        return { [EDGE_SENTINEL_KEY]: 'reference', path: String(startAfterDocRef.ref.path) };
+      }
+      const segments = o.field.split('.');
+      let cur: any = snapData;
+      for (const seg of segments) {
+        if (cur === null || cur === undefined || typeof cur !== 'object') {
+          cur = undefined;
+          break;
+        }
+        cur = cur[seg];
+      }
+      return cur !== undefined ? cur : null;
+    });
+    startAfterDocPath = String(startAfterDocRef.ref.path);
   }
 
   return {
@@ -696,6 +715,8 @@ export function onSnapshot<T = DocumentData>(
   onError?: (error: Error) => void
 ): Unsubscribe {
   let active = true;
+  let inFlight = false;
+  let seq = 0;
   const pollMs = target.path.includes('/presence')
     ? 15000
     : target.path === 'partners_xcl'
@@ -703,33 +724,48 @@ export function onSnapshot<T = DocumentData>(
       : 120000;
 
   const pollOnce = async (isBackgroundTick = false) => {
-    if (!active) return;
+    if (!active || inFlight) return;
     if (isBackgroundTick && typeof document !== 'undefined' && document.visibilityState === 'hidden') {
       return;
     }
+    inFlight = true;
+    const currentSeq = ++seq;
     try {
       const snap =
         target.type === 'document'
           ? await getDoc(target as DocumentReference<T>)
           : await getDocs(target as CollectionReference<T> | Query<T>);
-      if (active) {
+      if (active && currentSeq === seq) {
         onNext(snap);
       }
     } catch (err: any) {
-      if (active && onError) {
+      if (active && currentSeq === seq && onError) {
         onError(err instanceof Error ? err : new Error(String(err)));
       }
+    } finally {
+      inFlight = false;
     }
   };
 
   void pollOnce(false);
   const timer =
     typeof setInterval !== 'undefined' ? setInterval(() => void pollOnce(true), pollMs) : null;
+  const onVisibilityChange = () => {
+    if (active && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      void pollOnce(false);
+    }
+  };
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
 
   return () => {
     active = false;
     if (timer !== null && typeof clearInterval !== 'undefined') {
       clearInterval(timer);
+    }
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     }
   };
 }

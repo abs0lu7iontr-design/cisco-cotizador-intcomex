@@ -532,6 +532,29 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     };
   }, [setCurrentUser, setSkuOverridesMap]);
 
+  // Hidratar SKU overrides nativos desde Desktop Python una vez que el usuario ha iniciado sesión
+  useEffect(() => {
+    const username = currentUser?.username;
+    if (!username) return;
+    let active = true;
+    const desktopApi = getDesktopPyWebViewApi();
+    if (desktopApi?.get_sku_overrides) {
+      desktopApi
+        .get_sku_overrides()
+        .then((res: any) => {
+          if (res?.success && res.overrides && active) {
+            const merged = { ...readLocalSkuOverrides(), ...res.overrides };
+            writeLocalSkuOverrides(merged);
+            setSkuOverridesMap(merged);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.username, setSkuOverridesMap]);
+
   // Hidrata y renueva silenciosamente la sesión Cloud Edge y sincroniza cierre de sesión entre pestañas
   useEffect(() => {
     const unsub = subscribeEdgeAuthEvents(() => {
@@ -751,6 +774,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           partner,
           rawResult?.headerInfo?.companyName
         );
+        if (currentLoadSeq !== loadSeqRef.current) return;
         setActivePartnerProfile(appliedProfile);
         const activeInitialParams = resolvedParams;
 
@@ -791,6 +815,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
               rawResult?.headerInfo?.dealId,
               fileName
             );
+            if (currentLoadSeq !== loadSeqRef.current) return;
             if (!verInfo.exists && rawV0Payload) {
               saveOriginalV0Estimate(rawV0Payload, { isBackgroundAutoSave: true }).catch((e) =>
                 console.warn('Background v0 auto-save warning:', e)
@@ -1056,7 +1081,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   );
 
   const applyFastTrackPromos = useCallback(async () => {
-    if (!pendingFastTrackAudit || !rawWorkbookBuffer || !currentFileName) {
+    if (!pendingFastTrackAudit || (!processedResult?.items?.length && (!rawWorkbookBuffer || !currentFileName))) {
       setIsFastTrackOpportunityModalOpen(false);
       return;
     }
@@ -1779,9 +1804,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       .catch(() => {});
     logoutEdgeSession().catch(() => {});
     clearEstimate();
-    // Si hay una actualización de versión pendiente, aplicarla ANTES de destruir la sesión Python Desktop
-    await checkAndApplyUpdateOnLogout().catch(() => {});
     const desktopApi = getDesktopPyWebViewApi();
+    await checkAndApplyUpdateOnLogout().catch(() => {});
     if (desktopApi?.logout_user) {
       try {
         await desktopApi.logout_user();

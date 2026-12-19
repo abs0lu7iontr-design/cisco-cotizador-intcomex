@@ -164,6 +164,16 @@ export async function parseRawDealBom(
   let colDesc = -1;
 
   if (maxScore >= 4) {
+    colAuth = -1;
+    colReseller = -1;
+    colEndUser = -1;
+    colLine = -1;
+    colMagicKey = -1;
+    colSku = -1;
+    colQty = -1;
+    colDuration = -1;
+    colListPrice = -1;
+    colDiscount = -1;
     const matched = new Set<string>();
     const headerRow = rawRows[bestHeaderRowIndex] || [];
     headerRow.forEach((cellVal, colIdx) => {
@@ -283,8 +293,8 @@ export async function parseRawDealBom(
     const row = rawRows[r];
     if (!row || row.length === 0) continue;
 
-    const skuStr = sanitizeTrim(row[colSku]);
-    const lineStr = normalizeLineNumber(row[colLine]);
+    const skuStr = colSku !== -1 ? sanitizeTrim(row[colSku]) : '';
+    const lineStr = colLine !== -1 ? normalizeLineNumber(row[colLine]) : '';
 
     const skuUpper = skuStr.toUpperCase();
     const lineUpper = lineStr.toUpperCase();
@@ -307,13 +317,13 @@ export async function parseRawDealBom(
       continue;
     }
 
-    const authStr = sanitizeTrim(row[colAuth]);
-    const resellerStr = sanitizeTrim(row[colReseller]);
-    const endUserStr = sanitizeTrim(row[colEndUser]);
-    const magicKeyStr = sanitizeTrim(row[colMagicKey]);
+    const authStr = colAuth !== -1 ? sanitizeTrim(row[colAuth]) : '';
+    const resellerStr = colReseller !== -1 ? sanitizeTrim(row[colReseller]) : '';
+    const endUserStr = colEndUser !== -1 ? sanitizeTrim(row[colEndUser]) : '';
+    const magicKeyStr = colMagicKey !== -1 ? sanitizeTrim(row[colMagicKey]) : '';
     const descStr = colDesc !== -1 ? sanitizeTrim(row[colDesc]) : '';
 
-    const rawQtyCell = row[colQty];
+    const rawQtyCell = colQty !== -1 ? row[colQty] : undefined;
     const qtyStr = sanitizeTrim(rawQtyCell);
     let qtyVal =
       typeof rawQtyCell === 'number' && Number.isFinite(rawQtyCell)
@@ -323,7 +333,7 @@ export async function parseRawDealBom(
         : 1;
     if (!Number.isFinite(qtyVal) || qtyVal < 0) qtyVal = 1;
 
-    const durationVal = Math.round(safeParseFloat(row[colDuration]));
+    const durationVal = colDuration !== -1 ? Math.round(safeParseFloat(row[colDuration])) : 0;
     const listVal = colListPrice !== -1 ? safeParseFloat(row[colListPrice]) : 0;
     const extListVal = colExtList !== -1 ? safeParseFloat(row[colExtList]) : 0;
     const unitNetVal = colUnitNet !== -1 ? safeParseFloat(row[colUnitNet]) : 0;

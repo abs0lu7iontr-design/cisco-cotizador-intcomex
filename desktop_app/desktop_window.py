@@ -10,7 +10,7 @@ import webview
 from datetime import datetime
 from typing import Dict, Any, Optional
 
-APP_VERSION = "2.46.7"
+APP_VERSION = "2.47.0"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -781,6 +781,7 @@ class DesktopBridge:
         exe_dir = os.path.dirname(os.path.abspath(sys.executable))
         current_file_dir = os.path.dirname(os.path.abspath(__file__))
         candidates = [
+            os.path.join(_get_persistent_bundle_dir(), "version.json"),
             os.path.join(exe_dir, "_internal", "version.json"),
             os.path.join(exe_dir, "version.json"),
             os.path.join(current_file_dir, "version.json"),
@@ -799,7 +800,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.46.7",
+            "version": "2.47.0",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -815,7 +816,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.46.7")
+        current_version = local_meta.get("version", "2.47.0")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 
@@ -913,7 +914,7 @@ class DesktopBridge:
         except Exception:
             return False
 
-    def apply_desktop_update(self, download_url=None):
+    def apply_desktop_update(self, download_url=None, logout_after_update=False):
         """
         Downloads and hot-replaces the portable singlefile bundle (index.html)
         into a persistent user-local bundle directory (survives PyInstaller --onefile restarts),
@@ -1126,6 +1127,13 @@ class DesktopBridge:
             )
         except Exception:
             pass
+
+        # 6b. If triggered during logout, clear Python session BEFORE reloading WebView so user is not auto-logged back in
+        if logout_after_update:
+            try:
+                self._auth.logout()
+            except Exception:
+                pass
 
         # 7. Reload active window pointing directly to the updated target_path (fixes %LOCALAPPDATA% updates)
         reloaded_native = False

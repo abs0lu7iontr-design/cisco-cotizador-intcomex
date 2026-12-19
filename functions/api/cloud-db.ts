@@ -178,7 +178,7 @@ async function authorizeWriteOp(
   projectId: string,
   adminToken: string,
   transaction?: string
-): Promise<{ ok: true } | { ok: false; status: number; code: string; error: string }> {
+): Promise<{ ok: true; normalizedPath: string } | { ok: false; status: number; code: string; error: string }> {
   const pathRes = normalizeSafeFirestorePath(op.path, 'document');
   if (!pathRes.ok) {
     return { ok: false, status: 400, code: 'invalid-argument', error: pathRes.error };
@@ -213,7 +213,7 @@ async function authorizeWriteOp(
             transaction
           );
           if (canonicalDoc.exists) {
-            return { ok: true };
+            return { ok: true, normalizedPath: pathRes.path };
           }
         }
       }
@@ -234,9 +234,21 @@ async function authorizeWriteOp(
           error: 'Solo un administrador puede modificar otros usuarios.',
         };
       }
+      if (op.type !== 'update' && (op.type !== 'set' || op.merge !== true)) {
+        return {
+          ok: false,
+          status: 403,
+          code: 'permission-denied',
+          error: 'Solo puedes actualizar campos individuales de tu perfil mediante update o merge.',
+        };
+      }
       const touched = Object.keys(op.data || {});
+      const mergeFields = Array.isArray(op.mergeFields) ? op.mergeFields.map((f) => String(f || '').trim()) : [];
       const restrictedUserKeys = ['role', 'is_active', 'username', 'created_at', 'password_hash', 'passwordHash'];
-      if (touched.some((k) => restrictedUserKeys.includes(k))) {
+      if (
+        touched.some((k) => restrictedUserKeys.includes(k)) ||
+        mergeFields.some((f) => restrictedUserKeys.includes(f) || restrictedUserKeys.some((rk) => f.startsWith(`${rk}.`)))
+      ) {
         return {
           ok: false,
           status: 403,
@@ -245,7 +257,7 @@ async function authorizeWriteOp(
         };
       }
     }
-    return { ok: true };
+    return { ok: true, normalizedPath: pathRes.path };
   }
 
   // Admin-only collections
@@ -298,13 +310,13 @@ async function authorizeWriteOp(
           };
         }
       }
-      return { ok: true };
+      return { ok: true, normalizedPath: pathRes.path };
     }
 
     // Root confidential write guard when updating existing restricted/localOnly docs
     if (segments.length === 2 && (op.type === 'set' || op.type === 'update')) {
       if (actor.isAdmin) {
-        return { ok: true };
+        return { ok: true, normalizedPath: pathRes.path };
       }
       const existing = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
       if (existing.exists && existing.data && !canReadEstimateHeader(existing.data, actor)) {
@@ -315,7 +327,7 @@ async function authorizeWriteOp(
           error: 'Estimate confidencial o restringido perteneciente a otro usuario.',
         };
       }
-      return { ok: true };
+      return { ok: true, normalizedPath: pathRes.path };
     }
 
     // Subcollection: versions
@@ -329,7 +341,7 @@ async function authorizeWriteOp(
           error: 'La versión original v0/v0_RAW es inmutable y no puede eliminarse.',
         };
       }
-      return { ok: true };
+      return { ok: true, normalizedPath: pathRes.path };
     }
 
     // Subcollection: detail_blocks
@@ -346,7 +358,7 @@ async function authorizeWriteOp(
           };
         }
       }
-      return { ok: true };
+      return { ok: true, normalizedPath: pathRes.path };
     }
 
     // Subcollection: access_requests
@@ -364,28 +376,28 @@ async function authorizeWriteOp(
           };
         }
       }
-      return { ok: true };
+      return { ok: true, normalizedPath: pathRes.path };
     }
   }
 
-  // Feedback tickets delete/admin-fields authorization
+  // Feedback tickets delete/update authorization
   if (top === 'app_feedback_tickets' && (op.type === 'delete' || op.type === 'update' || op.type === 'set')) {
-    const existing = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path);
+    const existing = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
     if (existing.exists && existing.data) {
       const owners = extractOwnerUsernames(existing.data);
       const isAuthor = owners.includes(actor.username);
-      if (op.type === 'delete' && !actor.isAdmin && !isAuthor) {
+      if (!actor.isAdmin && !isAuthor) {
         return {
           ok: false,
           status: 403,
           code: 'permission-denied',
-          error: 'Solo el autor o un Administrador puede eliminar este ticket.',
+          error: 'Solo el autor o un Administrador puede modificar o eliminar este ticket.',
         };
       }
     }
   }
 
-  return { ok: true };
+  return { ok: true, normalizedPath: pathRes.path };
 }
 
 function jsonResponse(body: Record<string, unknown>, status: number, corsHeaders: Record<string, string>): Response {
@@ -839,6 +851,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         if (!authz.ok) {
           return jsonResponse({ success: false, code: authz.code, error: authz.error }, authz.status, corsHeaders);
         }
+        op.path = authz.normalizedPath;
       }
 
       const writes = ops.map((op) => buildCommitWriteObject(projectId, op));

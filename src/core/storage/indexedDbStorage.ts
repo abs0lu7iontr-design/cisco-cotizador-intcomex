@@ -388,6 +388,20 @@ function mergeOfflineQueueRecords<T>(records: T[]): T[] {
  */
 export async function idbClear(storeName: StoreName): Promise<boolean> {
   clearedInSqliteStores.add(storeName);
+  const fbPrefix = `idb_fallback_${storeName}_`;
+  for (const k of Array.from(inMemoryFallback.keys())) {
+    if (k.startsWith(fbPrefix)) inMemoryFallback.delete(k);
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const toRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(fbPrefix)) toRemove.push(k);
+      }
+      for (const k of toRemove) localStorage.removeItem(k);
+    }
+  } catch {}
   try {
     await sqliteClear(storeName);
   } catch (error) {
@@ -469,7 +483,6 @@ function fallbackLocalStorageDelete(storeName: string, key: string): void {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(fbKey);
-      localStorage.removeItem(key);
     }
   } catch {}
   inMemoryFallback.delete(fbKey);

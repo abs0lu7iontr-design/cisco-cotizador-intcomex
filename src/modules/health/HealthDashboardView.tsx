@@ -122,7 +122,7 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
       return;
     }
     setIsLoading(true);
-    const res = repairStorageCache();
+    const res = await repairStorageCache();
     await optimizeAndMigrateLocalStorage();
     const freedText =
       res.freedBytes >= 1024 * 1024

@@ -17,7 +17,7 @@ import {
   getFirebaseAuthInstance,
   ensureFirebaseAuthSession,
 } from '../cloud/firebaseConfig';
-import { getIndexedDb, STORES, idbSet } from '../../core/storage/indexedDbStorage';
+import { getIndexedDb, STORES, idbGet, idbSet } from '../../core/storage/indexedDbStorage';
 import { getOfflineQueueSummary } from '../../core/storage/offlineSyncQueue';
 import { isAppOffline, isManualOfflineMode, isNavigatorOffline } from '../../core/storage/offlineModeManager';
 import {
@@ -735,7 +735,7 @@ export async function runAllHealthChecks(options?: {
 /**
  * Utility: Safely frees residual localStorage cache keys and consolidates oversized vaults into IndexedDB.
  */
-export function repairStorageCache(): { clearedKeys: number; freedBytes: number } {
+export async function repairStorageCache(): Promise<{ clearedKeys: number; freedBytes: number }> {
   let clearedKeys = 0;
   let freedBytes = 0;
 
@@ -752,10 +752,25 @@ export function repairStorageCache(): { clearedKeys: number; freedBytes: number 
           key.startsWith('temp_') ||
           key.startsWith('cache_log_') ||
           key.includes('_debug_') ||
-          key.startsWith('idb_fallback_') ||
           key === 'cisco_users_local'
         ) {
           keysToClear.push(key);
+        }
+        // 1b. Claves idb_fallback_* deben migrarse a IndexedDB/SQLite antes de borrarse
+        else if (key.startsWith('idb_fallback_')) {
+          try {
+            const parsed = JSON.parse(val);
+            const rest = key.slice('idb_fallback_'.length);
+            const sepIdx = rest.indexOf('_');
+            if (sepIdx > 0) {
+              const targetStore = rest.slice(0, sepIdx) as any;
+              const targetKey = rest.slice(sepIdx + 1);
+              if (targetStore && targetKey) {
+                const ok = await idbSet(targetStore, targetKey, parsed);
+                if (ok) keysToClear.push(key);
+              }
+            }
+          } catch {}
         }
         // 2. Claves de catálogo masivo o bóvedas pesadas (> 6 KB) que deben migrarse a IndexedDB
         // (protegiendo claves de lectura síncrona crítica y colas pendientes)
@@ -782,31 +797,45 @@ export function repairStorageCache(): { clearedKeys: number; freedBytes: number 
               key.includes('cisco_estimates_history')) &&
               val.length > 6_000))
         ) {
-          // Respaldar inmediatamente en IndexedDB antes de remover de LocalStorage
+          // Respaldar y esperar confirmación de IndexedDB/SQLite antes de remover de LocalStorage
           try {
             const parsed = JSON.parse(val);
-            idbSet(STORES.KEYVAL, key, parsed).catch(() => {});
+            const migratedKeyOk = await idbSet(STORES.KEYVAL, key, parsed);
             const projSuffixIdx = key.indexOf('__proj_');
             const keyScope =
               projSuffixIdx >= 0 ? key.slice(projSuffixIdx + '__proj_'.length) : 'default_local';
             const targetScopes =
               keyScope === 'default_local' ? ['default_local', 'cisco_automated'] : [keyScope];
 
+            let secondaryOk = true;
             if (key.includes('cisco_estimate_versions_vault_v1') && parsed && typeof parsed === 'object') {
               for (const scope of targetScopes) {
-                idbSet(STORES.KEYVAL, `estimate_versions_vault_idb_v1::${scope}`, parsed).catch(() => {});
+                const vaultKey = `estimate_versions_vault_idb_v1::${scope}`;
+                const existingVault = (await idbGet<Record<string, any>>(STORES.KEYVAL, vaultKey).catch(() => null)) || {};
+                const mergedVault = { ...existingVault };
+                for (const [docId, vers] of Object.entries(parsed)) {
+                  if (vers && typeof vers === 'object') {
+                    mergedVault[docId] = { ...(mergedVault[docId] || {}), ...(vers as Record<string, any>) };
+                  }
+                }
+                const ok = await idbSet(STORES.KEYVAL, vaultKey, mergedVault);
+                if (!ok) secondaryOk = false;
               }
             } else if (key.includes('cisco_pipeline_deals') && Array.isArray(parsed) && parsed.length > 0) {
               for (const scope of targetScopes) {
-                idbSet(STORES.KEYVAL, `pipeline_deals_idb_v1::${scope}`, parsed).catch(() => {});
+                const ok = await idbSet(STORES.KEYVAL, `pipeline_deals_idb_v1::${scope}`, parsed);
+                if (!ok) secondaryOk = false;
               }
             } else if (key.includes('cisco_forecast_records') && Array.isArray(parsed) && parsed.length > 0) {
               for (const scope of targetScopes) {
-                idbSet(STORES.KEYVAL, `forecast_records_idb_v1::${scope}`, parsed).catch(() => {});
+                const ok = await idbSet(STORES.KEYVAL, `forecast_records_idb_v1::${scope}`, parsed);
+                if (!ok) secondaryOk = false;
               }
             }
+            if (migratedKeyOk && secondaryOk) {
+              keysToClear.push(key);
+            }
           } catch {}
-          keysToClear.push(key);
         }
       }
 

@@ -5,7 +5,7 @@
 
 import * as XLSX from 'xlsx';
 import { CcwrHeaderInfo, CcwrLineItem } from './ccwrTypes';
-import { safeParseFloat, roundFinancial, roundQuoteAmount } from '../../core/calculations';
+import { safeParseFloat, roundFinancial } from '../../core/calculations';
 import { parseDateBySource } from '../../utils/dateUtils';
 
 const SPANISH_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -120,7 +120,12 @@ export function parseCcwrWorkbook(
         if (colName === 'product number') colMap['productNumber'] = idx;
         else if (colName === 'product description') colMap['productDescription'] = idx;
         else if (colName.includes('last date of support')) colMap['lastDateOfSupport'] = idx;
-        else if (colName === 'pak/serial number' || (colName.includes('serial') && !colName.includes('reference'))) colMap['serialNumber'] = idx;
+        else if (
+          colName === 'pak/serial number' ||
+          (colMap['serialNumber'] === undefined && colName.includes('serial') && !colName.includes('reference'))
+        ) {
+          colMap['serialNumber'] = idx;
+        }
         else if (colName === 'instance number') colMap['instanceNumber'] = idx;
         else if (colName.includes('major/minor') || colName === 'major minor') colMap['majorMinor'] = idx;
         else if (colName === 'service level') colMap['serviceLevel'] = idx;
@@ -200,7 +205,7 @@ export function parseCcwrWorkbook(
     const rawQty = row[idxQty];
     const parsedQty = rawQty !== '' && rawQty !== null && rawQty !== undefined ? safeParseFloat(rawQty) : 1;
     const qty = Number.isFinite(parsedQty) && parsedQty >= 0 ? parsedQty : 1;
-    const unitNet = qty > 0 ? roundQuoteAmount(extNet / qty, 'USD') : 0;
+    const unitNet = qty > 0 ? extNet / qty : 0;
     const custId = cleanStr(row[idxCustId]);
     const custName = cleanStr(row[idxCustName]);
     const addr1 = cleanStr(row[idxAddr1]);

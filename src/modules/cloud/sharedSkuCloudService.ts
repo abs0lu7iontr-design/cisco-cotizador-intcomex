@@ -231,23 +231,7 @@ export async function getSharedSkuRules(): Promise<{
     const remoteSkus = new Set(remoteList.map((r) => r.sku));
     const nonDuplicatedLocal = localCache.filter((l) => !remoteSkus.has(l.sku) && !deletedIds.has(l.sku));
 
-    // Auto-sincronizar reglas locales pendientes a Firestore en lote
-    if (nonDuplicatedLocal.length > 0) {
-      for (let i = 0; i < nonDuplicatedLocal.length; i += 400) {
-        const chunk = nonDuplicatedLocal.slice(i, i + 400);
-        try {
-          const batch = writeBatch(db);
-          for (const rule of chunk) {
-            const safeDocId = encodeURIComponent(rule.sku).replace(/\./g, '%2E');
-            batch.set(doc(db, SHARED_SKU_COLLECTION, safeDocId), sanitizeForFirestore(rule), {
-              merge: true,
-            });
-          }
-          batch.commit().catch(() => {});
-        } catch {}
-      }
-    }
-
+    // Lectura estrictamente de solo lectura: nunca re-subir reglas locales eliminadas por otros usuarios
     const merged = [...remoteList, ...nonDuplicatedLocal];
     saveLocalSharedSkuCache(merged);
 

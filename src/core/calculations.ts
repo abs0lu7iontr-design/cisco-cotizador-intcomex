@@ -322,26 +322,31 @@ export function isCiscoServiceItem(sku?: string, description?: string): boolean 
     return true;
   }
 
-  // 2. Términos inequívocos de soporte y mantenimiento técnico
+  // 2. Términos inequívocos de soporte y mantenimiento técnico (nunca clasificar chasis físicos por menciones de warranty)
+  const isLikelyPhysicalChassis =
+    /^(C1\d{3}|C9[23456]\d{2}|CBS\d{3}|SG\d{3}|SF\d{3}|MS\d{3}|MR\d{2}|MX\d{2}|MV\d{2}|FPR-?\d|ASA\d|ISR\d|ASR\d|C8[235]\d{2}|WS-C\d|N9K-|IE-\d)/i.test(
+      upperSku
+    );
   if (
-    lowerDesc.includes('smartnet') ||
-    lowerDesc.includes('smart net') ||
-    lowerDesc.includes('sntc') ||
-    lowerDesc.includes('8x5xnbd') ||
-    lowerDesc.includes('8x5x4') ||
-    lowerDesc.includes('24x7x4') ||
-    lowerDesc.includes('24x7x2') ||
-    lowerDesc.includes('support service') ||
-    lowerDesc.includes('partner support') ||
-    lowerDesc.includes('solution support') ||
-    lowerDesc.includes('software support') ||
-    lowerDesc.includes('technical support') ||
-    lowerDesc.includes('hardware support') ||
-    lowerDesc.includes('cisco support') ||
-    lowerDesc.includes('tac support') ||
-    lowerDesc.includes('warranty') ||
-    lowerDesc.includes('garantía') ||
-    lowerDesc.includes('garantia')
+    !isLikelyPhysicalChassis &&
+    (lowerDesc.includes('smartnet') ||
+      lowerDesc.includes('smart net') ||
+      lowerDesc.includes('sntc') ||
+      lowerDesc.includes('8x5xnbd') ||
+      lowerDesc.includes('8x5x4') ||
+      lowerDesc.includes('24x7x4') ||
+      lowerDesc.includes('24x7x2') ||
+      lowerDesc.includes('support service') ||
+      lowerDesc.includes('partner support') ||
+      lowerDesc.includes('solution support') ||
+      lowerDesc.includes('software support') ||
+      lowerDesc.includes('technical support') ||
+      lowerDesc.includes('hardware support') ||
+      lowerDesc.includes('cisco support') ||
+      lowerDesc.includes('tac support') ||
+      lowerDesc.includes('warranty') ||
+      lowerDesc.includes('garantía') ||
+      lowerDesc.includes('garantia'))
   ) {
     return true;
   }
@@ -735,6 +740,13 @@ export function solveGoalSeekParameters(
   if (!isValidCommercialMargin(currentParams.margenPct)) {
     return { success: false, error: 'Margen inalcanzable. El límite máximo permitido es 99%.' };
   }
+  if (currentParams.parameterMode === 'custom_lines' && currentParams.lineCustomParams) {
+    for (const lp of Object.values(currentParams.lineCustomParams)) {
+      if (lp && lp.margenPct !== undefined && !isValidCommercialMargin(lp.margenPct)) {
+        return { success: false, error: 'Margen de línea personalizada inalcanzable. El límite máximo permitido es 99%.' };
+      }
+    }
+  }
 
   const fixedArancel = currentParams.arancelPct ?? 6.0;
 
@@ -856,8 +868,13 @@ export function solveGoalSeekParameters(
     Object.keys(currentParams.lineCustomParams || {}).length > 0;
   const round1 = (val: number) => Math.round(val * 10) / 10;
 
-  const isInternacionStrictlyZero = currentParams.internacionPct === 0;
-  const isMargenStrictlyZero = currentParams.margenPct === 0;
+  const customEntries = isCustomLines ? Object.values(currentParams.lineCustomParams || {}).filter(Boolean) : [];
+  const isInternacionStrictlyZero = isCustomLines
+    ? currentParams.internacionPct === 0 && customEntries.every((lp) => (lp?.internacionPct ?? currentParams.internacionPct) === 0)
+    : currentParams.internacionPct === 0;
+  const isMargenStrictlyZero = isCustomLines
+    ? currentParams.margenPct === 0 && customEntries.every((lp) => (lp?.margenPct ?? currentParams.margenPct) === 0)
+    : currentParams.margenPct === 0;
   const baseInternacion = isInternacionStrictlyZero
     ? 0
     : (currentParams.internacionPct > 0 ? currentParams.internacionPct : 7.0);
@@ -1181,7 +1198,7 @@ export function recalculateEstimateResult(
       margenPct: effectiveMargenPct,
     };
 
-    if (item.realUnitCost === 0 && (item.unitListPrice === 0 || netCiscoUnit === 0)) {
+    if (!hasPromo && item.realUnitCost === 0 && (item.unitListPrice === 0 || netCiscoUnit === 0)) {
       // Sub-línea a costo $0.00 (ej. cables incluidos CAB-ACI, fuentes PWR-*, sub-licencias LIC-MT-E-INCL)
       const normRule = normalizeOverrideRule(override);
       const defaultIsIntangible = checkIsIntangible(item.partNumber, item.description);

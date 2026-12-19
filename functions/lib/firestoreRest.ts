@@ -153,11 +153,14 @@ export function encodeFirestoreValue(val: unknown, projectId?: string): Record<s
   return { stringValue: String(val) };
 }
 
-export function encodeFirestoreFields(obj: Record<string, unknown>): Record<string, Record<string, unknown>> {
+export function encodeFirestoreFields(
+  obj: Record<string, unknown>,
+  projectId?: string
+): Record<string, Record<string, unknown>> {
   const fields: Record<string, Record<string, unknown>> = {};
   for (const [k, v] of Object.entries(obj || {})) {
     if (v === undefined || isDeleteFieldSentinel(v)) continue;
-    fields[k] = encodeFirestoreValue(v);
+    fields[k] = encodeFirestoreValue(v, projectId);
   }
   return fields;
 }
@@ -196,7 +199,7 @@ export function decodeFirestoreFields(fields: Record<string, any>): Record<strin
 
 export function quoteFieldPathSegment(seg: string): string {
   if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(seg)) return seg;
-  return `\`${seg.replace(/`/g, '\\`')}\``;
+  return `\`${seg.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\``;
 }
 
 export function formatFirestoreFieldPath(dotPath: string): string {
@@ -207,22 +210,34 @@ export function formatFirestoreFieldPath(dotPath: string): string {
     .join('.');
 }
 
-export function collectUpdateMaskPaths(obj: Record<string, unknown>, prefix = ''): string[] {
+function formatFirestoreFieldSegments(segments: string[]): string {
+  return segments.filter((s) => s.length > 0).map(quoteFieldPathSegment).join('.');
+}
+
+export function collectUpdateMaskPaths(obj: Record<string, unknown>, prefixSegments: string[] = []): string[] {
   const paths: string[] = [];
   for (const [k, v] of Object.entries(obj || {})) {
     if (v === undefined) continue;
-    const rawPath = prefix ? `${prefix}.${k}` : k;
-    if (isDeleteFieldSentinel(v) || v === null || typeof v !== 'object' || Array.isArray(v) || isBytesSentinel(v) || isTimestampSentinel(v)) {
-      paths.push(formatFirestoreFieldPath(rawPath));
+    const nextSegments = [...prefixSegments, k];
+    if (
+      isDeleteFieldSentinel(v) ||
+      v === null ||
+      typeof v !== 'object' ||
+      Array.isArray(v) ||
+      isBytesSentinel(v) ||
+      isTimestampSentinel(v) ||
+      isReferenceSentinel(v)
+    ) {
+      paths.push(formatFirestoreFieldSegments(nextSegments));
     } else if (isPlainObject(v)) {
       const childKeys = Object.keys(v).filter((ck) => v[ck] !== undefined);
       if (childKeys.length === 0) {
-        paths.push(formatFirestoreFieldPath(rawPath));
+        paths.push(formatFirestoreFieldSegments(nextSegments));
       } else {
-        paths.push(...collectUpdateMaskPaths(v, rawPath));
+        paths.push(...collectUpdateMaskPaths(v, nextSegments));
       }
     } else {
-      paths.push(formatFirestoreFieldPath(rawPath));
+      paths.push(formatFirestoreFieldSegments(nextSegments));
     }
   }
   return paths;
@@ -307,7 +322,7 @@ export function buildCommitWriteObject(projectId: string, op: SerializedWriteOp)
   }
 
   const data = op.data || {};
-  const fields = encodeFirestoreFields(data);
+  const fields = encodeFirestoreFields(data, projectId);
   const writeObj: Record<string, unknown> = {
     update: {
       name: fullName,
@@ -406,7 +421,7 @@ export function buildStructuredQueryPayload(options: {
   const startValues: Record<string, unknown>[] = Array.isArray(options.startAfter)
     ? options.startAfter.map((v) => encodeFirestoreValue(v, options.projectId))
     : [];
-  if (options.startAfterDocPath) {
+  if (options.startAfterDocPath && !hasNameOrder) {
     startValues.push(encodeFirestoreValue({ __edgeType: 'reference', path: options.startAfterDocPath }, options.projectId));
   }
   if (startValues.length > 0) {

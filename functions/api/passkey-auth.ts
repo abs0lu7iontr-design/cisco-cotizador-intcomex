@@ -231,10 +231,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const reqUrl = new URL(context.request.url);
     const reqOrigin = String(context.request.headers.get('Origin') || '').trim();
     const isTauriOrigin = Boolean(
-      reqOrigin && isAllowedEdgeOrigin(reqOrigin) && reqOrigin.toLowerCase().includes('tauri.localhost')
+      reqOrigin &&
+      isAllowedEdgeOrigin(reqOrigin) &&
+      (reqOrigin.toLowerCase().includes('tauri.localhost') || reqOrigin.toLowerCase().startsWith('tauri://'))
     );
     const expectedOrigin = isTauriOrigin ? reqOrigin : reqUrl.origin;
-    const expectedRpId = isTauriOrigin ? 'tauri.localhost' : reqUrl.hostname;
+    const expectedRpId = isTauriOrigin
+      ? (reqOrigin.toLowerCase().startsWith('tauri://') ? 'localhost' : 'tauri.localhost')
+      : reqUrl.hostname;
 
     // Require EDGE_SECURITY_KV for all stateful passkey registration/verification
     if (!env.EDGE_SECURITY_KV) {

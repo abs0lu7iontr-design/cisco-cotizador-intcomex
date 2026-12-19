@@ -127,6 +127,8 @@ async function parseCiscoWithWorkerAndZod(content: string, fileName: string, sig
       return await raceWorkerCall(workerApi.processCiscoEmail(content, fileName), signal);
     } catch (workerErr) {
       if (signal?.aborted) throw workerErr;
+      emlWorkerDisabled = true;
+      terminateEmlWorker('EML Worker Cisco fallback');
       console.warn('Fallo en worker para Cisco eml, usando fallback síncrono:', workerErr);
     }
   }
@@ -143,6 +145,8 @@ async function parseJorgeWithWorkerAndZod(content: string, fileName: string, sig
       return await raceWorkerCall(workerApi.processJorgeEmail(content, fileName), signal);
     } catch (workerErr) {
       if (signal?.aborted) throw workerErr;
+      emlWorkerDisabled = true;
+      terminateEmlWorker('EML Worker Jorge fallback');
       console.warn('Fallo en worker para Jorge eml, usando fallback síncrono:', workerErr);
     }
   }

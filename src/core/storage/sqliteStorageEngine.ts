@@ -6,11 +6,6 @@
 // ============================================================================
 
 import type { Database } from 'sql.js';
-import {
-  compactOpfsWal,
-  readOpfsWalEntries,
-  replayWalEntriesIntoDb,
-} from './opfsIncrementalWal';
 let sqliteModule: Promise<{ Database: new (bytes?: Uint8Array) => Database }> | undefined;
 
 async function loadSqlJs() {
@@ -417,9 +412,6 @@ async function persistSqliteToDisk(database: Database, requireOpfs: boolean): Pr
     lastPersistWarning = bytes.length > SQLITE_WASM_RECOMMENDED_MAX_BYTES
       ? `Base SQLite WASM (${formatSqliteBytes(bytes.length)}) supera el umbral recomendado en RAM.`
       : null;
-    if (opfsDone) {
-      await compactOpfsWal().catch(() => {});
-    }
     return true;
   } catch (err: any) {
     lastPersistWarning = err?.message || 'Error exportando snapshot SQLite WASM';
@@ -511,11 +503,6 @@ async function readLatestSqlite(): Promise<{ database: Database; fromOpfs: boole
   const database = latest ?? new SQL.Database() as Database;
   if (!latest) ensureSqliteSchemas(database);
 
-  // Crash recovery: reaplicar cualquier entrada WAL OPFS aún no compactada
-  const pendingWal = await readOpfsWalEntries().catch(() => []);
-  if (pendingWal.length > 0) {
-    replayWalEntriesIntoDb(database, pendingWal);
-  }
   sqliteRevisionDirty = false;
   return { database, fromOpfs };
 }

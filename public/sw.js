@@ -157,7 +157,13 @@ self.addEventListener('fetch', (event) => {
               event.waitUntil(
                 fetch(request)
                   .then((networkResponse) => {
-                    if (networkResponse && networkResponse.status === 200) {
+                    const ct = (networkResponse?.headers?.get('content-type') || '').toLowerCase();
+                    const isUnexpectedHtml =
+                      ct.includes('text/html') &&
+                      (url.pathname.endsWith('.js') ||
+                        url.pathname.endsWith('.css') ||
+                        url.pathname.endsWith('.wasm'));
+                    if (!isUnexpectedHtml && networkResponse && networkResponse.status === 200) {
                       return cache.put(request, networkResponse.clone());
                     }
                     return undefined;

@@ -294,7 +294,7 @@ export function mapFedExTrackResultToBoStage(track: FedExTrackResult): BoStage {
     desc.includes('DESADUAN');
 
   if (isDelivered) {
-    return isInMiamiHub && !isInChile ? 'MIAMI_FORWARDER' : 'INTCOMEX_WAREHOUSE';
+    return isInChile ? 'INTCOMEX_WAREHOUSE' : 'MIAMI_FORWARDER';
   }
   if (isInChile || isCustoms) {
     return 'CUSTOMS_CLEARANCE';

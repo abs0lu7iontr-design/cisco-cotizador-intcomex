@@ -686,7 +686,44 @@ export async function buildAssembledCcwRows(
         });
       }
 
-      const unitSolutionGplUsd = Number((parentUnitUsd + childrenUnitGplSum).toFixed(2));
+      const isFallbackLicense = item.deviceType === 'license_only' && Boolean(item.termYears && item.termYears > 0);
+      const fallbackMonths = isFallbackLicense ? (item.termYears! * 12) : '';
+      let extraSfpUnitGplSum = 0;
+      const builtExtraSfpRows: CcwAssembledRow[] = [];
+      if (Array.isArray(item.extraTransceivers) && item.extraTransceivers.length > 0) {
+        for (let tIdx = 0; tIdx < item.extraTransceivers.length; tIdx++) {
+          const tr = item.extraTransceivers[tIdx];
+          if (!tr || !tr.sku) continue;
+          const sanitizedTr = sanitizeAndValidateCcwSku(tr.sku).sanitizedSku;
+          const perUnitTrQty = tr.qty > 0 ? tr.qty : 2;
+          const trQty = perUnitTrQty * qty;
+          const trUnitUsd = estimateReferencePriceUsd(sanitizedTr, false);
+          const trUnitNet = Number((trUnitUsd * (1 - itemDiscountPct / 100)).toFixed(2));
+          extraSfpUnitGplSum += trUnitUsd * perUnitTrQty;
+          builtExtraSfpRows.push({
+            rowId: `row-${idx}-sfp-${tIdx}`,
+            parentIndex: idx,
+            isParent: false,
+            partNumber: sanitizedTr,
+            quantity: trQty,
+            durationMonths: '',
+            listPrice: '',
+            discountPct: itemDiscountPct > 0 ? itemDiscountPct : '',
+            initialTerm: '',
+            autoRenewTerm: '',
+            billingModel: '',
+            requestedStartDate: '',
+            notes: `${tr.description || 'Cisco Validated Transceiver Module'} (${perUnitTrQty}x por equipo)`,
+            estimatedUnitListUsd: trUnitUsd,
+            estimatedTotalListUsd: trUnitUsd * trQty,
+            clientDiscountPct: itemDiscountPct > 0 ? itemDiscountPct : undefined,
+            estimatedUnitNetUsd: trUnitNet,
+            estimatedTotalNetUsd: trUnitNet * trQty,
+          });
+        }
+      }
+
+      const unitSolutionGplUsd = Number((parentUnitUsd + childrenUnitGplSum + extraSfpUnitGplSum).toFixed(2));
       const totalSolutionGplUsd = Number((unitSolutionGplUsd * qty).toFixed(2));
 
       // 1. Fila MADRE (Equipo principal)
@@ -696,12 +733,12 @@ export async function buildAssembledCcwRows(
         isParent: true,
         partNumber: targetSku,
         quantity: qty,
-        durationMonths: '',
+        durationMonths: fallbackMonths,
         listPrice: item.unitListPriceUsd && item.unitListPriceUsd > 0 ? item.unitListPriceUsd : '',
         discountPct: itemDiscountPct > 0 ? itemDiscountPct : '',
-        initialTerm: '',
+        initialTerm: fallbackMonths,
         autoRenewTerm: '',
-        billingModel: '',
+        billingModel: isFallbackLicense ? 'Prepaid Term' : '',
         requestedStartDate: '',
         notes: item.notes || `Cisco Hardware (${targetSku})`,
         rawMentionedSku: item.rawMentionedSku,
@@ -723,10 +760,11 @@ export async function buildAssembledCcwRows(
 
       // 2. Filas HIJAS
       rows.push(...builtFallbackChildRows);
+      rows.push(...builtExtraSfpRows);
     }
 
-    // 3. Si el ingeniero agregó Transceivers SFP / Fibra / DAC compatibles en este bloque Madre-Hijo
-    if (Array.isArray(item.extraTransceivers) && item.extraTransceivers.length > 0) {
+    // 3. Si el ingeniero agregó Transceivers SFP / Fibra / DAC en bloque con ChassisRule
+    if (rule && Array.isArray(item.extraTransceivers) && item.extraTransceivers.length > 0) {
       for (let tIdx = 0; tIdx < item.extraTransceivers.length; tIdx++) {
         const tr = item.extraTransceivers[tIdx];
         if (!tr || !tr.sku) continue;

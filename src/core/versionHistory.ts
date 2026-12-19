@@ -15,11 +15,25 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.47.0',
+    date: '2026-12-19',
+    commit: 'fix-v2.47.0-audit-bugs-5-to-58-full-hardening',
+    title: 'Resolución Integral de Auditoría (#5–#58): Motor Financiero, Sync/Storage, Preventa IA, Edge, Desktop y Privacidad',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Motor Financiero, ExcelJS, DSV & CCW-R: Lectura segura de Qty con fórmulas, precios promo Fast Track en re-importados/$0, clasificación física de switches con Warranty, sanitización de cabeceras Excel, precisión sub-centavo CCW-R y eliminación de colisiones DSV.',
+      'Cloud Sync, edgeFirestoreClient & Storage: repairStorageCache asíncrona, cierre real de listeners de presencia, ownership estricto en detailStaging, paginación startAfter con campos anidados y protección de caché Desktop offline.',
+      'Preventa IA, Forecast & BO/BI: Bloqueo de semillas demo Forecast en Firestore, prevención de registros zombie en BO/Deals/Feedback, mapeo exacto FedEx/Cisco API, auto-sync Fast Track expirado, métricas unificadas Preventa IA y deduplicación Demand Intelligence.',
+      'Edge, Desktop Python, UI Privacidad & SW: Revocación Python en 2FA/logout con hot-update, fin de bucle auto-update --onefile, soporte Tauri macOS/Linux, ocultamiento de márgenes/local_only en Dashboard y endurecimiento de cloud-db.ts/firestoreRest.ts.'
+    ]
+  },
+  {
     version: '2.46.7',
     date: '2026-12-18',
     commit: 'fix-v2.46.7-api-excel-commercial-qa',
     title: 'Paridad API–Excel y correcciones comerciales',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'La API y Excel concilian los contratos mensuales y prepagados con las mismas reglas.',

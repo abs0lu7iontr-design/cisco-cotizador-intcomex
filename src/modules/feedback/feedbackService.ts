@@ -287,11 +287,8 @@ export async function getFeedbackTickets(forceRefresh = false): Promise<Feedback
     }
     for (const lt of localBaseline) {
       if (!lt?.id) continue;
-      if (pendingTicketIds.has(lt.id) || !mergedMap.has(lt.id)) {
-        const remoteMatch = mergedMap.get(lt.id);
-        if (!remoteMatch || pendingTicketIds.has(lt.id)) {
-          mergedMap.set(lt.id, lt);
-        }
+      if (pendingTicketIds.has(lt.id)) {
+        mergedMap.set(lt.id, lt);
       }
     }
     const mergedTickets = Array.from(mergedMap.values()).sort((a, b) =>
@@ -462,7 +459,7 @@ export async function addFeedbackResponse(
     let resolvedAt = currentTicket.resolvedAt;
     let timeToResolutionMinutes = currentTicket.timeToResolutionMinutes;
 
-    if (updatedStatus === 'RESOLVED' && !currentTicket.resolvedAt) {
+    if ((updatedStatus === 'RESOLVED' || updatedStatus === 'CLOSED') && !currentTicket.resolvedAt) {
       resolvedAt = nowIso;
       const createdMs = new Date(currentTicket.createdAt).getTime();
       timeToResolutionMinutes = Math.max(0, Math.round((Date.now() - createdMs) / (1000 * 60)));
@@ -550,7 +547,7 @@ export async function updateFeedbackTicketStatus(
     let resolvedAt = currentTicket.resolvedAt;
     let timeToResolutionMinutes = currentTicket.timeToResolutionMinutes;
 
-    if (newStatus === 'RESOLVED' && !currentTicket.resolvedAt) {
+    if ((newStatus === 'RESOLVED' || newStatus === 'CLOSED') && !currentTicket.resolvedAt) {
       resolvedAt = nowIso;
       const createdMs = new Date(currentTicket.createdAt).getTime();
       timeToResolutionMinutes = Math.max(0, Math.round((Date.now() - createdMs) / (1000 * 60)));
@@ -777,14 +774,38 @@ export async function saveTicketAiDiagnosis(
     tickets[index] = updatedTicket;
     setLocalCachedTickets([...tickets]);
 
+    if (isAppOffline()) {
+      if (!isFlushingOfflineQueueNow()) {
+        await enqueueOfflineAction(
+          'save_ticket',
+          { ticket: updatedTicket },
+          { entityKey: `ticket:${ticketId}`, summary: `Diagnóstico IA en ${ticketId}` }
+        ).catch(() => {});
+      }
+      return { success: true };
+    }
+
     try {
+      const { ensureFirebaseAuthSession } = await import('../cloud/firebaseConfig');
+      await ensureFirebaseAuthSession().catch(() => false);
       const { db, isReady } = getFirestoreInstance();
       if (isReady && db) {
         const docRef = doc(db, FEEDBACK_TICKETS_COLLECTION, ticketId);
         await setDoc(docRef, sanitizeForFirestore(updatedTicket), { merge: true });
       }
-    } catch (fsErr) {
+    } catch (fsErr: any) {
       console.warn('[feedbackService] Error guardando dictamen IA en Firestore:', fsErr);
+      if (!isFlushingOfflineQueueNow()) {
+        await enqueueOfflineAction(
+          'save_ticket',
+          { ticket: updatedTicket },
+          { entityKey: `ticket:${ticketId}`, summary: `Diagnóstico IA en ${ticketId}` }
+        ).catch(() => {});
+      }
+      return {
+        success: false,
+        error: `No se pudo sincronizar el dictamen IA con Firestore (encolado en PC): ${fsErr?.message || 'Error de red'}`,
+      };
     }
 
     return { success: true };

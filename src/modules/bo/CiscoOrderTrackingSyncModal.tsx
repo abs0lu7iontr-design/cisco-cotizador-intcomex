@@ -102,11 +102,15 @@ export const CiscoOrderTrackingSyncModal: React.FC<Props> = ({
 
     const todayStr = new Date().toISOString().split('T')[0];
 
+    const currentStep = BO_STAGES_METADATA[currentRecord.currentStage]?.stepNumber ?? 0;
+    const mappedStep = BO_STAGES_METADATA[result.mappedStage]?.stepNumber ?? 0;
+    const nextStage = mappedStep > currentStep ? result.mappedStage : currentRecord.currentStage;
+
     const updated: BoOrderTrackingRecord = {
       ...currentRecord,
       ciscoSoNumber: result.orderNumber || currentRecord.ciscoSoNumber,
       ciscoSoAddedAt: currentRecord.ciscoSoAddedAt || todayStr,
-      currentStage: result.mappedStage,
+      currentStage: nextStage,
       courier: result.courierProvider || currentRecord.courier,
       courierTrackingNumber: result.trackingNumber || currentRecord.courierTrackingNumber,
       courierTrackingUrl: result.trackingUrl || currentRecord.courierTrackingUrl,
@@ -118,10 +122,10 @@ export const CiscoOrderTrackingSyncModal: React.FC<Props> = ({
           id: `note-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           date: new Date().toISOString(),
           author: 'Cisco API',
-          stage: result.mappedStage,
+          stage: nextStage,
           comment: `Sincronizado vía Cisco Orders API: Estado ${result.orderStatus}, Courier ${result.courierProvider}, Guía ${result.trackingNumber || 'N/A'}${result.estimatedShipDate ? `, ESD ${result.estimatedShipDate}` : ''}`,
         },
-        ...currentRecord.notes,
+        ...(Array.isArray(currentRecord.notes) ? currentRecord.notes : []),
       ],
     };
 

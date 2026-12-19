@@ -257,12 +257,18 @@ function savePendingBackupSyncQueue(items: PendingSyncQueueItem[]): void {
   }
   const clean = Array.from(dedupMap.values());
   inMemoryPendingQueue = clean;
+  idbSet(STORES.KEYVAL, PENDING_BACKUP_SYNC_QUEUE_KEY, clean).catch(() => {});
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(PENDING_BACKUP_SYNC_QUEUE_KEY, JSON.stringify(clean));
+      const serialized = JSON.stringify(clean);
+      if (serialized.length < 50_000) {
+        localStorage.setItem(PENDING_BACKUP_SYNC_QUEUE_KEY, serialized);
+      } else {
+        localStorage.removeItem(PENDING_BACKUP_SYNC_QUEUE_KEY);
+      }
     }
   } catch {
-    // Ignore storage quota errors
+    // Ignore storage quota errors (durable copy persisted in SQLite/IndexedDB)
   }
 }
 
@@ -586,6 +592,14 @@ export function checkAndAutoHealFromEmergencyBackup(): boolean {
           const currentDeals = getLocalDealRemindersCache();
           if (currentDeals.length === 0 && (idbBackup.data.dealReminders?.length || 0) > 0) {
             saveLocalDealRemindersCache(idbBackup.data.dealReminders!);
+          }
+          const currentEsts = getEstimatesMirrorSnapshot();
+          if (currentEsts.length === 0 && (idbBackup.data.estimates?.length || 0) > 0) {
+            saveEstimatesMirrorSnapshot(idbBackup.data.estimates!);
+          }
+          const currentUsers = getLocalUsersCache();
+          if (currentUsers.length === 0 && (idbBackup.data.users?.length || 0) > 0) {
+            saveLocalUsersCache(idbBackup.data.users!);
           }
         }
       }).catch(() => {});

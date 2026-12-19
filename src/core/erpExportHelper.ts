@@ -66,6 +66,7 @@ export async function generateErpTemplateWorkbook(
   //   o ambos combinados sin ningún hardware físico) -> se asigna a Bodega 'ED' (Entrega Digital).
   const hasHardware = items.some((it) => {
     if (it.isInfoRow || (Number(it.qty) || 0) <= 0) return false;
+    if (it.isIntangible === false) return true;
     const isService = isCiscoServiceItem(it.partNumber, it.description);
     return !it.isIntangible && !isService;
   });
@@ -77,7 +78,7 @@ export async function generateErpTemplateWorkbook(
     if (item.isInfoRow || (Number(item.qty) || 0) <= 0) return;
 
     const isIntangible = item.isIntangible;
-    const isService = isCiscoServiceItem(item.partNumber, item.description);
+    const isService = Boolean(isIntangible) && isCiscoServiceItem(item.partNumber, item.description);
     const category = isService
       ? 'Servicio SmartNet'
       : isIntangible

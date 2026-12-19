@@ -372,10 +372,22 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      const dayStamp = new Date().toISOString().slice(0, 10);
-      const adminCodePayload = `ADMIN_OVERRIDE:${username}:${dayStamp}`;
-      const fullSig = await createHmacSignature(adminCodePayload, secretKey);
-      const tempAdminCode = fullSig.slice(0, 8).toUpperCase();
+      let tempAdminCode = '';
+      if (context.env.EDGE_SECURITY_KV) {
+        const randBytes = new Uint8Array(4);
+        crypto.getRandomValues(randBytes);
+        tempAdminCode = Array.from(randBytes).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+        await context.env.EDGE_SECURITY_KV.put(`override-active:${username}:${tempAdminCode}`, '1', {
+          expirationTtl: 86400,
+        }).catch(() => {
+          tempAdminCode = '';
+        });
+      }
+      if (!tempAdminCode) {
+        const dayStamp = new Date().toISOString().slice(0, 10);
+        const adminCodePayload = `ADMIN_OVERRIDE:${username}:${dayStamp}`;
+        tempAdminCode = (await createHmacSignature(adminCodePayload, secretKey)).slice(0, 8).toUpperCase();
+      }
 
       const adminEmail = String(
         context.env.ADMIN_ALERT_EMAIL ||
@@ -455,17 +467,24 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const dayStamp = new Date().toISOString().slice(0, 10);
       const adminCodePayload = `ADMIN_OVERRIDE:${username}:${dayStamp}`;
       const expectedAdminSig = (await createHmacSignature(adminCodePayload, secretKey)).slice(0, 8).toUpperCase();
+      const kv = context.env.EDGE_SECURITY_KV;
+      const kvOverrideKey = kv ? `override-active:${username}:${inputCode.toUpperCase()}` : '';
+      const hasKvOverride = kv && kvOverrideKey ? Boolean(await kv.get(kvOverrideKey)) : false;
 
-      if (timingSafeEqualStr(inputCode.toUpperCase(), expectedAdminSig)) {
-        const overrideUseKey = `override-used:${username}:${dayStamp}:${inputCode.toUpperCase()}`;
-        const overrideState = await readOtpGuardState(overrideUseKey, context.env);
-        if (overrideState.used) {
-          return new Response(
-            JSON.stringify({ success: false, error: 'Este código maestro ya fue utilizado.' }),
-            { status: 401, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
-          );
+      if (hasKvOverride || timingSafeEqualStr(inputCode.toUpperCase(), expectedAdminSig)) {
+        if (hasKvOverride && kv && kvOverrideKey) {
+          await kv.delete?.(kvOverrideKey).catch(() => {});
+        } else {
+          const overrideUseKey = `override-used:${username}:${dayStamp}:${inputCode.toUpperCase()}`;
+          const overrideState = await readOtpGuardState(overrideUseKey, context.env);
+          if (overrideState.used) {
+            return new Response(
+              JSON.stringify({ success: false, error: 'Este código maestro ya fue utilizado.' }),
+              { status: 401, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+            );
+          }
+          await writeOtpGuardState(overrideUseKey, { fails: 0, used: true }, Date.now() + 24 * 3600 * 1000, context.env);
         }
-        await writeOtpGuardState(overrideUseKey, { fails: 0, used: true }, Date.now() + 24 * 3600 * 1000, context.env);
         const twoFactorProof = await mintTwoFactorProofToken(username, reqIp, context.env);
         return new Response(
           JSON.stringify({

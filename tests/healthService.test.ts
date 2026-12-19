@@ -110,7 +110,7 @@ console.log('  ✅ Test 4: Ponderación de Score de Salud (100, degradado y crí
 localStorage.setItem('cisco_pipeline_vault_v1', '{"deal":"123"}');
 localStorage.setItem('temp_export_123', 'stale-data');
 localStorage.setItem('cache_log_old', 'log-data');
-const repairRes = repairStorageCache();
+const repairRes = await repairStorageCache();
 assert.equal(repairRes.clearedKeys, 2, 'Debe limpiar exactamente las 2 claves temporales');
 assert.ok(repairRes.freedBytes > 0, 'Debe reportar bytes liberados');
 assert.equal(localStorage.getItem('cisco_pipeline_vault_v1'), '{"deal":"123"}', 'Bóveda de negocio debe permanecer intacta');
@@ -281,7 +281,7 @@ localStorage.clear();
 localStorage.setItem('cisco_sku_overrides_v2', JSON.stringify({ SKU1: 'x'.repeat(16000) }));
 localStorage.setItem('cisco_local_platform_config_v1', JSON.stringify({ themeId: 'cisco-pride', pad: 'y'.repeat(16000) }));
 localStorage.setItem('cisco_fedex_live_tracking_cache_v1', JSON.stringify({ payload: 'z'.repeat(7000) }));
-const cacheCleanRes = repairStorageCache();
+const cacheCleanRes = await repairStorageCache();
 assert.ok(cacheCleanRes.clearedKeys >= 1, 'Debe limpiar cachés pesados (> 6 KB)');
 assert.ok(localStorage.getItem('cisco_sku_overrides_v2') !== null, 'Debe preservar cisco_sku_overrides_v2');
 assert.ok(localStorage.getItem('cisco_local_platform_config_v1') !== null, 'Debe preservar cisco_local_platform_config_v1');

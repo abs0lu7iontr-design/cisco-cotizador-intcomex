@@ -168,10 +168,19 @@ export function registerProjectListener(listenerId: string, unsubscribe: () => v
       existing();
     } catch {}
   }
-  activeListenersRegistry.set(listenerId, unsubscribe);
+  let unsubscribed = false;
+  const wrappedUnsubscribe = () => {
+    if (unsubscribed) return;
+    unsubscribed = true;
+    try {
+      unsubscribe();
+    } catch {}
+  };
+  activeListenersRegistry.set(listenerId, wrappedUnsubscribe);
   return () => {
+    wrappedUnsubscribe();
     const current = activeListenersRegistry.get(listenerId);
-    if (current === unsubscribe) {
+    if (current === wrappedUnsubscribe) {
       activeListenersRegistry.delete(listenerId);
     }
   };

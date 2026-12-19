@@ -90,7 +90,15 @@ export async function writeFirestoreEstimateBlocks(options: {
     const rootSnap = await transaction.get(root);
     if (rootSnap.exists()) {
       if (rootSnap.data().detailStaging === true) {
-        if (!sameRevision(expected, estimateRevision())) throw new Error('Otra carga de la cotización sigue pendiente.');
+        const stagingOwner = rootSnap.data().lastOperationId === operationId;
+        const stagedAtMs = Date.parse(String(rootSnap.data().createdAt || ''));
+        const isStaleStaging = Number.isFinite(stagedAtMs) && Date.now() - stagedAtMs > 5 * 60 * 1000;
+        if (!stagingOwner && !isStaleStaging) {
+          throw new Error('Otra carga de la cotización sigue pendiente.');
+        }
+        if (isStaleStaging && !stagingOwner) {
+          transaction.set(root, { lastOperationId: operationId }, { mergeFields: ['lastOperationId'] });
+        }
       } else if (!sameRevision(estimateRevision(rootSnap.data()), expected)) {
         throw new Error('La cotización cambió en otro cliente. Actualiza el historial antes de guardar.');
       }
@@ -158,7 +166,11 @@ export async function writeFirestoreEstimateBlocks(options: {
         throw new Error('La versión ya existe. Actualiza el historial antes de guardar.');
       }
       const rootBefore = rootSnap.data();
-      const ownsStage = rootBefore?.detailStaging === true && sameRevision(expected, estimateRevision());
+      const stagedAtMs = Date.parse(String(rootBefore?.createdAt || ''));
+      const isStaleStaging = Number.isFinite(stagedAtMs) && Date.now() - stagedAtMs > 5 * 60 * 1000;
+      const ownsStage =
+        rootBefore?.detailStaging === true &&
+        (rootBefore?.lastOperationId === operationId || isStaleStaging);
       if (rootBefore?.lifecycleState === 'PENDING_DELETE' || rootBefore?.lifecycleState === 'ARCHIVED') {
         throw new Error('La cotización está archivada o pendiente de eliminación.');
       }

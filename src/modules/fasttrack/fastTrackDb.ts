@@ -1211,7 +1211,7 @@ export async function ensureFastTrackHydrated(
     try {
       if (!forceSync) {
         const localCount = await getFastTrackRawCount();
-        if (localCount > 0) {
+        if (localCount > 0 && !getFastTrackExpirationStatus().isExpired) {
           const updated =
             typeof localStorage !== 'undefined'
               ? localStorage.getItem(STORAGE_KEY_UPDATED)

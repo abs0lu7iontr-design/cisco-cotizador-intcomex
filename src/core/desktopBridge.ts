@@ -344,11 +344,14 @@ export async function checkDesktopUpdate(): Promise<DesktopUpdateResult | null> 
 /**
  * Aplica la actualización en caliente en la aplicación de escritorio reemplazando index.html y recargando la vista.
  */
-export async function applyDesktopUpdate(downloadUrl?: string): Promise<DesktopApplyUpdateResult> {
+export async function applyDesktopUpdate(
+  downloadUrl?: string,
+  logoutAfterUpdate: boolean = false
+): Promise<DesktopApplyUpdateResult> {
   const api = getDesktopApi();
   if (api && typeof api.apply_desktop_update === 'function') {
     try {
-      const res = await api.apply_desktop_update(downloadUrl);
+      const res = await api.apply_desktop_update(downloadUrl, logoutAfterUpdate);
       return res;
     } catch (e: any) {
       console.error('[DesktopBridge] Error en applyDesktopUpdate:', e);

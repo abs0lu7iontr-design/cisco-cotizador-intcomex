@@ -82,7 +82,7 @@ interface DashboardViewProps {
 export type DashboardPeriodFilter = 'today' | '7d' | 'month' | 'quarter' | 'year' | 'all';
 export type QuarterMode = 'rolling_3m' | 'Q1' | 'Q2' | 'Q3' | 'Q4';
 
-export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode: _isClientMode = false }: DashboardViewProps) {
+export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false }: DashboardViewProps) {
   const { currentUser, loadCloudEstimateIntoStore, setCurrentView } = useCiscoAutomatedStore();
 
   // 1. Instant Mirror Snapshot State (Loads in 0ms via React 19 Concurrent External Store)
@@ -292,6 +292,13 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode: _isCli
     const myUsername = (currentUser?.username || '').trim().toLowerCase();
 
     return mirrorEstimates.filter((e) => {
+      const isStrictlyLocal =
+        Boolean(e.isLocalOnly) ||
+        e.storageScope === 'local_only' ||
+        e.privacyLevel === 'local_only';
+      if (isStrictlyLocal && !evaluateAccess(e).hasAccess) {
+        return false;
+      }
       if (!matchesTimePeriod(e.createdAt, periodFilter)) return false;
 
       const creatorLower = (e.creator?.username || '').trim().toLowerCase();
@@ -884,15 +891,18 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode: _isCli
           <div className="text-2xl sm:text-3xl font-mono font-black text-emerald-400">
             {fmtCurrency(computedAnalytics.totalRevenue)}
           </div>
-          <p className="text-[11px] text-slate-500 mt-2 flex items-center justify-between">
-            <span>Net Cisco Base:</span>
-            <span className="font-mono text-slate-300">
-              {fmtCurrency(computedAnalytics.totalNetCisco)}
-            </span>
-          </p>
+          {!isClientMode && (
+            <p className="text-[11px] text-slate-500 mt-2 flex items-center justify-between">
+              <span>Net Cisco Base:</span>
+              <span className="font-mono text-slate-300">
+                {fmtCurrency(computedAnalytics.totalNetCisco)}
+              </span>
+            </p>
+          )}
         </div>
 
         {/* Total Net Profit */}
+        {!isClientMode && (
         <div className="bg-slate-900/90 border border-slate-800 p-5 rounded-2xl relative overflow-hidden group hover:border-slate-700 transition-all">
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 to-yellow-400" />
           <div className="flex items-center justify-between mb-3">
@@ -913,8 +923,10 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode: _isCli
             </span>
           </p>
         </div>
+        )}
 
         {/* Return on Sales (ROS) / Avg Margin % */}
+        {!isClientMode && (
         <div className="bg-slate-900/90 border border-slate-800 p-5 rounded-2xl relative overflow-hidden group hover:border-slate-700 transition-all">
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-violet-500 to-purple-400" />
           <div className="flex items-center justify-between mb-3">
@@ -932,6 +944,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode: _isCli
             Margen operativo porcentual sobre venta
           </p>
         </div>
+        )}
       </div>
 
       {/* Breakdown Charts (Partner, Client Final, and PM / Creator) */}
@@ -987,7 +1000,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode: _isCli
                     </div>
                     <div className="flex justify-between text-[10px] text-slate-500">
                       <span>{data.count} cotizaciones</span>
-                      <span>Ganancia: {fmtCurrency(data.profit)}</span>
+                      {!isClientMode && <span>Ganancia: {fmtCurrency(data.profit)}</span>}
                     </div>
                   </button>
                 );
@@ -1044,7 +1057,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode: _isCli
                     </div>
                     <div className="flex justify-between text-[10px] text-slate-500">
                       <span>{data.count} cotizaciones</span>
-                      <span>Ganancia: {fmtCurrency(data.profit)}</span>
+                      {!isClientMode && <span>Ganancia: {fmtCurrency(data.profit)}</span>}
                     </div>
                   </button>
                 );
@@ -1101,7 +1114,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode: _isCli
                     </div>
                     <div className="flex justify-between text-[10px] text-slate-500">
                       <span>{data.count} cotizaciones</span>
-                      <span>Ganancia: {fmtCurrency(data.profit)}</span>
+                      {!isClientMode && <span>Ganancia: {fmtCurrency(data.profit)}</span>}
                     </div>
                   </button>
                 );
@@ -1335,9 +1348,9 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode: _isCli
                 <th className="px-5 py-3">Partner</th>
                 <th className="px-5 py-3">Cliente Final</th>
                 <th className="px-5 py-3">Archivo</th>
-                <th className="px-5 py-3 text-right">Net Cisco</th>
+                {!isClientMode && <th className="px-5 py-3 text-right">Net Cisco</th>}
                 <th className="px-5 py-3 text-right">Total Intcomex</th>
-                <th className="px-5 py-3 text-right">Ganancia USD</th>
+                {!isClientMode && <th className="px-5 py-3 text-right">Ganancia USD</th>}
                 <th className="px-5 py-3 text-right">Fecha</th>
                 <th className="px-5 py-3 text-center">Acción</th>
               </tr>
@@ -1428,15 +1441,17 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode: _isCli
                       >
                         {hasAccess ? e.originalFileName : '••••••••.xlsx'}
                       </td>
-                      <td className="px-5 py-3.5 font-mono text-right text-slate-400">
-                        {hasAccess ? (
-                          fmtCurrency(e.financialSummary?.totalNetCisco)
-                        ) : (
-                          <span className="text-[10px] text-amber-400/80 font-sans italic">
-                            🔒 Protegido
-                          </span>
-                        )}
-                      </td>
+                      {!isClientMode && (
+                        <td className="px-5 py-3.5 font-mono text-right text-slate-400">
+                          {hasAccess ? (
+                            fmtCurrency(e.financialSummary?.totalNetCisco)
+                          ) : (
+                            <span className="text-[10px] text-amber-400/80 font-sans italic">
+                              🔒 Protegido
+                            </span>
+                          )}
+                        </td>
+                      )}
                       <td className="px-5 py-3.5 font-mono text-right font-bold text-emerald-400">
                         {hasAccess ? (
                           fmtCurrency(e.financialSummary?.totalCotizadoIntcomex)
@@ -1446,15 +1461,17 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode: _isCli
                           </span>
                         )}
                       </td>
-                      <td className="px-5 py-3.5 font-mono text-right font-bold text-amber-400">
-                        {hasAccess ? (
-                          fmtCurrency(e.financialSummary?.gananciaIntcomexUsd)
-                        ) : (
-                          <span className="text-[10px] text-amber-400/80 font-sans italic">
-                            🔒 Protegido
-                          </span>
-                        )}
-                      </td>
+                      {!isClientMode && (
+                        <td className="px-5 py-3.5 font-mono text-right font-bold text-amber-400">
+                          {hasAccess ? (
+                            fmtCurrency(e.financialSummary?.gananciaIntcomexUsd)
+                          ) : (
+                            <span className="text-[10px] text-amber-400/80 font-sans italic">
+                              🔒 Protegido
+                            </span>
+                          )}
+                        </td>
+                      )}
                       <td className="px-5 py-3.5 text-right text-[11px]">
                         {(() => {
                           const validIso = normalizeIsoTimestamp(e.createdAt);

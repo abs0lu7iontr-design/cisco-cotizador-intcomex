@@ -79,18 +79,16 @@ function computeConvertedCategoryTotals(
   for (const item of result.items || []) {
     if (item.isInfoRow) continue;
     const lineVal = convertQuoteLineTotal(item, currency, rates, preserve);
-    if (isCiscoServiceItem(item.partNumber, item.description)) {
+    const isSoft =
+      item.isIntangible !== undefined
+        ? Boolean(item.isIntangible)
+        : checkIsIntangible(item.partNumber, item.description) || isCloudSubscriptionSku(item.partNumber);
+    if (isSoft && isCiscoServiceItem(item.partNumber, item.description)) {
       services += lineVal;
+    } else if (isSoft) {
+      software += lineVal;
     } else {
-      const isSoft =
-        item.isIntangible !== undefined
-          ? Boolean(item.isIntangible)
-          : checkIsIntangible(item.partNumber, item.description) || isCloudSubscriptionSku(item.partNumber);
-      if (isSoft) {
-        software += lineVal;
-      } else {
-        hardware += lineVal;
-      }
+      hardware += lineVal;
     }
   }
   const hwRounded = roundQuoteAmount(hardware, currency);
@@ -188,7 +186,13 @@ export async function generateCommercialPdfBuffer(
   const effectiveResult = resolveFilteredProposalResult(result, meta.selectedLine);
   const convertedCats = computeConvertedCategoryTotals(effectiveResult, currency, rates);
   const activeItems = effectiveResult.items.filter((i) => !i.isInfoRow);
-  const totalAmount = activeItems.length > 0 ? convertedCats.total : convertQuoteTotal(effectiveResult, currency, rates);
+  const preserveTotal = Boolean(
+    effectiveResult.preserveSavedPrices && (!meta.selectedLine || meta.selectedLine === 'ALL')
+  );
+  const totalAmount =
+    preserveTotal || activeItems.length === 0
+      ? convertQuoteTotal(effectiveResult, currency, rates)
+      : convertedCats.total;
 
   const drawHeader = (page: any, pageNum: number) => {
     page.drawRectangle({ x: 0, y: pageHeight - 74, width: pageWidth, height: 74, color: darkNavy });
@@ -480,7 +484,13 @@ export async function generateExecutivePptxBuffer(
   const effectiveResult = resolveFilteredProposalResult(result, meta.selectedLine);
   const convertedCats = computeConvertedCategoryTotals(effectiveResult, currency, rates);
   const activeItems = effectiveResult.items.filter((i) => !i.isInfoRow);
-  const totalAmount = activeItems.length > 0 ? convertedCats.total : convertQuoteTotal(effectiveResult, currency, rates);
+  const preserveTotal = Boolean(
+    effectiveResult.preserveSavedPrices && (!meta.selectedLine || meta.selectedLine === 'ALL')
+  );
+  const totalAmount =
+    preserveTotal || activeItems.length === 0
+      ? convertQuoteTotal(effectiveResult, currency, rates)
+      : convertedCats.total;
   const hwTotal = convertedCats.hardware;
   const swTotal = convertedCats.software;
   const svcTotal = convertedCats.services;

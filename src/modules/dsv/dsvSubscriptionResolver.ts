@@ -230,9 +230,9 @@ export function resolveDsvRowPrices(row: DsvBomRowRaw): DsvResolvedRowValues {
   const standardColJ = roundQuoteAmount(standardList * (1 - partnerRate));
 
   return {
-    unitListPriceFullTerm: standardList,
+    unitListPriceFullTerm: roundQuoteAmount(standardList),
     colJRepUnitPrice: standardColJ,
-    colKNetPrice: standardNet,
+    colKNetPrice: roundQuoteAmount(standardNet),
     durationDisplay: months > 1 ? `${months}m` : '-',
     isPeriodicSubscription: false,
   };

@@ -117,7 +117,7 @@ const saturatedMetrics = getLocalStorageMetrics();
 assert.ok(saturatedMetrics.bytes > 100_000, 'LocalStorage debe tener datos pesados cargados');
 
 // Ejecutar reparación
-const repairResult = repairStorageCache();
+const repairResult = await repairStorageCache();
 assert.ok(repairResult.clearedKeys > 0, 'repairStorageCache debe haber detectado y limpiado claves masivas');
 
 // Ejecutar optimización profunda

@@ -79,7 +79,7 @@ export async function removeRegisteredPasskey(
   credentialId: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    if (typeof window !== 'undefined' && window.location?.protocol?.startsWith('http')) {
+    if (typeof window !== 'undefined' && !(window as any).pywebview?.api) {
       const res = await fetch(resolveEdgeApiUrl('/api/passkey-auth'), {
         method: 'POST',
         credentials: 'same-origin',

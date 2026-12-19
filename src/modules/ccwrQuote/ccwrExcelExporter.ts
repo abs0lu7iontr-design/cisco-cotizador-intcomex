@@ -393,6 +393,10 @@ export async function generateCcwrQuoteExcel(
   totalRow.getCell(11).alignment = { vertical: 'middle', horizontal: 'right' };
   totalRow.getCell(11).border = tableHeaderBorder;
 
+  if (lastDataRow >= firstDataRow) {
+    totalBoxValue.value = { formula: `K${currentExcelRow}`, result: summary.totalPrecioVenta };
+  }
+
   // Bordear celdas vacías del total para cerrar el recuadro inferior de la tabla
   for (let c = 1; c <= 6; c++) {
     totalRow.getCell(c).border = {
