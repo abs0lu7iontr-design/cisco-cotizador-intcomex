@@ -261,8 +261,22 @@ console.log('\n--- 5. Simulación de Transición de Etapa y Guía FedEx ---');
     'URL de FedEx debe contener el número de guía'
   );
   assert.ok(updated.notes.length >= 3, 'Debe tener al menos 3 notas en bitácora');
+  const copied = await syncBoOrderFromEstimateModal({
+    estimate: { ...mockEstimate, versionTag: 'v2' }, clientName: 'Sonda Chile', bodega: 'ED', clientPoNumber: 'OC-CAMBIADA',
+    lines: [{ sku: '', partNumber: 'C9300-48P-A-CBN', bodega: 'E1', qty: 1,
+      unitNetPrice: 107, extendedNetPrice: 107, isHardware: true, lineNumber: '1' }],
+  });
+  assert.equal(copied.record?.totalSaleUsd, createdOrder.totalSaleUsd);
+  assert.equal(copied.record?.grossProfitUsd, createdOrder.grossProfitUsd);
+  assert.equal(copied.record?.marginPct, createdOrder.marginPct);
+  assert.equal(copied.record?.bodegaDestino, createdOrder.bodegaDestino);
+  assert.equal(copied.record?.estimateVersionTag, createdOrder.estimateVersionTag);
+  assert.equal(copied.record?.clientPoNumber, createdOrder.clientPoNumber);
+  assert.deepStrictEqual(copied.record?.orderedLines, createdOrder.orderedLines);
+  assert.match(copied.record?.notes.at(-1)?.comment || '', /Recopia de Estimate/);
+  const pendingEstimate = { ...mockEstimate, headerInfo: { ...mockEstimate.headerInfo, estimateId: 'EST-SIN-SO', dealId: 'DEAL-SIN-SO' } };
   const breakEven = await syncBoOrderFromEstimateModal({
-    estimate: mockEstimate, clientName: 'Sonda Chile', bodega: 'E1',
+    estimate: pendingEstimate, clientName: 'Sonda Chile', bodega: 'E1',
     lines: [{ sku: '', partNumber: 'C9300-48P-A-CBN', bodega: 'E1', qty: 1,
       unitNetPrice: 107, extendedNetPrice: 107, isHardware: true, lineNumber: '1' }],
   });

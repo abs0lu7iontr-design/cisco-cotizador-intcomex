@@ -13,6 +13,7 @@ import {
   BoStage,
   CourierProvider,
   getCourierTrackingUrl,
+  isInactiveCiscoOrderStatus,
 } from '../bo/boTrackingTypes';
 
 export interface CiscoOrderLineItem {
@@ -67,13 +68,7 @@ export function mapCiscoStatusToBoStage(ciscoStatus: string): BoStage {
   const norm = (ciscoStatus || '').trim().toUpperCase();
 
   // 0. Cancelado / Retenido / Rechazado -> etapa inicial/pendiente (nunca marcado como Booked)
-  if (
-    norm.includes('CANCEL') ||
-    norm.includes('HOLD') ||
-    norm.includes('REJECT') ||
-    norm.includes('CREDIT') ||
-    norm.includes('PENDING')
-  ) {
+  if (isInactiveCiscoOrderStatus(norm)) {
     return 'OC_RECEIVED';
   }
 

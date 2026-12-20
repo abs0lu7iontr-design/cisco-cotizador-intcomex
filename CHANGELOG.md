@@ -6,6 +6,15 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.49.1] - 2026-12-20
+
+### Corregido
+
+- DSV aplica Deal, SO, OC y dirección del BOM activo. El historial separa las compras parciales por OC y confirma la SO sobre el borrador correspondiente. Las eliminaciones se respetan también al sincronizar la cola offline.
+- Tracking BO conserva los montos, las líneas, la OC, la versión y la bodega de una compra confirmada al recopiarlos desde una cotización. El estado comercial de Cisco se muestra junto al último hito logístico. Demanda excluye las SO canceladas, rechazadas o retenidas.
+- La API de Estimates asigna líneas hijas a su madre real aunque Cisco las devuelva desordenadas. Forecast sustituye valores pendientes con identificadores válidos.
+- El tablero Pipeline muestra oportunidades perdidas y porcentajes intermedios. La importación Excel distingue las celdas en formato porcentaje de las cifras ingresadas en puntos.
+
 ## [v2.49.0] - 2026-12-20
 
 ### Añadido

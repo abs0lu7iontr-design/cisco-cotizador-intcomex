@@ -15,11 +15,25 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.49.1',
+    date: '2026-12-20',
+    commit: 'fix-v2.49.1-dsv-ids-commercial-qa',
+    title: 'Historial DSV y consistencia de compras parciales',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'DSV mantiene los datos del BOM activo, separa compras parciales por OC y respeta las eliminaciones durante la sincronización.',
+      'Tracking BO conserva el alcance de las compras confirmadas y presenta por separado el estado de Cisco y el último hito logístico.',
+      'Se corrigió la jerarquía de Estimates recibidos por Cisco API y el reemplazo de identificadores pendientes en Forecast.',
+      'Pipeline muestra oportunidades con probabilidad 0% o decimal y respeta el formato de las celdas Excel.',
+    ],
+  },
+  {
     version: '2.49.0',
     date: '2026-12-20',
     commit: 'feat-v2.49.0-partial-dsv-commercial-qa',
     title: 'Compras parciales DSV y correcciones comerciales',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'DSV permite excluir y restaurar líneas de una compra parcial y conserva el descuento de las filas incluidas.',

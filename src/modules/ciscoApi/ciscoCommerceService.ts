@@ -203,9 +203,39 @@ export function convertCiscoEstimateToProcessedResult(
   const lines = gqlEstimate.lines || [];
   const items: EstimateLineItem[] = [];
 
+  type LineNode = { parentId: string; displayNumber?: string; childCount: number };
+  const hierarchy = new Map<string, LineNode>();
+  const idsByIndex = new Map<number, string>();
+  const rootsById = new Map<string, LineNode>();
   let parentCounter = 0;
-  const parentNumberByLineId = new Map<string, number>();
-  const childCounterMap = new Map<string, number>();
+  lines.forEach(({ line }, index) => {
+    if (!line?.item) return;
+    const explicitId = String(line.configurationLineReference?.lineId ?? '').trim();
+    const id = explicitId ? `cisco:${explicitId}` : `row:${index}`;
+    if (hierarchy.has(id)) throw new Error(`Cisco devolvió una línea de configuración duplicada (${explicitId}).`);
+    const parentId = String(line.configurationLineReference?.parentLineId ?? '').trim();
+    const isRoot = parentId === '' || parentId === '0';
+    const node = { parentId: isRoot ? '' : `cisco:${parentId}`, displayNumber: isRoot ? `${++parentCounter}.0` : undefined, childCount: 0 };
+    idsByIndex.set(index, id);
+    hierarchy.set(id, node);
+    if (isRoot) rootsById.set(id, node);
+  });
+
+  function getRoot(id: string): LineNode {
+    const path = new Set<string>();
+    let current = id;
+    while (!rootsById.has(current)) {
+      const node = hierarchy.get(current);
+      if (!node || path.has(current)) {
+        throw new Error(`Jerarquía incompleta o cíclica en la línea Cisco ${id.split(':')[1]}.`);
+      }
+      path.add(current);
+      current = node.parentId;
+    }
+    const root = rootsById.get(current)!;
+    for (const childId of path) rootsById.set(childId, root);
+    return root;
+  }
   let maxDays = 0;
 
   // Parámetros comerciales activos del cotizador (fallback estándar Intcomex: 7% internación, 6% arancel, 5% margen)
@@ -221,26 +251,10 @@ export function convertCiscoEstimateToProcessedResult(
 
     const sku = (lineData.item.sku || '').trim();
     const desc = lineData.item.description || sku;
-    const rawParentId = lineData.configurationLineReference?.parentLineId;
-    const parentIdKey =
-      rawParentId !== undefined && rawParentId !== null ? String(rawParentId).trim() : '0';
-    const lineIdKey = String(lineData.configurationLineReference?.lineId ?? index + 1).trim();
-
-    // Calcular jerarquía de numeración (ej. 1.0 vs 1.0.1) mapeando parentLineId -> número de madre real
-    let displayLineNumber: string;
-    const isParent = parentIdKey === '' || parentIdKey === '0';
-
-    if (isParent) {
-      parentCounter += 1;
-      displayLineNumber = `${parentCounter}.0`;
-      parentNumberByLineId.set(lineIdKey, parentCounter);
-      childCounterMap.set(lineIdKey, 0);
-    } else {
-      const resolvedParentNum = parentNumberByLineId.get(parentIdKey) || parentCounter || 1;
-      const currentChildIdx = (childCounterMap.get(parentIdKey) || 0) + 1;
-      childCounterMap.set(parentIdKey, currentChildIdx);
-      displayLineNumber = `${resolvedParentNum}.0.${currentChildIdx}`;
-    }
+    const id = idsByIndex.get(index)!;
+    const root = getRoot(id);
+    const isParent = !hierarchy.get(id)!.parentId;
+    const displayLineNumber = isParent ? root.displayNumber! : `${root.displayNumber}.${++root.childCount}`;
 
     // Lead Time
     const leadTimeMeasurement = Number(lineData.item.leadTime?.measurement) || 0;

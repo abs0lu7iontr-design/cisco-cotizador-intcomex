@@ -44,6 +44,8 @@ import {
   PIPELINE_PM_LIST,
   PIPELINE_VENTAS_GRUPOS,
   PIPELINE_STAGE_OPTIONS,
+  PIPELINE_ACTIVE_STAGES,
+  getPipelineStage,
   MESES_ANO,
 } from './pipelineTypes';
 import {
@@ -346,18 +348,13 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
       setFeedback({ type: 'error', text: '🔒 Tu perfil es de Solo Lectura (Viewer).' });
       return;
     }
-    const stages = [20, 30, 50, 70, 100];
-    const currentIndex = stages.indexOf(deal.porcentajeAvance);
-    let nextIndex = currentIndex;
-    if (direction === 'forward' && currentIndex < stages.length - 1) {
-      nextIndex = currentIndex + 1;
-    } else if (direction === 'backward' && currentIndex > 0) {
-      nextIndex = currentIndex - 1;
-    }
+    const currentIndex = PIPELINE_ACTIVE_STAGES.indexOf(getPipelineStage(deal.porcentajeAvance));
+    const nextStage = currentIndex >= 0
+      ? PIPELINE_ACTIVE_STAGES[currentIndex + (direction === 'forward' ? 1 : -1)]
+      : undefined;
 
-    if (nextIndex !== currentIndex && stages[nextIndex] !== undefined) {
-      const nextStage = stages[nextIndex];
-      const updated = { ...deal, porcentajeAvance: nextStage };
+    if (nextStage) {
+      const updated = { ...deal, porcentajeAvance: nextStage.value };
       await savePipelineDeal(updated);
       await loadDeals(true);
     }
@@ -862,13 +859,13 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
       {viewMode === 'kanban' ? (
         /* KANBAN BOARD VIEW */
         <div
-          className="grid grid-cols-1 md:grid-cols-5 gap-3 sm:gap-4 overflow-x-auto pb-4 transition-all duration-200"
+          className="grid grid-cols-1 md:grid-cols-[repeat(6,minmax(260px,1fr))] gap-3 sm:gap-4 overflow-x-auto pb-4 transition-all duration-200"
           style={zoomStyle}
         >
-          {[20, 30, 50, 70, 100].map((stage) => {
-            const stageDeals = filteredDeals.filter((d) => d.porcentajeAvance === stage);
+          {PIPELINE_STAGE_OPTIONS.map((stageMeta) => {
+            const stage = stageMeta.value;
+            const stageDeals = filteredDeals.filter((d) => getPipelineStage(d.porcentajeAvance) === stageMeta);
             const stageTotal = stageDeals.reduce((sum, d) => sum + parseFlexibleNumber(d.usd), 0);
-            const stageMeta = PIPELINE_STAGE_OPTIONS.find((s) => s.value === stage);
 
             return (
               <div
@@ -920,6 +917,7 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
                       <div className="text-base font-black text-amber-400 font-mono">
                         {formatCurrency(deal.usd)}
                       </div>
+                      <div className="text-[11px] text-slate-400">Probabilidad {deal.porcentajeAvance}%</div>
 
                       {/* Desglose Chips */}
                       <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-400 font-mono">
@@ -951,6 +949,7 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
                           type="button"
                           onClick={(e) => handleAdvanceStage(deal, 'backward', e)}
                           title="Retroceder etapa"
+                          disabled={stage === 0 || stage === PIPELINE_ACTIVE_STAGES[0].value}
                           className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
                         >
                           <ChevronLeft className="w-3.5 h-3.5" />
@@ -974,6 +973,7 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
                           type="button"
                           onClick={(e) => handleAdvanceStage(deal, 'forward', e)}
                           title="Avanzar etapa"
+                          disabled={stage === 0 || stage === 100}
                           className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
                         >
                           <ChevronRight className="w-3.5 h-3.5" />
@@ -1032,7 +1032,7 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
                 {virtualItems.map(({ index }) => {
                   const deal = filteredDeals[index];
                   if (!deal) return null;
-                  const stageMeta = PIPELINE_STAGE_OPTIONS.find((s) => s.value === deal.porcentajeAvance);
+                  const stageMeta = getPipelineStage(deal.porcentajeAvance);
                   return (
                     <tr
                       key={deal.id}

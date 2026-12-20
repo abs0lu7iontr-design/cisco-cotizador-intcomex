@@ -303,9 +303,13 @@ export function PipelineDealModal({
               </label>
               <select
                 value={formData.porcentajeAvance !== undefined ? formData.porcentajeAvance : 30}
-                onChange={(e) => handleChange('porcentajeAvance', parseInt(e.target.value, 10))}
+                onChange={(e) => handleChange('porcentajeAvance', Number(e.target.value))}
                 className="w-full bg-slate-900 border border-indigo-500/30 rounded-xl px-3 py-2 text-xs text-white focus:border-indigo-500 outline-none font-bold"
               >
+                {formData.porcentajeAvance !== undefined &&
+                  !PIPELINE_STAGE_OPTIONS.some(({ value }) => value === formData.porcentajeAvance) && (
+                    <option value={formData.porcentajeAvance}>{formData.porcentajeAvance}%</option>
+                  )}
                 {PIPELINE_STAGE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}

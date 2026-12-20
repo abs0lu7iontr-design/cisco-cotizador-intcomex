@@ -198,6 +198,16 @@ assert.ok(boSyncRes.updatedCount >= 1, 'Debe haber actualizado el registro corre
 const updatedSaesa = boSyncRes.updatedList.find((r) => r.deal === '84365221');
 assert.ok(updatedSaesa, 'Registro Saesa debe existir');
 assert.strictEqual(updatedSaesa?.sourceBoTrackingId, 'BO-SAESA-001');
+const seededPlaceholders = { ...updatedSaesa, so: 'SO-PENDING', oc: 'OC-PENDIENTE', po: 'PO-PENDING' };
+const [bo] = mockBoList;
+const pendingSync = crossSyncBoToForecast([{ ...bo, ciscoSoNumber: 'SO-PENDING', clientPoNumber: 'OC-PENDIENTE' }], [seededPlaceholders]);
+assert.equal(pendingSync.updatedList[0].so, 'SO-PENDING');
+assert.equal(computeForecastStats(pendingSync.updatedList).recordsConSoCount, 0);
+const actualSync = crossSyncBoToForecast(mockBoList, pendingSync.updatedList);
+assert.equal(actualSync.updatedList[0].so, bo.ciscoSoNumber);
+assert.equal(actualSync.updatedList[0].oc, bo.clientPoNumber);
+assert.equal(computeForecastStats(actualSync.updatedList).recordsConSoCount, 1);
+assert.equal(crossSyncBoToForecast([{ ...bo, ciscoOrderStatus: 'REJECTED' }], [seededPlaceholders]).updatedCount, 0);
 
 console.log('  ✅ Reconciliación con BO Tracking completada.');
 
@@ -221,6 +231,9 @@ const mockDsvList: DsvModalFormData[] = [
 const dsvSyncRes = crossSyncDsvToForecast(mockDsvList, INITIAL_FORECAST_SEEDS);
 const dsvUpdated = dsvSyncRes.updatedList.find((r) => r.deal === '84365221');
 assert.strictEqual(dsvUpdated?.endCustomerAddress1, 'Av. Los Conquistadores 2000, Santiago');
+const dsvActual = crossSyncDsvToForecast(mockDsvList, [seededPlaceholders]).updatedList[0];
+assert.equal(dsvActual.so, mockDsvList[0].so);
+assert.equal(dsvActual.po, mockDsvList[0].po);
 console.log('  ✅ Datos de DSV inyectados correctamente.');
 
 // ----------------------------------------------------------------------------

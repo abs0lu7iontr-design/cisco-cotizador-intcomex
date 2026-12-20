@@ -439,6 +439,32 @@ XLSX.utils.book_append_sheet(blankProgressBook, XLSX.utils.aoa_to_sheet(excelRow
 const blankProgress = await importPipelineFromExcel(XLSX.write(blankProgressBook, { type: 'array', bookType: 'xlsx' }));
 assert.strictEqual(blankProgress.deals.find((deal) => deal.dealId === '99998888')?.porcentajeAvance, 12.5);
 
+const percentRow = (probability: number, dealId: string) => {
+  const row = [...excelRows[2].slice(0, 10), probability, dealId];
+  row[4] = `Partner ${dealId}`;
+  row[6] = `Cliente ${dealId}`;
+  return row;
+};
+const formatRows = [
+  excelRows[0],
+  percentRow(1, '99150001'),
+  [],
+  percentRow(1, '99150002'),
+  percentRow(0.425, '99150003'),
+  percentRow(0.425, '99150004'),
+];
+const formatSheet = XLSX.utils.aoa_to_sheet([]);
+XLSX.utils.sheet_add_aoa(formatSheet, formatRows, { origin: 'C3' });
+formatSheet['!ref'] = 'C3:U8';
+formatSheet.M6.z = '0.00%';
+formatSheet.M7.z = '0.0%';
+formatSheet.M8.z = '0.000\\%';
+const formatBook = XLSX.utils.book_new();
+XLSX.utils.book_append_sheet(formatBook, formatSheet, 'Pipeline');
+const formattedProgress = await importPipelineFromExcel(XLSX.write(formatBook, { type: 'array', bookType: 'xlsx' }));
+assert.deepEqual(formattedProgress.deals.filter((deal) => /^9915000/.test(deal.dealId)).sort((a, b) =>
+  a.dealId.localeCompare(b.dealId)).map((deal) => deal.porcentajeAvance), [1, 100, 42.5, 0.425]);
+
 console.log('  ✅ Motor Anti-Duplicación y reconciliación Excel validado exitosamente en Pipeline.');
 
 console.log('\n🎉 ¡TODAS LAS PRUEBAS DEL PIPELINE COMERCIAL COMPLETADAS AL 100% CON ÉXITO!\n');

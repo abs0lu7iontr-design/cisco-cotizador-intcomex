@@ -781,7 +781,7 @@ service cloud.firestore {
     function allowedBoTrackingFields() {
       return [
         'id', 'estimateId', 'estimateVersionTag', 'dealId', 'partnerName',
-        'endCustomerName', 'clientPoNumber', 'ciscoSoNumber', 'clientPoAddedAt', 'estimateMotherLine',
+        'endCustomerName', 'clientPoNumber', 'ciscoSoNumber', 'ciscoOrderStatus', 'clientPoAddedAt', 'estimateMotherLine', 'sourceDsvId',
         'ciscoSoAddedAt', 'courier', 'courierTrackingNumber', 'courierTrackingUrl',
         'currentStage', 'estimatedShipDate', 'estimatedArrivalDate', 'actualDeliveryDate',
         'createdAt', 'updatedAt', 'lastDailyReviewAt', 'totalSaleUsd', 'grossProfitUsd',
@@ -808,6 +808,8 @@ service cloud.firestore {
         isValidOptionalString(data, 'partnerName', 0, 500) &&
         isValidOptionalString(data, 'endCustomerName', 0, 500) &&
         isValidOptionalString(data, 'ciscoSoNumber', 0, 200) &&
+        isValidOptionalString(data, 'ciscoOrderStatus', 0, 200) &&
+        isValidOptionalString(data, 'sourceDsvId', 0, 500) &&
         isValidOptionalString(data, 'clientPoAddedAt', 0, 100) &&
         isValidOptionalString(data, 'ciscoSoAddedAt', 0, 100) &&
         isValidOptionalString(data, 'courier', 0, 50) &&

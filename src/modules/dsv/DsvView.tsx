@@ -88,7 +88,8 @@ export const DsvView: React.FC = () => {
 
   // Tab State: manual vs onedrive ingestion
   const [activeTab, setActiveTab] = useState<'manual' | 'onedrive'>('manual');
-  const [ingestedFormData, setIngestedFormData] = useState<Partial<DsvModalFormData> | undefined>(undefined);
+  const [ingestedFormData, setIngestedFormData] = useState<{ bom: RawBomParsedResult; defaults: Partial<DsvModalFormData> }>();
+  const [draftId, setDraftId] = useState<string>();
   const [existingDsvs, setExistingDsvs] = useState<CloudDsvRecord[]>([]);
 
   // Cargar historial de DSVs para detección inteligente de duplicidad
@@ -145,16 +146,17 @@ export const DsvView: React.FC = () => {
         record.cisco.bomFile.fileName
       );
       setRawBom(parsed);
+      setDraftId(undefined);
       setOverrides({});
       setForceIncludedLines(new Set());
       setManualExcludedRows(new Set());
       setIsDiscardedExpanded(false);
-      setIngestedFormData({
+      setIngestedFormData({ bom: parsed, defaults: {
         dealId: record.dealId,
         po: record.jorge?.poNumber || '',
         so: record.jorge?.soNumber || '',
         endCustomerAddress: record.cisco.address?.street || 'Chile',
-      });
+      } });
       setActiveTab('manual');
       setIsModalOpen(true);
     } catch (err: any) {
@@ -203,6 +205,8 @@ export const DsvView: React.FC = () => {
         try {
           const parsed = await parseDsvBomOffThread(desktopRes.buffer, desktopRes.filename);
           setRawBom(parsed);
+          setDraftId(undefined);
+          setIngestedFormData(undefined);
           setManualExcludedRows(new Set());
           setOverrides({});
           setForceIncludedLines(new Set());
@@ -234,6 +238,8 @@ export const DsvView: React.FC = () => {
       const buffer = await file.arrayBuffer();
       const parsed = await parseDsvBomOffThread(buffer, file.name);
       setRawBom(parsed);
+      setDraftId(undefined);
+      setIngestedFormData(undefined);
       setManualExcludedRows(new Set());
       setOverrides({});
       setForceIncludedLines(new Set());
@@ -253,6 +259,8 @@ export const DsvView: React.FC = () => {
 
   const handleClearBom = () => {
     setRawBom(null);
+    setDraftId(undefined);
+    setIngestedFormData(undefined);
     setManualExcludedRows(new Set());
     setOverrides({});
     setForceIncludedLines(new Set());
@@ -429,12 +437,14 @@ export const DsvView: React.FC = () => {
         },
         items: summary.rows,
         overrides,
-      });
+      }, { draftId });
 
       if (res.success) {
+        setDraftId(res.id);
         const resolvedBodega = detectBodegaFromDsvRows(summary.rows) || 'E1';
         // Sincronizar automáticamente la orden DSV con el Tablero de Tracking (bo_order_tracking)
         const tracking = await syncBoOrderFromDsvRecord({
+          sourceDsvId: res.id,
           dealId: dealVal,
           poNumber: 'PO-PENDING',
           partnerName: partnerVal,
@@ -506,7 +516,9 @@ export const DsvView: React.FC = () => {
         onClose={() => setIsModalOpen(false)}
         rawBom={rawBom}
         overrides={overrides}
-        initialFormData={ingestedFormData}
+        initialFormData={ingestedFormData?.bom === rawBom ? ingestedFormData?.defaults : undefined}
+        draftId={draftId}
+        onDraftSaved={setDraftId}
         currentUser={currentUser}
         forceIncludedLines={forceIncludedLines}
         manualExcludedRows={manualExcludedRows}

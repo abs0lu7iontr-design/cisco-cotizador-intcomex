@@ -109,6 +109,7 @@ export const CiscoOrderTrackingSyncModal: React.FC<Props> = ({
     const updated: BoOrderTrackingRecord = {
       ...currentRecord,
       ciscoSoNumber: result.orderNumber || currentRecord.ciscoSoNumber,
+      ciscoOrderStatus: result.orderStatus || currentRecord.ciscoOrderStatus,
       ciscoSoAddedAt: currentRecord.ciscoSoAddedAt || todayStr,
       currentStage: nextStage,
       courier: result.courierProvider || currentRecord.courier,

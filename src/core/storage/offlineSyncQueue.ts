@@ -30,6 +30,7 @@ export type OfflineActionType =
   | 'bulk_save_forecast'
   | 'delete_forecast_record'
   | 'save_dsv_record'
+  | 'delete_dsv_record'
   | 'save_ccwr_quote'
   | 'save_deal_reminder'
   | 'delete_deal_reminder'
@@ -74,6 +75,7 @@ export function getOfflineModuleLabel(action: OfflineActionType): string {
     case 'delete_forecast_record':
       return 'Forecast Comercial';
     case 'save_dsv_record':
+    case 'delete_dsv_record':
       return 'Generador DSV';
     case 'save_ccwr_quote':
       return 'Cotizador CCW-R';
@@ -325,6 +327,12 @@ export async function removeQueuedOfflineActionsByEntity(entityKeys: string[], o
   return removedCount;
 }
 
+export async function removeQueuedDsvSaves(itemIds: string[]): Promise<void> {
+  if (itemIds.length === 0) return;
+  await Promise.all(itemIds.map((id) => idbDelete(STORES.OFFLINE_QUEUE, id)));
+  notifyOfflineQueueChanged();
+}
+
 type QueueResult = { ok: boolean; error?: string; updatedPayload?: any; estimateRevision?: { operationId: string; version: number } };
 
 async function executeQueuedItem(item: OfflineQueueItem): Promise<QueueResult> {
@@ -435,11 +443,17 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<QueueResult> {
     case 'save_dsv_record': {
       const { saveDsvToCloud } = await import('../../modules/cloud/firestoreService');
       const rec = item.payload?.record || item.payload;
-      const res = await saveDsvToCloud(rec);
+      const res = await saveDsvToCloud(rec, { queuedId: item.payload?.dsvRecordId, replay: true });
       if (res.offlineQueued) {
         return { ok: false, error: res.error || 'DSV pendiente de red' };
       }
       return res.success ? { ok: true } : { ok: false, error: res.error };
+    }
+
+    case 'delete_dsv_record': {
+      const { deleteCloudDsv } = await import('../../modules/cloud/firestoreService');
+      const res = await deleteCloudDsv(item.payload.id, { replay: true });
+      return { ok: res.success, error: res.error };
     }
 
     case 'save_deal_reminder': {

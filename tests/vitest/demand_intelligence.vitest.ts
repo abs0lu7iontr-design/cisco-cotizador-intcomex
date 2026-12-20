@@ -51,6 +51,23 @@ describe('Demand & Stock Intelligence E1 (v2.48.0)', () => {
     ]));
   });
 
+  it('excluye SO canceladas y retenidas incluso cuando Forecast todavía contiene su número', async () => {
+    const canceled = { id: 'BO-CANCELLED-2481', estimateId: estimate.estimateId, dealId: estimate.dealId,
+      ciscoSoNumber: '120700007', currentStage: 'SHIPPED_COURIER', ciscoOrderStatus: 'CANCELLED',
+      orderedLines: [{ lineNumber: '1.0', partNumber: skuA.partNumber, quantity: 2 }] } as BoOrderTrackingRecord;
+    const held = { ...canceled, id: 'BO-HOLD-2481', estimateId: 'OTHER-ESTIMATE', ciscoSoNumber: '120700008',
+      ciscoOrderStatus: 'CREDIT HOLD', orderedLines: [{ lineNumber: '1.0', partNumber: 'C9500-24Y4C-A', quantity: 3 }] };
+    mockDemandSources(estimate, [canceled, held]);
+    vi.spyOn(forecastStorage, 'getForecastRecords').mockResolvedValue([
+      { id: 'FC-CANCELED', so: '120700007', observacion: 'FACTURADO', detalleProductos: '2 x C9300-48P-A', usdIntcomex: 700 },
+    ] as Awaited<ReturnType<typeof forecastStorage.getForecastRecords>>);
+    const report = await generateDemandIntelligenceReport(admin);
+    expect(report.topHardwareItems).toEqual(expect.arrayContaining([
+      expect.objectContaining({ partNumber: skuA.partNumber, realSoldUnits: 0, quotedUnits: 4 }),
+    ]));
+    expect(report.topHardwareItems.some(({ partNumber }) => partNumber === 'C9500-24Y4C-A')).toBe(false);
+  });
+
   it('ignora BOM de generación anterior y recupera la vigente al volver a solicitar el reporte', async () => {
     const generation = 'qa-generacion-v2';
     mockDemandSources({ ...estimate, items: [skuA], detailManifest: { format: 1, lines: 2, blocks: 1, checksum: '', generation } });

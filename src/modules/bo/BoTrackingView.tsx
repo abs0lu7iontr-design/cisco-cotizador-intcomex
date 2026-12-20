@@ -37,6 +37,7 @@ import {
   formatShortTrackingDate,
   isRealPoNumber,
   isRealSoNumber,
+  isInactiveCiscoOrderStatus,
 } from './boTrackingTypes';
 import {
   getBoTrackings,
@@ -990,6 +991,11 @@ export function BoTrackingView() {
                                   <span className="text-slate-500 font-semibold">SO Cisco:</span>
                                   <div className="text-right">
                                     <div className="font-mono font-bold text-blue-400">{order.ciscoSoNumber}</div>
+                                    {order.ciscoOrderStatus && (
+                                      <div className={isInactiveCiscoOrderStatus(order.ciscoOrderStatus) ? 'font-bold text-rose-400' : 'text-slate-400'}>
+                                        Cisco: {order.ciscoOrderStatus}
+                                      </div>
+                                    )}
                                     {getEffectiveSoAddedDate(order) && (
                                       <div className="text-[9px] text-blue-300/80 font-medium">
                                         Ing. {formatShortTrackingDate(getEffectiveSoAddedDate(order))}
@@ -1222,6 +1228,11 @@ export function BoTrackingView() {
                           <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${meta.badgeBg} ${meta.badgeText}`}>
                             {meta.stepNumber}. {meta.shortLabel}
                           </span>
+                          {order.ciscoOrderStatus && (
+                            <div className={`mt-1 text-[10px] ${isInactiveCiscoOrderStatus(order.ciscoOrderStatus) ? 'font-bold text-rose-400' : 'text-slate-400'}`}>
+                              Cisco: {order.ciscoOrderStatus}
+                            </div>
+                          )}
                         </td>
                         <td className={cellPaddingClass}>
                           {order.courierTrackingNumber && sanitizeSafeHttpUrl(order.courierTrackingUrl) ? (

@@ -148,6 +148,20 @@ async function runTests() {
   console.log('  ✅ Jerarquía Madre-Hijo y numeración multinivel calculadas con éxito.');
   console.log('  ✅ Extracción de Lead Time por componente y Lead Time global de orden validados.\n');
 
+  const [parent, child, grandchildSource] = mockGqlEstimate.lines;
+  const otherParent = { line: { ...parent.line!, item: { ...parent.line!.item!, sku: 'C9200L-24P-4G-E' },
+    configurationLineReference: { lineId: 299, parentLineId: 0 } } };
+  const movedChild = { line: { ...child.line!, configurationLineReference: { lineId: 201, parentLineId: 299 } } };
+  const grandchild = { line: { ...grandchildSource.line!, configurationLineReference: { lineId: 202, parentLineId: 201 } } };
+  const options = { quoterParams: { internacionPct: 7, arancelPct: 6, margenPct: 5, parameterMode: 'custom_lines' as const,
+    lineCustomParams: { '2.0': { internacionPct: 1, arancelPct: 2, margenPct: 12 } } } };
+  const sorted = convertCiscoEstimateToProcessedResult({ ...mockGqlEstimate, lines: [parent, otherParent, grandchild, movedChild] }, options).result;
+  const outOfOrder = convertCiscoEstimateToProcessedResult({ ...mockGqlEstimate, lines: [parent, grandchild, movedChild, otherParent] }, options).result;
+  assert.deepEqual(outOfOrder.items.map((item) => item.lineNumber), ['1.0', '2.0.1', '2.0.2', '2.0']);
+  assert.equal(outOfOrder.items[1].precioVentaExtendido, sorted.items[2].precioVentaExtendido);
+  assert.equal(outOfOrder.finalTotalPrice, sorted.finalTotalPrice);
+  assert.throws(() => convertCiscoEstimateToProcessedResult({ ...mockGqlEstimate, lines: [parent, movedChild] }, options), /incompleta/);
+
   // Test 2: Validación de entrada para IDs vacíos
   console.log('▶ Test 2: Validación de manejo de errores en fetchEstimateFromCiscoApi');
   const emptyRes = await fetchEstimateFromCiscoApi('   ');

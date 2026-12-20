@@ -211,6 +211,7 @@ export interface CloudDsvRecord {
   endCustomerAddress: string;
   originalFileName: string;
   createdAt: string; // ISO 8601 string
+  updatedAt?: string;
   creator: CloudCreatorInfo;
   
   financialSummary: {

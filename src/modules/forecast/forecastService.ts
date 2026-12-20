@@ -12,7 +12,7 @@ import {
   FORECAST_36_COLUMNS,
 } from './forecastTypes';
 import { ProcessedEstimateResult } from '../../core/types';
-import { BoOrderTrackingRecord } from '../bo/boTrackingTypes';
+import { hasAssignedBoSalesOrder, hasConfirmedBoSalesOrder, isInactiveCiscoOrderStatus, isRealPoNumber, type BoOrderTrackingRecord } from '../bo/boTrackingTypes';
 import { DsvModalFormData } from '../dsv/types';
 import { PipelineDealRecord } from '../pipeline/pipelineTypes';
 import {
@@ -257,7 +257,7 @@ export function computeForecastStats(records: ForecastRecord[]): ForecastStats {
     totalServicios += r.servicios || 0;
     totalMeraki += r.meraki || 0;
 
-    if (r.so && r.so.trim().length > 3) recordsConSoCount++;
+    if (hasAssignedBoSalesOrder({ ciscoSoNumber: r.so, dealId: r.deal })) recordsConSoCount++;
     if (r.bodega?.includes('E1')) recordsBodegaE1Count++;
     if (r.bodega?.includes('ED')) recordsBodegaEdCount++;
     if (
@@ -474,10 +474,14 @@ export function crossSyncBoToForecast(
   const nowIso = new Date().toISOString();
 
   boRecords.forEach((bo) => {
+    if (isInactiveCiscoOrderStatus(bo.ciscoOrderStatus)) return;
+    const so = hasConfirmedBoSalesOrder(bo) ? bo.ciscoSoNumber?.trim() : undefined;
+    const oc = isRealPoNumber(bo.clientPoNumber) ? bo.clientPoNumber.trim() : undefined;
     const match = findMatchingForecastRecord(list, {
       dealId: bo.dealId,
-      so: bo.ciscoSoNumber,
-      po: bo.clientPoNumber,
+      so,
+      po: oc,
+      oc,
       partner: bo.partnerName,
       endUser: bo.endCustomerName,
     });
@@ -490,12 +494,12 @@ export function crossSyncBoToForecast(
 
         const updated: ForecastRecord = { ...cur };
 
-        if (!cur.so && bo.ciscoSoNumber) {
-          updated.so = bo.ciscoSoNumber;
+        if (so && !hasAssignedBoSalesOrder({ dealId: cur.deal, ciscoSoNumber: cur.so })) {
+          updated.so = so;
           changed = true;
         }
-        if (!cur.oc && bo.clientPoNumber) {
-          updated.oc = bo.clientPoNumber;
+        if (oc && !isRealPoNumber(cur.oc)) {
+          updated.oc = oc;
           changed = true;
         }
         if (bo.bodegaDestino && cur.bodega !== bo.bodegaDestino) {
@@ -536,10 +540,12 @@ export function crossSyncDsvToForecast(
   const nowIso = new Date().toISOString();
 
   dsvForms.forEach((dsv) => {
+    const so = hasAssignedBoSalesOrder({ ciscoSoNumber: dsv.so, dealId: dsv.dealId }) ? dsv.so.trim() : undefined;
+    const po = isRealPoNumber(dsv.po) ? dsv.po.trim() : undefined;
     const match = findMatchingForecastRecord(list, {
       dealId: dsv.dealId,
-      so: dsv.so,
-      po: dsv.po,
+      so,
+      po,
       partner: dsv.partnerName,
       endUser: dsv.endCustomerName,
     });
@@ -551,12 +557,12 @@ export function crossSyncDsvToForecast(
         const cur = list[idx];
         const updated: ForecastRecord = { ...cur };
 
-        if (!cur.so && dsv.so) {
-          updated.so = dsv.so;
+        if (so && !hasAssignedBoSalesOrder({ dealId: cur.deal, ciscoSoNumber: cur.so })) {
+          updated.so = so;
           changed = true;
         }
-        if (!cur.po && dsv.po) {
-          updated.po = dsv.po;
+        if (po && !isRealPoNumber(cur.po)) {
+          updated.po = po;
           changed = true;
         }
         if (!cur.clienteCisco && dsv.partnerId) {

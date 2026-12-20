@@ -44,6 +44,8 @@ interface DsvModalProps {
   overrides?: Record<string, SkuCategoryType>;
   onSuccess?: (filepathOrFilename: string) => void;
   initialFormData?: Partial<DsvModalFormData>;
+  draftId?: string;
+  onDraftSaved?: (id: string) => void;
   currentUser?: any;
   forceIncludedLines?: Set<string>;
   manualExcludedRows?: ReadonlySet<number>;
@@ -59,6 +61,8 @@ export const DsvModal: React.FC<DsvModalProps> = ({
   overrides = {},
   onSuccess,
   initialFormData,
+  draftId,
+  onDraftSaved,
   currentUser,
   forceIncludedLines,
   manualExcludedRows,
@@ -161,7 +165,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
   }, [rawBom, forceIncludedLines, manualExcludedRows]);
 
   // Validation checks according to Section 7
-  const isSoValid = formData.so.length === 9;
+  const isSoValid = /^\d{9}$/.test(formData.so);
   const isPoValid = formData.po.length === 6;
   const isDealIdValid = formData.dealId.length === 8;
   const isPartnerIdValid = formData.partnerId.trim().length > 0;
@@ -309,7 +313,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
       onSuccess?.(savedTarget);
 
       const cleanXcl = formData.partnerId.trim().toUpperCase();
-      const [partner, history, tracking] = await Promise.allSettled([
+      const [partner, history] = await Promise.allSettled([
         cleanXcl.length >= 5 && cleanXcl !== suggestedXcl ? learnNewPartner(originalBomName, cleanXcl) : Promise.resolve(),
         saveDsvToCloud({
           dealId: rows[0].dealId || formData.dealId || originalBomName,
@@ -334,8 +338,11 @@ export const DsvModal: React.FC<DsvModalProps> = ({
           },
           items: rows,
           overrides,
-        }),
+        }, { draftId }),
+      ]);
+      const [tracking] = await Promise.allSettled([
         syncBoOrderFromDsvRecord({
+          sourceDsvId: history.status === 'fulfilled' ? history.value.id : undefined,
           dealId: rows[0].dealId || formData.dealId,
           soNumber: isSoValid ? formData.so : undefined,
           poNumber: formData.po,
@@ -352,7 +359,10 @@ export const DsvModal: React.FC<DsvModalProps> = ({
       const notices: string[] = [];
       if (partner.status === 'rejected') notices.push('No se pudo guardar el código XCL del partner.');
       if (history.status === 'rejected' || !history.value.success) notices.push('No se confirmó el guardado del historial DSV.');
-      else if (history.value.offlineQueued) notices.push('Historial DSV guardado localmente y pendiente de sincronización.');
+      else {
+        if (history.value.id && !isSoValid) onDraftSaved?.(history.value.id);
+        if (history.value.offlineQueued) notices.push('Historial DSV guardado localmente y pendiente de sincronización.');
+      }
       if (tracking.status === 'rejected' || !tracking.value.success) notices.push('No se confirmó el registro en Tracking BO.');
       else if (tracking.value.offlineQueued) notices.push('Tracking BO guardado localmente y pendiente de sincronización.');
       if (notices.length) setExportWarning(notices.join(' '));

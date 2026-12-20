@@ -35,11 +35,13 @@ export interface BoOrderTrackingRecord {
   estimateVersionTag: string;      // "v1", "v2", etc.
   estimateMotherLine?: string;    // Bloque comercial cuando la orden incluye solo una línea madre
   orderedLines?: BoOrderedLine[];
+  sourceDsvId?: string;            // Identidad de la compra en el historial DSV
   dealId: string;                  // "DEAL-998877"
   partnerName: string;             // "Sonda Chile", "Telefónica Tech", etc.
   endCustomerName: string;         // "Banco Santander"
   clientPoNumber: string;          // "OC-889922" (Orden de compra de cliente)
   ciscoSoNumber?: string;          // "SO-1298457" (Sales Order de Cisco)
+  ciscoOrderStatus?: string;       // Estado comercial informado por Cisco Orders API
   clientPoAddedAt?: string;        // ISO timestamp / YYYY-MM-DD cuando se ingresó una OC real
   ciscoSoAddedAt?: string;         // ISO timestamp / YYYY-MM-DD cuando se ingresó el SO de Cisco
   
@@ -280,8 +282,11 @@ const PLACEHOLDER_PO_VALUES = new Set([
   '',
   'OC-PENDIENTE',
   'PO-PENDING',
+  'PO-PENDIENTE',
+  'OC-PENDING',
   'OC-DSV',
   'PENDIENTE',
+  'PENDING',
   'POR CONFIRMAR',
   'N/A',
   'NA',
@@ -293,6 +298,7 @@ const PLACEHOLDER_SO_VALUES = new Set([
   'PENDIENTE',
   'SO-PENDING',
   'SO-PENDIENTE',
+  'PENDING',
   'POR CONFIRMAR',
   'N/A',
   'NA',
@@ -309,9 +315,19 @@ export function isRealSoNumber(so?: string): boolean {
   return !PLACEHOLDER_SO_VALUES.has(normalized);
 }
 
-export function hasConfirmedBoSalesOrder(order: Pick<BoOrderTrackingRecord, 'ciscoSoNumber' | 'dealId'>): boolean {
+export function hasAssignedBoSalesOrder(order: Pick<BoOrderTrackingRecord, 'ciscoSoNumber' | 'dealId'>): boolean {
   return isRealSoNumber(order.ciscoSoNumber) &&
     order.ciscoSoNumber?.trim().toUpperCase() !== String(order.dealId || '').trim().toUpperCase();
+}
+
+export function isInactiveCiscoOrderStatus(status?: string): boolean {
+  return /CANCEL|HOLD|REJECT|CREDIT|PENDING/i.test(status || '');
+}
+
+export function hasConfirmedBoSalesOrder(
+  order: Pick<BoOrderTrackingRecord, 'ciscoSoNumber' | 'dealId' | 'ciscoOrderStatus'>
+): boolean {
+  return hasAssignedBoSalesOrder(order) && !isInactiveCiscoOrderStatus(order.ciscoOrderStatus);
 }
 
 export function inferSoDateFromNotes(order: BoOrderTrackingRecord): string | undefined {

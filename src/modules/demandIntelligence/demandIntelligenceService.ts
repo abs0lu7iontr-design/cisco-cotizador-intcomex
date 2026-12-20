@@ -11,7 +11,7 @@ import {
   CategoryDemandSummary,
 } from './demandTypes';
 import { getBoTrackings } from '../bo/boTrackingService';
-import { hasConfirmedBoSalesOrder, isRealSoNumber, type BoOrderTrackingRecord } from '../bo/boTrackingTypes';
+import { hasConfirmedBoSalesOrder, isInactiveCiscoOrderStatus, isRealSoNumber, type BoOrderTrackingRecord } from '../bo/boTrackingTypes';
 import { normalizeBasePartNumber } from '../bo/boTypes';
 import { getForecastRecords } from '../forecast/forecastStorage';
 import { getPipelineDeals } from '../pipeline/pipelineStorage';
@@ -812,9 +812,17 @@ export async function generateDemandIntelligenceReport(
     }
   }
 
+  const inactiveBoIds = new Set<string>();
+  const inactiveSoNumbers = new Set<string>();
+
   // 2. Process Tracking BO Orders (Real confirmed hardware & software)
   for (const bo of boOrders) {
     if (bo.id && SEED_BO_ORDER_IDS.has(bo.id)) continue;
+    if (isInactiveCiscoOrderStatus(bo.ciscoOrderStatus)) {
+      inactiveBoIds.add(bo.id);
+      if (isRealSoNumber(bo.ciscoSoNumber)) inactiveSoNumbers.add(normalizeEstimateId(bo.ciscoSoNumber));
+      continue;
+    }
     if (consumedBoIds.has(bo.id) || estimatesWithDetails.has(normalizeEstimateId(bo.estimateId))) continue;
     const boId = bo.id || bo.clientPoNumber || 'BO';
     const isConfirmedSo = hasConfirmedBoSalesOrder(bo);
@@ -847,6 +855,7 @@ export async function generateDemandIntelligenceReport(
 
   // 3. Process Forecast Records (extrae SKUs reales y cantidades explícitas de detalleProductos)
   for (const fc of forecastRecords) {
+    if (inactiveBoIds.has(fc.sourceBoTrackingId || '') || inactiveSoNumbers.has(normalizeEstimateId(fc.so))) continue;
     const fcEstId = normalizeEstimateId(fc.sourceEstimateId);
     if (fcEstId && (estimatesWithDetails.has(fcEstId) || ordersByEstimate.has(fcEstId))) continue;
     const fcId = fc.id || fc.deal || 'FC';

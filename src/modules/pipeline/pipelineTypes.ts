@@ -94,6 +94,16 @@ export const PIPELINE_STAGE_OPTIONS: { value: number; label: string; color: stri
   { value: 0, label: '0% - Perdido / Cancelado', color: 'text-rose-400', bg: 'bg-rose-500/10', border: 'border-rose-500/30' },
 ];
 
+export const PIPELINE_ACTIVE_STAGES = PIPELINE_STAGE_OPTIONS.filter(({ value }) => value > 0);
+
+export function getPipelineStage(probability: number) {
+  if (probability <= 0) return PIPELINE_STAGE_OPTIONS[PIPELINE_STAGE_OPTIONS.length - 1];
+  for (let i = PIPELINE_ACTIVE_STAGES.length - 1; i > 0; i--) {
+    if (probability >= PIPELINE_ACTIVE_STAGES[i].value) return PIPELINE_ACTIVE_STAGES[i];
+  }
+  return PIPELINE_ACTIVE_STAGES[0];
+}
+
 export const MESES_ANO = [
   'Enero',
   'Febrero',

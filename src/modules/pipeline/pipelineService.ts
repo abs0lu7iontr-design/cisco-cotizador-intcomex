@@ -8,6 +8,7 @@ import {
   PipelineStats,
   PipelineReminderItem,
   MESES_ANO,
+  getPipelineStage,
 } from './pipelineTypes';
 import { ProcessedEstimateResult, UserSession } from '../../core/types';
 import { savePipelineDeal, bulkSavePipelineDeals, getPipelineDeals } from './pipelineStorage';
@@ -133,7 +134,7 @@ export function filterPipelineDeals(
 
     // 6. Filtro por % de Avance
     if (options.porcentajeAvance !== undefined && options.porcentajeAvance !== 'ALL') {
-      if (deal.porcentajeAvance !== options.porcentajeAvance) return false;
+      if (getPipelineStage(deal.porcentajeAvance).value !== options.porcentajeAvance) return false;
     }
 
     // 7. Filtro por Partner
@@ -555,24 +556,27 @@ export async function importPipelineFromExcel(
   deals: PipelineDealRecord[];
 }> {
   const XLSX = await import('xlsx');
-  const wb = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array' });
+  const wb = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array', cellNF: true });
   const date1904 = Boolean(wb.Workbook?.WBProps?.date1904);
   const ws = wb.Sheets[wb.SheetNames[0]];
-  if (!ws) throw new Error('El archivo Excel no contiene ninguna hoja válida.');
+  if (!ws?.['!ref']) throw new Error('El archivo Excel no contiene ninguna hoja válida.');
 
-  const rawRows: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  const sheetOrigin = XLSX.utils.decode_range(ws['!ref']).s;
+  const rawRows: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', blankrows: true });
   if (!rawRows || rawRows.length < 2) throw new Error('El archivo Excel está vacío o no contiene filas de datos.');
 
   const parseNum = (val: any): number => {
     return parseFlexibleNumber(val);
   };
 
-  const parsePct = (val: unknown, rowNumber: number): number | undefined => {
+  const parsePct = (val: unknown, rowNumber: number, format?: string): number | undefined => {
     const text = String(val ?? '').trim();
     if (!text) return undefined;
     const percent = /^([+-]?\d+(?:[.,]\d+)?)\s*%?$/.exec(text);
-    let amount = percent ? Number(percent[1].replace(',', '.')) : NaN;
-    if (typeof val === 'number' && amount > 0 && amount <= 1) amount *= 100;
+    let amount = typeof val === 'number' ? val : percent ? Number(percent[1].replace(',', '.')) : NaN;
+    // Excel almacena los porcentajes con formato como fracciones y el formato General como puntos.
+    const positiveFormat = (format || '').replace(/"[^"]*"|\\.|_.|\*.|\[[^\]]*\]/g, '').split(';')[0];
+    if (typeof val === 'number' && positiveFormat.includes('%')) amount = Number((amount * 100).toPrecision(15));
     if (!Number.isFinite(amount) || amount < 0 || amount > 100) {
       throw new Error(`Fila ${rowNumber}: el porcentaje de avance debe estar entre 0 y 100.`);
     }
@@ -655,7 +659,10 @@ export async function importPipelineFromExcel(
     const rawMesFact = getCol(row, 'mesFacturacion', 9);
     const mesCierre = /^\d{4,6}(?:\.\d+)?$/.test(cleanStr(rawMesCierre)) ? formatCommercialDate(rawMesCierre, '', date1904) : cleanStr(rawMesCierre);
     const mesFact = /^\d{4,6}(?:\.\d+)?$/.test(cleanStr(rawMesFact)) ? formatCommercialDate(rawMesFact, '', date1904) : cleanStr(rawMesFact);
-    const avance = parsePct(getCol(row, 'porcentajeAvance', 10), headerRowIdx + i + 2);
+    const avanceRow = sheetOrigin.r + headerRowIdx + i + 1;
+    const avanceCol = sheetOrigin.c + (colMap.porcentajeAvance ?? 10);
+    const avanceCell = ws[XLSX.utils.encode_cell({ r: avanceRow, c: avanceCol })];
+    const avance = parsePct(getCol(row, 'porcentajeAvance', 10), avanceRow + 1, avanceCell?.z);
     const dealId = cleanStr(getCol(row, 'dealId', 11));
     const prodSub = parseNum(getCol(row, 'productosSuscripciones', 12));
     const servicios = parseNum(getCol(row, 'servicios', 13));

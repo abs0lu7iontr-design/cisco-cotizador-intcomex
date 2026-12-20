@@ -58,12 +58,12 @@ import {
 } from '../../utils/dateUtils';
 import {
   isAppOffline,
-  isFlushingOfflineQueueNow,
 } from '../../core/storage/offlineModeManager';
 import {
   enqueueOfflineAction,
   OfflineQueuePersistenceError,
   getPendingOfflineActions,
+  removeQueuedDsvSaves,
   removeQueuedOfflineActionsByEntity,
 } from '../../core/storage/offlineSyncQueue';
 import { idbSet, idbGet, idbDelete, STORES } from '../../core/storage/indexedDbStorage';
@@ -72,6 +72,7 @@ import {
   putCollectionRecordsBatch,
 } from '../storage/indexedDbCollectionStore';
 import { SEED_DSV_RECORDS } from '../dsv/dsvSeeds';
+import { isRealPoNumber, hasAssignedBoSalesOrder } from '../bo/boTrackingTypes';
 import { hasCompleteEstimateDetail, requiresEstimateBlocks } from './estimateDetailBlocks';
 import {
   deleteMutableEstimateBlocks, estimateRevision, readFirestoreEstimateBlocks, writeFirestoreEstimateBlocks,
@@ -117,23 +118,24 @@ const LOCAL_DSV_BACKUP_KEY = 'cisco_cloud_dsv_cache_v2';
 const LOCAL_DSV_VAULT_KEY = 'cisco_dsv_permanent_vault_v1';
 const LOCAL_DSV_LEGACY_KEY = 'cisco_dsv_backup_cache_v1';
 const LOCAL_DSV_DELETED_KEY = 'cisco_dsv_deleted_ids_v1';
+const inMemoryDsvDeletedByScope = new Map<string, Set<string>>();
 
 export function getDeletedDsvIds(): Set<string> {
+  const deleted = new Set(inMemoryDsvDeletedByScope.get(getActiveProjectScopeKey()));
   try {
-    if (typeof localStorage === 'undefined') return new Set();
-    const raw = readProjectScopedStorage(LOCAL_DSV_DELETED_KEY);
-    return raw ? new Set(JSON.parse(raw)) : new Set();
-  } catch {
-    return new Set();
-  }
+    const raw = typeof localStorage === 'undefined' ? null : readProjectScopedStorage(LOCAL_DSV_DELETED_KEY);
+    if (raw) for (const id of JSON.parse(raw)) deleted.add(id);
+  } catch {}
+  return deleted;
 }
 
 export function addDeletedDsvId(id: string): void {
+  if (!id) return;
+  const current = getDeletedDsvIds();
+  current.add(id.trim());
+  inMemoryDsvDeletedByScope.set(getActiveProjectScopeKey(), current);
   try {
-    if (typeof localStorage === 'undefined' || !id) return;
-    const current = getDeletedDsvIds();
-    current.add(id.trim());
-    writeProjectScopedStorage(LOCAL_DSV_DELETED_KEY, JSON.stringify(Array.from(current)));
+    if (typeof localStorage !== 'undefined') writeProjectScopedStorage(LOCAL_DSV_DELETED_KEY, JSON.stringify(Array.from(current)));
   } catch {}
 }
 
@@ -165,6 +167,14 @@ function getScopedDsvIdbKey(): string {
   return `${LOCAL_DSV_BACKUP_KEY}::${getActiveProjectScopeKey()}`;
 }
 
+async function hydrateDsvTombstones(): Promise<void> {
+  const scope = getActiveProjectScopeKey();
+  const stored = await idbGet<string[]>(STORES.KEYVAL, `${LOCAL_DSV_DELETED_KEY}::${scope}`).catch(() => null);
+  if (getActiveProjectScopeKey() === scope && Array.isArray(stored)) {
+    inMemoryDsvDeletedByScope.set(scope, new Set([...getDeletedDsvIds(), ...stored]));
+  }
+}
+
 /**
  * Hidratación asíncrona de caché DSV desde IndexedDB (`CiscoAppCollectionsDB.dsv_records` + fallback `STORES.KEYVAL`)
  * sin truncamiento artificial de 500 registros.
@@ -172,6 +182,8 @@ function getScopedDsvIdbKey(): string {
 export async function hydrateDsvCacheFromIndexedDb(): Promise<CloudDsvRecord[]> {
   try {
     const scopeKey = getActiveProjectScopeKey();
+    await hydrateDsvTombstones();
+    if (getActiveProjectScopeKey() !== scopeKey) return [];
     const deletedIds = getDeletedDsvIds();
     const mergedMap = new Map<string, CloudDsvRecord>();
     let migratedLegacy = false;
@@ -203,7 +215,14 @@ export async function hydrateDsvCacheFromIndexedDb(): Promise<CloudDsvRecord[]> 
       }
     }
 
-    const clean = Array.from(mergedMap.values()).sort((a, b) =>
+    if (getActiveProjectScopeKey() !== scopeKey) return [];
+    for (const record of inMemoryDsvCache) {
+      if (record.id) mergedMap.set(record.id, record);
+    }
+    const currentDeleted = getDeletedDsvIds();
+    const clean = Array.from(mergedMap.values()).filter((record) =>
+      record.id && !isDsvDeleted(record.id, record, currentDeleted)
+    ).sort((a, b) =>
       (b.createdAt || '').localeCompare(a.createdAt || '')
     );
     if (clean.length > 0) {
@@ -228,7 +247,7 @@ export function getLocalDsvCache(): CloudDsvRecord[] {
 
     // 1. Memoria rápida
     for (const r of inMemoryDsvCache) {
-      if (r && r.id && !deletedIds.has(r.id)) {
+      if (r && r.id && !isDsvDeleted(r.id, r, deletedIds)) {
         map.set(r.id, r);
       }
     }
@@ -245,7 +264,7 @@ export function getLocalDsvCache(): CloudDsvRecord[] {
 
       for (const r of [...listLegacy, ...listVault, ...listV2]) {
         const rid = r?.id ? String(r.id) : '';
-        if (!rid || deletedIds.has(rid)) continue;
+        if (!rid || isDsvDeleted(rid, r, deletedIds)) continue;
         if (!map.has(rid)) {
           map.set(rid, r);
         }
@@ -277,7 +296,7 @@ export function saveLocalDsvCache(list: CloudDsvRecord[]) {
     const scopeKey = getActiveProjectScopeKey();
     const deletedIds = getDeletedDsvIds();
     // Preservar el historial completo sin truncamiento en IndexedDB/SQLite por registro
-    const cleanList = list.filter((r) => r && r.id && !deletedIds.has(r.id));
+    const cleanList = list.filter((r) => r && r.id && !isDsvDeleted(r.id, r, deletedIds));
     inMemoryDsvCache = cleanList;
 
     // 1. Guardar por registro en CiscoAppCollectionsDB (`dsv_records`) y SQLite WASM sin límite de 500 ítems
@@ -3962,224 +3981,250 @@ export async function resumePendingEstimateDeletions(options?: {
 // 2. DSV (DIRECT SHIP VENDOR) CLOUD SERVICE (WITH MULTI-TIER VAULT & AUTO-SYNC)
 // ----------------------------------------------------------------------------
 
-/**
- * Saves a generated DSV record to Firestore 'dsv_records' collection with redundant vault persistence.
- */
-export async function saveDsvToCloud(
-  record: Omit<CloudDsvRecord, 'id'>
-): Promise<{ success: boolean; id?: string; offlineQueued?: boolean; error?: string }> {
-  const cleanCreatedAt = record.createdAt || new Date().toISOString();
-  const localId = 'cloud-dsv-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-  const partialOrderKey = `dsv:${record.dealId || 'NA'}:${record.soNumber || 'SO-PENDING'}`;
+type DsvWriteRecord = Omit<CloudDsvRecord, 'id'>;
+type DsvSaveOptions = { draftId?: string; queuedId?: string; replay?: boolean };
 
-  try {
-    if (!isAppOffline()) {
-      await ensureFirebaseAuthSession().catch(() => false);
-    }
+const normalizeDsvNumber = (value?: string) => (value || '').trim().toUpperCase();
+const dsvDraftKey = (deal: string, po: string) => `dsv_draft_${encodeURIComponent(deal)}_${encodeURIComponent(po)}`;
+const hasDsvSo = (record: DsvWriteRecord) => hasAssignedBoSalesOrder({
+  dealId: record.dealId,
+  ciscoSoNumber: record.soNumber,
+});
 
-    const { db, isReady, error } = getFirestoreInstance();
+function legacyDsvOperation(record: DsvWriteRecord): string | undefined {
+  return record.createdAt
+    ? 'legacy:' + JSON.stringify([record.createdAt, record.dealId, record.soNumber, record.poNumber])
+    : undefined;
+}
 
-    // 1. Local Cache Persistence in Multi-Tier Vault
-    const newRecordWithId: CloudDsvRecord = { ...record, id: localId, createdAt: cleanCreatedAt };
-    
-    const localList = getLocalDsvCache();
-    const updatedLocal = [newRecordWithId, ...localList.filter((x) => x.id !== localId && (x.soNumber !== record.soNumber || x.dealId !== record.dealId))];
-    saveLocalDsvCache(updatedLocal);
+function isDsvDeleted(id: string, record: DsvWriteRecord, deleted = getDeletedDsvIds()): boolean {
+  const legacyOperation = legacyDsvOperation(record);
+  return deleted.has(id) || Boolean(legacyOperation && deleted.has(legacyOperation));
+}
 
-    // 2. Firestore Cloud Persistence (respeta Modo Offline)
-    if (isAppOffline()) {
-      if (!isFlushingOfflineQueueNow()) {
-        await enqueueOfflineAction(
-          'save_dsv_record',
-          { ...record, createdAt: cleanCreatedAt },
-          {
-            entityKey: partialOrderKey,
-            summary: `DSV Deal ${record.dealId || ''} / SO ${record.soNumber || ''}`.trim(),
-          }
-        );
-      }
-      return {
-        success: true,
-        id: localId,
-        offlineQueued: true,
-        error: 'Modo Offline: DSV guardado localmente en este PC y encolado para subir a la nube.',
-      };
-    }
-
-    if (!isReady || !db) {
-      return {
-        success: false,
-        id: localId,
-        offlineQueued: false,
-        error: error || 'Firebase Cloud no está disponible en este entorno.',
-      };
-    }
-
-    const buildDeterministicDsvId = (rec: Omit<CloudDsvRecord, 'id'>, createdTs: string) => {
-      const cleanDeal = (rec.dealId || '').trim();
-      const cleanSo = (rec.soNumber || '').trim();
-      const hasDealOrSo =
-        (cleanDeal && cleanDeal.toUpperCase() !== 'NA') ||
-        (cleanSo && cleanSo.toUpperCase() !== 'NA');
-      const rawKey = hasDealOrSo
-        ? `${cleanDeal || 'NA'}_${cleanSo || 'NA'}`
-        : `NA_NA_${createdTs.slice(0, 19)}`;
-      return 'dsv_' + rawKey.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 96);
-    };
-    const deterministicDocId = buildDeterministicDsvId(record, cleanCreatedAt);
-    const docRef = doc(db, DSV_COLLECTION, deterministicDocId);
-    const sanitizedRecord = sanitizeForFirestore({
-      ...record,
-      createdAt: cleanCreatedAt,
-    });
-    await withTimeout(setDoc(docRef, sanitizedRecord, { merge: true }), 10000);
-
-    // Actualizar ID local con el ID determinístico de Firestore
-    const confirmedList = updatedLocal.map((item) => (item.id === localId ? { ...item, id: deterministicDocId } : item));
-    saveLocalDsvCache(confirmedList);
-
-    if (!isFlushingOfflineQueueNow()) {
-      await removeQueuedOfflineActionsByEntity([
-        partialOrderKey,
-      ]).catch(() => {});
-    }
-
-    return { success: true, id: deterministicDocId };
-  } catch (err: any) {
-    const errMsg = String(err?.message || 'Error al guardar DSV en Firestore');
-    const shouldQueueOffline =
-      !isFlushingOfflineQueueNow() &&
-      (isAppOffline() || isTransientConnectivityError(errMsg));
-    console.warn('[Firestore Cloud Warning - saveDsv]:', err);
-    if (shouldQueueOffline) {
-      await enqueueOfflineAction(
-        'save_dsv_record',
-        { ...record, createdAt: cleanCreatedAt },
-        {
-          entityKey: partialOrderKey,
-          summary: `DSV Deal ${record.dealId || ''} / SO ${record.soNumber || ''}`.trim(),
-        }
-      );
-    }
-    return {
-      success: shouldQueueOffline,
-      id: localId,
-      offlineQueued: shouldQueueOffline,
-      error: shouldQueueOffline
-        ? `Guardado en almacenamiento local y encolado en pendientes (Aviso Cloud: ${errMsg})`
-        : `No se pudo subir DSV a la Nube (${errMsg}).`,
-    };
+function getDsvDocumentId(record: DsvWriteRecord, local: CloudDsvRecord[], draftId?: string): string {
+  const deal = normalizeDsvNumber(record.dealId);
+  const so = normalizeDsvNumber(record.soNumber);
+  const po = normalizeDsvNumber(record.poNumber);
+  const sameDeal = local.filter((entry) => normalizeDsvNumber(entry.dealId) === deal);
+  if (hasDsvSo(record)) {
+    const existing = sameDeal.find((entry) => hasDsvSo(entry) && normalizeDsvNumber(entry.soNumber) === so);
+    if (existing?.id) return existing.id;
   }
+
+  const openDrafts = sameDeal.filter((entry) => !hasDsvSo(entry));
+  if (isRealPoNumber(po)) {
+    const matchingPo = openDrafts.filter((entry) => normalizeDsvNumber(entry.poNumber) === po);
+    if (matchingPo.length === 1 && matchingPo[0].id) return matchingPo[0].id;
+  }
+  const selectedDraft = openDrafts.find((entry) => entry.id === draftId && !isRealPoNumber(entry.poNumber));
+  if (selectedDraft?.id) return selectedDraft.id;
+
+  const id = hasDsvSo(record)
+    ? 'dsv_' + (deal + '_' + so).replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 96)
+    : isRealPoNumber(po) && deal && deal !== 'NA'
+      ? dsvDraftKey(deal, po)
+      : undefined;
+  if (id && !getDeletedDsvIds().has(id) && !local.some((entry) => entry.id === id)) return id;
+  return 'dsv_draft_' + (globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+}
+
+async function removePendingDsvWrites(id: string, record?: DsvWriteRecord, before?: string): Promise<void> {
+  const legacyOperation = record && legacyDsvOperation(record);
+  const pending = await getPendingOfflineActions();
+  await removeQueuedDsvSaves(pending.filter((item) => {
+    if (item.action !== 'save_dsv_record') return false;
+    const payload = item.payload?.record || item.payload;
+    if (before && (payload.updatedAt || payload.createdAt) > before) return false;
+    return item.payload?.dsvRecordId === id ||
+      (!item.payload?.dsvRecordId && legacyOperation && legacyDsvOperation(payload) === legacyOperation);
+  }).map((item) => item.id));
 }
 
 /**
- * Fetches DSV Records from Firestore on-demand using getDocs() with smart bidirectional merge.
+ * Persiste la misma identidad en el historial local, en la cola y en la nube.
  */
+export async function saveDsvToCloud(
+  record: DsvWriteRecord,
+  options: DsvSaveOptions = {}
+): Promise<{ success: boolean; id?: string; offlineQueued?: boolean; error?: string }> {
+  const ctx = captureProjectContext();
+  if (inMemoryDsvCache.length === 0) await hydrateDsvCacheFromIndexedDb();
+  if (!isProjectContextCurrent(ctx)) return { success: false, error: 'Cambió el proyecto durante el guardado DSV.' };
+
+  const local = getLocalDsvCache();
+  const legacy = options.replay && !options.queuedId
+    ? local.find((entry) => entry.id?.startsWith('cloud-dsv-') && legacyDsvOperation(entry) === legacyDsvOperation(record))
+    : undefined;
+  let id = options.queuedId || legacy?.id || getDsvDocumentId(record, local, options.draftId);
+  const { db, isReady, error } = getFirestoreInstance();
+  const matchingLocal = local.find((entry) => entry.id === id);
+  if (options.replay && isDsvDeleted(id, record)) return { success: true, id };
+  if (!options.queuedId && !legacy && isRealPoNumber(record.poNumber) &&
+      !matchingLocal && !isAppOffline() && isReady && db) {
+    // Si se guarda desde otro equipo, comprobar si la OC ya tiene un borrador o un SO.
+    const draftKey = dsvDraftKey(normalizeDsvNumber(record.dealId), normalizeDsvNumber(record.poNumber));
+    if (!getDeletedDsvIds().has(draftKey)) {
+      try {
+        const draft = await withTimeout(getDoc(doc(db, DSV_COLLECTION, draftKey)), 3000);
+        const data = draft.data() as DsvWriteRecord | undefined;
+        if (data && (!hasDsvSo(data) || normalizeDsvNumber(data.soNumber) === normalizeDsvNumber(record.soNumber))) {
+          id = draftKey;
+        } else if (data && id === draftKey) {
+          const withoutOccupiedId = [...local, { ...data, id: draftKey }];
+          id = getDsvDocumentId(record, withoutOccupiedId, options.draftId);
+        }
+      } catch (err) {
+        // Una lectura fallida no debe confirmar otro documento con el mismo alcance.
+        if (!isTransientConnectivityError(String((err as Error)?.message || err))) {
+          return { success: false, error: String((err as Error)?.message || err) };
+        }
+        return { success: false, error: 'No se pudo verificar el borrador DSV en la nube. Reintenta o usa el modo offline.' };
+      }
+    }
+  }
+  if (!isProjectContextCurrent(ctx)) return { success: false, error: 'Cambió el proyecto durante el guardado DSV.' };
+  if (options.replay && isDsvDeleted(id, record)) return { success: true, id };
+
+  const latest = getLocalDsvCache();
+  let previous = latest.find((entry) => entry.id === id);
+  if (previous && hasDsvSo(previous) &&
+      normalizeDsvNumber(previous.soNumber) !== normalizeDsvNumber(record.soNumber)) {
+    if (options.replay) return { success: true, id };
+    id = getDsvDocumentId(record, latest, options.draftId);
+    previous = latest.find((entry) => entry.id === id);
+  }
+  const now = new Date().toISOString();
+  const { id: _previousId, ...recordWithoutId } = record as CloudDsvRecord;
+  const payload: DsvWriteRecord = {
+    ...recordWithoutId,
+    createdAt: previous?.createdAt || record.createdAt || now,
+    updatedAt: options.replay ? record.updatedAt || record.createdAt || now : now,
+  };
+  if (options.replay && previous?.updatedAt && previous.updatedAt > payload.updatedAt!) return { success: true, id };
+  // Un borrador sin SO encolado antes de la confirmación no revierte una compra confirmada.
+  saveLocalDsvCache([{ ...payload, id }, ...latest.filter((entry) => entry.id !== id)]);
+
+  const queue = async (message: string) => {
+    if (options.replay || !isProjectContextCurrent(ctx) || isDsvDeleted(id, payload)) {
+      return { success: false, id, error: message };
+    }
+    await enqueueOfflineAction('save_dsv_record', { record: payload, dsvRecordId: id }, { entityKey: `dsv:${id}` });
+    return { success: true, id, offlineQueued: true, error: message };
+  };
+
+  if (isAppOffline()) return queue('DSV guardado localmente y pendiente de sincronización.');
+  if (!isReady || !db) return { success: false, id, offlineQueued: false, error: error || 'Firebase Cloud no está disponible en este entorno.' };
+
+  try {
+    await ensureFirebaseAuthSession().catch(() => false);
+    if (!isProjectContextCurrent(ctx)) return { success: false, id, error: 'Cambió el proyecto durante el guardado DSV.' };
+    if (isDsvDeleted(id, payload)) return { success: true, id };
+    const docRef = doc(db, DSV_COLLECTION, id);
+    if (options.replay && id.startsWith('dsv_draft_')) {
+      const remote = (await withTimeout(getDoc(docRef), 3000)).data() as DsvWriteRecord | undefined;
+      if (!isProjectContextCurrent(ctx)) return { success: false, id, error: 'Cambió el proyecto durante la sincronización DSV.' };
+      if (isDsvDeleted(id, payload)) return { success: true, id };
+      if (remote && hasDsvSo(remote) && normalizeDsvNumber(remote.soNumber) !== normalizeDsvNumber(payload.soNumber)) {
+        if (hasDsvSo(payload)) return { success: false, id, error: 'Esta OC ya tiene otra SO confirmada en la nube. Revisa el historial DSV.' };
+        saveLocalDsvCache([{ ...remote, id }, ...getLocalDsvCache().filter((entry) => entry.id !== id)]);
+        return { success: true, id };
+      }
+    }
+    await withTimeout(setDoc(docRef, sanitizeForFirestore(payload), { merge: true }), 10000);
+    if (isProjectContextCurrent(ctx)) {
+      if (isDsvDeleted(id, payload)) {
+        return deleteCloudDsv(id);
+      }
+      if (!options.replay) await removePendingDsvWrites(id, previous || record, payload.updatedAt).catch(() => {});
+    }
+    return { success: true, id };
+  } catch (err) {
+    const message = String((err as Error)?.message || 'Error al guardar DSV en Firestore');
+    if (isAppOffline() || isTransientConnectivityError(message)) return queue(message);
+    return { success: false, id, error: message };
+  }
+}
+
 export async function getCloudDsvs(
   limitCount: number = 200
 ): Promise<{ success: boolean; data: CloudDsvRecord[]; fromCacheOnly?: boolean; error?: string }> {
+  const ctx = captureProjectContext();
   try {
-    if (inMemoryDsvCache.length === 0) {
-      await hydrateDsvCacheFromIndexedDb();
-    }
+    if (inMemoryDsvCache.length === 0) await hydrateDsvCacheFromIndexedDb();
+    if (!isProjectContextCurrent(ctx)) return { success: true, data: [], fromCacheOnly: true };
     const { db, isReady, error } = getFirestoreInstance();
-    const localCache = getLocalDsvCache();
-    const deletedIds = getDeletedDsvIds();
-
     if (isAppOffline() || !isReady || !db) {
-      return {
-        success: true,
-        data: localCache,
-        fromCacheOnly: true,
-        error: isAppOffline()
-          ? 'Modo Offline activo: mostrando registros DSV locales del PC.'
-          : error
-          ? `Modo local activo (${error})`
-          : undefined,
-      };
+      return { success: true, data: getLocalDsvCache(), fromCacheOnly: true, error: error || undefined };
     }
 
-    const colRef = collection(db, DSV_COLLECTION);
-    const q = query(colRef, orderBy('createdAt', 'desc'), limit(limitCount));
+    const q = query(collection(db, DSV_COLLECTION), orderBy('createdAt', 'desc'), limit(limitCount));
     const snapshot = await withTimeout(getDocs(q), 6000);
+    if (!isProjectContextCurrent(ctx)) return { success: true, data: [], fromCacheOnly: true };
 
-    const remoteList: CloudDsvRecord[] = [];
-    snapshot.forEach((docSnap) => {
-      const data = docSnap.data() as Omit<CloudDsvRecord, 'id'>;
-      if (deletedIds.has(docSnap.id)) {
-        // Purgar de Firestore en segundo plano si está tombstoned
-        deleteDoc(doc(db, DSV_COLLECTION, docSnap.id)).catch(() => {});
-        return;
+    const deleted = getDeletedDsvIds();
+    const merged = new Map<string, CloudDsvRecord>();
+    snapshot.forEach((entry) => {
+      const data = entry.data() as DsvWriteRecord;
+      if (isDsvDeleted(entry.id, data, deleted)) {
+        void deleteCloudDsv(entry.id).catch(() => {});
+      } else {
+        merged.set(entry.id, { ...data, id: entry.id });
       }
-      remoteList.push({
-        ...data,
-        id: docSnap.id,
-      });
     });
-
-    const remoteKeys = new Set(remoteList.map((r) => r.id));
-    const nonDuplicatedLocal = localCache.filter(
-      (l) => Boolean(l.id) && !remoteKeys.has(l.id!) && !deletedIds.has(l.id!)
-    );
-
-    // Auto-sincronizar registros locales pendientes a Firestore de forma idempotente (sin duplicados)
-    if (nonDuplicatedLocal.length > 0) {
-      for (const pending of nonDuplicatedLocal) {
-        if (pending.id && pending.id.startsWith('cloud-dsv-')) {
-          const { id: _omit, ...payload } = pending;
-          const detId = 'dsv_' + `${payload.dealId || 'NA'}_${payload.soNumber || 'NA'}_${(payload.createdAt || '').slice(0, 19)}`.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 96);
-          setDoc(doc(db, DSV_COLLECTION, detId), sanitizeForFirestore(payload), { merge: true }).then(() => {
-            const current = getLocalDsvCache().map((x) => (x.id === pending.id ? { ...x, id: detId } : x));
-            saveLocalDsvCache(current);
-          }).catch(() => {});
-        }
+    const remoteOperations = new Set(Array.from(merged.values(), legacyDsvOperation));
+    for (const local of getLocalDsvCache()) {
+      if (!local.id || isDsvDeleted(local.id, local, deleted)) continue;
+      const remote = merged.get(local.id);
+      if (!remote && local.id.startsWith('cloud-dsv-') && remoteOperations.has(legacyDsvOperation(local))) continue;
+      if (!remote || (local.updatedAt || local.createdAt) > (remote.updatedAt || remote.createdAt)) {
+        merged.set(local.id, local);
       }
     }
-
-    const merged = [...remoteList, ...nonDuplicatedLocal].sort((a, b) =>
-      (b.createdAt || '').localeCompare(a.createdAt || '')
-    );
-
-    saveLocalDsvCache(merged);
-
-    return { success: true, data: merged };
-  } catch (err: any) {
-    console.warn('[Firestore Cloud Warning - getDsvs]:', err);
+    const data = [...merged.values()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    saveLocalDsvCache(data);
+    return { success: true, data };
+  } catch (err) {
     return {
       success: true,
-      data: getLocalDsvCache(),
+      data: isProjectContextCurrent(ctx) ? getLocalDsvCache() : [],
       fromCacheOnly: true,
-      error: `Mostrando registros locales (Aviso Cloud: ${err?.message || 'Sin conexión'})`,
+      error: `Mostrando registros locales (Aviso Cloud: ${(err as Error)?.message || 'Sin conexión'})`,
     };
   }
 }
 
-/**
- * Deletes a DSV document from Firestore and local cache with permanent tombstone tracking.
- */
+/** Elimina el registro local y deja la eliminación remota pendiente si no hay conexión. */
 export async function deleteCloudDsv(
-  docId: string
+  docId: string,
+  options: { replay?: boolean } = {}
 ): Promise<{ success: boolean; error?: string }> {
-  try {
-    // 1. Registrar lápida para evitar resurrección
-    addDeletedDsvId(docId);
-
-    // 2. Eliminar de caché local
-    const localList = getLocalDsvCache().filter((x) => x.id !== docId);
-    saveLocalDsvCache(localList);
-
-    // 3. Eliminar de Firestore
-    const { db, isReady } = getFirestoreInstance();
-    if (isReady && db && !docId.startsWith('cloud-dsv-')) {
-      const docRef = doc(db, DSV_COLLECTION, docId);
-      await withTimeout(deleteDoc(docRef), 3000);
-      await removeQueuedOfflineActionsByEntity([`dsv:${docId}`]).catch(() => {});
-    }
-
+  const ctx = captureProjectContext();
+  if (inMemoryDsvCache.length === 0) await hydrateDsvCacheFromIndexedDb();
+  if (!isProjectContextCurrent(ctx)) return { success: false, error: 'Cambió el proyecto durante la eliminación DSV.' };
+  const existing = getLocalDsvCache().find((entry) => entry.id === docId);
+  addDeletedDsvId(docId);
+  const legacyOperation = existing && legacyDsvOperation(existing);
+  if (legacyOperation) addDeletedDsvId(legacyOperation);
+  saveLocalDsvCache(getLocalDsvCache().filter((entry) => entry.id !== docId));
+  const enqueueDelete = async (message: string) => {
+    if (options.replay || !isProjectContextCurrent(ctx)) return { success: false, error: message };
+    await enqueueOfflineAction('delete_dsv_record', { id: docId }, { entityKey: `dsv:${docId}`, summary: `Eliminar DSV ${docId}` });
     return { success: true };
-  } catch (err: any) {
-    console.warn('[Firestore Cloud Warning - deleteDsv]:', err);
-    return { success: false, error: err?.message || 'Error eliminando registro DSV' };
+  };
+
+  try {
+    await idbSet(STORES.KEYVAL, `${LOCAL_DSV_DELETED_KEY}::${ctx.projectScopeKey}`, [...getDeletedDsvIds()]);
+    await removePendingDsvWrites(docId, existing);
+    const { db, isReady } = getFirestoreInstance();
+    if (!isProjectContextCurrent(ctx)) return { success: false, error: 'Cambió el proyecto durante la eliminación DSV.' };
+    if (isAppOffline() || !isReady || !db) return await enqueueDelete('Eliminación DSV pendiente de sincronización.');
+    await withTimeout(deleteDoc(doc(db, DSV_COLLECTION, docId)), 5000);
+    return { success: true };
+  } catch (err) {
+    const message = String((err as Error)?.message || 'Error eliminando registro DSV');
+    if (isAppOffline() || isTransientConnectivityError(message)) return enqueueDelete(message);
+    return { success: false, error: message };
   }
 }
 

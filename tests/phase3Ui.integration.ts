@@ -221,9 +221,49 @@ try {
     ['89771504', 'Partner QA', 'Cliente QA', '2.0', 'C9200L-24P-4G-E', 4, 200, 116, 42],
   ]), 'Deal BOM');
   const dsv = page.locator('#qa-dsv');
+  const bomBuffer = XLSX.write(dsvBook, { type: 'buffer', bookType: 'xlsx' });
+  await page.evaluate(String.raw`(() => {
+    const bytes = ${JSON.stringify([...bomBuffer])};
+    const mail = (body) => 'Subject: DSV QA\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n' + body + '\r\n';
+    const folders = {
+      cisco: [
+        new File([Uint8Array.from(bytes)], '89771504_QA_BOM.xlsx'),
+        new File([mail('Deal ID: 89771504\r\nEnd Customer Address: Avenida QA 123, Santiago')], 'cisco_89771504.eml'),
+      ],
+      jorge: [new File([mail('Deal ID: 89771504\r\nPO: 300001\r\nSO: 210827191')], 'jorge_89771504.eml')],
+    };
+    window.showDirectoryPicker = async () => ({
+      getDirectoryHandle: async (name) => ({
+        async *entries() {
+          for (const file of folders[name]) yield [file.name, { kind: 'file', getFile: async () => file }];
+        },
+      }),
+    });
+  })()`);
+  await dsv.getByRole('button', { name: 'Bandeja OneDrive' }).click();
+  await dsv.getByRole('button', { name: 'Escaneo Rápido (Local)' }).click();
+  await dsv.getByRole('button', { name: 'Generar DSV', exact: true }).click();
+  assert.equal(await dsv.getByPlaceholder('Ej. 120542228').inputValue(), '210827191');
+  assert.equal(await dsv.getByPlaceholder('Ej. 327649').inputValue(), '300001');
+  await dsv.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
+  const otherBom = XLSX.utils.book_new();
+  const otherRows = XLSX.utils.sheet_to_json<unknown[]>(dsvBook.Sheets['Deal BOM'], { header: 1 });
+  otherRows.slice(1).forEach((row) => { row[0] = '89771503'; });
+  XLSX.utils.book_append_sheet(otherBom, XLSX.utils.aoa_to_sheet(otherRows), 'Deal BOM');
+  await dsv.locator('input[type=file]').first().setInputFiles({
+    name: '89771503_QA_BOM.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: XLSX.write(otherBom, { type: 'buffer', bookType: 'xlsx' }),
+  });
+  await dsv.getByRole('button', { name: 'Generar DSV Excel (48 Cols)' }).click();
+  assert.equal(await dsv.getByPlaceholder('Ej. 120542228').inputValue(), '');
+  assert.equal(await dsv.getByPlaceholder('Ej. 327649').inputValue(), '');
+  assert.equal(await dsv.getByPlaceholder('85890781').inputValue(), '89771503');
+  await dsv.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
   await dsv.locator('input[type=file]').first().setInputFiles({
     name: '89771504_QA_BOM.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    buffer: XLSX.write(dsvBook, { type: 'buffer', bookType: 'xlsx' }),
+    buffer: bomBuffer,
   });
   const excludeDsv = dsv.getByRole('button', { name: 'Excluir línea 1.0 C9300-48P-A de esta compra' });
   const restoreDsv = dsv.getByRole('button', { name: 'Restaurar línea 1.0 C9300-48P-A' });
