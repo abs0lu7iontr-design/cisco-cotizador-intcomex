@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.49.0",
-  "git_commit": "fba437a",
+  "version": "2.49.1",
+  "git_commit": "75819a0",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-20T19:06:06.749Z",
-  "release_notes": "• DSV permite excluir y restaurar líneas con valor para compras parciales. Las líneas incluidas mantienen su Deal, numeración, precio y descuento.\n• Goal Seek conserva los parámetros por bloque cuando el total ya cumple el objetivo.\n• DSV mantiene los borradores con SO pendiente, respeta cantidades en cero y confirma el resultado de la exportación antes de registrar el archivo.\n• Inteligencia de Demanda usa el BOM de la revisión activa, limita las ventas a las líneas confirmadas y permite reintentar consultas de detalle.\n• El portal solo permite registrar conformidad sobre propuestas completas. Forecast y Pipeline respetan el calendario Excel de cada libro.",
+  "build_timestamp": "2026-12-20T19:46:08.315Z",
+  "release_notes": "• DSV aplica Deal, SO, OC y dirección del BOM activo. El historial separa las compras parciales por OC y confirma la SO sobre el borrador correspondiente. Las eliminaciones se respetan también al sincronizar la cola offline.\n• Tracking BO conserva los montos, las líneas, la OC, la versión y la bodega de una compra confirmada al recopiarlos desde una cotización. El estado comercial de Cisco se muestra junto al último hito logístico. Demanda excluye las SO canceladas, rechazadas o retenidas.\n• La API de Estimates asigna líneas hijas a su madre real aunque Cisco las devuelva desordenadas. Forecast sustituye valores pendientes con identificadores válidos.\n• El tablero Pipeline muestra oportunidades perdidas y porcentajes intermedios. La importación Excel distingue las celdas en formato porcentaje de las cifras ingresadas en puntos.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "517595322a0499de936a9954ae44ca12504c648749b5af1bcedcd977331fd5d8",
+  "desktop_bundle_sha256": "4af26717749147c874eb57eff2bc51273ec3f1b7e05f51aaf9a2fa058c774faa",
   "release_channel": "develop"
 }
