@@ -44,6 +44,7 @@ import {
   detectBodegaFromDsvRows,
   autoRepairBoRecordBodega,
   applyPoAndSoTimestamps,
+  syncBoOrderFromDsvRecord,
 } from '../src/modules/bo/boTrackingService';
 import {
   sanitizePipelineDealForCloud,
@@ -94,6 +95,16 @@ function createBaseBoRecord(overrides: Partial<BoOrderTrackingRecord> = {}): BoO
 
 async function runSuite() {
   console.log('🧪 INICIANDO SUITE QA v2.11: BO Dates/Bodega + Pipeline/Forecast + Offline Mode...\n');
+
+  const draft = await syncBoOrderFromDsvRecord({ dealId: '87199281', soNumber: '87199281', totalSaleUsd: 60 });
+  assert.equal(draft.record?.currentStage, 'OC_RECEIVED');
+  assert.equal(draft.record?.ciscoSoNumber, undefined);
+  const booked = await syncBoOrderFromDsvRecord({ dealId: '87199281', soNumber: '210827193', totalSaleUsd: 0,
+    dsvRows: [{ soLineNum: '2.0', ciscoStandardPartNumber: 'C9300-48P-A', productQuantity: 1 }] });
+  assert.equal(booked.record?.id, draft.record?.id);
+  assert.equal(booked.record?.currentStage, 'CISCO_SO_BOOKED');
+  assert.equal(booked.record?.totalSaleUsd, 0);
+  assert.deepEqual(booked.record?.orderedLines, [{ lineNumber: '2.0', partNumber: 'C9300-48P-A', quantity: 1 }]);
 
   // --------------------------------------------------------------------------
   // 1. Detección de Bodega DSV (E1 Hardware vs ED 100% Intangibles) y Auto-Repair

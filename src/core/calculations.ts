@@ -695,6 +695,7 @@ export function getMotherLineKey(lineNumber?: string | number): string {
 
 export interface GoalSeekResult {
   success: boolean;
+  alreadyAtTarget?: boolean;
   currentTotal?: number;
   targetTotal?: number;
   achievedTotal?: number;
@@ -850,6 +851,7 @@ export function solveGoalSeekParameters(
   if (requestedDiscount <= 0.01 && targetTotal >= currentTotal - 0.01) {
     return {
       success: true,
+      alreadyAtTarget: true,
       currentTotal,
       targetTotal: currentTotal,
       achievedTotal: currentTotal,

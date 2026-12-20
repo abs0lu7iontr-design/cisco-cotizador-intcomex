@@ -1044,6 +1044,7 @@ export async function importForecastFromExcel(
 }> {
   const XLSX = await import('xlsx');
   const wb = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array' });
+  const date1904 = Boolean(wb.Workbook?.WBProps?.date1904);
   const ws = wb.Sheets[wb.SheetNames[0]];
   if (!ws) throw new Error('El archivo Excel no contiene ninguna hoja válida.');
 
@@ -1082,10 +1083,10 @@ export async function importForecastFromExcel(
       key === 'submittedDate' ||
       key === 'priceProtectionExpiryDate';
     if (isDateCol) {
-      return formatCommercialDateHyphen(rawVal, '');
+      return formatCommercialDateHyphen(rawVal, '', date1904);
     }
     if (key === 'mesFacturacion' && (typeof rawVal === 'number' || (typeof rawVal === 'string' && /^\d{4,6}$/.test(rawVal.trim())))) {
-      return formatCommercialDateHyphen(rawVal, cleanStr(rawVal));
+      return formatCommercialDateHyphen(rawVal, cleanStr(rawVal), date1904);
     }
     return cleanStr(rawVal);
   };

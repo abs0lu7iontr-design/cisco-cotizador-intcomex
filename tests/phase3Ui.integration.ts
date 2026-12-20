@@ -12,7 +12,9 @@ const bundle = await build({
     import {ParameterSidebar} from './src/components/ParameterSidebar';
     import {CiscoAutomatedProvider, useCiscoAutomatedStore} from './src/core/store';
     import {ForecastView} from './src/modules/forecast/ForecastView';
+    import {DsvView} from './src/modules/dsv/DsvView';
     import {getForecastRecords} from './src/modules/forecast/forecastStorage';
+    import {getLocalDsvCache} from './src/modules/cloud/firestoreService';
     import {FORECAST_36_COLUMNS} from './src/modules/forecast/forecastTypes';
     import {CcwrQuoteView} from './src/modules/ccwrQuote/CcwrQuoteView';
     import {getCcwrQuoteHistory} from './src/modules/ccwrQuote/ccwrStorage';
@@ -23,12 +25,14 @@ const bundle = await build({
     window.setQaOffline = setManualOfflineMode;
     window.getQaForecast = () => getForecastRecords(true);
     window.getQaCcwr = getCcwrQuoteHistory;
+    window.getQaDsv = getLocalDsvCache;
     function Harness() {
       const [drawer, setDrawer] = useState(false);
       const [otp, setOtp] = useState(false);
       const [view, setView] = useState('dashboard');
       const [forecast, setForecast] = useState(false);
       const [ccwr, setCcwr] = useState(false);
+      const [dsv, setDsv] = useState(false);
       const [login, setLogin] = useState(false);
       const [params, setParams] = useState({internacionPct:7,arancelPct:6,margenPct:5});
       const {toggleTheme} = useAppTheme();
@@ -52,6 +56,7 @@ const bundle = await build({
         <button onClick={toggleClientMode}>Cambiar modo cliente QA</button>
         <button onClick={openForecast}>Abrir Forecast QA</button>
         <button onClick={() => setCcwr(true)}>Abrir CCW-R QA</button>
+        <button onClick={() => setDsv(true)}>Abrir DSV QA</button>
         <button onClick={() => setLogin(true)}>Abrir inicio de sesión QA</button>
         <output id="view">{view}</output><output id="margin">{params.margenPct}</output>
         <MobileMenuDrawer isOpen={drawer} onClose={() => setDrawer(false)} currentView={view}
@@ -62,6 +67,7 @@ const bundle = await build({
         <ParameterSidebar params={params} onChange={setParams} />
         {forecast && <ForecastView />}
         {ccwr && <section id="qa-ccwr"><CcwrQuoteView /></section>}
+        {dsv && <section id="qa-dsv"><DsvView /></section>}
         {login && <LoginScreen onLoginSuccess={() => {}} />}
       </>;
     }
@@ -206,13 +212,55 @@ try {
   assert.deepEqual(ccwrHistory.map((quote: any) => [quote.headerInfo.quoteNumber, quote.items.length,
     quote.summary.totalPrecioVenta]), [['920000012', 1, 631.58], ['920000011', 1, 631.58]]);
 
+  await page.getByRole('button', { name: 'Abrir DSV QA' }).click();
+  const dsvBook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(dsvBook, XLSX.utils.aoa_to_sheet([
+    ['AUTHORIZATION NUMBER', 'RESELLER NAME', 'ENDUSER NAME', 'LINE#', 'CISCO SKU',
+      'QUANTITY', 'LIST_PRICE', 'UNIT NET PRICE', 'DISTI DISCOUNT'],
+    ['89771504', 'Partner QA', 'Cliente QA', '1.0', 'C9300-48P-A', 2, 100, 58, 42],
+    ['89771504', 'Partner QA', 'Cliente QA', '2.0', 'C9200L-24P-4G-E', 4, 200, 116, 42],
+  ]), 'Deal BOM');
+  const dsv = page.locator('#qa-dsv');
+  await dsv.locator('input[type=file]').first().setInputFiles({
+    name: '89771504_QA_BOM.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: XLSX.write(dsvBook, { type: 'buffer', bookType: 'xlsx' }),
+  });
+  const excludeDsv = dsv.getByRole('button', { name: 'Excluir línea 1.0 C9300-48P-A de esta compra' });
+  const restoreDsv = dsv.getByRole('button', { name: 'Restaurar línea 1.0 C9300-48P-A' });
+  await excludeDsv.click();
+  await restoreDsv.waitFor();
+  assert.equal(await excludeDsv.count(), 0);
+  await restoreDsv.click();
+  await excludeDsv.waitFor();
+  assert.equal(await restoreDsv.count(), 0);
+  await excludeDsv.click();
+  await dsv.getByRole('button', { name: 'Generar DSV Excel (48 Cols)' }).click();
+  await dsv.getByText(/Líneas excluidas para esta compra parcial \(1\)/).waitFor();
+  await dsv.getByPlaceholder('Ej. 120542228').fill('210827195');
+  await dsv.getByPlaceholder('Ej. 327649').fill('428159');
+  await dsv.getByPlaceholder('Ej. XCL007919').fill('XCL007919');
+  const dsvDownload = page.waitForEvent('download');
+  await dsv.getByRole('button', { name: 'Descargar Plantilla DSV (48 Columnas)' }).click();
+  const dsvStream = await (await dsvDownload).createReadStream();
+  const dsvChunks: Buffer[] = [];
+  for await (const chunk of dsvStream) dsvChunks.push(chunk);
+  const exportedDsv = XLSX.read(Buffer.concat(dsvChunks), { type: 'buffer' });
+  const dsvRows = XLSX.utils.sheet_to_json<unknown[]>(exportedDsv.Sheets[exportedDsv.SheetNames[0]], { header: 1 });
+  assert.equal(dsvRows.length, 2);
+  assert.equal(dsvRows[1][4], 'C9200L-24P-4G-E');
+  assert.equal(String(dsvRows[1][11]), '89771504');
+  await page.waitForFunction(() => (window as any).getQaDsv().some((record) => record.soNumber === '210827195'));
+  const archivedDsv = await page.evaluate(() => (window as any).getQaDsv().find((record) => record.soNumber === '210827195'));
+  assert.equal(archivedDsv.items.length, 1);
+  assert.equal(archivedDsv.financialSummary.totalReportedNetPrice, 464);
+
   await page.evaluate(() => localStorage.setItem('cisco_auth_security_state',
     JSON.stringify({ failedAttempts: 6, lockedUntil: Date.now() + 850 })));
   await page.getByRole('button', { name: 'Abrir inicio de sesión QA' }).click();
   await page.waitForFunction(() => (window as any).lockWrites >= 1);
   assert.equal(await page.evaluate(() => (window as any).lockWrites), 1);
   assert.deepEqual(errors, []);
-  console.log('Chrome Strict Mode: navegación, margen, importación persistente de Forecast y ambos puntos de entrada al historial CCW-R.');
+  console.log('Chrome Strict Mode: navegación, margen, Forecast, historial CCW-R y exclusión/restauración de compras parciales DSV.');
 } finally {
   await browser.close();
 }

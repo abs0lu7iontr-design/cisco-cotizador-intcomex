@@ -277,13 +277,14 @@ export function EstimatesHistoryView() {
     // Fetch versions from subcollection on demand with cancellation guard
     const controller = versionControllerRef.current;
     let isCancelled = false;
-    if (!hasCompleteEstimateDetail(selectedEstimateDetail)) {
+    if (selectedEstimateDetail.detailManifest || !hasCompleteEstimateDetail(selectedEstimateDetail)) {
       const ticket = controller.beginRequest(estimateKey, initialTag);
       setIsLoadingVersionDetail(true);
       void loadEstimateVersionDetail(estimateKey, initialTag)
         .then((res) => {
           if (isCancelled || !controller.isCurrentRequest(ticket)) return;
-          if (res.success && res.data) setActiveVersionDetail(res.data);
+          if (res.success && res.data && (!selectedEstimateDetail.detailManifest ||
+              res.data.detailGeneration === selectedEstimateDetail.detailManifest.generation)) setActiveVersionDetail(res.data);
           else notifyToastInEffect(res.error ?? 'No se pudo recuperar el detalle completo de la versión.', 'error');
         })
         .catch(() => {

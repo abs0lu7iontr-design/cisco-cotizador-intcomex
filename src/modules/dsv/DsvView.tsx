@@ -35,6 +35,7 @@ import {
   isDefaultExcludedFromDsv,
   getDsvExclusionReason,
   calculateDsvPrices,
+  calculateDsvReportedNetTotal,
   transformRawBomToDsv,
 } from './dsvEngine';
 import { SkuCategoryType, DsvModalFormData } from './types';
@@ -82,6 +83,7 @@ export const DsvView: React.FC = () => {
 
   // Forced Inclusions for originally excluded/zero-value lines (P/N Descartados)
   const [forceIncludedLines, setForceIncludedLines] = useState<Set<string>>(new Set());
+  const [manualExcludedRows, setManualExcludedRows] = useState<Set<number>>(new Set());
   const [isDiscardedExpanded, setIsDiscardedExpanded] = useState<boolean>(false);
 
   // Tab State: manual vs onedrive ingestion
@@ -143,6 +145,10 @@ export const DsvView: React.FC = () => {
         record.cisco.bomFile.fileName
       );
       setRawBom(parsed);
+      setOverrides({});
+      setForceIncludedLines(new Set());
+      setManualExcludedRows(new Set());
+      setIsDiscardedExpanded(false);
       setIngestedFormData({
         dealId: record.dealId,
         po: record.jorge?.poNumber || '',
@@ -197,6 +203,7 @@ export const DsvView: React.FC = () => {
         try {
           const parsed = await parseDsvBomOffThread(desktopRes.buffer, desktopRes.filename);
           setRawBom(parsed);
+          setManualExcludedRows(new Set());
           setOverrides({});
           setForceIncludedLines(new Set());
           setIsDiscardedExpanded(false);
@@ -227,6 +234,7 @@ export const DsvView: React.FC = () => {
       const buffer = await file.arrayBuffer();
       const parsed = await parseDsvBomOffThread(buffer, file.name);
       setRawBom(parsed);
+      setManualExcludedRows(new Set());
       setOverrides({});
       setForceIncludedLines(new Set());
       setIsDiscardedExpanded(false);
@@ -245,6 +253,7 @@ export const DsvView: React.FC = () => {
 
   const handleClearBom = () => {
     setRawBom(null);
+    setManualExcludedRows(new Set());
     setOverrides({});
     setForceIncludedLines(new Set());
     setIsDiscardedExpanded(false);
@@ -285,6 +294,16 @@ export const DsvView: React.FC = () => {
 
   const handleRestoreDefaultExclusions = () => {
     setForceIncludedLines(new Set());
+  };
+
+  const toggleManualExclusion = (rowIdx: number) => {
+    setManualExcludedRows((previous) => {
+      const next = new Set(previous);
+      if (next.has(rowIdx)) next.delete(rowIdx);
+      else next.add(rowIdx);
+      return next;
+    });
+    setExportNotification(null);
   };
 
   const handleDownloadDiscardedCsv = () => {
@@ -367,7 +386,7 @@ export const DsvView: React.FC = () => {
       const summary = transformRawBomToDsv(
         rawBom,
         {
-          so: dealVal || 'SO-PENDING',
+          so: '',
           po: 'PO-PENDING',
           dealId: dealVal,
           partnerId: partnerVal,
@@ -377,12 +396,15 @@ export const DsvView: React.FC = () => {
         },
         overrides,
         false,
-        forceIncludedLines
+        forceIncludedLines,
+        manualExcludedRows,
       );
+      if (!summary.rows.length) {
+        setErrorMessage('Incluye al menos una línea para guardar el DSV.');
+        return;
+      }
 
-      const totalReportedNet = Math.round(
-        summary.rows.reduce((acc, r) => acc + (r.reportedNetPrice || 0) * (r.productQuantity || 1), 0) * 100
-      ) / 100;
+      const totalReportedNet = calculateDsvReportedNetTotal(summary.rows);
 
       const res = await saveDsvToCloud({
         dealId: dealVal,
@@ -412,9 +434,8 @@ export const DsvView: React.FC = () => {
       if (res.success) {
         const resolvedBodega = detectBodegaFromDsvRows(summary.rows) || 'E1';
         // Sincronizar automáticamente la orden DSV con el Tablero de Tracking (bo_order_tracking)
-        await syncBoOrderFromDsvRecord({
+        const tracking = await syncBoOrderFromDsvRecord({
           dealId: dealVal,
-          soNumber: dealVal,
           poNumber: 'PO-PENDING',
           partnerName: partnerVal,
           endCustomerName: customerVal,
@@ -423,10 +444,15 @@ export const DsvView: React.FC = () => {
           bodegaDestino: resolvedBodega,
           dsvRows: summary.rows,
           author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
-          notesComment: `Registro DSV guardado (${resolvedBodega}) con Deal ${dealVal} (${summary.validDsvItems} ítems) y sincronizado con Tracking.`,
-        }).catch((err) => console.warn('[DsvView] Error sincronizando con bo_order_tracking:', err));
+          notesComment: `Borrador DSV (${resolvedBodega}) para Deal ${dealVal} con ${summary.validDsvItems} ítems. SO pendiente.`,
+        });
 
-        setExportNotification(res.error || '¡Registro DSV guardado exitosamente en Firebase Firestore (Nube) y sincronizado con Tracking!');
+        const historyStatus = res.offlineQueued ? 'DSV guardado localmente y pendiente de sincronización.' : 'DSV guardado en el historial.';
+        if (!tracking.success) {
+          setErrorMessage(`${historyStatus} No se confirmó el registro en Tracking BO.`);
+        } else {
+          setExportNotification(`${historyStatus} Tracking BO ${tracking.offlineQueued ? 'guardado localmente' : 'actualizado'} con SO pendiente.`);
+        }
       } else {
         setErrorMessage(`Error guardando en la nube: ${res.error}`);
       }
@@ -445,6 +471,7 @@ export const DsvView: React.FC = () => {
     const saasExcluded: RawBomItem[] = [];
 
     for (const item of rawBom.items) {
+      if (manualExcludedRows.has(item.rowIdx)) continue;
       const lineKey = sanitizeTrim(item.lineNumber);
       const isExcluded = isDefaultExcludedFromDsv(item);
       const isForced = forceIncludedLines.has(lineKey);
@@ -459,7 +486,8 @@ export const DsvView: React.FC = () => {
       }
     }
     return { validItems: valid, discardedItems: discarded, excludedSaasItems: saasExcluded };
-  }, [rawBom, forceIncludedLines]);
+  }, [rawBom, forceIncludedLines, manualExcludedRows]);
+  const manuallyExcludedItems = rawBom?.items.filter((item) => manualExcludedRows.has(item.rowIdx)) ?? [];
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300 relative">
@@ -481,6 +509,7 @@ export const DsvView: React.FC = () => {
         initialFormData={ingestedFormData}
         currentUser={currentUser}
         forceIncludedLines={forceIncludedLines}
+        manualExcludedRows={manualExcludedRows}
         onToggleForceIncludeLine={(ln) => {
           if (forceIncludedLines.has(sanitizeTrim(ln))) {
             handleExcludeLine(ln);
@@ -491,7 +520,7 @@ export const DsvView: React.FC = () => {
         onIncludeAllLines={handleIncludeAllDiscarded}
         onResetExclusions={handleRestoreDefaultExclusions}
         onSuccess={(filename) => {
-          setExportNotification(`Plantilla DSV de 48 columnas exportada con éxito: ${filename}`);
+          setExportNotification(`Archivo DSV preparado ${filename}`);
         }}
       />
 
@@ -837,7 +866,7 @@ export const DsvView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60 font-mono">
-                  {validItems.map((item, idx) => {
+                  {validItems.map((item) => {
                     const lineKey = item.lineNumber;
                     const itemOverride = overrides[lineKey];
                     const {
@@ -876,7 +905,7 @@ export const DsvView: React.FC = () => {
 
                     return (
                       <tr
-                        key={idx}
+                        key={item.rowIdx}
                         onContextMenu={(e) => handleRowContextMenu(e, item.lineNumber, item.ciscoSku)}
                         className={`hover:bg-slate-800/50 transition-colors cursor-context-menu select-none ${
                           item.isForced ? 'bg-amber-950/15' : ''
@@ -961,21 +990,14 @@ export const DsvView: React.FC = () => {
                           )}
                         </td>
                         <td className={`${cellPaddingClass} text-center font-sans`}>
-                          {item.isForced ? (
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleExcludeLine(item.lineNumber);
-                              }}
+                              onClick={() => toggleManualExclusion(item.rowIdx)}
+                              aria-label={`Excluir línea ${item.lineNumber} ${item.ciscoSku} de esta compra`}
                               className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-950/60 hover:bg-rose-950/90 text-rose-300 border border-rose-800/40 transition-colors cursor-pointer"
-                              title="Quitar este P/N del DSV y devolverlo a la sección de descartados"
                             >
-                              Quitar
+                              Excluir
                             </button>
-                          ) : (
-                            <span className="text-slate-600 text-[10px]">-</span>
-                          )}
                         </td>
                       </tr>
                     );
@@ -984,6 +1006,24 @@ export const DsvView: React.FC = () => {
               </table>
             </div>
           </div>
+
+          {manuallyExcludedItems.length > 0 && (
+            <section className="rounded-2xl border border-slate-800 bg-slate-900 p-4 text-xs">
+              <h3 className="font-semibold text-amber-300">Excluidos de esta compra ({manuallyExcludedItems.length})</h3>
+              <ul className="mt-2 divide-y divide-slate-800">
+                {manuallyExcludedItems.map((item) => (
+                  <li key={item.rowIdx} className="flex items-center justify-between gap-3 py-2 text-slate-200">
+                    <span>Línea {item.lineNumber} · {item.ciscoSku} · {item.qty} unidades</span>
+                    <button type="button" onClick={() => toggleManualExclusion(item.rowIdx)}
+                      aria-label={`Restaurar línea ${item.lineNumber} ${item.ciscoSku}`}
+                      className="rounded-lg border border-slate-600 px-2 py-1 text-slate-200 hover:bg-slate-700">
+                      Restaurar
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {/* SECCIÓN DE P/N DESCARTADOS / EXCLUIDOS DEL DSV (ESTILO BO) */}
           <div className="border border-slate-800/80 rounded-3xl bg-slate-950/70 overflow-hidden shadow-xl">

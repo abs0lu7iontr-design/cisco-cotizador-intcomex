@@ -25,6 +25,7 @@ import {
   isDefaultExcludedFromDsv,
   getDsvExclusionReason,
   generateDsvFilename,
+  calculateDsvReportedNetTotal,
   DsvDiscrepancy,
 } from './dsvEngine';
 import { generateCleanDsvWorkbookOffThread } from '../../core/workers/excelWorkerClient';
@@ -33,7 +34,7 @@ import { usePartnerDatabase } from '../../hooks/usePartnerDatabase';
 import { syncBoOrderFromDsvRecord, detectBodegaFromDsvRows } from '../bo/boTrackingService';
 import { saveDsvToCloud } from '../cloud/firestoreService';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
-import { isDesktopApp, saveDesktopBinaryFile } from '../../core/desktopBridge';
+import { isDesktopApp, saveDesktopBinaryFile, saveStructuredDesktopEstimate } from '../../core/desktopBridge';
 import { downloadBlobSafe } from '../../utils/downloadHelper';
 
 interface DsvModalProps {
@@ -45,6 +46,7 @@ interface DsvModalProps {
   initialFormData?: Partial<DsvModalFormData>;
   currentUser?: any;
   forceIncludedLines?: Set<string>;
+  manualExcludedRows?: ReadonlySet<number>;
   onToggleForceIncludeLine?: (lineNumber: string) => void;
   onIncludeAllLines?: () => void;
   onResetExclusions?: () => void;
@@ -59,6 +61,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
   initialFormData,
   currentUser,
   forceIncludedLines,
+  manualExcludedRows,
   onToggleForceIncludeLine,
   onIncludeAllLines,
   onResetExclusions,
@@ -75,6 +78,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [exportWarning, setExportWarning] = useState<string | null>(null);
   const [pendingDiscrepancies, setPendingDiscrepancies] = useState<DsvDiscrepancy[]>([]);
   const [isDiscrepancyModalOpen, setIsDiscrepancyModalOpen] = useState(false);
   const [isDiscardedModalExpanded, setIsDiscardedModalExpanded] = useState(false);
@@ -98,6 +102,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
         endCustomerName: initialFormData?.endCustomerName || initialEndUser,
       });
       setSuccessMessage(null);
+      setExportWarning(null);
       setIsGenerating(false);
     }
   }, [isOpen, rawBom, initialFormData]);
@@ -139,6 +144,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
     let forced = 0;
     const forceSet = forceIncludedLines || new Set<string>();
     rawBom.items.forEach((item) => {
+      if (manualExcludedRows?.has(item.rowIdx)) return;
       const isExcluded = isDefaultExcludedFromDsv(item);
       const isForced = forceSet.has(item.lineNumber);
       if (!isExcluded || isForced) {
@@ -152,7 +158,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
       }
     });
     return { valid, discarded, discardedSaas, total: rawBom.items.length, forced };
-  }, [rawBom, forceIncludedLines]);
+  }, [rawBom, forceIncludedLines, manualExcludedRows]);
 
   // Validation checks according to Section 7
   const isSoValid = formData.so.length === 9;
@@ -211,11 +217,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
   const handleExportDsv = async () => {
     if (!rawBom) return;
 
-    // Aprender nuevo código XCL si el usuario lo ingresó a mano y difiere del sugerido
     const cleanXcl = formData.partnerId.trim().toUpperCase();
-    if (cleanXcl && cleanXcl.length >= 5 && cleanXcl !== suggestedXcl) {
-      await learnNewPartner(originalBomName, cleanXcl);
-    }
 
     // 1. Transform raw BOM to 48 columns DSV respetando el nombre original del BOM en Cols T y AI
     const exportFormData: DsvModalFormData = {
@@ -223,7 +225,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
       partnerName: originalBomName || formData.partnerName,
       partnerId: cleanXcl,
     };
-    const summary = transformRawBomToDsv(rawBom, exportFormData, overrides, false, forceIncludedLines);
+    const summary = transformRawBomToDsv(rawBom, exportFormData, overrides, false, forceIncludedLines, manualExcludedRows);
 
     // 2. Conciliación Financiera: Si hay discrepancias activas (> $0.02 USD), retener descarga y mostrar modal
     const discrepancies = summary.rows
@@ -245,16 +247,13 @@ export const DsvModal: React.FC<DsvModalProps> = ({
     if (!rawBom) return;
 
     const cleanXcl = formData.partnerId.trim().toUpperCase();
-    if (cleanXcl && cleanXcl.length >= 5 && cleanXcl !== suggestedXcl) {
-      await learnNewPartner(originalBomName, cleanXcl);
-    }
 
     const exportFormData: DsvModalFormData = {
       ...formData,
       partnerName: originalBomName || formData.partnerName,
       partnerId: cleanXcl,
     };
-    const summary = transformRawBomToDsv(rawBom, exportFormData, overrides, false, forceIncludedLines);
+    const summary = transformRawBomToDsv(rawBom, exportFormData, overrides, false, forceIncludedLines, manualExcludedRows);
 
     if (decision === 'MATH') {
       // Sobrescribir colK con calculatedPrice en las filas afectadas
@@ -274,8 +273,10 @@ export const DsvModal: React.FC<DsvModalProps> = ({
   };
 
   const executeExport = async (rows: Dsv48LineItem[]) => {
+    if (!rawBom || rows.length === 0) return;
     setIsGenerating(true);
     setSuccessMessage(null);
+    setExportWarning(null);
 
     try {
       const outputFilename =
@@ -286,110 +287,81 @@ export const DsvModal: React.FC<DsvModalProps> = ({
           formData.endCustomerName
         );
 
-      const totalReportedNet = Math.round(
-        rows.reduce((acc, r) => acc + (r.reportedNetPrice || 0) * (r.productQuantity || 1), 0) * 100
-      ) / 100;
+      const totalReportedNet = calculateDsvReportedNetTotal(rows);
       const validDsvItems = rows.length;
       const resolvedBodega = detectBodegaFromDsvRows(rows) || 'E1';
-
-      // 1. Auto-guardar inmediatamente en Base de Datos DSV (Firestore + IndexedDB + Vault Local)
-      saveDsvToCloud({
-        dealId: formData.dealId || originalBomName,
-        soNumber: formData.so || formData.dealId || 'SO-PENDING',
-        poNumber: formData.po || 'PO-PENDING',
-        partnerId: (formData.partnerId || '').trim().toUpperCase() || formData.partnerName || '',
-        resellerName: formData.partnerName || '',
-        endCustomerName: formData.endCustomerName || '',
-        endCustomerAddress: formData.endCustomerAddress || 'Chile',
-        originalFileName: rawBom.fileName || originalBomName,
-        createdAt: new Date().toISOString(),
-        creator: {
-          username: currentUser?.username || 'pm_cisco',
-          fullName: formatShortUserFirstName(currentUser?.full_name || currentUser?.fullName || 'Mauricio'),
-          role: currentUser?.role || 'ADMIN',
-          email: currentUser?.email || '',
-        },
-        financialSummary: {
-          totalReportedNetPrice: totalReportedNet,
-          totalItems: validDsvItems,
-          discardedZeroItems: stats.discarded,
-        },
-        items: rows,
-        overrides,
-      }).catch((cloudErr) => {
-        console.warn('[DsvModal] Error en auto-guardado en la nube DSV:', cloudErr);
-      });
-
-      // 2. Sincronizar automáticamente la orden DSV con el Tablero de Tracking (bo_order_tracking),
-      // asignando Bodega E1 si contiene hardware o ED únicamente si son 100% intangibles
-      syncBoOrderFromDsvRecord({
-        dealId: formData.dealId,
-        soNumber: formData.so,
-        poNumber: formData.po,
-        partnerName: formData.partnerName || originalBomName,
-        endCustomerName: formData.endCustomerName,
-        totalSaleUsd: totalReportedNet,
-        itemsCount: validDsvItems,
-        bodegaDestino: resolvedBodega,
-        dsvRows: rows,
-        author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
-        notesComment: `DSV oficial (48 columnas) exportado en Excel (${resolvedBodega === 'E1' ? 'Hardware E1' : 'Intangibles ED'}) con SO Cisco ${formData.so || 'Pendiente'} y PO Cliente ${formData.po || 'Pendiente'}.`,
-      }).catch((err) => {
-        console.warn('[DsvModal] Error sincronizando con bo_order_tracking:', err);
-      });
-
-      // Generate clean Excel with 48 columns off-thread
       const { buffer } = await generateCleanDsvWorkbookOffThread(rows, outputFilename);
-
-      // Desktop PyWebView vs Web Browser handling
-      const { getDesktopApi, saveStructuredDesktopEstimate } = await import('../../core/desktopBridge');
-      const isDesktop = Boolean(getDesktopApi()?.save_estimate_structured);
-
-      if (isDesktop) {
-        try {
-          const res = await saveStructuredDesktopEstimate(
-            'Cisco DSV',
-            'Plantillas DSV',
-            outputFilename,
-            buffer
-          );
-
-          if (res && res.success) {
-            const savedTarget = res.filePath || outputFilename;
-            setSuccessMessage(`✅ Archivo DSV guardado en: ${savedTarget}`);
-            if (onSuccess) onSuccess(savedTarget);
-          } else {
-            triggerBlobDownload(buffer, outputFilename);
-            setSuccessMessage(`✅ Descargado: ${outputFilename}`);
-            if (onSuccess) onSuccess(outputFilename);
-          }
-        } catch {
-          triggerBlobDownload(buffer, outputFilename);
-          setSuccessMessage(`✅ Descargado: ${outputFilename}`);
-          if (onSuccess) onSuccess(outputFilename);
-        }
+      let savedTarget = outputFilename;
+      if (isDesktopApp()) {
+        let saved = await saveStructuredDesktopEstimate('Cisco DSV', 'Plantillas DSV', outputFilename, buffer);
+        if (!saved.success && !saved.cancelled) saved = await saveDesktopBinaryFile(outputFilename, buffer, 'Planilla DSV');
+        if (saved.cancelled) return;
+        if (!saved.success) throw new Error(saved.error || 'No se pudo guardar el archivo DSV.');
+        savedTarget = saved.filePath || saved.filename || outputFilename;
+        setSuccessMessage(`Archivo DSV guardado en ${savedTarget}`);
       } else {
-        triggerBlobDownload(buffer, outputFilename);
-        setSuccessMessage(`✅ Descargado exitosamente en tu carpeta de Descargas: ${outputFilename}`);
-        if (onSuccess) onSuccess(outputFilename);
+        const download = downloadBlobSafe(new Blob([buffer], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        }), outputFilename);
+        if (!download.success) throw new Error(download.error || 'No se pudo iniciar la descarga.');
+        setSuccessMessage(`Descarga iniciada para ${outputFilename}`);
       }
+      onSuccess?.(savedTarget);
+
+      const cleanXcl = formData.partnerId.trim().toUpperCase();
+      const [partner, history, tracking] = await Promise.allSettled([
+        cleanXcl.length >= 5 && cleanXcl !== suggestedXcl ? learnNewPartner(originalBomName, cleanXcl) : Promise.resolve(),
+        saveDsvToCloud({
+          dealId: rows[0].dealId || formData.dealId || originalBomName,
+          soNumber: isSoValid ? formData.so : 'SO-PENDING',
+          poNumber: formData.po || 'PO-PENDING',
+          partnerId: cleanXcl || formData.partnerName || '',
+          resellerName: formData.partnerName || '',
+          endCustomerName: formData.endCustomerName || '',
+          endCustomerAddress: formData.endCustomerAddress || 'Chile',
+          originalFileName: rawBom.fileName || originalBomName,
+          createdAt: new Date().toISOString(),
+          creator: {
+            username: currentUser?.username || 'pm_cisco',
+            fullName: formatShortUserFirstName(currentUser?.full_name || currentUser?.fullName || 'Mauricio'),
+            role: currentUser?.role || 'ADMIN',
+            email: currentUser?.email || '',
+          },
+          financialSummary: {
+            totalReportedNetPrice: totalReportedNet,
+            totalItems: validDsvItems,
+            discardedZeroItems: stats.discarded,
+          },
+          items: rows,
+          overrides,
+        }),
+        syncBoOrderFromDsvRecord({
+          dealId: rows[0].dealId || formData.dealId,
+          soNumber: isSoValid ? formData.so : undefined,
+          poNumber: formData.po,
+          partnerName: formData.partnerName || originalBomName,
+          endCustomerName: formData.endCustomerName,
+          totalSaleUsd: totalReportedNet,
+          itemsCount: validDsvItems,
+          bodegaDestino: resolvedBodega,
+          dsvRows: rows,
+          author: formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio'),
+          notesComment: `DSV exportado en Excel (${resolvedBodega}) con SO Cisco ${isSoValid ? formData.so : 'pendiente'} y PO Cliente ${formData.po || 'pendiente'}.`,
+        }),
+      ]);
+      const notices: string[] = [];
+      if (partner.status === 'rejected') notices.push('No se pudo guardar el código XCL del partner.');
+      if (history.status === 'rejected' || !history.value.success) notices.push('No se confirmó el guardado del historial DSV.');
+      else if (history.value.offlineQueued) notices.push('Historial DSV guardado localmente y pendiente de sincronización.');
+      if (tracking.status === 'rejected' || !tracking.value.success) notices.push('No se confirmó el registro en Tracking BO.');
+      else if (tracking.value.offlineQueued) notices.push('Tracking BO guardado localmente y pendiente de sincronización.');
+      if (notices.length) setExportWarning(notices.join(' '));
     } catch (err: any) {
       console.error('Error generando DSV:', err);
       alert(`Error al generar archivo DSV: ${err?.message || err}`);
     } finally {
       setIsGenerating(false);
     }
-  };
-
-  const triggerBlobDownload = async (buffer: ArrayBuffer, filename: string) => {
-    if (isDesktopApp()) {
-      await saveDesktopBinaryFile(filename, buffer, 'Planilla DSV');
-      return;
-    }
-    const blob = new Blob([buffer], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
-    downloadBlobSafe(blob, filename);
   };
 
   return (
@@ -499,7 +471,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
               </div>
               <div className="max-h-40 overflow-y-auto space-y-1.5 custom-scrollbar divide-y divide-slate-800/40">
                 {rawBom?.items
-                  .filter((it) => isDefaultExcludedFromDsv(it) && !forceIncludedLines?.has(it.lineNumber))
+                  .filter((it) => !manualExcludedRows?.has(it.rowIdx) && isDefaultExcludedFromDsv(it) && !forceIncludedLines?.has(it.lineNumber))
                   .map((it, idx) => {
                     const reason = getDsvExclusionReason(it);
                     const isSaasReason = reason.code === 'SAAS_NOT_ELIGIBLE';
@@ -540,7 +512,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
                       </div>
                     );
                   })}
-                {rawBom?.items.filter((it) => isDefaultExcludedFromDsv(it) && !forceIncludedLines?.has(it.lineNumber)).length === 0 && (
+                {stats.discarded === 0 && (
                   <div className="text-center py-2 text-slate-500 text-[11px]">
                     No hay líneas descartadas (todos los P/N están incluidos en el DSV).
                   </div>
@@ -812,6 +784,11 @@ export const DsvModal: React.FC<DsvModalProps> = ({
               <span className="font-medium">{successMessage}</span>
             </div>
           )}
+          {exportWarning && <p role="status" className="text-xs text-amber-300">{exportWarning}</p>}
+          {Boolean(manualExcludedRows?.size) && (
+            <p className="text-xs text-amber-300">Líneas excluidas para esta compra parcial ({manualExcludedRows?.size}). Puedes restaurarlas en la vista del BOM.</p>
+          )}
+          {stats.valid === 0 && <p className="text-xs text-amber-300">Incluye al menos una línea para exportar.</p>}
         </div>
 
         {/* Footer Actions */}
@@ -825,7 +802,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
 
           <button
             onClick={handleExportDsv}
-            disabled={isGenerating}
+            disabled={isGenerating || stats.valid === 0}
             className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-lg shadow-blue-600/25 flex items-center space-x-2 transition-all cursor-pointer disabled:opacity-50"
           >
             {isGenerating ? (

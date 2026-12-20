@@ -23,11 +23,18 @@ export interface BoDailyNote {
   comment: string;
 }
 
+export interface BoOrderedLine {
+  lineNumber: string;
+  partNumber: string;
+  quantity: number;
+}
+
 export interface BoOrderTrackingRecord {
   id: string;                      // ID único (ej: "BO-OC9812-OE169047114NP")
   estimateId: string;              // "OE169047114NP"
   estimateVersionTag: string;      // "v1", "v2", etc.
   estimateMotherLine?: string;    // Bloque comercial cuando la orden incluye solo una línea madre
+  orderedLines?: BoOrderedLine[];
   dealId: string;                  // "DEAL-998877"
   partnerName: string;             // "Sonda Chile", "Telefónica Tech", etc.
   endCustomerName: string;         // "Banco Santander"
@@ -300,6 +307,11 @@ export function isRealPoNumber(po?: string): boolean {
 export function isRealSoNumber(so?: string): boolean {
   const normalized = String(so || '').trim().toUpperCase();
   return !PLACEHOLDER_SO_VALUES.has(normalized);
+}
+
+export function hasConfirmedBoSalesOrder(order: Pick<BoOrderTrackingRecord, 'ciscoSoNumber' | 'dealId'>): boolean {
+  return isRealSoNumber(order.ciscoSoNumber) &&
+    order.ciscoSoNumber?.trim().toUpperCase() !== String(order.dealId || '').trim().toUpperCase();
 }
 
 export function inferSoDateFromNotes(order: BoOrderTrackingRecord): string | undefined {

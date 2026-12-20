@@ -228,6 +228,20 @@ describe('QA Audit v2.37.2 — Regression Suite for All 25 Critical/High/Medium 
     // 4. Stateless token still signs cleanly for short payloads
     const stateless = await signPartnerQuoteToken(getData.quote, envSecret);
     assert.ok(stateless.startsWith('pq1.'));
+
+    const partialResponse = await partnerQuotePost({ request: new Request(pmReq.url, {
+      method: 'POST', headers: pmReq.headers,
+      body: JSON.stringify({ estimateId: 'EST-PARTIAL', items: Array.from({ length: 121 }, (_, index) => ({
+        partNumber: `QA-${index}`, qty: 1, unitSalePriceUsd: 100,
+      })) }),
+    }), env } as any);
+    assert.equal(partialResponse.status, 200);
+    const partial = await partialResponse.json() as { token: string };
+    const blocked = await partnerQuotePost({ request: new Request(confirmReq.url, {
+      method: 'POST', headers: confirmReq.headers,
+      body: JSON.stringify({ action: 'confirm', token: partial.token }),
+    }), env } as any);
+    assert.equal(blocked.status, 409);
   });
 
   // A7: MCP validation & EOL prefix boundary

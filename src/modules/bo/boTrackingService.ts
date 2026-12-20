@@ -28,11 +28,12 @@ import {
   BoDailyNote,
   isRealPoNumber,
   isRealSoNumber,
+  hasConfirmedBoSalesOrder,
   getEffectivePoAddedDate,
   getEffectiveSoAddedDate,
 } from './boTrackingTypes';
 import { ProcessedEstimateResult } from '../../core/types';
-import { BoLineItem } from './boTypes';
+import { BoLineItem, normalizeBasePartNumber } from './boTypes';
 import { roundQuoteAmount } from '../../core/calculations';
 import { sanitizeForFirestore } from '../cloud/firestoreService';
 import { detectSkuCategory } from '../dsv/dsvSkuClassifier';
@@ -77,6 +78,8 @@ export interface DsvBodegaRowInput {
   detectedType?: string;
   overrideType?: string;
   productQuantity?: number;
+  soLineNum?: string;
+  ciscoStandardPartNumber?: string;
 }
 
 /**
@@ -1220,6 +1223,9 @@ export async function syncBoOrderFromEstimateModal(
     const versionTag = estimate?.versionTag || 'v1';
 
     const activeLines = lines.filter((l) => (Number(l.qty) || 0) > 0);
+    const orderedLines = activeLines.filter((line) => line.lineNumber && line.partNumber).map((line) => ({
+      lineNumber: line.lineNumber!, partNumber: normalizeBasePartNumber(line.partNumber), quantity: Number(line.qty),
+    }));
     const totalSale = activeLines.reduce((acc, l) => acc + (Number(l.extendedNetPrice) || 0), 0);
     const costsByLine = new Map(estimate?.items.filter((item) => !item.isInfoRow)
       .map((item) => [item.lineNumber, item.costoTotalUnitario]));
@@ -1273,6 +1279,7 @@ export async function syncBoOrderFromEstimateModal(
         partnerName: resolvedPartner,
         endCustomerName: resolvedClient,
         estimateVersionTag: versionTag,
+        ...(orderedLines.length && !hasConfirmedBoSalesOrder(reconciled) ? { orderedLines } : {}),
         ...(isRealPoNumber(po) ? { clientPoNumber: po! } : {}),
         totalSaleUsd: totalSale,
         grossProfitUsd: grossProfit,
@@ -1304,6 +1311,7 @@ export async function syncBoOrderFromEstimateModal(
         estimateId,
         estimateVersionTag: versionTag,
         ...(block ? { estimateMotherLine: block } : {}),
+        ...(orderedLines.length ? { orderedLines } : {}),
         dealId: dealId || 'DEAL-N/A',
         partnerName: resolvedPartner,
         endCustomerName: resolvedClient,
@@ -1364,7 +1372,7 @@ export interface SyncBoOrderFromDsvParams {
  */
 export async function syncBoOrderFromDsvRecord(
   params: SyncBoOrderFromDsvParams
-): Promise<{ success: boolean; record?: BoOrderTrackingRecord; error?: string }> {
+): Promise<{ success: boolean; record?: BoOrderTrackingRecord; offlineQueued?: boolean; error?: string }> {
   try {
     const {
       dealId = '',
@@ -1380,9 +1388,18 @@ export async function syncBoOrderFromDsvRecord(
       notesComment,
     } = params;
 
-    const cleanSo = (soNumber || '').trim();
-    const cleanPo = (poNumber || '').trim() || 'OC-DSV';
     const cleanDeal = (dealId || '').trim();
+    const submittedSo = (soNumber || '').trim();
+    const cleanSo = /^\d{9}$/.test(submittedSo) && submittedSo !== cleanDeal ? submittedSo : '';
+    const submittedPo = (poNumber || '').trim();
+    const cleanPo = isRealPoNumber(submittedPo) ? submittedPo : '';
+    const orderedLines = dsvRows?.flatMap((row) => {
+      const quantity = Number(row.productQuantity);
+      const partNumber = row.ciscoStandardPartNumber || row.partNumber || row.sku;
+      return row.soLineNum && partNumber && Number.isFinite(quantity) && quantity > 0
+        ? [{ lineNumber: row.soLineNum, partNumber: normalizeBasePartNumber(partNumber), quantity }]
+        : [];
+    });
 
     if (!cleanSo && !cleanDeal && !cleanPo) {
       return { success: false, error: 'Se requiere al menos Deal ID, SO o PO para sincronizar el DSV' };
@@ -1390,10 +1407,14 @@ export async function syncBoOrderFromDsvRecord(
 
     const existingRecords = await getBoTrackings();
     const exactSo = isRealSoNumber(cleanSo) ? existingRecords.filter((r) => r.ciscoSoNumber === cleanSo) : [];
-    const exactPo = isRealPoNumber(cleanPo) ? existingRecords.filter((r) => r.clientPoNumber === cleanPo &&
-      (!cleanDeal || r.dealId === cleanDeal || r.estimateId === cleanDeal)) : [];
+    const exactPo = cleanPo ? existingRecords.filter((r) => r.clientPoNumber === cleanPo &&
+      (!cleanDeal || r.dealId === cleanDeal || r.estimateId === cleanDeal) &&
+      (!hasConfirmedBoSalesOrder(r) || r.ciscoSoNumber === cleanSo)) : [];
+    const pendingForDeal = existingRecords.filter((r) => !r.estimateMotherLine && cleanDeal &&
+      !hasConfirmedBoSalesOrder(r) && (r.dealId === cleanDeal || r.estimateId === cleanDeal) &&
+      (!cleanPo || !isRealPoNumber(r.clientPoNumber) || r.clientPoNumber === cleanPo));
     const existingOrder = exactSo.length === 1 ? exactSo[0] : exactPo.length === 1 ? exactPo[0] :
-      existingRecords.find((r) => !r.estimateMotherLine && cleanDeal && (r.dealId === cleanDeal || r.estimateId === cleanDeal));
+      pendingForDeal.length === 1 ? pendingForDeal[0] : undefined;
 
     const resolvedDsvBodega =
       bodegaDestino ||
@@ -1403,29 +1424,30 @@ export async function syncBoOrderFromDsvRecord(
     const nowIso = new Date().toISOString();
     const comment =
       notesComment ||
-      `Orden confirmada en Cisco CCW (DSV). SO Cisco: ${cleanSo || 'Pendiente'}, PO Cliente: ${cleanPo || 'Pendiente'}.`;
+      `DSV ${cleanSo ? 'con SO confirmada' : 'pendiente de SO'}. SO Cisco: ${cleanSo || 'Pendiente'}, PO Cliente: ${cleanPo || 'Pendiente'}.`;
 
     let orderRecord: BoOrderTrackingRecord;
 
     if (existingOrder) {
       const reconciled = reconcileBoOrderNotesWithEventStore(existingOrder);
-      // Avanzar automáticamente a CISCO_SO_BOOKED si la orden aún estaba en OC_RECEIVED
+      const confirmedSo = cleanSo || (hasConfirmedBoSalesOrder(reconciled) ? reconciled.ciscoSoNumber : undefined);
       const nextStage: BoStage =
-        reconciled.currentStage === 'OC_RECEIVED' ? 'CISCO_SO_BOOKED' : reconciled.currentStage;
-      const mergedBodega: 'E1' | 'ED' =
-        resolvedDsvBodega === 'E1' || reconciled.bodegaDestino === 'E1'
-          ? 'E1'
-          : resolvedDsvBodega || reconciled.bodegaDestino || 'ED';
+        reconciled.currentStage === 'OC_RECEIVED' && confirmedSo ? 'CISCO_SO_BOOKED'
+          : reconciled.currentStage === 'CISCO_SO_BOOKED' && !confirmedSo ? 'OC_RECEIVED' : reconciled.currentStage;
+      const mergedBodega = (cleanSo && orderedLines?.length ? resolvedDsvBodega : undefined) ||
+        (resolvedDsvBodega === 'E1' || reconciled.bodegaDestino === 'E1' ? 'E1' : resolvedDsvBodega || reconciled.bodegaDestino || 'ED');
 
       orderRecord = {
         ...reconciled,
-        ciscoSoNumber: cleanSo || reconciled.ciscoSoNumber,
-        clientPoNumber: cleanPo && cleanPo !== 'PO-PENDING' ? cleanPo : reconciled.clientPoNumber,
+        ...(orderedLines?.length && (cleanSo || !confirmedSo) ? { orderedLines } : {}),
+        ciscoSoNumber: confirmedSo || '',
+        ciscoSoAddedAt: confirmedSo ? reconciled.ciscoSoAddedAt : '',
+        clientPoNumber: cleanPo || reconciled.clientPoNumber,
         currentStage: nextStage,
         bodegaDestino: mergedBodega,
         partnerName: partnerName || reconciled.partnerName,
         endCustomerName: endCustomerName || reconciled.endCustomerName,
-        totalSaleUsd: totalSaleUsd > 0 ? totalSaleUsd : reconciled.totalSaleUsd,
+        totalSaleUsd: params.totalSaleUsd ?? reconciled.totalSaleUsd,
         itemsCount: itemsCount > 0 ? itemsCount : reconciled.itemsCount,
         updatedAt: nowIso,
         lastDailyReviewAt: nowIso,
@@ -1441,7 +1463,7 @@ export async function syncBoOrderFromDsvRecord(
         ],
       };
     } else {
-      // Crear nueva orden de seguimiento en etapa CISCO_SO_BOOKED
+      const initialStage: BoStage = cleanSo ? 'CISCO_SO_BOOKED' : 'OC_RECEIVED';
       const idSeed = (cleanSo || cleanDeal || 'DSV').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30);
       const trackingId = `BO-DSV-${idSeed}-${Date.now().toString(36).toUpperCase()}`;
 
@@ -1449,15 +1471,16 @@ export async function syncBoOrderFromDsvRecord(
         id: trackingId,
         estimateId: cleanDeal || cleanSo || 'DSV-ORDEN',
         estimateVersionTag: 'DSV',
+        ...(orderedLines?.length ? { orderedLines } : {}),
         dealId: cleanDeal || 'DEAL-N/A',
         partnerName,
         endCustomerName,
-        clientPoNumber: cleanPo,
+        clientPoNumber: cleanPo || 'OC-DSV',
         ciscoSoNumber: cleanSo || undefined,
         clientPoAddedAt: isRealPoNumber(cleanPo) ? nowIso : undefined,
         ciscoSoAddedAt: isRealSoNumber(cleanSo) ? nowIso : undefined,
         courier: 'FedEx',
-        currentStage: 'CISCO_SO_BOOKED',
+        currentStage: initialStage,
         createdAt: nowIso,
         updatedAt: nowIso,
         lastDailyReviewAt: nowIso,
@@ -1470,7 +1493,7 @@ export async function syncBoOrderFromDsvRecord(
             id: `note-${Date.now()}`,
             date: nowIso,
             author,
-            stage: 'CISCO_SO_BOOKED',
+            stage: initialStage,
             comment,
           },
         ],
@@ -1482,7 +1505,7 @@ export async function syncBoOrderFromDsvRecord(
       return { success: false, error: saveResult.error };
     }
 
-    return { success: true, record: orderRecord };
+    return { success: true, record: orderRecord, offlineQueued: saveResult.offlineQueued };
   } catch (err: any) {
     console.error('[BoTrackingService] Error en syncBoOrderFromDsvRecord:', err);
     return { success: false, error: err?.message || 'Error al sincronizar DSV en tracking' };

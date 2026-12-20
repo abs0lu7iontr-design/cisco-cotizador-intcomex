@@ -6,9 +6,12 @@ import {
   transformRawBomToDsv,
   isZeroValueBomItem,
   calculateDsvPrices,
+  calculateDsvReportedNetTotal,
+  generateCleanDsvWorkbook,
 } from '../src/modules/dsv/dsvEngine';
 import type { RawBomParsedResult } from '../src/modules/dsv/dsvBomParser';
 import type { DsvModalFormData } from '../src/modules/dsv/types';
+import * as XLSX from 'xlsx';
 
 describe('DSV Excluded Items Visibility & Optional Force-Inclusion (Estilo BO)', () => {
   const dummyFormData: DsvModalFormData = {
@@ -132,6 +135,23 @@ describe('DSV Excluded Items Visibility & Optional Force-Inclusion (Estilo BO)',
     assert.strictEqual(summary.validDsvItems, 4, 'All 4 items must be included');
     assert.strictEqual(summary.discardedZeroItems, 0, '0 items discarded');
     assert.strictEqual(summary.discardedRows!.length, 0, 'discardedRows must be empty');
+  });
+
+  it('exporta una compra parcial conservando Deal, descuento, numeración y precio de las filas restantes', async () => {
+    const complete = transformRawBomToDsv(sampleBom, dummyFormData);
+    const partial = transformRawBomToDsv(sampleBom, dummyFormData, {}, false, [], new Set([1]));
+    assert.deepStrictEqual(partial.rows, [complete.rows[1]]);
+    assert.strictEqual(partial.rows[0].dealId, '87654321');
+    assert.strictEqual(partial.rows[0].soLineNum, '2.0');
+    assert.strictEqual(partial.rows[0].originalDistiDiscountPct, 41.41);
+    assert.strictEqual(calculateDsvReportedNetTotal([...partial.rows, { reportedNetPrice: 100, productQuantity: 0 }]),
+      partial.rows[0].reportedNetPrice * 2);
+    const output = await generateCleanDsvWorkbook(partial.rows, 'qa-parcial.xlsx');
+    const book = XLSX.read(new Uint8Array(output.buffer), { type: 'array' });
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[book.SheetNames[0]], { header: 1 });
+    assert.strictEqual(rows[1][4], 'CON-SNT-C930048P');
+    assert.strictEqual(rows.length, 2);
+    assert.deepStrictEqual(transformRawBomToDsv(sampleBom, dummyFormData).rows, complete.rows);
   });
 
   it('5. Normal items with non-zero prices retain exact financial math and discounts', () => {

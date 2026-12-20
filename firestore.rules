@@ -786,7 +786,7 @@ service cloud.firestore {
         'currentStage', 'estimatedShipDate', 'estimatedArrivalDate', 'actualDeliveryDate',
         'createdAt', 'updatedAt', 'lastDailyReviewAt', 'totalSaleUsd', 'grossProfitUsd',
         'marginPct', 'internacionUsd', 'arancelUsd', 'itemsCount', 'bodegaDestino',
-        'notes', 'archived'
+        'notes', 'archived', 'orderedLines'
       ];
     }
 
@@ -827,6 +827,7 @@ service cloud.firestore {
         (!('arancelUsd' in data) || data.arancelUsd is number) &&
         isValidOptionalNumber(data, 'itemsCount', 0) &&
         isValidOptionalList(data, 'notes', 1000) &&
+        isValidOptionalList(data, 'orderedLines', 2500) &&
         isValidOptionalBool(data, 'archived');
     }
 

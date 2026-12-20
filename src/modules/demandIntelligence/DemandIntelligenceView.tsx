@@ -60,10 +60,10 @@ export const DemandIntelligenceView: React.FC = () => {
   const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (retryFailedDetails = false) => {
     setIsLoading(true);
     try {
-      const data = await generateDemandIntelligenceReport(currentUser);
+      const data = await generateDemandIntelligenceReport(currentUser, { retryFailedDetails });
       setSummary(data);
     } catch (err) {
       console.error('[DemandIntelligence] Error generating report:', err);
@@ -224,7 +224,7 @@ export const DemandIntelligenceView: React.FC = () => {
           <button
             type="button"
             disabled={isLoading}
-            onClick={loadData}
+            onClick={() => loadData(true)}
             className="px-3.5 py-2 rounded-2xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-bold transition-all border border-slate-700 flex items-center space-x-2 cursor-pointer"
             title="Recalcular análisis consolidando los 5 módulos en tiempo real"
           >

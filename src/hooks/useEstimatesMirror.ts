@@ -496,6 +496,8 @@ export async function hydrateEstimatesMirrorFromIdb(projectId?: string): Promise
           const sameVersion = current && (
             current.activeVersionTag === record.activeVersionTag &&
             current.activeVersion === record.activeVersion &&
+            !current.detailManifest && !record.detailManifest &&
+            current.lastOperationId === record.lastOperationId &&
             current.updatedAt === record.updatedAt &&
             hasCompleteEstimateDetail({ items: record.items, itemsCount: current.itemsCount })
           );

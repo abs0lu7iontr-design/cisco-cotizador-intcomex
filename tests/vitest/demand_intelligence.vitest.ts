@@ -11,10 +11,67 @@ import * as boTrackingService from '../../src/modules/bo/boTrackingService';
 import * as ccwrStorage from '../../src/modules/ccwrQuote/ccwrStorage';
 import * as pipelineStorage from '../../src/modules/pipeline/pipelineStorage';
 import * as mirrorHook from '../../src/hooks/useEstimatesMirror';
+import * as firebaseConfig from '../../src/modules/cloud/firebaseConfig';
+import * as offlineMode from '../../src/core/storage/offlineModeManager';
+import type { CloudEstimateItem, CloudEstimateRecord, EstimateVersionDetail } from '../../src/modules/cloud/types';
+import type { BoOrderTrackingRecord } from '../../src/modules/bo/boTrackingTypes';
 
 describe('Demand & Stock Intelligence E1 (v2.48.0)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  const admin = { username: 'qa', role: 'admin' } as const;
+  const skuA: CloudEstimateItem = { rowIdx: 1, lineNumber: '1.0', partNumber: 'C9300-48P-A', description: '', qty: 4,
+    unitListPrice: 100, netCiscoUnit: 95, discPct: 5, transformedLeadTime: '', isIntangible: false, llevaArancel: false,
+    costoInternacion: 0, costoArancel: 0, costoTotalUnitario: 95, precioVentaUnitario: 100, precioVentaExtendido: 400 };
+  const skuB: CloudEstimateItem = { ...skuA, rowIdx: 2, lineNumber: '2.0', partNumber: 'C9200L-24P-4G-E', qty: 3, precioVentaExtendido: 300 };
+  const estimate = { id: 'est_QA-V2481', estimateId: 'QA-V2481', dealId: '89771500', activeVersion: 2,
+    activeVersionTag: 'v2', itemsCount: 2, items: [skuA, skuB] } as CloudEstimateRecord;
+
+  function mockDemandSources(record: CloudEstimateRecord, orders: BoOrderTrackingRecord[] = []) {
+    vi.spyOn(mirrorHook, 'hydrateEstimatesMirrorFromIdb').mockResolvedValue(undefined);
+    vi.spyOn(firestoreService, 'hydrateEstimateVersionsVaultFromIdb').mockResolvedValue({});
+    vi.spyOn(firestoreService, 'getEstimatesMirrorSnapshot').mockReturnValue([record]);
+    vi.spyOn(boTrackingService, 'getBoTrackings').mockResolvedValue(orders);
+    vi.spyOn(forecastStorage, 'getForecastRecords').mockResolvedValue([]);
+    vi.spyOn(pipelineStorage, 'getPipelineDeals').mockResolvedValue([]);
+    vi.spyOn(ccwrStorage, 'getCcwrQuoteHistory').mockResolvedValue([]);
+  }
+
+  it('distingue una SO parcial de una venta completa, incluso si la misma SO figura dos veces', async () => {
+    const order = { id: 'BO-PARTIAL-2481', estimateId: estimate.estimateId, dealId: estimate.dealId,
+      estimateVersionTag: 'v2', ciscoSoNumber: '120700001', estimateMotherLine: '1.0',
+      orderedLines: [{ lineNumber: '1.0', partNumber: skuA.partNumber, quantity: 2 }] } as BoOrderTrackingRecord;
+    mockDemandSources(estimate, [order, { ...order, id: 'BO-LEGACY-2481', orderedLines: undefined, estimateMotherLine: undefined }]);
+    const report = await generateDemandIntelligenceReport(admin);
+    expect(report.topHardwareItems).toEqual(expect.arrayContaining([
+      expect.objectContaining({ partNumber: skuA.partNumber, realSoldUnits: 2, realSoldUsd: 200, quotedUnits: 2, quotedUsd: 200 }),
+      expect.objectContaining({ partNumber: skuB.partNumber, realSoldUnits: 0, quotedUnits: 3, quotedUsd: 300 }),
+    ]));
+  });
+
+  it('ignora BOM de generación anterior y recupera la vigente al volver a solicitar el reporte', async () => {
+    const generation = 'qa-generacion-v2';
+    mockDemandSources({ ...estimate, items: [skuA], detailManifest: { format: 1, lines: 2, blocks: 1, checksum: '', generation } });
+    vi.spyOn(offlineMode, 'isAppOffline').mockReturnValue(false);
+    vi.spyOn(firebaseConfig, 'getFirestoreInstance').mockReturnValue({ isReady: true } as ReturnType<typeof firebaseConfig.getFirestoreInstance>);
+    const vault = vi.spyOn(firestoreService, 'getLocalEstimateVersionDetail').mockReturnValue({
+      items: [skuA, skuB], itemsCount: 2, versionTag: 'v2', detailGeneration: 'anterior',
+    } as EstimateVersionDetail);
+    const load = vi.spyOn(firestoreService, 'loadEstimateVersionDetail')
+      .mockResolvedValueOnce({ success: false, error: 'Sin conexión temporal' })
+      .mockResolvedValue({ success: true, data: { items: [skuA, skuB], versionTag: 'v2', detailGeneration: generation } as EstimateVersionDetail });
+    const first = await generateDemandIntelligenceReport(admin);
+    expect(first.sourcesStats.estimatesMissingDetailCount).toBe(1);
+    expect(first.topHardwareItems).toHaveLength(0);
+    await generateDemandIntelligenceReport(admin);
+    expect(load).toHaveBeenCalledTimes(1);
+    const retried = await generateDemandIntelligenceReport(admin, { retryFailedDetails: true });
+    expect(retried.sourcesStats.estimatesMissingDetailCount).toBe(0);
+    expect(retried.topHardwareItems.map((line) => line.partNumber)).toContain(skuB.partNumber);
+    expect(load.mock.calls.every(([, tag]) => tag === 'v2')).toBe(true);
+    expect(vault.mock.calls.every(([, tag]) => tag === 'v2')).toBe(true);
   });
 
   it('no clasifica switches Catalyst físicos como licencias cuando la descripción menciona Network Advantage / Essentials', () => {

@@ -11,7 +11,8 @@ import {
   CategoryDemandSummary,
 } from './demandTypes';
 import { getBoTrackings } from '../bo/boTrackingService';
-import { isRealSoNumber } from '../bo/boTrackingTypes';
+import { hasConfirmedBoSalesOrder, isRealSoNumber, type BoOrderTrackingRecord } from '../bo/boTrackingTypes';
+import { normalizeBasePartNumber } from '../bo/boTypes';
 import { getForecastRecords } from '../forecast/forecastStorage';
 import { getPipelineDeals } from '../pipeline/pipelineStorage';
 import {
@@ -26,11 +27,11 @@ import {
   hydrateEstimatesMirrorFromIdb,
   isValidProcessedEstimateRecord,
 } from '../../hooks/useEstimatesMirror';
-import { getFirestoreInstance, getActiveProjectScopeKey, registerProjectScopedCleanup } from '../cloud/firebaseConfig';
+import { getFirestoreInstance, registerProjectScopedCleanup } from '../cloud/firebaseConfig';
+import { hasCompleteEstimateDetail } from '../cloud/estimateDetailBlocks';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
-import { putCollectionRecordsBatch } from '../storage/indexedDbCollectionStore';
 import { getCcwrQuoteHistory } from '../ccwrQuote/ccwrStorage';
-import { isMainLineItem } from '../../core/calculations';
+import { getMotherLineKey, isMainLineItem, roundQuoteAmount } from '../../core/calculations';
 import { canUserAccessEstimate, type AccessUserLike } from '../../utils/accessControl';
 import {
   isCiscoAccessorySku,
@@ -373,7 +374,8 @@ const SEED_BO_ORDER_IDS = new Set([
   'BO-OC1109-OE168772091KL',
 ]);
 
-const sessionMissingDetailKeys = new Set<string>();
+const sessionMissingDetailKeys = new Map<string, number>();
+const DEMAND_DETAIL_RETRY_MS = 60_000;
 registerProjectScopedCleanup(() => {
   sessionMissingDetailKeys.clear();
 });
@@ -523,7 +525,8 @@ export function computeStockRecommendation(
  * Main Aggregator: Cross-examines all 5 modules and produces the complete Demand Intelligence summary.
  */
 export async function generateDemandIntelligenceReport(
-  currentUser?: AccessUserLike | null
+  currentUser?: AccessUserLike | null,
+  options?: { retryFailedDetails?: boolean }
 ): Promise<DemandIntelligenceSummary> {
   const [boOrders, forecastRecords, pipelineDeals, ccwrQuotes] = await Promise.all([
     getBoTrackings().catch(() => []),
@@ -605,11 +608,8 @@ export async function generateDemandIntelligenceReport(
     const id = (value || '').trim().toUpperCase();
     return /^(?:NA|N\/A|-)$/.test(id) ? '' : id;
   };
-  const boEstimateIds = new Set(
-    boOrders.filter((b) => isRealSoNumber(b.ciscoSoNumber))
-      .map((b) => normalizeEstimateId(b.estimateId)).filter(Boolean)
-  );
   const estimatesWithDetails = new Set<string>();
+  const consumedBoIds = new Set<string>();
 
   // Deduplicar estimates por commercialId conservando la revisión más reciente
   const latestEstimatesMap = new Map<string, (typeof estimatesList)[number]>();
@@ -630,6 +630,27 @@ export async function generateDemandIntelligenceReport(
     }
   }
 
+  const estimateKeysByDeal = new Map<string, string[]>();
+  for (const [key, estimate] of latestEstimatesMap) {
+    const deal = normalizeEstimateId(estimate.dealId);
+    if (!deal || deal === 'API-CCW' || deal === 'DEAL-N/A') continue;
+    const keys = estimateKeysByDeal.get(deal) ?? [];
+    keys.push(key);
+    estimateKeysByDeal.set(deal, keys);
+  }
+  const ordersByEstimate = new Map<string, BoOrderTrackingRecord[]>();
+  for (const order of boOrders) {
+    if (SEED_BO_ORDER_IDS.has(order.id) || !hasConfirmedBoSalesOrder(order)) continue;
+    const estimateId = normalizeEstimateId(order.estimateId);
+    const dealKeys = order.estimateVersionTag === 'DSV' && order.orderedLines?.length
+      ? estimateKeysByDeal.get(normalizeEstimateId(order.dealId)) : undefined;
+    const key = latestEstimatesMap.has(estimateId) ? estimateId : dealKeys?.length === 1 ? dealKeys[0] : undefined;
+    if (!key) continue;
+    const orders = ordersByEstimate.get(key) ?? [];
+    orders.push(order);
+    ordersByEstimate.set(key, orders);
+  }
+
   // Resolver ítems de cada Estimate (desde caché root, versionsVault o subcolecciones/bloques en Firestore)
   const resolvedItemsByEstimateKey = new Map<string, (typeof estimatesList)[number]['items']>();
   const missingDetailCandidates: Array<{
@@ -638,10 +659,11 @@ export async function generateDemandIntelligenceReport(
     versionTag: string;
     est: (typeof estimatesList)[number];
     priorityScore: number;
+    lastAttempt: number;
   }> = [];
 
   for (const [mapKey, est] of latestEstimatesMap.entries()) {
-    if (Array.isArray(est.items) && est.items.length > 0) {
+    if (!est.detailManifest && est.items?.length && hasCompleteEstimateDetail(est)) {
       resolvedItemsByEstimateKey.set(mapKey, est.items);
       continue;
     }
@@ -653,23 +675,21 @@ export async function generateDemandIntelligenceReport(
     const activeVerNum = est.activeVersion ?? 1;
     const activeTag = est.activeVersionTag || (activeVerNum === 0 ? 'v0_RAW' : `v${activeVerNum}`);
 
-    const vaultDetail =
-      getLocalEstimateVersionDetail(docId, activeTag) ||
-      getLocalEstimateVersionDetail(docId, 'v0_RAW') ||
-      getLocalEstimateVersionDetail(docId, 'v0') ||
-      getLocalEstimateVersionDetail(docId, 'v1');
+    const vaultDetail = getLocalEstimateVersionDetail(docId, activeTag);
 
-    if (vaultDetail && Array.isArray(vaultDetail.items) && vaultDetail.items.length > 0) {
+    if (vaultDetail?.items.length && hasCompleteEstimateDetail(vaultDetail) &&
+        (!est.detailManifest || vaultDetail.detailGeneration === est.detailManifest.generation)) {
       resolvedItemsByEstimateKey.set(mapKey, vaultDetail.items);
       continue;
     }
 
     const expectedCount = Number(est.itemsCount || 0);
     const hasBlocks = Boolean((est as { detailManifest?: unknown }).detailManifest);
-    const detailCacheKey = `${docId}@${activeTag}`;
-    if (isOnlineWithDb && (expectedCount > 0 || hasBlocks) && !sessionMissingDetailKeys.has(detailCacheKey)) {
-      const commercialId = normalizeEstimateId(est.estimateId || '');
-      const isBoLinked = Boolean(commercialId && boEstimateIds.has(commercialId));
+    const detailCacheKey = `${docId}@${activeTag}@${est.detailManifest?.generation || ''}`;
+    const lastAttempt = sessionMissingDetailKeys.get(detailCacheKey) ?? 0;
+    if (isOnlineWithDb && (expectedCount > 0 || hasBlocks) &&
+        (options?.retryFailedDetails || Date.now() - lastAttempt >= DEMAND_DETAIL_RETRY_MS)) {
+      const isBoLinked = ordersByEstimate.has(mapKey);
       const ts = Date.parse(String(est.updatedAt || est.createdAt || '')) || 0;
       missingDetailCandidates.push({
         mapKey,
@@ -677,48 +697,33 @@ export async function generateDemandIntelligenceReport(
         versionTag: activeTag,
         est,
         priorityScore: (isBoLinked ? 1e15 : 0) + ts,
+        lastAttempt,
       });
     }
   }
 
   if (missingDetailCandidates.length > 0) {
-    missingDetailCandidates.sort((a, b) => b.priorityScore - a.priorityScore);
+    missingDetailCandidates.sort((a, b) => a.lastAttempt - b.lastAttempt || b.priorityScore - a.priorityScore);
     const batchTargets = missingDetailCandidates.slice(0, 60);
-    const recoveredMirrorEntries: Array<{ id: string; record: (typeof estimatesList)[number] }> = [];
-    const scopeKey = getActiveProjectScopeKey();
 
     for (let i = 0; i < batchTargets.length; i += 6) {
       const slice = batchTargets.slice(i, i + 6);
       await Promise.allSettled(
         slice.map(async (target) => {
-          const detailCacheKey = `${target.docId}@${target.versionTag}`;
-          let loaded = await loadEstimateVersionDetail(target.docId, target.versionTag).catch(() => null);
-          if ((!loaded?.success || !loaded.data?.items?.length) && target.versionTag !== 'v0_RAW') {
-            loaded = await loadEstimateVersionDetail(target.docId, 'v0_RAW').catch(() => null);
-          }
-          if (loaded?.success && loaded.data && Array.isArray(loaded.data.items) && loaded.data.items.length > 0) {
+          const detailCacheKey = `${target.docId}@${target.versionTag}@${target.est.detailManifest?.generation || ''}`;
+          const loaded = await loadEstimateVersionDetail(target.docId, target.versionTag).catch(() => null);
+          const generation = target.est.detailManifest?.generation;
+          if (loaded?.success && loaded.data?.items.length &&
+              (!generation || loaded.data.detailGeneration === generation)) {
             resolvedItemsByEstimateKey.set(target.mapKey, loaded.data.items);
-            recoveredMirrorEntries.push({
-              id: String(target.est.id || target.docId),
-              record: {
-                ...target.est,
-                items: loaded.data.items,
-                itemsCount: target.est.itemsCount || loaded.data.items.length,
-              },
-            });
+            sessionMissingDetailKeys.delete(detailCacheKey);
           } else {
-            sessionMissingDetailKeys.add(detailCacheKey);
+            sessionMissingDetailKeys.set(detailCacheKey, Date.now());
           }
         })
       );
     }
 
-    if (recoveredMirrorEntries.length > 0) {
-      putCollectionRecordsBatch('estimates', recoveredMirrorEntries, {
-        projectScope: scopeKey,
-        replaceAllInScope: false,
-      }).catch(() => {});
-    }
   }
 
   let estimatesAnalyzedCount = 0;
@@ -727,11 +732,11 @@ export async function generateDemandIntelligenceReport(
   for (const [mapKey, est] of latestEstimatesMap.entries()) {
     const commercialId = normalizeEstimateId(est.estimateId || '');
     const estId = commercialId || est.id || '';
-    const isConvertedToBo = boEstimateIds.has(commercialId);
+    const confirmedOrders = ordersByEstimate.get(mapKey) ?? [];
     const estItems = resolvedItemsByEstimateKey.get(mapKey) || [];
 
     if (estItems.length === 0) {
-      if ((est.itemsCount ?? 0) > 0) {
+      if (est.detailManifest || (est.itemsCount ?? 0) > 0) {
         estimatesMissingDetailCount += 1;
       }
       continue;
@@ -767,33 +772,58 @@ export async function generateDemandIntelligenceReport(
       entry.ordersSet.add(`EST:${estId}`);
       if (unitPrice > 0) entry.unitPrices.push(unitPrice);
 
-      if (isConvertedToBo) {
-        entry.realSoldUnits += qty;
-        entry.realSoldUsd += extPrice;
-      } else {
-        entry.quotedUnits += qty;
-        entry.quotedUsd += extPrice;
-        entry.dampedQuotedUnits += dampQuotationQuantity(qty, 8);
-        if (qty >= 15) {
+      const lineKey = normalizeEstimateId(item.lineNumber).replace(/^(\d+)$/, '$1.0');
+      const partNumber = normalizeBasePartNumber(item.partNumber).toUpperCase();
+      const quantitiesBySo = new Map<string, { quantity: number; specificity: number }>();
+      for (const order of confirmedOrders) {
+        const soKey = order.ciscoSoNumber!.trim().toUpperCase();
+        const orderBlock = order.estimateMotherLine;
+        const ordered = order.orderedLines;
+        const specificity = ordered?.length ? 2 : orderBlock ? 1 : 0;
+        const quantity = ordered?.length
+          ? ordered.reduce((sum, line) => sum + (normalizeBasePartNumber(line.partNumber).toUpperCase() === partNumber &&
+            normalizeEstimateId(line.lineNumber).replace(/^(\d+)$/, '$1.0') === lineKey &&
+            Number.isFinite(line.quantity) && line.quantity > 0 ? line.quantity : 0), 0)
+          : orderBlock ? (getMotherLineKey(orderBlock) === getMotherLineKey(lineKey) ? qty : 0)
+          : order.estimateVersionTag === 'DSV' ? 0 : qty;
+        const previous = quantitiesBySo.get(soKey);
+        if (!previous || specificity > previous.specificity ||
+            (specificity === previous.specificity && quantity > previous.quantity)) {
+          quantitiesBySo.set(soKey, { quantity, specificity });
+        }
+      }
+      const soldQty = Math.min(qty, [...quantitiesBySo.values()].reduce((sum, sale) => sum + sale.quantity, 0));
+      const soldUsd = roundQuoteAmount(extPrice * soldQty / qty);
+      entry.realSoldUnits += soldQty;
+      entry.realSoldUsd += soldUsd;
+      const remainingQty = qty - soldQty;
+      if (remainingQty > 0) {
+        entry.quotedUnits += remainingQty;
+        entry.quotedUsd += extPrice - soldUsd;
+        entry.dampedQuotedUnits += dampQuotationQuantity(remainingQty, 8);
+        if (remainingQty >= 15) {
           entry.hasOutlierQuantities = true;
         }
       }
     }
     if (contributedAnyItem) {
       estimatesAnalyzedCount += 1;
+      for (const order of confirmedOrders) consumedBoIds.add(order.id);
     }
   }
 
   // 2. Process Tracking BO Orders (Real confirmed hardware & software)
   for (const bo of boOrders) {
     if (bo.id && SEED_BO_ORDER_IDS.has(bo.id)) continue;
-    if (estimatesWithDetails.has(normalizeEstimateId(bo.estimateId))) continue;
+    if (consumedBoIds.has(bo.id) || estimatesWithDetails.has(normalizeEstimateId(bo.estimateId))) continue;
     const boId = bo.id || bo.clientPoNumber || 'BO';
-    const isConfirmedSo = isRealSoNumber(bo.ciscoSoNumber);
+    const isConfirmedSo = hasConfirmedBoSalesOrder(bo);
 
     // Extraer únicamente SKUs Cisco/Meraki reales mencionados en notas BO (sin listas fijas ni C1000 inventados)
     const boNotesText = (bo.notes || []).map((n) => n.comment).join('\n');
-    const extractedBoSkus = extractSkusAndQuantitiesFromText(boNotesText);
+    const extractedBoSkus = bo.orderedLines?.length
+      ? bo.orderedLines.map((line) => ({ partNumber: line.partNumber, qty: line.quantity }))
+      : extractSkusAndQuantitiesFromText(boNotesText);
     if (extractedBoSkus.length === 0) continue;
 
     const totalUnitsBo = extractedBoSkus.reduce((acc, s) => acc + s.qty, 0) || 1;
@@ -818,9 +848,9 @@ export async function generateDemandIntelligenceReport(
   // 3. Process Forecast Records (extrae SKUs reales y cantidades explícitas de detalleProductos)
   for (const fc of forecastRecords) {
     const fcEstId = normalizeEstimateId(fc.sourceEstimateId);
-    if (fcEstId && (estimatesWithDetails.has(fcEstId) || boEstimateIds.has(fcEstId))) continue;
+    if (fcEstId && (estimatesWithDetails.has(fcEstId) || ordersByEstimate.has(fcEstId))) continue;
     const fcId = fc.id || fc.deal || 'FC';
-    const hasSo = Boolean(fc.so && fc.so.trim() !== '' && fc.so !== '-' && fc.so !== 'N/A');
+    const hasSo = isRealSoNumber(fc.so) && normalizeEstimateId(fc.so) !== normalizeEstimateId(fc.deal);
     const isWon =
       hasSo ||
       ['ADJUDICADO', 'FACTURADO', 'CERRADO', 'OK'].includes((fc.observacion || '').toUpperCase().trim());

@@ -10,7 +10,11 @@ import {
   formatCommercialDateHyphen,
   parseDateBySource,
 } from '../src/utils/dateUtils';
-import { parseFlexibleDate } from '../src/modules/forecast/forecastService';
+import { importForecastFromExcel, parseFlexibleDate } from '../src/modules/forecast/forecastService';
+import { FORECAST_36_COLUMNS } from '../src/modules/forecast/forecastTypes';
+import { importPipelineFromExcel, PIPELINE_EXCEL_HEADERS } from '../src/modules/pipeline/pipelineService';
+import * as XLSX from 'xlsx';
+import { closeCollectionsDb } from '../src/modules/storage/indexedDbCollectionStore';
 
 console.log('🧪 Iniciando Suite de Pruebas: Formato de Fechas Comerciales & Seriales Excel (v2.16.2)...\n');
 
@@ -85,5 +89,33 @@ assert.strictEqual(parsedDateStr.getUTCMonth() + 1, 7);
 assert.strictEqual(parsedDateStr.getUTCFullYear(), 2025);
 
 console.log('  ✅ parseFlexibleDate resuelve seriales numéricos y genera fechas válidas para recordatorios.\n');
+
+function workbookWithCalendar(headers: string[], cells: Record<string, string | number>, date1904: boolean): ArrayBuffer {
+  const workbook = XLSX.utils.book_new();
+  workbook.Workbook = { WBProps: { date1904 } } as NonNullable<XLSX.WorkBook['Workbook']>;
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([headers, headers.map((name) => cells[name] ?? '')]), 'QA');
+  return XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+}
+
+for (const date1904 of [false, true]) {
+  const serial = date1904 ? 44561 : 46023;
+  const dates = { 'Fecha de Levantamiento': serial, 'Fecha de Cotizacion': serial, 'Price Protection Expiry Date': serial };
+  const forecast = await importForecastFromExcel(workbookWithCalendar(FORECAST_36_COLUMNS.map(({ label }) => label), {
+    ...dates, Partner: 'Partner QA calendario', Deal: '88775001', 'USD Intcomex': 200,
+  }, date1904), []);
+  assert.equal(forecast.imported[0].fechaCotizacion, '01-01-2026');
+  assert.equal(forecast.imported[0].priceProtectionExpiryDate, '01-01-2026');
+}
+
+const pipeline = await importPipelineFromExcel(workbookWithCalendar(PIPELINE_EXCEL_HEADERS, {
+  'Fecha de Levantamiento': 44561, 'Fecha de Cotizacion': 44561, 'Mes de Cierre': 44561,
+  'Price Protection Expiry Date': 44561, 'Partner/Reseller': 'Partner QA calendario',
+  'End User': 'Cliente QA calendario', '#Registro Oportunidad Marca': '88775001', USD: 200,
+}, true));
+const importedDeal = pipeline.deals.find((deal) => deal.dealId === '88775001');
+assert.equal(importedDeal?.fechaCotizacion, '01/01/2026');
+assert.equal(importedDeal?.mesCierre, '01/01/2026');
+assert.equal(importedDeal?.priceProtectionExpiryDate, '01/01/2026');
+await closeCollectionsDb();
 
 console.log('🏆 Todas las pruebas de formato de fechas comerciales pasaron al 100%.\n');

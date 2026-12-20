@@ -181,6 +181,7 @@ export interface EstimateVersionDetail extends EstimateVersionSummary {
   id?: string; // e.g. 'v0', 'v1'
   estimateId: string;
   items: CloudEstimateItem[];
+  detailGeneration?: string;
   customOverrideMap?: Record<number, OverrideRuleType>;
   fastTrackPromoMap?: Record<number, number>;
   headerInfo?: EstimateHeaderInfo;

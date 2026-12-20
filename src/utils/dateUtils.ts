@@ -705,7 +705,7 @@ export function compareDatesUnknownLast(
  * fechas ISO (2026-08-18), fechas con slash (18/08/2026 o 8/18/2026), y conserva textos
  * no interpretables como meses (ej. "Nov-2026", "Q4").
  */
-export function formatCommercialDate(val: unknown, fallbackEmpty = '-'): string {
+export function formatCommercialDate(val: unknown, fallbackEmpty = '-', date1904 = false): string {
   if (val === undefined || val === null) return fallbackEmpty;
   const s = String(val).trim();
   if (!s || s === '-' || s === 'N/A' || s === 'n/a' || s === 'undefined' || s === 'null') {
@@ -717,7 +717,7 @@ export function formatCommercialDate(val: unknown, fallbackEmpty = '-'): string 
     const num = Number(s);
     // Rango válido de fechas Excel comerciales (año 1954 a 2173)
     if (num >= 20000 && num <= 100000) {
-      const excelRes = excelSerialToIso(num);
+      const excelRes = excelSerialToIso(num, { date1904 });
       if (excelRes && excelRes.iso) {
         const d = new Date(excelRes.iso);
         const day = String(d.getUTCDate()).padStart(2, '0');
@@ -770,8 +770,8 @@ export function formatCommercialDate(val: unknown, fallbackEmpty = '-'): string 
 /**
  * Normaliza cualquier formato de fecha a DD-MM-YYYY (estándar de inputs y exportaciones Intcomex).
  */
-export function formatCommercialDateHyphen(val: unknown, fallbackEmpty = ''): string {
-  const formatted = formatCommercialDate(val, fallbackEmpty);
+export function formatCommercialDateHyphen(val: unknown, fallbackEmpty = '', date1904 = false): string {
+  const formatted = formatCommercialDate(val, fallbackEmpty, date1904);
   if (!formatted || formatted === '-') return fallbackEmpty;
   return formatted.replace(/\//g, '-');
 }

@@ -1207,12 +1207,15 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       setIsProcessing(true);
       let record = source;
       const { hasCompleteEstimateDetail } = await import('../modules/cloud/estimateDetailBlocks');
-      if (!hasCompleteEstimateDetail(source)) {
+      if (source.detailManifest || !hasCompleteEstimateDetail(source)) {
         const { loadEstimateVersionDetail } = await import('../modules/cloud/firestoreService');
         const tag = source.activeVersionTag ?? (source.activeVersion === 0 ? 'v0_RAW' : `v${source.activeVersion ?? 1}`);
         const loaded = await loadEstimateVersionDetail(source.id || source.estimateId, tag);
         if (currentLoadSeq !== loadSeqRef.current) return;
-        if (!loaded.success || !loaded.data) throw new Error(loaded.error ?? 'No se recuperó el detalle completo.');
+        if (!loaded.success || !loaded.data ||
+            (source.detailManifest && loaded.data.detailGeneration !== source.detailManifest.generation)) {
+          throw new Error(loaded.error ?? 'No está disponible el detalle de la revisión vigente. Actualiza el historial e inténtalo de nuevo.');
+        }
         record = {
           ...source,
           currentAmount: loaded.data.totalAmount,

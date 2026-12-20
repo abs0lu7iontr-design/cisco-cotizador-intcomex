@@ -34,6 +34,19 @@ const rates = { USD: 1, CLP: fixture.policy.fixedRatesForTest.usdToClpEffective,
 const baseParams = { internacionPct: 7, arancelPct: 6, margenPct: 5 };
 const zeroParams = { internacionPct: 0, arancelPct: 0, margenPct: 0 };
 
+test('Goal Seek deja intacto un objetivo ya alcanzado con margen por bloque', () => {
+  const params: QuoteParameters = { ...zeroParams, parameterMode: 'custom_lines',
+    lineCustomParams: { '1.0': { margenPct: 20 }, '2.0': { margenPct: 0 } } };
+  const setup = structuredClone(params);
+  const result = solveGoalSeekParameters([
+    { lineNumber: '1.0', partNumber: 'C9300-48P-A', description: '', netCiscoUnit: 100, qty: 1 },
+    { lineNumber: '2.0', partNumber: 'C9300-48P-A', description: '', netCiscoUnit: 100, qty: 1 },
+  ], 225, 'target_price', params);
+  assert.equal(result.alreadyAtTarget, true);
+  assert.equal(result.achievedTotal, 225);
+  assert.deepEqual(params, setup);
+});
+
 before(() => {
   const entries = new Map<string, string>();
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {

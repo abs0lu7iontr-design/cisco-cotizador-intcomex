@@ -6,6 +6,19 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.49.0] - 2026-12-20
+
+### Añadido
+
+- DSV permite excluir y restaurar líneas con valor para compras parciales. Las líneas incluidas mantienen su Deal, numeración, precio y descuento.
+
+### Corregido
+
+- Goal Seek conserva los parámetros por bloque cuando el total ya cumple el objetivo.
+- DSV mantiene los borradores con SO pendiente, respeta cantidades en cero y confirma el resultado de la exportación antes de registrar el archivo.
+- Inteligencia de Demanda usa el BOM de la revisión activa, limita las ventas a las líneas confirmadas y permite reintentar consultas de detalle.
+- El portal solo permite registrar conformidad sobre propuestas completas. Forecast y Pipeline respetan el calendario Excel de cada libro.
+
 ## [v2.48.0] - 2026-12-19
 
 ### Corregido (Motor de Inteligencia de Demanda & Planificador de Stock Bodega E1)

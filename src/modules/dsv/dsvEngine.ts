@@ -52,6 +52,10 @@ export function isZeroValueBomItem(item: RawBomItem): boolean {
   return listPrice <= 0 || qty <= 0;
 }
 
+export function calculateDsvReportedNetTotal(rows: readonly Pick<Dsv48LineItem, 'reportedNetPrice' | 'productQuantity'>[]): number {
+  return roundQuoteAmount(rows.reduce((total, row) => total + row.reportedNetPrice * row.productQuantity, 0));
+}
+
 /**
  * Detecta SKUs SaaS / XaaS (SKU IDENTIFIER = XAAS o familia LIC-CW-*) que Cisco DSV rechaza
  * automáticamente con "SAAS SKU NOT ELIGIBLE FOR DSV" (WPL Price LC = 0) y van a Bodega ED en BO.
@@ -307,7 +311,8 @@ export function transformRawBomToDsv(
   form: DsvModalFormData,
   overrides: Record<string, SkuCategoryType> = {},
   allowExportAll: boolean = false,
-  forceIncludedLineNumbers: Set<string> | string[] = []
+  forceIncludedLineNumbers: Set<string> | string[] = [],
+  manualExcludedRows?: ReadonlySet<number>
 ): DsvTransformationSummary {
   const dsvDate = getFormattedDsvDate();
 
@@ -328,6 +333,7 @@ export function transformRawBomToDsv(
   const dsvRows: Dsv48LineItem[] = [];
 
   for (const item of rawBom.items) {
+    if (manualExcludedRows?.has(item.rowIdx)) continue;
     const itemLineKey = sanitizeTrim(item.lineNumber);
     const isZeroValue = isZeroValueBomItem(item);
     const isSaasIneligible = isSaasIneligibleForDsv(item);

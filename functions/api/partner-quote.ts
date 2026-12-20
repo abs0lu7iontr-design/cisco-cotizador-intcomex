@@ -288,6 +288,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
+      if (!verified.payload.items.length || (verified.payload.truncatedFromCount ?? 0) > verified.payload.items.length) {
+        return Response.json({ success: false, error: 'La propuesta debe estar completa para registrar la conformidad.' },
+          { status: 409, headers: corsHeaders });
+      }
+
       const confirmedAt = new Date().toISOString();
       const receiptPayload = `${verified.payload.estimateId}:${confirmedAt}:${confirmedByEmail}`;
       const receiptSig = (await createHmacSignature(receiptPayload, secret)).slice(0, 16).toUpperCase();

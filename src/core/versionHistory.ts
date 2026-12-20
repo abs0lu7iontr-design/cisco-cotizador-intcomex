@@ -15,11 +15,26 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.49.0',
+    date: '2026-12-20',
+    commit: 'feat-v2.49.0-partial-dsv-commercial-qa',
+    title: 'Compras parciales DSV y correcciones comerciales',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'DSV permite excluir y restaurar líneas de una compra parcial y conserva el descuento de las filas incluidas.',
+      'Goal Seek conserva los parámetros por línea cuando ya se alcanzó el total.',
+      'Tracking BO mantiene la SO pendiente hasta su confirmación. Demanda contabiliza solo las líneas vendidas.',
+      'El informe de Demanda usa el detalle de la versión vigente y permite reintentar la carga.',
+      'El portal requiere la propuesta completa y los importadores reconocen el calendario del libro Excel.',
+    ],
+  },
+  {
     version: '2.48.0',
     date: '2026-12-19',
     commit: 'fix-v2.48.0-demand-intelligence-real-estimates-stock',
     title: 'Reparación Integral de Inteligencia de Demanda & Stock Bodega E1',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Análisis Real de Estimates: Hidratación automática de IndexedDB, bóveda de versiones y bloques Firestore (detailManifest) cuando los documentos raíz tienen items vacíos, además de preservar ítems en getCloudEstimates.',

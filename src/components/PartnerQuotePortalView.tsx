@@ -43,6 +43,8 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
   } | null>(null);
   const [confirming, setConfirming] = useState<boolean>(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const isPartialQuote = Boolean(quote && (quote.truncatedFromCount ?? 0) > quote.items.length);
+  const canConfirmQuote = Boolean(quote?.items.length) && !isPartialQuote;
 
   useEffect(() => {
     let active = true;
@@ -92,7 +94,7 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
   }, [token]);
 
   const handleConfirmProposal = async () => {
-    if (!quote || confirming) return;
+    if (!quote || !canConfirmQuote || confirming) return;
     setConfirming(true);
     setConfirmError(null);
     try {
@@ -253,12 +255,11 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
         </div>
 
         {/* Truncation Warning Banner when quote exceeds portal item cap */}
-        {typeof (quote as any).truncatedFromCount === 'number' &&
-          (quote as any).truncatedFromCount > quote.items.length && (
+        {isPartialQuote && (
             <div className="p-3.5 rounded-2xl bg-amber-950/70 border border-amber-500/50 text-amber-200 text-xs flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <span>
-                <strong>Vista parcial:</strong> Esta propuesta contiene {(quote as any).truncatedFromCount} líneas en total; este enlace muestra las primeras {quote.items.length} líneas y el Total Neto corresponde únicamente a los ítems listados. Solicita el archivo Excel/PDF completo a tu PM Intcomex para el detalle íntegro.
+                <strong>Vista parcial.</strong> Este enlace muestra {quote.items.length} de {quote.truncatedFromCount} líneas y su subtotal. Solicita la propuesta completa a tu PM Intcomex antes de confirmar la OC.
               </span>
             </div>
           )}
@@ -333,7 +334,7 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
             <div className="flex flex-col items-end gap-1.5">
               <button
                 type="button"
-                disabled={confirming}
+                disabled={confirming || !canConfirmQuote}
                 onClick={handleConfirmProposal}
                 className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-black flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/25"
               >

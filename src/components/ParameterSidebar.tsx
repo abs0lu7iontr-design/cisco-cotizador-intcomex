@@ -365,7 +365,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   }, []);
 
   const handleApplyGoalSeek = () => {
-    if (!goalSeekResult || !goalSeekResult.success || !notifyChange) return;
+    if (!goalSeekResult?.success || goalSeekResult.alreadyAtTarget || !notifyChange) return;
 
     const hasScaledCustomLines =
       Boolean(goalSeekResult.newLineCustomParams) &&
@@ -786,7 +786,11 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
 
             {/* Live Calculation Preview Box */}
             {goalSeekResult && goalSeekResult.success && (
-              <div className="p-3.5 bg-slate-950/90 border border-amber-500/40 rounded-2xl space-y-3 animate-in fade-in">
+              goalSeekResult.alreadyAtTarget ? (
+                <p role="status" className="p-3 text-xs text-emerald-300">
+                  El total actual ya alcanza el objetivo. Se conservan los parámetros de la cotización.
+                </p>
+              ) : <div className="p-3.5 bg-slate-950/90 border border-amber-500/40 rounded-2xl space-y-3 animate-in fade-in">
                 <div className="flex items-center justify-between text-xs border-b border-slate-800 pb-2">
                   <span className="text-slate-400 font-medium">Nuevo Total Estimado:</span>
                   <span className="font-mono font-bold text-amber-300 text-sm">

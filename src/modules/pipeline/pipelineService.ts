@@ -556,6 +556,7 @@ export async function importPipelineFromExcel(
 }> {
   const XLSX = await import('xlsx');
   const wb = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array' });
+  const date1904 = Boolean(wb.Workbook?.WBProps?.date1904);
   const ws = wb.Sheets[wb.SheetNames[0]];
   if (!ws) throw new Error('El archivo Excel no contiene ninguna hoja válida.');
 
@@ -642,16 +643,18 @@ export async function importPipelineFromExcel(
     const rawFechaCot = getCol(row, 'fechaCotizacion', 1);
     const rawPriceProt = getCol(row, 'priceProtectionExpiryDate', 18);
 
-    const fechaLev = formatCommercialDate(rawFechaLev, cleanStr(rawFechaLev));
-    const fechaCot = formatCommercialDate(rawFechaCot, cleanStr(rawFechaCot));
+    const fechaLev = formatCommercialDate(rawFechaLev, cleanStr(rawFechaLev), date1904);
+    const fechaCot = formatCommercialDate(rawFechaCot, cleanStr(rawFechaCot), date1904);
     const marca = cleanStr(getCol(row, 'marca', 2)) || 'Cisco';
     const pm = cleanStr(getCol(row, 'pmResponsable', 3));
     const partner = cleanStr(getCol(row, 'partner', 4));
     const ejecutivoPartner = cleanStr(getCol(row, 'ejecutivoPartner', 5));
     const endUser = cleanStr(getCol(row, 'endUser', 6)) || '-';
     const usd = parseNum(getCol(row, 'usd', 7));
-    const mesCierre = cleanStr(getCol(row, 'mesCierre', 8));
-    const mesFact = cleanStr(getCol(row, 'mesFacturacion', 9));
+    const rawMesCierre = getCol(row, 'mesCierre', 8);
+    const rawMesFact = getCol(row, 'mesFacturacion', 9);
+    const mesCierre = /^\d{4,6}(?:\.\d+)?$/.test(cleanStr(rawMesCierre)) ? formatCommercialDate(rawMesCierre, '', date1904) : cleanStr(rawMesCierre);
+    const mesFact = /^\d{4,6}(?:\.\d+)?$/.test(cleanStr(rawMesFact)) ? formatCommercialDate(rawMesFact, '', date1904) : cleanStr(rawMesFact);
     const avance = parsePct(getCol(row, 'porcentajeAvance', 10), headerRowIdx + i + 2);
     const dealId = cleanStr(getCol(row, 'dealId', 11));
     const prodSub = parseNum(getCol(row, 'productosSuscripciones', 12));
@@ -660,7 +663,7 @@ export async function importPipelineFromExcel(
     const am = cleanStr(getCol(row, 'am', 15));
     const grupoVentas = cleanStr(getCol(row, 'grupoVentas', 16)) || 'Enterprise';
     const notas = cleanStr(getCol(row, 'notas', 17));
-    const priceProt = formatCommercialDate(rawPriceProt, cleanStr(rawPriceProt));
+    const priceProt = formatCommercialDate(rawPriceProt, cleanStr(rawPriceProt), date1904);
 
     // Omitir filas sin datos de partner o monto
     if (!partner && endUser === '-' && usd === 0) continue;

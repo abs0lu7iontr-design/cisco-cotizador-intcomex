@@ -2469,6 +2469,7 @@ export async function loadEstimateVersionDetail(
             arancelPct: d.arancelPct,
             itemsCount: Number(d.itemsCount) || (d.items || []).length || 0,
             ...payload,
+            ...(d.detailManifest ? { detailGeneration: d.detailManifest.generation } : {}),
             headerInfo: d.headerInfo,
             createdAt: normalizeIsoTimestamp(d.createdAt),
             creatorUsername: d.creatorUsername,
@@ -2508,7 +2509,7 @@ export async function loadEstimateVersionDetail(
       const existingTag =
         existing.activeVersionTag ||
         (existing.activeVersion === 0 ? CANONICAL_V0_TAG : `v${existing.activeVersion ?? 1}`);
-      if (candidateIds.includes(existingTag) && hasCompleteEstimateDetail(existing)) {
+      if (!existing.detailManifest && candidateIds.includes(existingTag) && hasCompleteEstimateDetail(existing)) {
         return {
           success: true,
           data: {
@@ -2991,21 +2992,24 @@ export async function getCloudEstimates(
           ...(r.accessRequests || []),
           ...(existing.accessRequests || []),
         ]);
-        const winner = candidateTime > existingTime ? r : existing;
+        const existingVersion = existing.activeVersion ?? 1;
+        const candidateVersion = r.activeVersion ?? 1;
+        const winner = candidateVersion > existingVersion ||
+          (candidateVersion === existingVersion && candidateTime > existingTime) ? r : existing;
         const loser = winner === r ? existing : r;
-        const highestVer = Math.max(existing.activeVersion ?? 1, r.activeVersion ?? 1);
+        const winnerVersion = winner.activeVersion ?? 1;
         const resolvedBaseline =
           existing.baselineV0Amount || r.baselineV0Amount || winner.baselineV0Amount;
-        const resolvedCurrent =
-          winner.currentAmount || winner.financialSummary?.totalCotizadoIntcomex || 0;
+        const resolvedCurrent = winner.currentAmount ?? winner.financialSummary?.totalCotizadoIntcomex ?? 0;
         const winnerHasItems = Array.isArray(winner.items) && winner.items.length > 0;
         const loserHasItems = Array.isArray(loser.items) && loser.items.length > 0;
-        const sameVersionDetail =
-          (winner.activeVersionTag && loser.activeVersionTag
-            ? winner.activeVersionTag === loser.activeVersionTag
-            : (winner.activeVersion ?? 1) === (loser.activeVersion ?? 1));
+        const sameVersionDetail = winnerVersion === (loser.activeVersion ?? 1) &&
+          (!winner.activeVersionTag || !loser.activeVersionTag || winner.activeVersionTag === loser.activeVersionTag) &&
+          winner.detailManifest?.generation === loser.detailManifest?.generation &&
+          winner.lastOperationId === loser.lastOperationId &&
+          hasCompleteEstimateDetail({ items: loser.items, itemsCount: winner.itemsCount ?? loser.itemsCount });
         const preservedItems =
-          !winnerHasItems && loserHasItems && (sameVersionDetail || Boolean((winner as { detailManifest?: unknown }).detailManifest))
+          !winnerHasItems && loserHasItems && sameVersionDetail && !winner.detailManifest
             ? loser.items
             : winner.items;
         const preservedOverrides =
@@ -3028,12 +3032,12 @@ export async function getCloudEstimates(
         dedupMap.set(key, {
           ...winner,
           items: preservedItems,
-          itemsCount: winner.itemsCount || loser.itemsCount || (Array.isArray(preservedItems) ? preservedItems.length : 0),
+          itemsCount: winner.itemsCount ?? (sameVersionDetail ? loser.itemsCount : undefined) ?? preservedItems?.length ?? 0,
           customOverrideMap: preservedOverrides,
           fastTrackPromoMap: preservedPromos,
-          id: existing.id?.startsWith('est_') ? existing.id : r.id?.startsWith('est_') ? r.id : winner.id,
-          activeVersion: highestVer,
-          activeVersionTag: winner.activeVersionTag || `v${highestVer}`,
+          id: winner.id || loser.id,
+          activeVersion: winnerVersion,
+          activeVersionTag: winner.activeVersionTag || (winnerVersion === 0 ? CANONICAL_V0_TAG : `v${winnerVersion}`),
           baselineV0Amount: resolvedBaseline,
           currentAmount: resolvedCurrent,
           versionsCount: Math.max(
@@ -3966,6 +3970,7 @@ export async function saveDsvToCloud(
 ): Promise<{ success: boolean; id?: string; offlineQueued?: boolean; error?: string }> {
   const cleanCreatedAt = record.createdAt || new Date().toISOString();
   const localId = 'cloud-dsv-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+  const partialOrderKey = `dsv:${record.dealId || 'NA'}:${record.soNumber || 'SO-PENDING'}`;
 
   try {
     if (!isAppOffline()) {
@@ -3988,7 +3993,7 @@ export async function saveDsvToCloud(
           'save_dsv_record',
           { ...record, createdAt: cleanCreatedAt },
           {
-            entityKey: `dsv:${record.dealId || record.soNumber || localId}`,
+            entityKey: partialOrderKey,
             summary: `DSV Deal ${record.dealId || ''} / SO ${record.soNumber || ''}`.trim(),
           }
         );
@@ -4035,7 +4040,7 @@ export async function saveDsvToCloud(
 
     if (!isFlushingOfflineQueueNow()) {
       await removeQueuedOfflineActionsByEntity([
-        `dsv:${record.dealId || record.soNumber || localId}`,
+        partialOrderKey,
       ]).catch(() => {});
     }
 
@@ -4051,7 +4056,7 @@ export async function saveDsvToCloud(
         'save_dsv_record',
         { ...record, createdAt: cleanCreatedAt },
         {
-          entityKey: `dsv:${record.dealId || record.soNumber || localId}`,
+          entityKey: partialOrderKey,
           summary: `DSV Deal ${record.dealId || ''} / SO ${record.soNumber || ''}`.trim(),
         }
       );
