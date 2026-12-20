@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.48.0',
+    date: '2026-12-19',
+    commit: 'fix-v2.48.0-demand-intelligence-real-estimates-stock',
+    title: 'Reparación Integral de Inteligencia de Demanda & Stock Bodega E1',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Análisis Real de Estimates: Hidratación automática de IndexedDB, bóveda de versiones y bloques Firestore (detailManifest) cuando los documentos raíz tienen items vacíos, además de preservar ítems en getCloudEstimates.',
+      'Cero Equipos Inventados: Eliminado el fallback falso de Forecast/BO que inyectaba SKUs fijos (C1000, C9200L, C9300, MS130, CW9164I) con 2 unidades; reemplazado por extractor real de SKUs y cantidades.',
+      'Clasificación & Reglas Bodega E1 Reales: Los switches Catalyst con "Network Advantage/DNA Essentials" ya no caen en Licencias; modelos EOL/Legacy, Core/Data Center (N9K/C9500) y SKUs con 0 ventas confirmadas no se recomiendan como stock especulativo E1.'
+    ]
+  },
+  {
     version: '2.47.0',
     date: '2026-12-19',
     commit: 'fix-v2.47.0-audit-bugs-5-to-58-full-hardening',
     title: 'Resolución Integral de Auditoría (#5–#58): Motor Financiero, Sync/Storage, Preventa IA, Edge, Desktop y Privacidad',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Motor Financiero, ExcelJS, DSV & CCW-R: Lectura segura de Qty con fórmulas, precios promo Fast Track en re-importados/$0, clasificación física de switches con Warranty, sanitización de cabeceras Excel, precisión sub-centavo CCW-R y eliminación de colisiones DSV.',

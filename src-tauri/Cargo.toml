@@ -1,6 +1,6 @@
 [package]
 name = "cisco-automated-desktop"
-version = "2.47.0"
+version = "2.48.0"
 description = "Cisco Automated Intcomex - Native Tauri v2 Desktop Runtime"
 authors = ["Intcomex Chile - Cisco Automated"]
 edition = "2021"

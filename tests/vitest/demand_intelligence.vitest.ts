@@ -1,0 +1,295 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import {
+  detectSkuFamily,
+  extractSkusAndQuantitiesFromText,
+  computeStockRecommendation,
+  generateDemandIntelligenceReport,
+} from '../../src/modules/demandIntelligence/demandIntelligenceService';
+import * as firestoreService from '../../src/modules/cloud/firestoreService';
+import * as forecastStorage from '../../src/modules/forecast/forecastStorage';
+import * as boTrackingService from '../../src/modules/bo/boTrackingService';
+import * as ccwrStorage from '../../src/modules/ccwrQuote/ccwrStorage';
+import * as pipelineStorage from '../../src/modules/pipeline/pipelineStorage';
+import * as mirrorHook from '../../src/hooks/useEstimatesMirror';
+
+describe('Demand & Stock Intelligence E1 (v2.48.0)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('no clasifica switches Catalyst físicos como licencias cuando la descripción menciona Network Advantage / Essentials', () => {
+    const c9300 = detectSkuFamily(
+      'C9300-48P-A',
+      'Catalyst 9300 48-port PoE+, Network Advantage',
+      false
+    );
+    expect(c9300.category).toBe('hardware');
+    expect(c9300.family).toBe('Catalyst 9300 / 9300X');
+
+    const c9200 = detectSkuFamily(
+      'C9200L-24P-4G-E',
+      'Catalyst 9200L 24-port PoE+ 4x1G, DNA Essentials',
+      false
+    );
+    expect(c9200.category).toBe('hardware');
+    expect(c9200.family).toBe('Catalyst 9200 / 9200L');
+
+    const c9500 = detectSkuFamily('C9500-48Y4C-A', 'Catalyst 9500 48-port 25G', false);
+    expect(c9500.category).toBe('hardware');
+    expect(c9500.family).toBe('Catalyst 9400 / 9500 / 9600 (Core)');
+
+    const dnaLic = detectSkuFamily(
+      'C9200L-DNA-E-24-3Y',
+      'C9200L Cisco DNA Essentials, 24-port, 3 Year Term license',
+      true
+    );
+    expect(dnaLic.category).toBe('license');
+  });
+
+  it('extrae Part Numbers y cantidades reales desde texto libre sin aceptar órdenes ni inventar SKUs', () => {
+    const extracted = extractSkusAndQuantitiesFromText(
+      '6 C9200L-24P-4G-M, 6 CON-L2NBD-C92LPPGM, 6 LIC-C9200L-24E-1Y, 6 GLC-TE='
+    );
+    expect(extracted).toEqual([
+      { partNumber: 'C9200L-24P-4G-M', qty: 6 },
+      { partNumber: 'CON-L2NBD-C92LPPGM', qty: 6 },
+      { partNumber: 'LIC-C9200L-24E-1Y', qty: 6 },
+      { partNumber: 'GLC-TE=', qty: 6 },
+    ]);
+
+    const merakiAndWifi = extractSkusAndQuantitiesFromText(
+      '146 MX68W, 401, CW9174I-RTG, 10 CW9174I-RTG, 50 MG52'
+    );
+    expect(merakiAndWifi).toEqual([
+      { partNumber: 'MX68W', qty: 146 },
+      { partNumber: 'CW9174I-RTG', qty: 11 },
+      { partNumber: 'MG52', qty: 50 },
+    ]);
+
+    const nonSkus = extractSkusAndQuantitiesFromText(
+      'ORD-2804072, CMG-1462358, PO_CH-00012800, 12335928, PK169990070MV, subio de precio wifi'
+    );
+    expect(nonSkus).toEqual([]);
+  });
+
+  it('bloquea sugerencias de stock E1 para modelos Legacy/EOL, Core/Data Center y equipos sin ventas reales', () => {
+    const eol = computeStockRecommendation('C1000-24T-4G-L', 'hardware', 6, 2, 8, 1125, 3, 2, false);
+    expect(eol.suggestedUnits).toBe(0);
+    expect(eol.priority).toBe('MADE_TO_ORDER');
+    expect(eol.priorityLabel).toContain('EOL');
+
+    const nexus = computeStockRecommendation('N9K-C93180YC-FX3', 'hardware', 0, 39, 39, 15800, 3, 36, false);
+    expect(nexus.suggestedUnits).toBe(0);
+    expect(nexus.priority).toBe('MADE_TO_ORDER');
+
+    const core = computeStockRecommendation('C9500-48Y4C-A', 'hardware', 0, 25, 25, 15400, 3, 25, false);
+    expect(core.suggestedUnits).toBe(0);
+    expect(core.priority).toBe('MADE_TO_ORDER');
+
+    const ctoWifi = computeStockRecommendation('CW9178I-CFG', 'hardware', 0, 40, 40, 1945, 3, 37, false);
+    expect(ctoWifi.suggestedUnits).toBe(0);
+    expect(ctoWifi.priority).toBe('MADE_TO_ORDER');
+
+    const campusReal = computeStockRecommendation('C9200L-24P-4G-E', 'hardware', 8, 14, 22, 1650, 5, 11, false);
+    expect(campusReal.priority).toBe('CRITICAL_STOCK');
+    expect(campusReal.suggestedUnits).toBeGreaterThanOrEqual(4);
+  });
+
+  it('recupera líneas BOM desde el vault de versiones para Estimates con items: [] y no inventa hardware en Forecast', async () => {
+    vi.spyOn(mirrorHook, 'hydrateEstimatesMirrorFromIdb').mockResolvedValue(undefined);
+    vi.spyOn(firestoreService, 'hydrateEstimateVersionsVaultFromIdb').mockResolvedValue({});
+    vi.spyOn(boTrackingService, 'getBoTrackings').mockResolvedValue([]);
+    vi.spyOn(pipelineStorage, 'getPipelineDeals').mockResolvedValue([]);
+    vi.spyOn(ccwrStorage, 'getCcwrQuoteHistory').mockResolvedValue([]);
+
+    vi.spyOn(firestoreService, 'getEstimatesMirrorSnapshot').mockReturnValue([
+      {
+        id: 'est_PK169990070MV',
+        estimateId: 'PK169990070MV',
+        dealId: '12345',
+        partnerName: 'Sisdef',
+        clientFinalName: 'Armada',
+        originalFileName: 'sisdef_19xC9200L.xlsx',
+        createdAt: '2026-12-18T12:00:00Z',
+        activeVersion: 2,
+        activeVersionTag: 'v2',
+        itemsCount: 2,
+        items: [], // Root doc compacto o guardado por bloques detailManifest
+        isRestricted: false,
+        creator: { username: 'mskill', fullName: 'Mauricio', role: 'admin' },
+        financialSummary: {
+          totalNetCisco: 35000,
+          totalCotizadoIntcomex: 42000,
+          gananciaIntcomexUsd: 4000,
+          margenPct: 9.5,
+          currency: 'USD',
+          params: { internacionPct: 7, arancelPct: 6, margenPct: 5 },
+        },
+        headerInfo: {
+          customerName: 'Armada',
+          companyName: 'Sisdef',
+          address: '',
+          city: 'Santiago',
+          country: 'Chile',
+          phone: '',
+          estimateId: 'PK169990070MV',
+          dealId: '12345',
+          priceList: 'GPL',
+          date: '2026-12-18',
+        },
+        customOverrideMap: {},
+      },
+    ]);
+
+    vi.spyOn(firestoreService, 'getLocalEstimateVersionDetail').mockImplementation((docId, verTag) => {
+      if (docId === 'est_PK169990070MV' && verTag === 'v2') {
+        return {
+          id: 'v2',
+          estimateId: 'PK169990070MV',
+          versionNumber: 2,
+          versionTag: 'v2',
+          type: 'EDITED',
+          totalAmount: 42000,
+          netCiscoTotal: 35000,
+          marginPct: 9.5,
+          itemsCount: 2,
+          createdAt: '2026-12-18T12:00:00Z',
+          items: [
+            {
+              rowIdx: 1,
+              lineNumber: '1.0',
+              partNumber: 'C9200L-48P-4X-E',
+              description: 'Catalyst 9200L 48-port PoE+ 4x10G, Network Essentials',
+              qty: 19,
+              unitListPrice: 5000,
+              netCiscoUnit: 1600,
+              discPct: 68,
+              originalLeadTimeDays: 14,
+              transformedLeadTime: '2 semanas a pedido',
+              isIntangible: false,
+              llevaArancel: false,
+              costoInternacion: 112,
+              costoArancel: 0,
+              costoTotalUnitario: 1712,
+              precioVentaUnitario: 1892,
+              precioVentaExtendido: 35948,
+            },
+            {
+              rowIdx: 2,
+              lineNumber: '1.1',
+              partNumber: 'CAB-ACA',
+              description: 'AC Power Cord',
+              qty: 19,
+              unitListPrice: 0,
+              netCiscoUnit: 0,
+              discPct: 0,
+              originalLeadTimeDays: '',
+              transformedLeadTime: '',
+              isIntangible: false,
+              llevaArancel: false,
+              costoInternacion: 0,
+              costoArancel: 0,
+              costoTotalUnitario: 0,
+              precioVentaUnitario: 0,
+              precioVentaExtendido: 0,
+            },
+          ],
+        };
+      }
+      return null;
+    });
+
+    vi.spyOn(forecastStorage, 'getForecastRecords').mockResolvedValue([
+      {
+        id: 'FC-TEST-1',
+        fechaLevantamiento: '2026-12-10',
+        fechaCotizacion: '2026-12-10',
+        marca: 'CISCO',
+        pmResponsable: 'Mauricio',
+        partner: 'Partner Test',
+        ejecutivoPartner: 'Ejecutivo',
+        endUser: 'Cliente',
+        usdIntcomex: 3000,
+        emailEjecutivoPartner: '',
+        mesFacturacion: '2026-12-15',
+        emailClienteFinal: '',
+        detalleProductos: 'ORD-2804072, subio de precio Meraki wifi',
+        oc: '',
+        deal: '',
+        productos: 3000,
+        suscripciones: 0,
+        servicios: 0,
+        meraki: 0,
+        am: '',
+        grupoVentas: '',
+        observacion: 'ADJUDICADO',
+        dsvSubmission: '',
+        po: '',
+        so: '120700001',
+        submittedDate: '',
+        clienteCisco: '',
+        promotionAuthorizationNumber: '',
+        endCustomerName: '',
+        endCustomerAddress1: '',
+        numeroVenta: '',
+        bodega: 'E1',
+        caso: '',
+        priceProtectionExpiryDate: '',
+        credit: '',
+        nuevoCaso: '',
+        confirmacionCredito: '',
+        createdAt: '2026-12-10T00:00:00Z',
+        updatedAt: '2026-12-10T00:00:00Z',
+      },
+      {
+        id: 'FC-TEST-2',
+        fechaLevantamiento: '2026-12-11',
+        fechaCotizacion: '2026-12-11',
+        marca: 'CISCO',
+        pmResponsable: 'Mauricio',
+        partner: 'Partner Test',
+        ejecutivoPartner: 'Ejecutivo',
+        endUser: 'Cliente 2',
+        usdIntcomex: 1200,
+        emailEjecutivoPartner: '',
+        mesFacturacion: '2026-12-15',
+        emailClienteFinal: '',
+        detalleProductos: 'CON-SNT-C93002TA',
+        oc: '',
+        deal: '',
+        productos: 0,
+        suscripciones: 0,
+        servicios: 1200,
+        meraki: 0,
+        am: '',
+        grupoVentas: '',
+        observacion: 'ADJUDICADO',
+        dsvSubmission: '',
+        po: '',
+        so: '120700002',
+        submittedDate: '',
+        clienteCisco: '',
+        promotionAuthorizationNumber: '',
+        endCustomerName: '',
+        endCustomerAddress1: '',
+        numeroVenta: '',
+        bodega: 'E1',
+        caso: '',
+        priceProtectionExpiryDate: '',
+        credit: '',
+        nuevoCaso: '',
+        confirmacionCredito: '',
+        createdAt: '2026-12-11T00:00:00Z',
+        updatedAt: '2026-12-11T00:00:00Z',
+      },
+    ]);
+
+    const report = await generateDemandIntelligenceReport({ username: 'mskill', role: 'admin' });
+    expect(report.sourcesStats.estimatesAnalyzedCount).toBe(1);
+    expect(report.topHardwareItems.map((i) => i.partNumber)).toEqual(['C9200L-48P-4X-E']);
+    expect(report.topHardwareItems[0].quotedUnits).toBe(19);
+    // Verifica que ni 'MS130-24P', 'CW9164I-A', 'C9300-48P-A' ni 'C1000-24T-4G-L' fueron inventados desde Forecast
+    expect(report.topHardwareItems.find((i) => i.partNumber === 'C9300-48P-A')).toBeUndefined();
+    expect(report.topHardwareItems.find((i) => i.partNumber === 'MS130-24P')).toBeUndefined();
+  });
+});

@@ -42,6 +42,7 @@ export interface SkuDemandItem {
   ordersCount: number;       // Distinct transactions / estimates featuring this SKU
   avgUnitPriceUsd: number;
   isMegadealOutlier?: boolean; // True si la demanda proviene de cotizaciones desproporcionadas sin SO real
+  isEolOrLegacy?: boolean; // True si el modelo es End-of-Sale / Legacy (no recomendar compra de stock E1)
 
   // Procurement & Bodega E1 Advice
   stockRecommendation: StockRecommendation;
@@ -78,6 +79,8 @@ export interface DemandIntelligenceSummary {
     forecastRecordsCount: number;
     pipelineDealsCount: number;
     estimatesCount: number;
+    estimatesAnalyzedCount?: number;
+    estimatesMissingDetailCount?: number;
     ccwrQuotesCount: number;
   };
 

@@ -2992,11 +2992,30 @@ export async function getCloudEstimates(
           ...(existing.accessRequests || []),
         ]);
         const winner = candidateTime > existingTime ? r : existing;
+        const loser = winner === r ? existing : r;
         const highestVer = Math.max(existing.activeVersion ?? 1, r.activeVersion ?? 1);
         const resolvedBaseline =
           existing.baselineV0Amount || r.baselineV0Amount || winner.baselineV0Amount;
         const resolvedCurrent =
           winner.currentAmount || winner.financialSummary?.totalCotizadoIntcomex || 0;
+        const winnerHasItems = Array.isArray(winner.items) && winner.items.length > 0;
+        const loserHasItems = Array.isArray(loser.items) && loser.items.length > 0;
+        const sameVersionDetail =
+          (winner.activeVersionTag && loser.activeVersionTag
+            ? winner.activeVersionTag === loser.activeVersionTag
+            : (winner.activeVersion ?? 1) === (loser.activeVersion ?? 1));
+        const preservedItems =
+          !winnerHasItems && loserHasItems && (sameVersionDetail || Boolean((winner as { detailManifest?: unknown }).detailManifest))
+            ? loser.items
+            : winner.items;
+        const preservedOverrides =
+          !winnerHasItems && loserHasItems && sameVersionDetail && (!winner.customOverrideMap || Object.keys(winner.customOverrideMap).length === 0)
+            ? loser.customOverrideMap
+            : winner.customOverrideMap;
+        const preservedPromos =
+          !winnerHasItems && loserHasItems && sameVersionDetail && (!winner.fastTrackPromoMap || Object.keys(winner.fastTrackPromoMap).length === 0)
+            ? loser.fastTrackPromoMap
+            : winner.fastTrackPromoMap;
 
         // Merge versions summary lists if present
         const sumMap = new Map<number, EstimateVersionSummary>();
@@ -3008,6 +3027,10 @@ export async function getCloudEstimates(
 
         dedupMap.set(key, {
           ...winner,
+          items: preservedItems,
+          itemsCount: winner.itemsCount || loser.itemsCount || (Array.isArray(preservedItems) ? preservedItems.length : 0),
+          customOverrideMap: preservedOverrides,
+          fastTrackPromoMap: preservedPromos,
           id: existing.id?.startsWith('est_') ? existing.id : r.id?.startsWith('est_') ? r.id : winner.id,
           activeVersion: highestVer,
           activeVersionTag: winner.activeVersionTag || `v${highestVer}`,

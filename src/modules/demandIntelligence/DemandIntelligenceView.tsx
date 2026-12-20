@@ -106,11 +106,16 @@ export const DemandIntelligenceView: React.FC = () => {
     }
   };
 
-  // Distinct families for filtering
+  // Distinct families for filtering (aligned strictly with the active tab)
   const availableFamilies = useMemo(() => {
     if (!summary) return [];
     const set = new Set<string>();
-    const pool = activeTab === 'licenses' ? summary.topLicenseItems : summary.topHardwareItems;
+    const pool =
+      activeTab === 'licenses'
+        ? summary.topLicenseItems
+        : activeTab === 'stockPlan'
+        ? summary.stockPlanItems
+        : summary.topHardwareItems;
     pool.forEach((i) => {
       if (i.family) set.add(i.family);
     });
@@ -195,6 +200,22 @@ export const DemandIntelligenceView: React.FC = () => {
             <p className="text-xs text-slate-400 mt-1">
               Cruce multimodular de Ventas Reales (BO, Forecast) vs Demanda Cotizada (Pipeline, Estimates, CCW-R) &bull; Solo Equipos Principales (sin accesorios ni componentes internos)
             </p>
+            {summary && (
+              <div className="flex flex-wrap items-center gap-2 mt-2 text-[10px] font-bold text-slate-400">
+                <span className="px-2 py-0.5 rounded-md bg-slate-800/90 border border-slate-700 text-cyan-300">
+                  Estimates con BOM: {summary.sourcesStats.estimatesAnalyzedCount ?? summary.sourcesStats.estimatesCount}/{summary.sourcesStats.estimatesCount}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-slate-800/90 border border-slate-700 text-emerald-300">
+                  BO: {summary.sourcesStats.boOrdersCount}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-slate-800/90 border border-slate-700 text-indigo-300">
+                  Forecast: {summary.sourcesStats.forecastRecordsCount}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-slate-800/90 border border-slate-700 text-purple-300">
+                  CCW-R: {summary.sourcesStats.ccwrQuotesCount}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -466,6 +487,14 @@ export const DemandIntelligenceView: React.FC = () => {
                         <td className={`${cellPaddingClass} font-mono font-bold text-white`}>
                           <div className="flex items-center space-x-1.5">
                             <span>{item.partNumber}</span>
+                            {item.isEolOrLegacy && (
+                              <span
+                                className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-500/10 text-rose-400 border border-rose-500/30 whitespace-nowrap"
+                                title="Familia End-of-Sale / Legacy: excluida de compra de nuevo stock en Bodega E1"
+                              >
+                                Legacy/EOL
+                              </span>
+                            )}
                             {item.isMegadealOutlier && (
                               <span
                                 className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-500/10 text-amber-400 border border-amber-500/30 whitespace-nowrap"

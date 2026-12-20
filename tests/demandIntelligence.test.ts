@@ -205,7 +205,7 @@ const recDampedHigh = computeStockRecommendation(
 assert.equal(recDampedHigh.priority, 'CRITICAL_STOCK');
 assert.ok(recDampedHigh.suggestedUnits >= 7 && recDampedHigh.suggestedUnits <= 15, 'Sugerencia debe estar amortiguada entre 7 y 15 unidades');
 
-// Case G: Multi-deal market recurrence without closed sales (3 distinct deals quoting 10 units each)
+// Case G: Multi-deal quotes without ANY confirmed real sales (0 real sales -> Back-to-Back until SO confirmed)
 const recMultiDeal = computeStockRecommendation(
   'C1300-24T-4G',
   'hardware',
@@ -216,8 +216,8 @@ const recMultiDeal = computeStockRecommendation(
   3,  // 3 distinct partners/deals
   dampQuotationQuantity(10) * 3
 );
-assert.equal(recMultiDeal.priority, 'GROWTH_OPPORTUNITY', 'Demanda recurrente de múltiples partners califica como Oportunidad');
-assert.ok(recMultiDeal.suggestedUnits >= 2 && recMultiDeal.suggestedUnits <= 5, 'Sugerencia prudente para validar mercado');
+assert.equal(recMultiDeal.priority, 'MADE_TO_ORDER', 'Sin venta real confirmada (0% Hit Rate) no debe inmovilizar stock E1');
+assert.equal(recMultiDeal.suggestedUnits, 0, 'Sugerencia debe ser 0 hasta confirmar al menos 1 venta real');
 
 console.log('  ✅ Test 2: Algoritmo de recomendación de inventario E1 (exclusión de accesorios y protección anti-megadeals) verificado.');
 

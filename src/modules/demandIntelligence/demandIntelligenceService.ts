@@ -14,11 +14,29 @@ import { getBoTrackings } from '../bo/boTrackingService';
 import { isRealSoNumber } from '../bo/boTrackingTypes';
 import { getForecastRecords } from '../forecast/forecastStorage';
 import { getPipelineDeals } from '../pipeline/pipelineStorage';
-import { getEstimatesMirrorSnapshot } from '../cloud/firestoreService';
+import {
+  getEstimatesMirrorSnapshot,
+  hydrateEstimateVersionsVaultFromIdb,
+  getLocalEstimateVersionDetail,
+  buildEstimateDocId,
+  loadEstimateVersionDetail,
+  getCloudEstimates,
+} from '../cloud/firestoreService';
+import {
+  hydrateEstimatesMirrorFromIdb,
+  isValidProcessedEstimateRecord,
+} from '../../hooks/useEstimatesMirror';
+import { getFirestoreInstance, getActiveProjectScopeKey, registerProjectScopedCleanup } from '../cloud/firebaseConfig';
+import { isAppOffline } from '../../core/storage/offlineModeManager';
+import { putCollectionRecordsBatch } from '../storage/indexedDbCollectionStore';
 import { getCcwrQuoteHistory } from '../ccwrQuote/ccwrStorage';
 import { isMainLineItem } from '../../core/calculations';
 import { canUserAccessEstimate, type AccessUserLike } from '../../utils/accessControl';
-import { isCiscoAccessorySku, isMainHardwareChassisSku } from '../../core/ciscoAccessoriesCatalog';
+import {
+  isCiscoAccessorySku,
+  isMainHardwareChassisSku,
+  isEolAccessoryOrProductSku,
+} from '../../core/ciscoAccessoriesCatalog';
 
 /**
  * Detects the commercial family and broad category of a Cisco Part Number and description.
@@ -30,6 +48,7 @@ export function detectSkuFamily(
 ): { family: string; category: SkuCategory } {
   const pn = (partNumber || '').toUpperCase().trim();
   const desc = (description || '').toUpperCase().trim();
+  const isMainChassis = isMainHardwareChassisSku(pn);
 
   // 1. Accesorios, Ópticas, Transceivers, Fuentes, Cables y Componentes Internos
   // (Detectar antes de hardware para que accesorios que compartan prefijo no se clasifiquen como chasis)
@@ -63,50 +82,79 @@ export function detectSkuFamily(
     desc.includes('RACK MOUNT') ||
     desc.includes('MOUNTING BRACKET');
 
-  if (isAccessory && !isMainHardwareChassisSku(pn)) {
+  if (isAccessory && !isMainChassis) {
     return { family: 'Transceivers, Óptica & Accesorios', category: 'accessory' };
   }
 
-  // 2. Servicios SmartNet y Contratos de Soporte
-  if (
+  // 2. Servicios SmartNet y Contratos de Soporte (sin capturar chasis con garantía estándar en la descripción)
+  const isServiceSkuPrefix =
     pn.startsWith('CON-SNT') ||
     pn.startsWith('CON-') ||
-    desc.includes('SMARTNET') ||
-    desc.includes('SNTC') ||
-    desc.includes('TECHNICAL SUPPORT')
+    pn.startsWith('SVS-') ||
+    pn.startsWith('CX-');
+  if (
+    isServiceSkuPrefix ||
+    (!isMainChassis &&
+      (desc.includes('SMARTNET') ||
+        desc.includes('SNTC') ||
+        desc.includes('TECHNICAL SUPPORT') ||
+        desc.includes('SOLN SUPP')))
   ) {
     return { family: 'Servicios SmartNet / CX', category: 'service' };
   }
 
   // 3. Licencias DNA, Meraki Cloud y Suscripciones SaaS
-  if (
+  // NUNCA clasificar un chasis físico (ej. C9300-48P-A "Network Advantage") como licencia por su descripción.
+  const isLicenseSkuPattern =
     pn.startsWith('C1-') ||
     pn.startsWith('C1F') ||
     pn.startsWith('C1A') ||
-    pn.includes('DNA') ||
+    pn.includes('-DNA-') ||
+    pn.startsWith('DNA-') ||
     pn.startsWith('LIC-') ||
+    pn.startsWith('L-') ||
+    pn.startsWith('E3S-') ||
+    pn.startsWith('E3N-') ||
     pn.includes('-LIC') ||
     pn.includes('-SUB') ||
     pn.includes('-SEC-') ||
     pn.includes('-ENT-') ||
     pn.includes('-NW-') ||
-    pn.includes('-NW=') ||
-    desc.includes('DNA ADVANTAGE') ||
-    desc.includes('DNA ESSENTIALS') ||
-    desc.includes('ENTERPRISE LICENSE') ||
-    desc.includes('NETWORK ESSENTIALS') ||
-    desc.includes('NETWORK ADVANTAGE') ||
-    isIntangibleFlag
-  ) {
+    pn.includes('-NW=');
+
+  const hasLicenseDescription =
+    !isMainChassis &&
+    (desc.includes('DNA ADVANTAGE') ||
+      desc.includes('DNA ESSENTIALS') ||
+      desc.includes('ENTERPRISE LICENSE') ||
+      desc.includes('NETWORK ESSENTIALS') ||
+      desc.includes('NETWORK ADVANTAGE') ||
+      desc.includes('SUBSCRIPTION LICENSE') ||
+      desc.includes('TERM LICENSE'));
+
+  if (isIntangibleFlag || isLicenseSkuPattern || hasLicenseDescription) {
     return { family: 'Suscripciones DNA & Cloud SaaS', category: 'license' };
   }
 
-  // 4. Switching Campus & Branch
+  // 4. Switching Campus, Access & Core
   if (pn.startsWith('C9200') || desc.includes('CATALYST 9200')) {
     return { family: 'Catalyst 9200 / 9200L', category: 'hardware' };
   }
   if (pn.startsWith('C9300') || desc.includes('CATALYST 9300')) {
     return { family: 'Catalyst 9300 / 9300X', category: 'hardware' };
+  }
+  if (
+    pn.startsWith('C9400') ||
+    pn.startsWith('C9404') ||
+    pn.startsWith('C9407') ||
+    pn.startsWith('C9410') ||
+    pn.startsWith('C9500') ||
+    pn.startsWith('C9600') ||
+    desc.includes('CATALYST 9400') ||
+    desc.includes('CATALYST 9500') ||
+    desc.includes('CATALYST 9600')
+  ) {
+    return { family: 'Catalyst 9400 / 9500 / 9600 (Core)', category: 'hardware' };
   }
   if (
     pn.startsWith('C1000') ||
@@ -127,7 +175,7 @@ export function detectSkuFamily(
   if (pn.startsWith('MR') || desc.includes('MERAKI MR') || desc.includes('ACCESS POINT MR')) {
     return { family: 'Meraki Cloud Wireless', category: 'hardware' };
   }
-  if (pn.startsWith('MX') || desc.includes('MERAKI MX') || desc.includes('SECURITY APPLIANCE')) {
+  if (pn.startsWith('MX') || pn.startsWith('MG') || /^Z[34]/.test(pn) || desc.includes('MERAKI MX') || desc.includes('SECURITY APPLIANCE')) {
     return { family: 'Meraki Security & SD-WAN', category: 'hardware' };
   }
   if (pn.startsWith('MV') || pn.startsWith('MT') || desc.includes('MERAKI CAMERA')) {
@@ -139,25 +187,31 @@ export function detectSkuFamily(
     return { family: 'Nexus Data Center', category: 'hardware' };
   }
 
-  // 7. Routing & WAN
+  // 7. Routing, WAN & Industrial
   if (
     pn.startsWith('C8200') ||
     pn.startsWith('C8300') ||
+    pn.startsWith('C8500') ||
     pn.startsWith('ISR') ||
     pn.startsWith('ASR') ||
+    pn.startsWith('IE-') ||
+    pn.startsWith('IR') ||
     desc.includes('CATALYST 8200') ||
+    desc.includes('CATALYST 8300') ||
     desc.includes('ROUTER')
   ) {
     return { family: 'Cisco Routing & SD-WAN', category: 'hardware' };
   }
 
-  // 8. Wireless Wi-Fi 6 & 6E
+  // 8. Wireless Wi-Fi 6, 6E & 7
   if (
     pn.startsWith('CW91') ||
     pn.startsWith('C91') ||
+    pn.startsWith('C9800') ||
     pn.startsWith('AIR-') ||
     desc.includes('CATALYST 9100') ||
-    desc.includes('WI-FI 6')
+    desc.includes('WI-FI 6') ||
+    desc.includes('WI-FI 7')
   ) {
     return { family: 'Wireless Wi-Fi 6 / 6E', category: 'hardware' };
   }
@@ -165,6 +219,8 @@ export function detectSkuFamily(
   // 9. Firewalls y Ciberseguridad
   if (
     pn.startsWith('FPR') ||
+    pn.startsWith('CSF') ||
+    pn.startsWith('FMC') ||
     pn.startsWith('ASA') ||
     pn.startsWith('SEC-') ||
     desc.includes('FIREPOWER') ||
@@ -208,9 +264,123 @@ export function dampQuotationQuantity(rawQty: number, maxLinearThreshold: number
 }
 
 /**
+ * Determina si un SKU pertenece a familias End-of-Sale / Legacy que NO deben sugerirse
+ * para compra de nuevo inventario en Bodega E1 Santiago.
+ */
+export function isLegacyOrEolStockSku(partNumber: string): boolean {
+  const pn = (partNumber || '').toUpperCase().trim().replace(/=$/, '');
+  if (!pn) return false;
+  if (isEolAccessoryOrProductSku(pn)) return true;
+  return /^(C1000-|WS-C\d+|CBS(110|220|250|350)-|MS120-|MX(64|65|84)\b|MR(33|42|52|53)\b|ASA55\d\d|AIR-AP(18|28|38|48)\d\d)/i.test(
+    pn
+  );
+}
+
+/**
+ * Determina si un SKU corresponde a equipamiento Data Center, Core modular, industrial a pedido o
+ * alto ticket que en distribución Cisco se gestiona Back-to-Back (DSA), no en inventario especulativo E1.
+ */
+export function isProjectOnlyBackToBackSku(partNumber: string, avgUnitPriceUsd: number): boolean {
+  const pn = (partNumber || '').toUpperCase().trim();
+  if (
+    /^(N9K-|N3K-|N2K-|C9400|C9404|C9407|C9410|C9500|C9600|C9800-|FPR[349]\d{3}|FMC\d{4}|CSF4\d{3}|UCS[BCX]?-|ASR\d+|C8500|IE-\d+|IR\d+|DN2-HW)/i.test(
+      pn
+    )
+  ) {
+    return true;
+  }
+  if (/-CFG$/i.test(pn) && avgUnitPriceUsd >= 1500) {
+    return true;
+  }
+  const isStandardCampusAccess = /^(C9200|C9300|C1200|C1300|MS\d|MR\d|CW91|C91\d|MX[678]\d|FPR1\d{3})/i.test(pn);
+  return !isStandardCampusAccess && avgUnitPriceUsd >= 4500;
+}
+
+/**
+ * Extrae Part Numbers Cisco/Meraki reales y sus cantidades explícitas desde textos libres
+ * (Forecast `detalleProductos`, notas BO), rechazando IDs de Estimate, Deal, PO, SO o números planos
+ * y sin inventar jamás SKUs alternativos ni cantidades fijas falsas.
+ */
+export function extractSkusAndQuantitiesFromText(
+  text?: string | null
+): Array<{ partNumber: string; qty: number }> {
+  if (!text || typeof text !== 'string') return [];
+
+  const results = new Map<string, number>();
+  const segments = text.split(/[,;\n\r|]+/);
+
+  const isRejectedNonSkuToken = (token: string): boolean => {
+    if (!token || token.length < 3) return true;
+    if (/^\d+([-/.]\d+)*$/.test(token)) return true; // Solo dígitos o fechas
+    if (/^(ORD|CMG|PO|SO|OC|DEAL|XCL[N]?|PP|BO|EST|QUOTE|CASE|SR|REF|WR|TRACK)[-_A-Z0-9]*$/i.test(token)) {
+      return true;
+    }
+    if (/^[A-Z]{2}\d{7,10}[A-Z]{2}$/i.test(token)) {
+      return true; // Cisco Estimate ID (ej. PK169990070MV)
+    }
+    return false;
+  };
+
+  const isLikelyCiscoSku = (token: string): boolean => {
+    if (isRejectedNonSkuToken(token)) return false;
+    const clean = token.replace(/=$/, '');
+    if (/^(MX\d{2,3}W?|MR\d{2}[A-Z0-9]*|MS\d{3}[A-Z0-9]*|MG\d{2}[A-Z0-9]*|Z[34]C?|C9[46]\d{2}R)$/i.test(clean)) {
+      return true;
+    }
+    // Requiere guion y combinación letra+dígito (o prefijo Cisco oficial) para evitar palabras comunes
+    return (
+      clean.includes('-') &&
+      /[A-Z]/.test(clean) &&
+      (/\d/.test(clean) || /^(GLC|CAB|CON|LIC|PWR|STACK|AIR)-/i.test(clean)) &&
+      clean.length >= 5
+    );
+  };
+
+  for (const rawSeg of segments) {
+    const seg = rawSeg.trim().toUpperCase();
+    if (!seg) continue;
+
+    // Formato "<qty> <SKU>" o "<qty>x <SKU>"
+    const qtyPrefixMatch = seg.match(/^(\d{1,4})(?:\s+|\s*[X×*]\s*)([A-Z][A-Z0-9+/=-]{2,})$/);
+    if (qtyPrefixMatch) {
+      const qty = Number(qtyPrefixMatch[1]);
+      const sku = qtyPrefixMatch[2];
+      if (Number.isFinite(qty) && qty > 0 && isLikelyCiscoSku(sku)) {
+        results.set(sku, (results.get(sku) || 0) + qty);
+        continue;
+      }
+    }
+
+    // Buscar tokens individuales en caso de venir separados por espacios
+    const tokens = seg.split(/\s+/);
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i].replace(/^[([]|[)\].:]+$/g, '');
+      if (isLikelyCiscoSku(tok)) {
+        const prev = i > 0 ? tokens[i - 1] : '';
+        const prevQtyMatch = prev.match(/^(\d{1,4})[X×*]?$/);
+        const qty = prevQtyMatch ? Number(prevQtyMatch[1]) : 1;
+        results.set(tok, (results.get(tok) || 0) + (Number.isFinite(qty) && qty > 0 ? qty : 1));
+      }
+    }
+  }
+
+  return Array.from(results.entries()).map(([partNumber, qty]) => ({ partNumber, qty }));
+}
+
+const SEED_BO_ORDER_IDS = new Set([
+  'BO-OC99102-OE169047114NP',
+  'BO-OC4412-UE169044537CM',
+  'BO-OC1109-OE168772091KL',
+]);
+
+const sessionMissingDetailKeys = new Set<string>();
+registerProjectScopedCleanup(() => {
+  sessionMissingDetailKeys.clear();
+});
+
+/**
  * Calculates stock recommendation for Bodega E1 Santiago based on real sales vs quoted demand.
- * Incorporates outlier protection and multi-deal recurrence checks to ensure speculative mega-deals
- * do not falsely trigger Critical Stock or Growth Opportunity recommendations.
+ * Incorporates EOL protection, Core/Data Center Back-to-Back rules, and confirmed sales velocity checks.
  */
 export function computeStockRecommendation(
   partNumber: string,
@@ -242,6 +412,19 @@ export function computeStockRecommendation(
     };
   }
 
+  // 0. REGLA EOL / LEGACY: Nunca sugerir compra de stock en Bodega E1 para equipos discontinuados/reemplazados
+  if (isLegacyOrEolStockSku(partNumber)) {
+    return {
+      priority: 'MADE_TO_ORDER',
+      priorityLabel: 'Modelo Legacy / EOL (No Stockear)',
+      suggestedUnits: 0,
+      rationale: `${partNumber} corresponde a una familia End-of-Sale / Legacy. Gestionar solo bajo pedido puntual o migrar cotizaciones a su reemplazo vigente (ej. Catalyst 1200/1300/9200L/MS130/CW91xx) antes de invertir en Bodega E1.`,
+      estimatedUnitCostUsd: avgCostUsd,
+      estimatedTotalInvestmentUsd: 0,
+      targetBodega: 'E1',
+    };
+  }
+
   const effectiveQuoted = typeof effectiveQuotedUnits === 'number'
     ? effectiveQuotedUnits
     : dampQuotationQuantity(quotedUnits, 8);
@@ -250,16 +433,31 @@ export function computeStockRecommendation(
     ? isMegadealOutlier
     : (ordersCount <= 2 && quotedUnits >= 20 && realSoldUnits === 0);
 
-  // 1. REGLA DE PROTECCIÓN DE MEGADISPAROS / LICITACIONES SIN CONFIRMACIÓN:
-  // Si un Estimate solicita cantidades masivas (ej. 20, 50, 100, 300 unidades) pero NO tiene órdenes reales confirmadas (realSoldUnits === 0)
-  // o proviene de 1 o 2 solicitudes aisladas, NUNCA debe marcarse como Stock Crítico ni Oportunidad de Stock para Bodega E1 Santiago.
-  // En Cisco Intcomex, estos proyectos se atienden estrictamente Back-to-Back directo desde fábrica (Miami) con DSA (Special Pricing).
-  if (isOutlier) {
+  const isProjectOnly = isProjectOnlyBackToBackSku(partNumber, avgUnitPriceUsd);
+
+  // 1. REGLA DE PROTECCIÓN DE MEGADISPAROS, DATA CENTER / CORE Y COTIZACIONES SIN VENTAS CONFIRMADAS:
+  // En Cisco Intcomex Santiago NO se inmoviliza capital en Bodega E1 para equipos con 0 ventas reales
+  // ni para equipamiento Core / Data Center / CTO (-CFG) / Alto Ticket sin rotación sostenida.
+  if (isOutlier || (isProjectOnly && (realSoldUnits < 6 || ordersCount < 3))) {
     return {
       priority: 'MADE_TO_ORDER',
-      priorityLabel: 'Proyecto Especial (Bajo Pedido)',
+      priorityLabel: quotedUnits >= 10 || isProjectOnly ? 'Proyecto Especial (Bajo Pedido)' : 'Bajo Pedido (Back-to-Back)',
       suggestedUnits: 0,
-      rationale: `Demanda cotizada de gran volumen (${quotedUnits} unds solicitadas en ${ordersCount} transacción${ordersCount > 1 ? 'es' : ''}) sin confirmación de venta real. Gestionar estrictamente Back-to-Back directo de fábrica (DSA) para no inmovilizar capital en Bodega E1 Santiago.`,
+      rationale: isProjectOnly
+        ? `Equipo Core / Data Center o alto ticket (${quotedUnits} cotizadas, ${realSoldUnits} vendidas). Gestionar Back-to-Back directo de fábrica (DSA) sin inmovilizar stock en Bodega E1.`
+        : `Demanda cotizada puntual (${quotedUnits} unds en ${ordersCount} transacción${ordersCount > 1 ? 'es' : ''}) sin confirmación de venta real. Gestionar Back-to-Back directo de fábrica.`,
+      estimatedUnitCostUsd: avgCostUsd,
+      estimatedTotalInvestmentUsd: 0,
+      targetBodega: 'E1',
+    };
+  }
+
+  if (realSoldUnits === 0) {
+    return {
+      priority: 'MADE_TO_ORDER',
+      priorityLabel: 'Bajo Pedido (Sin Venta Confirmada)',
+      suggestedUnits: 0,
+      rationale: `Solo registra demanda cotizada (${quotedUnits} unds, Hit Rate 0%). Requiere al menos 1 orden confirmada (SO/Adjudicado) antes de sugerir reposición en Bodega E1.`,
       estimatedUnitCostUsd: avgCostUsd,
       estimatedTotalInvestmentUsd: 0,
       targetBodega: 'E1',
@@ -268,13 +466,11 @@ export function computeStockRecommendation(
 
   // 2. STOCK CRÍTICO (ALTA ROTACIÓN):
   // Requiere venta real confirmada sostenida (>= 6 unidades vendidas o >= 3 vendidas en múltiples órdenes con demanda continua).
-  // Nunca se otorga si no hay venta real (realSoldUnits < 2).
   const isHighTurnover =
     realSoldUnits >= 6 ||
     (realSoldUnits >= 3 && ordersCount >= 2 && effectiveQuoted >= 6);
 
   if (isHighTurnover) {
-    // Sugerencia anclada en venta real + ponderación amortiguada de demanda cotizada
     const suggested = Math.min(
       20,
       Math.max(4, Math.round(realSoldUnits * 0.70 + Math.min(effectiveQuoted, 12) * 0.15))
@@ -290,15 +486,10 @@ export function computeStockRecommendation(
     };
   }
 
-  // 3. OPORTUNIDAD DE STOCK (DEMANDA MODERADA / RECURRENTE):
-  // Requiere:
-  // - Venta real moderada (>= 2 unidades), O
-  // - Al menos 1 unidad vendida con recurrencia en cotizaciones (ordersCount >= 2 y effectiveQuoted >= 5), O
-  // - Recurrencia comprobada entre múltiples partners/deals (ordersCount >= 3 y effectiveQuoted >= 8) aún sin venta cerrada.
+  // 3. OPORTUNIDAD DE STOCK (DEMANDA MODERADA CON VENTA REAL):
   const isGrowthOpportunity =
     realSoldUnits >= 2 ||
-    (realSoldUnits >= 1 && ordersCount >= 2 && effectiveQuoted >= 5) ||
-    (realSoldUnits === 0 && ordersCount >= 3 && effectiveQuoted >= 8);
+    (realSoldUnits >= 1 && ordersCount >= 2 && effectiveQuoted >= 5);
 
   if (isGrowthOpportunity) {
     const suggested = Math.min(
@@ -309,7 +500,7 @@ export function computeStockRecommendation(
       priority: 'GROWTH_OPPORTUNITY',
       priorityLabel: 'Oportunidad de Stock',
       suggestedUnits: suggested,
-      rationale: 'Demanda activa y recurrente en Pipeline/cotizaciones. Stock preventivo recomendado para acortar el Lead Time de 175 días y asegurar adjudicaciones.',
+      rationale: 'Venta confirmada + demanda recurrente en cotizaciones. Stock preventivo recomendado en Bodega E1 para acortar Lead Time.',
       estimatedUnitCostUsd: avgCostUsd,
       estimatedTotalInvestmentUsd: suggested * avgCostUsd,
       targetBodega: 'E1',
@@ -339,11 +530,23 @@ export async function generateDemandIntelligenceReport(
     getForecastRecords().catch(() => []),
     getPipelineDeals().catch(() => []),
     getCcwrQuoteHistory().catch(() => []),
+    hydrateEstimatesMirrorFromIdb().catch(() => {}),
+    hydrateEstimateVersionsVaultFromIdb().catch(() => {}),
   ]);
 
-  const rawEstimatesList = getEstimatesMirrorSnapshot();
-  const estimatesList = rawEstimatesList.filter((est) =>
-    canUserAccessEstimate(est as any, currentUser)
+  let rawEstimatesList = getEstimatesMirrorSnapshot();
+  const isOnlineWithDb = !isAppOffline() && Boolean(getFirestoreInstance().isReady);
+  if (rawEstimatesList.length === 0 && isOnlineWithDb) {
+    await getCloudEstimates(1500).catch(() => null);
+    rawEstimatesList = getEstimatesMirrorSnapshot();
+  }
+
+  const estimatesList = rawEstimatesList.filter(
+    (est) =>
+      canUserAccessEstimate(est as any, currentUser) &&
+      est.lifecycleState !== 'ARCHIVED' &&
+      est.lifecycleState !== 'PENDING_DELETE' &&
+      isValidProcessedEstimateRecord(est)
   );
 
   // Keyed map for SKU demand aggregation
@@ -427,135 +630,230 @@ export async function generateDemandIntelligenceReport(
     }
   }
 
-  for (const est of latestEstimatesMap.values()) {
+  // Resolver ítems de cada Estimate (desde caché root, versionsVault o subcolecciones/bloques en Firestore)
+  const resolvedItemsByEstimateKey = new Map<string, (typeof estimatesList)[number]['items']>();
+  const missingDetailCandidates: Array<{
+    mapKey: string;
+    docId: string;
+    versionTag: string;
+    est: (typeof estimatesList)[number];
+    priorityScore: number;
+  }> = [];
+
+  for (const [mapKey, est] of latestEstimatesMap.entries()) {
+    if (Array.isArray(est.items) && est.items.length > 0) {
+      resolvedItemsByEstimateKey.set(mapKey, est.items);
+      continue;
+    }
+
+    const docId =
+      est.id && est.id.startsWith('est_')
+        ? est.id
+        : buildEstimateDocId(est.estimateId, est.dealId, est.originalFileName);
+    const activeVerNum = est.activeVersion ?? 1;
+    const activeTag = est.activeVersionTag || (activeVerNum === 0 ? 'v0_RAW' : `v${activeVerNum}`);
+
+    const vaultDetail =
+      getLocalEstimateVersionDetail(docId, activeTag) ||
+      getLocalEstimateVersionDetail(docId, 'v0_RAW') ||
+      getLocalEstimateVersionDetail(docId, 'v0') ||
+      getLocalEstimateVersionDetail(docId, 'v1');
+
+    if (vaultDetail && Array.isArray(vaultDetail.items) && vaultDetail.items.length > 0) {
+      resolvedItemsByEstimateKey.set(mapKey, vaultDetail.items);
+      continue;
+    }
+
+    const expectedCount = Number(est.itemsCount || 0);
+    const hasBlocks = Boolean((est as { detailManifest?: unknown }).detailManifest);
+    const detailCacheKey = `${docId}@${activeTag}`;
+    if (isOnlineWithDb && (expectedCount > 0 || hasBlocks) && !sessionMissingDetailKeys.has(detailCacheKey)) {
+      const commercialId = normalizeEstimateId(est.estimateId || '');
+      const isBoLinked = Boolean(commercialId && boEstimateIds.has(commercialId));
+      const ts = Date.parse(String(est.updatedAt || est.createdAt || '')) || 0;
+      missingDetailCandidates.push({
+        mapKey,
+        docId,
+        versionTag: activeTag,
+        est,
+        priorityScore: (isBoLinked ? 1e15 : 0) + ts,
+      });
+    }
+  }
+
+  if (missingDetailCandidates.length > 0) {
+    missingDetailCandidates.sort((a, b) => b.priorityScore - a.priorityScore);
+    const batchTargets = missingDetailCandidates.slice(0, 60);
+    const recoveredMirrorEntries: Array<{ id: string; record: (typeof estimatesList)[number] }> = [];
+    const scopeKey = getActiveProjectScopeKey();
+
+    for (let i = 0; i < batchTargets.length; i += 6) {
+      const slice = batchTargets.slice(i, i + 6);
+      await Promise.allSettled(
+        slice.map(async (target) => {
+          const detailCacheKey = `${target.docId}@${target.versionTag}`;
+          let loaded = await loadEstimateVersionDetail(target.docId, target.versionTag).catch(() => null);
+          if ((!loaded?.success || !loaded.data?.items?.length) && target.versionTag !== 'v0_RAW') {
+            loaded = await loadEstimateVersionDetail(target.docId, 'v0_RAW').catch(() => null);
+          }
+          if (loaded?.success && loaded.data && Array.isArray(loaded.data.items) && loaded.data.items.length > 0) {
+            resolvedItemsByEstimateKey.set(target.mapKey, loaded.data.items);
+            recoveredMirrorEntries.push({
+              id: String(target.est.id || target.docId),
+              record: {
+                ...target.est,
+                items: loaded.data.items,
+                itemsCount: target.est.itemsCount || loaded.data.items.length,
+              },
+            });
+          } else {
+            sessionMissingDetailKeys.add(detailCacheKey);
+          }
+        })
+      );
+    }
+
+    if (recoveredMirrorEntries.length > 0) {
+      putCollectionRecordsBatch('estimates', recoveredMirrorEntries, {
+        projectScope: scopeKey,
+        replaceAllInScope: false,
+      }).catch(() => {});
+    }
+  }
+
+  let estimatesAnalyzedCount = 0;
+  let estimatesMissingDetailCount = 0;
+
+  for (const [mapKey, est] of latestEstimatesMap.entries()) {
     const commercialId = normalizeEstimateId(est.estimateId || '');
     const estId = commercialId || est.id || '';
     const isConvertedToBo = boEstimateIds.has(commercialId);
+    const estItems = resolvedItemsByEstimateKey.get(mapKey) || [];
 
-    if (Array.isArray(est.items)) {
-      for (const item of est.items) {
-        if (!item.partNumber || item.isInfoRow) continue;
-        const qty = Number(item.qty ?? 1);
-        if (!Number.isFinite(qty) || qty <= 0) continue;
+    if (estItems.length === 0) {
+      if ((est.itemsCount ?? 0) > 0) {
+        estimatesMissingDetailCount += 1;
+      }
+      continue;
+    }
 
-        // FILTRO ESTRICTO DE LÍNEAS HIJAS ("HIJOS") Y ACCESORIOS QUE YA VIENEN DENTRO DEL EQUIPO:
-        // En Cisco CCW, los accesorios que ya vienen incluidos dentro del chasis del equipo
-        // (fuentes de poder, cables de alimentación, tapas ciegas, kits de rack/apilamiento)
-        // se desglosan como sub-líneas hijas (1.1, 1.2, 1.3, 2.1...).
-        // Únicamente las líneas madre (1.0, 2.0, 3.0...) representan equipos principales.
-        const isMain = isMainLineItem(item.lineNumber);
-        if (!isMain && !item.isIntangible) {
-          // Descartar accesorio o componente hijo que ya viene dentro del equipo
-          continue;
-        }
+    let contributedAnyItem = false;
+    for (const item of estItems) {
+      if (!item.partNumber || item.isInfoRow) continue;
+      const qty = Number(item.qty ?? 1);
+      if (!Number.isFinite(qty) || qty <= 0) continue;
 
-        const entry = getOrCreateEntry(item.partNumber, item.description, item.isIntangible);
-        if (!entry) continue;
+      // FILTRO ESTRICTO DE LÍNEAS HIJAS ("HIJOS") Y ACCESORIOS QUE YA VIENEN DENTRO DEL EQUIPO:
+      // Conservar Líneas Madre (1.0, 2.0...), intangibles y chasis principales (aunque vengan en sub-línea de bundle).
+      const isMain = isMainLineItem(item.lineNumber);
+      const isChassis = isMainHardwareChassisSku(item.partNumber);
+      if (!isMain && !item.isIntangible && !isChassis) {
+        continue;
+      }
 
-        // Excluir cualquier SKU clasificado como accesorio: solo queremos equipos principales en el ranking
-        if (entry.category === 'accessory') {
-          continue;
-        }
+      const entry = getOrCreateEntry(item.partNumber, item.description, item.isIntangible);
+      if (!entry) continue;
 
-        const unitPrice = Number(item.precioVentaUnitario ?? item.netCiscoUnit) || 0;
-        const extPrice = Number(item.precioVentaExtendido ?? unitPrice * qty) || 0;
-        if (commercialId) estimatesWithDetails.add(commercialId);
+      // Excluir cualquier SKU clasificado como accesorio: solo queremos equipos principales en el ranking
+      if (entry.category === 'accessory') {
+        continue;
+      }
 
-        entry.ordersSet.add(`EST:${estId}`);
-        if (unitPrice > 0) entry.unitPrices.push(unitPrice);
+      contributedAnyItem = true;
+      const unitPrice = Number(item.precioVentaUnitario ?? item.netCiscoUnit) || 0;
+      const extPrice = Number(item.precioVentaExtendido ?? unitPrice * qty) || 0;
+      if (commercialId) estimatesWithDetails.add(commercialId);
 
-        if (isConvertedToBo) {
-          entry.realSoldUnits += qty;
-          entry.realSoldUsd += extPrice;
-        } else {
-          entry.quotedUnits += qty;
-          entry.quotedUsd += extPrice;
-          entry.dampedQuotedUnits += dampQuotationQuantity(qty, 8);
-          if (qty >= 15) {
-            entry.hasOutlierQuantities = true;
-          }
+      entry.ordersSet.add(`EST:${estId}`);
+      if (unitPrice > 0) entry.unitPrices.push(unitPrice);
+
+      if (isConvertedToBo) {
+        entry.realSoldUnits += qty;
+        entry.realSoldUsd += extPrice;
+      } else {
+        entry.quotedUnits += qty;
+        entry.quotedUsd += extPrice;
+        entry.dampedQuotedUnits += dampQuotationQuantity(qty, 8);
+        if (qty >= 15) {
+          entry.hasOutlierQuantities = true;
         }
       }
+    }
+    if (contributedAnyItem) {
+      estimatesAnalyzedCount += 1;
     }
   }
 
   // 2. Process Tracking BO Orders (Real confirmed hardware & software)
   for (const bo of boOrders) {
+    if (bo.id && SEED_BO_ORDER_IDS.has(bo.id)) continue;
     if (estimatesWithDetails.has(normalizeEstimateId(bo.estimateId))) continue;
     const boId = bo.id || bo.clientPoNumber || 'BO';
     const isConfirmedSo = isRealSoNumber(bo.ciscoSoNumber);
 
-    // Check if BO notes contain specific part numbers
-    const boText = `${bo.estimateId} ${bo.partnerName} ${bo.endCustomerName} ${(bo.notes || []).map((n) => n.comment).join(' ')}`.toUpperCase();
+    // Extraer únicamente SKUs Cisco/Meraki reales mencionados en notas BO (sin listas fijas ni C1000 inventados)
+    const boNotesText = (bo.notes || []).map((n) => n.comment).join('\n');
+    const extractedBoSkus = extractSkusAndQuantitiesFromText(boNotesText);
+    if (extractedBoSkus.length === 0) continue;
 
-    // Look for common Cisco switches or APs mentioned in BO (Solo equipos principales, sin accesorios)
-    const knownPns = [
-      'C9200L-24P-4G-E',
-      'C9200L-48P-4G-E',
-      'C9300-24P-A',
-      'C9300-48P-A',
-      'C1000-24T-4G-L',
-      'C1200-24P-4G',
-      'MS130-24P',
-      'MR36-HW',
-      'CW9164I-A',
-      'C9115AXI-A',
-    ];
+    const totalUnitsBo = extractedBoSkus.reduce((acc, s) => acc + s.qty, 0) || 1;
+    for (const { partNumber: pn, qty } of extractedBoSkus) {
+      const entry = getOrCreateEntry(pn, '', false);
+      if (!entry || entry.category === 'accessory') continue;
 
-    for (const pn of knownPns) {
-      if (boText.includes(pn)) {
-        const entry = getOrCreateEntry(pn, '', false);
-        if (entry) {
-          entry.ordersSet.add(`BO:${boId}`);
-          if (isConfirmedSo) {
-            entry.realSoldUnits += 1;
-            entry.realSoldUsd += bo.totalSaleUsd ? Math.round(bo.totalSaleUsd / Math.max(1, bo.itemsCount || 1)) : 0;
-          } else {
-            entry.quotedUnits += 1;
-            entry.quotedUsd += bo.totalSaleUsd ? Math.round(bo.totalSaleUsd / Math.max(1, bo.itemsCount || 1)) : 0;
-            entry.dampedQuotedUnits += 1;
-          }
-        }
+      const usdAlloc = bo.totalSaleUsd ? Math.round((bo.totalSaleUsd * qty) / totalUnitsBo) : 0;
+      entry.ordersSet.add(`BO:${boId}`);
+      if (usdAlloc > 0) entry.unitPrices.push(Math.round(usdAlloc / qty));
+      if (isConfirmedSo) {
+        entry.realSoldUnits += qty;
+        entry.realSoldUsd += usdAlloc;
+      } else {
+        entry.quotedUnits += qty;
+        entry.quotedUsd += usdAlloc;
+        entry.dampedQuotedUnits += dampQuotationQuantity(qty, 8);
       }
     }
   }
 
-  // 3. Process Forecast Records (158+ records with SO, PO, DetalleProductos)
+  // 3. Process Forecast Records (extrae SKUs reales y cantidades explícitas de detalleProductos)
   for (const fc of forecastRecords) {
     const fcEstId = normalizeEstimateId(fc.sourceEstimateId);
     if (fcEstId && (estimatesWithDetails.has(fcEstId) || boEstimateIds.has(fcEstId))) continue;
     const fcId = fc.id || fc.deal || 'FC';
     const hasSo = Boolean(fc.so && fc.so.trim() !== '' && fc.so !== '-' && fc.so !== 'N/A');
-    const isWon = hasSo || ['ADJUDICADO', 'FACTURADO', 'CERRADO', 'OK'].includes((fc.observacion || '').toUpperCase().trim());
+    const isWon =
+      hasSo ||
+      ['ADJUDICADO', 'FACTURADO', 'CERRADO', 'OK'].includes((fc.observacion || '').toUpperCase().trim());
 
-    const detalle = (fc.detalleProductos || '').toUpperCase();
-    if (!detalle) continue;
+    const extractedSkus = extractSkusAndQuantitiesFromText(fc.detalleProductos);
+    if (extractedSkus.length === 0) continue;
 
-    const candidates: Array<{ matches: boolean; pnFallback: string; descFallback: string; isIntangible: boolean }> = [
-      { matches: /\b9200\b|C9200/.test(detalle), pnFallback: 'C9200L-24P-4G-E', descFallback: 'Cisco Catalyst 9200L 24-port PoE+', isIntangible: false },
-      { matches: /\b9300\b|C9300/.test(detalle), pnFallback: 'C9300-48P-A', descFallback: 'Cisco Catalyst 9300 48-port PoE+ Network Advantage', isIntangible: false },
-      { matches: /\bC1000\b|\bCATALYST\s*1000\b/.test(detalle), pnFallback: 'C1000-24T-4G-L', descFallback: 'Cisco Catalyst 1000 24-port Data', isIntangible: false },
-      { matches: detalle.includes('MERAKI'), pnFallback: 'MS130-24P', descFallback: 'Cisco Meraki MS130-24P Cloud Switch', isIntangible: false },
-      { matches: detalle.includes('WI-FI') || detalle.includes('WIFI'), pnFallback: 'CW9164I-A', descFallback: 'Cisco Catalyst CW9164I Wi-Fi 6E AP', isIntangible: false },
-      { matches: detalle.includes('SMARTNET'), pnFallback: 'CON-SNT-C9200L24', descFallback: 'Cisco SmartNet 8x5xNBD Service', isIntangible: true },
-      { matches: /\bDNA\b/.test(detalle), pnFallback: 'C1-C9200L-DNA-E-3Y', descFallback: 'Cisco DNA Essentials 3 Year Term', isIntangible: true },
-    ];
-    const matched = candidates.filter((c) => c.matches);
-    if (matched.length === 0) continue;
+    // Filtrar accesorios para repartir el monto USD del deal solo entre equipos/licencias/servicios principales
+    const validEntries = extractedSkus
+      .map((item) => {
+        const entry = getOrCreateEntry(item.partNumber, '', false);
+        return entry && entry.category !== 'accessory' ? { entry, qty: item.qty } : null;
+      })
+      .filter((x): x is { entry: NonNullable<ReturnType<typeof getOrCreateEntry>>; qty: number } => Boolean(x));
 
-    const usdShare = fc.usdIntcomex ? Math.round(fc.usdIntcomex / matched.length) : 0;
-    for (const m of matched) {
-      const entry = getOrCreateEntry(m.pnFallback, m.descFallback, m.isIntangible);
-      if (entry) {
-        entry.ordersSet.add(`FC:${fcId}`);
-        const units = 2; // Estimación promedio por deal
-        if (isWon) {
-          entry.realSoldUnits += units;
-          entry.realSoldUsd += usdShare;
-        } else {
-          entry.quotedUnits += units;
-          entry.quotedUsd += usdShare;
-          entry.dampedQuotedUnits += dampQuotationQuantity(units, 8);
+    if (validEntries.length === 0) continue;
+    const totalFcUnits = validEntries.reduce((acc, cur) => acc + cur.qty, 0) || 1;
+
+    for (const { entry, qty } of validEntries) {
+      const usdShare = fc.usdIntcomex ? Math.round((fc.usdIntcomex * qty) / totalFcUnits) : 0;
+      entry.ordersSet.add(`FC:${fcId}`);
+      if (usdShare > 0 && entry.category === 'hardware') {
+        entry.unitPrices.push(Math.round(usdShare / qty));
+      }
+      if (isWon) {
+        entry.realSoldUnits += qty;
+        entry.realSoldUsd += usdShare;
+      } else {
+        entry.quotedUnits += qty;
+        entry.quotedUsd += usdShare;
+        entry.dampedQuotedUnits += dampQuotationQuantity(qty, 8);
+        if (qty >= 15) {
+          entry.hasOutlierQuantities = true;
         }
       }
     }
@@ -645,6 +943,7 @@ export async function generateDemandIntelligenceReport(
       ordersCount,
       avgUnitPriceUsd: avgPrice,
       isMegadealOutlier,
+      isEolOrLegacy: isLegacyOrEolStockSku(entry.partNumber),
       stockRecommendation: stockRec,
     });
   }
@@ -732,7 +1031,9 @@ export async function generateDemandIntelligenceReport(
       boOrdersCount: boOrders.length,
       forecastRecordsCount: forecastRecords.length,
       pipelineDealsCount: pipelineDeals.length,
-      estimatesCount: estimatesList.length,
+      estimatesCount: latestEstimatesMap.size,
+      estimatesAnalyzedCount,
+      estimatesMissingDetailCount,
       ccwrQuotesCount: ccwrQuotes.length,
     },
     lastAnalyzedAt: new Date().toISOString(),

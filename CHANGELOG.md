@@ -6,6 +6,18 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.48.0] - 2026-12-19
+
+### Corregido (Motor de Inteligencia de Demanda & Planificador de Stock Bodega E1)
+- **Hidratación y Análisis Real de Estimates ([demandIntelligenceService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/demandIntelligence/demandIntelligenceService.ts), [firestoreService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/cloud/firestoreService.ts)):**
+  - Hidratación obligatoria previa de IndexedDB (`hydrateEstimatesMirrorFromIdb`, `hydrateEstimateVersionsVaultFromIdb`) y recuperación de detalle BOM desde `versionsVault` o subcolecciones/bloques (`loadEstimateVersionDetail`) cuando los documentos raíz tienen `items: []` (bloques `detailManifest` o caché compactada).
+  - Corregido el merge de `getCloudEstimates` para no sobrescribir `items` locales completos con arreglos vacíos `[]` desde documentos remotos en bloques.
+  - Excluidos Estimates archivados/eliminados y protegidos chasis principales en sub-líneas de bundles para no perder equipos cotizados.
+- **Eliminación de Equipos Inventados y Sugerencias Irreales de Stock E1 ([demandIntelligenceService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/demandIntelligence/demandIntelligenceService.ts), [DemandIntelligenceView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/demandIntelligence/DemandIntelligenceView.tsx)):**
+  - Reemplazado el fallback estático de Forecast (que inyectaba `C1000-24T-4G-L`, `C9200L-24P-4G-E`, `C9300-48P-A`, `MS130-24P` o `CW9164I-A` con `2 und` falsas) y la lista fija de 10 SKUs en BO por un extractor real de Part Numbers y cantidades (`extractSkusAndQuantitiesFromText`).
+  - Corregido `detectSkuFamily` para no reclasificar switches físicos (`C9200L`/`C9300`/`C9500`) como licencias cuando su descripción incluye `"Network Advantage"` o `"DNA Essentials"`.
+  - Bloqueadas sugerencias de compra para Bodega E1 en modelos Legacy/EOL (`C1000-*`, `CBS250/350`, `WS-C*`), equipamiento Core/Data Center/CTO (`N9K`, `C9500`, `-CFG`) sin rotación comprobada y SKUs con `0` ventas confirmadas (`0%` Hit Rate), alineando además los filtros de familia y contadores de cobertura BOM en la vista.
+
 ## [v2.47.0] - 2026-12-19
 
 ### Corregido (Auditoría Integral 54 Hallazgos #5–#58: Motor Financiero, Cloud/Storage, Preventa IA, Edge BFF, Desktop & Privacidad)
