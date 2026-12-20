@@ -1,10 +1,10 @@
 {
   "name": "cisco-automated",
-  "version": "2.48.0",
-  "git_commit": "14bab6b",
+  "version": "2.49.0",
+  "git_commit": "fba437a",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-20T02:26:05.626Z",
-  "release_notes": "• Hidratación y Análisis Real de Estimates ([demandIntelligenceService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/demandIntelligence/demandIntelligenceService.ts), [firestoreService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/cloud/firestoreService.ts)):\n• Hidratación obligatoria previa de IndexedDB (`hydrateEstimatesMirrorFromIdb`, `hydrateEstimateVersionsVaultFromIdb`) y recuperación de detalle BOM desde `versionsVault` o subcolecciones/bloques (`loadEstimateVersionDetail`) cuando los documentos raíz tienen `items: []` (bloques `detailManifest` o caché compactada).\n• Corregido el merge de `getCloudEstimates` para no sobrescribir `items` locales completos con arreglos vacíos `[]` desde documentos remotos en bloques.\n• Excluidos Estimates archivados/eliminados y protegidos chasis principales en sub-líneas de bundles para no perder equipos cotizados.\n• Eliminación de Equipos Inventados y Sugerencias Irreales de Stock E1 ([demandIntelligenceService.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/demandIntelligence/demandIntelligenceService.ts), [DemandIntelligenceView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/demandIntelligence/DemandIntelligenceView.tsx)):\n• Reemplazado el fallback estático de Forecast (que inyectaba `C1000-24T-4G-L`, `C9200L-24P-4G-E`, `C9300-48P-A`, `MS130-24P` o `CW9164I-A` con `2 und` falsas) y la lista fija de 10 SKUs en BO por un extractor real de Part Numbers y cantidades (`extractSkusAndQuantitiesFromText`).",
+  "build_timestamp": "2026-12-20T19:06:06.749Z",
+  "release_notes": "• DSV permite excluir y restaurar líneas con valor para compras parciales. Las líneas incluidas mantienen su Deal, numeración, precio y descuento.\n• Goal Seek conserva los parámetros por bloque cuando el total ya cumple el objetivo.\n• DSV mantiene los borradores con SO pendiente, respeta cantidades en cero y confirma el resultado de la exportación antes de registrar el archivo.\n• Inteligencia de Demanda usa el BOM de la revisión activa, limita las ventas a las líneas confirmadas y permite reintentar consultas de detalle.\n• El portal solo permite registrar conformidad sobre propuestas completas. Forecast y Pipeline respetan el calendario Excel de cada libro.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop"

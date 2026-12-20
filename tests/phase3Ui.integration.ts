@@ -254,6 +254,25 @@ try {
   assert.equal(archivedDsv.items.length, 1);
   assert.equal(archivedDsv.financialSummary.totalReportedNetPrice, 464);
 
+  await dsv.getByRole('button', { name: 'Descargar Plantilla DSV (48 Columnas)' }).waitFor();
+  await page.evaluate(`(() => {
+    window.cancelledDsvSaves = 0;
+    window.pywebview = { api: {
+      save_estimate_structured: async () => ({ success: false, error: 'QA · destino estructurado no disponible' }),
+      save_binary_file: async () => {
+        window.cancelledDsvSaves++;
+        return { success: false, cancelled: true };
+      },
+    } };
+  })()`);
+  await dsv.getByPlaceholder('Ej. 120542228').fill('210827196');
+  await dsv.getByRole('button', { name: 'Descargar Plantilla DSV (48 Columnas)' }).click();
+  await page.waitForFunction(() => (window as any).cancelledDsvSaves === 1);
+  await dsv.getByRole('button', { name: 'Descargar Plantilla DSV (48 Columnas)' }).waitFor();
+  assert.equal(await page.evaluate(() => (window as any).getQaDsv().some((record) => record.soNumber === '210827196')), false);
+  await page.evaluate(() => { delete (window as any).pywebview; });
+  await dsv.getByRole('button', { name: 'Cerrar', exact: true }).click();
+
   await page.evaluate(() => localStorage.setItem('cisco_auth_security_state',
     JSON.stringify({ failedAttempts: 6, lockedUntil: Date.now() + 850 })));
   await page.getByRole('button', { name: 'Abrir inicio de sesión QA' }).click();
