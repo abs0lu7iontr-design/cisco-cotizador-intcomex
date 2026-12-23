@@ -223,7 +223,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const challengeSecret = await deriveScopedEdgeSecret(env, 'passkey-challenge-v1', 'EDGE_SESSION_SECRET');
     if (!challengeSecret) {
       return Response.json(
-        { success: false, error: 'EDGE_SESSION_SECRET no configurado en Cloudflare.' },
+        { success: false, error: 'Configuración de autenticación biométrica incompleta en el servidor.' },
         { status: 503, headers: corsHeaders }
       );
     }
@@ -246,7 +246,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         {
           success: false,
           error:
-            'Passkeys requiere el binding EDGE_SECURITY_KV activo en Cloudflare Pages para almacenamiento seguro en servidor.',
+            'El almacenamiento seguro de Passkeys no está habilitado en este servidor.',
         },
         { status: 503, headers: corsHeaders }
       );

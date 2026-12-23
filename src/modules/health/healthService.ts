@@ -1,6 +1,6 @@
 // ============================================================================
 // CISCO AUTOMATED v2.12.0 - APPLICATION HEALTH & DIAGNOSTIC SERVICE
-// Evaluates Firestore, Cloudflare CDN, IndexedDB, LocalStorage, Offline Queue & Rates
+// Evaluates Cloud DB, CDN, IndexedDB, LocalStorage, Offline Queue & Rates
 // ============================================================================
 
 import {
@@ -75,11 +75,11 @@ export async function checkFirestoreHealth(): Promise<HealthCheckResult> {
   if (!instance.db || !instance.isReady) {
     return {
       id: 'firestore',
-      name: 'Cloud Firestore (Base de Datos)',
+      name: 'Base Cloud (Sincronización)',
       category: 'cloud',
       status: isAppOffline() ? 'degraded' : 'critical',
       latencyMs: 0,
-      message: instance.error || 'Instancia de Firestore no inicializada o credenciales ausentes.',
+      message: instance.error || 'Servicio Cloud no inicializado o credenciales ausentes.',
       details: { projectId: config.projectId, ready: false },
       lastChecked: new Date().toISOString(),
     };
@@ -89,7 +89,7 @@ export async function checkFirestoreHealth(): Promise<HealthCheckResult> {
   if (isAppOffline()) {
     return {
       id: 'firestore',
-      name: 'Cloud Firestore (Base de Datos)',
+      name: 'Base Cloud (Sincronización)',
       category: 'cloud',
       status: 'degraded',
       latencyMs: 0,
@@ -107,11 +107,11 @@ export async function checkFirestoreHealth(): Promise<HealthCheckResult> {
     if (!edgeAuthOk && !getFirebaseAuthInstance()?.currentUser) {
       return {
         id: 'firestore',
-        name: 'Cloud Firestore (Vía Edge BFF)',
+        name: 'Base Cloud (API Corporativa)',
         category: 'cloud',
         status: 'degraded',
         latencyMs: authLatencyMs,
-        message: 'Sesión Edge no vinculada aún (modo local o sesión expirada). Inicia sesión online para activar sincronización Cloud.',
+        message: 'Sesión en la nube no vinculada aún (modo local o sesión expirada). Inicia sesión online para activar sincronización Cloud.',
         details: { projectId: config.projectId, authReady: false, authLatencyMs },
         lastChecked: new Date().toISOString(),
       };
@@ -131,13 +131,13 @@ export async function checkFirestoreHealth(): Promise<HealthCheckResult> {
 
       return {
         id: 'firestore',
-        name: 'Cloud Firestore (Vía Edge BFF)',
+        name: 'Base Cloud (API Corporativa)',
         category: 'cloud',
         status: allBlocked ? 'critical' : 'degraded',
         latencyMs,
         message: allBlocked
-          ? `Todas las colecciones críticas (${deniedCollections.length}/${Object.keys(collectionResults).length}) están bloqueadas.`
-          : 'Conectado a Cloud BFF pero una o más colecciones reportan permisos restringidos.',
+          ? `Todos los módulos de datos (${deniedCollections.length}/${Object.keys(collectionResults).length}) están bloqueados.`
+          : 'Conectado a la nube pero uno o más módulos reportan permisos restringidos.',
         details: {
           projectId: config.projectId,
           collections: collectionResults,
@@ -151,11 +151,11 @@ export async function checkFirestoreHealth(): Promise<HealthCheckResult> {
 
     return {
       id: 'firestore',
-      name: 'Cloud Firestore (Vía Edge BFF)',
+      name: 'Base Cloud (API Corporativa)',
       category: 'cloud',
       status: 'healthy',
       latencyMs,
-      message: `Conexión fluida vía Edge BFF (${latencyMs} ms). Todas las colecciones verificadas sin SDK cliente.`,
+      message: `Conexión fluida con la nube (${latencyMs} ms). Todos los módulos verificados.`,
       details: { projectId: config.projectId, collections: collectionResults, authLatencyMs },
       lastChecked: new Date().toISOString(),
     };
@@ -165,13 +165,13 @@ export async function checkFirestoreHealth(): Promise<HealthCheckResult> {
     const isUnauth = errCode === 'unauthenticated' || /unauthenticated|sesión edge requerida/i.test(String(err?.message || ''));
     return {
       id: 'firestore',
-      name: 'Cloud Firestore (Vía Edge BFF)',
+      name: 'Base Cloud (API Corporativa)',
       category: 'cloud',
       status: isUnauth ? 'degraded' : 'critical',
       latencyMs,
       message: isUnauth
-        ? 'Sesión Edge expirada o no vinculada en esta ventana. Reingresa para reactivar sincronización Cloud.'
-        : `Error de conexión con Cloud DB BFF: ${err?.message || 'Tiempo de espera agotado'}`,
+        ? 'Sesión expirada o no vinculada en esta ventana. Reingresa para reactivar sincronización Cloud.'
+        : `Error de conexión con Base Cloud: ${err?.message || 'Tiempo de espera agotado'}`,
       details: { error: err?.message, projectId: config.projectId, authReady: !isUnauth },
       lastChecked: new Date().toISOString(),
     };
@@ -192,20 +192,20 @@ export function evaluateCdnVersionHealth(
 
   return {
     id: 'cdn',
-    name: 'Cloudflare CDN & Artefactos',
+    name: 'Servicio Web Cloud & Artefactos',
     category: 'cloud',
     status: 'healthy',
     latencyMs,
     message: isUpToDate
-      ? `CDN Cloudflare respondiendo rápidamente (${latencyMs} ms). Versión sincronizada v${APP_VERSION}.`
-      : `CDN Cloudflare operativo (${latencyMs} ms). Actualización v${remoteVersion} lista en la nube (sesión actual: v${APP_VERSION}).`,
+      ? `Servicio CDN respondiendo rápidamente (${latencyMs} ms). Versión sincronizada v${APP_VERSION}.`
+      : `Servicio CDN operativo (${latencyMs} ms). Actualización v${remoteVersion} lista en la nube (sesión actual: v${APP_VERSION}).`,
     details: { localVersion: APP_VERSION, remoteVersion, isUpToDate, commit: remoteInfo?.git_commit },
     lastChecked: new Date().toISOString(),
   };
 }
 
 /**
- * Diagnostic Check: Cloudflare Pages CDN & version.json Reachability
+ * Diagnostic Check: Cloud Web Hosting & version.json Reachability
  */
 export async function checkCloudflareCdnHealth(): Promise<HealthCheckResult> {
   const start = performance.now();
@@ -216,7 +216,7 @@ export async function checkCloudflareCdnHealth(): Promise<HealthCheckResult> {
     if (!res.ok) {
       return {
         id: 'cdn',
-        name: 'Cloudflare CDN & Artefactos',
+        name: 'Servicio Web Cloud & Artefactos',
         category: 'cloud',
         status: 'degraded',
         latencyMs,
@@ -232,13 +232,13 @@ export async function checkCloudflareCdnHealth(): Promise<HealthCheckResult> {
     const latencyMs = Math.round(performance.now() - start);
     return {
       id: 'cdn',
-      name: 'Cloudflare CDN & Artefactos',
+      name: 'Servicio Web Cloud & Artefactos',
       category: 'cloud',
       status: isAppOffline() ? 'degraded' : 'critical',
       latencyMs,
       message: isAppOffline()
-        ? 'Modo Offline activo: No se consulta CDN de Cloudflare.'
-        : `No se pudo conectar con el CDN de Cloudflare: ${err?.message || 'Error de red'}`,
+        ? 'Modo Offline activo: No se consulta servicio remoto.'
+        : `No se pudo conectar con el servicio web remoto: ${err?.message || 'Error de red'}`,
       details: { error: err?.message },
       lastChecked: new Date().toISOString(),
     };
@@ -604,8 +604,8 @@ export function extractHealthAlertSummary(report: SystemHealthReport): SystemHea
   let detail = 'Todos los subsistemas críticos operativos.';
 
   if (blockedCollections.length > 0) {
-    headline = `Firestore con ${blockedCollections.length} colección(es) bloqueada(s)`;
-    detail = `${firestoreCheck?.message || 'Permisos restringidos en Cloud Firestore.'} Colecciones: ${blockedCollections.join(', ')}.`;
+    headline = `Base Cloud con ${blockedCollections.length} módulo(s) restringido(s)`;
+    detail = `${firestoreCheck?.message || 'Permisos restringidos en Base Cloud.'} Módulos: ${blockedCollections.join(', ')}.`;
   } else if (criticalChecks.length > 0) {
     headline = `Alerta Crítica: ${criticalChecks[0].name}`;
     detail = criticalChecks.map((c) => c.message).join(' • ');
@@ -871,9 +871,9 @@ export function exportDiagnosticReportMarkdown(report: SystemHealthReport): stri
 ---
 
 ## ☁️ 1. Nube & Base de Datos
-* **Firestore:** ${report.checks.firestore?.status.toUpperCase()} (${report.checks.firestore?.latencyMs || 0} ms)
+* **Base Cloud:** ${report.checks.firestore?.status.toUpperCase()} (${report.checks.firestore?.latencyMs || 0} ms)
   * Detalle: ${report.checks.firestore?.message}
-* **Cloudflare CDN:** ${report.checks.cdn?.status.toUpperCase()} (${report.checks.cdn?.latencyMs || 0} ms)
+* **Servicio Web / CDN:** ${report.checks.cdn?.status.toUpperCase()} (${report.checks.cdn?.latencyMs || 0} ms)
   * Detalle: ${report.checks.cdn?.message}
 
 ## 💾 2. Almacenamiento Local en PC (Motor Relacional SQLite WASM & OPFS)

@@ -252,7 +252,7 @@ export const CiscoCloudEstimateImportModal: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Credenciales M2M Opcionales (si no están en Cloudflare Pages Secrets) */}
+          {/* Credenciales M2M Opcionales (si no están en el servidor) */}
           {showCredsPanel && (
             <div className="p-4 rounded-xl bg-slate-950/90 border border-cyan-500/35 space-y-3">
               <div className="flex items-center justify-between">
@@ -269,7 +269,7 @@ export const CiscoCloudEstimateImportModal: React.FC<Props> = ({
                 </button>
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                Se guardan solo en tu sesión actual para autenticar contra <code className="text-cyan-300">id.cisco.com</code> sin recargar. Para activarlas globalmente para todo el equipo, un Admin debe definir <code className="text-emerald-300">CISCO_CLIENT_ID</code> y <code className="text-emerald-300">CISCO_CLIENT_SECRET</code> en Cloudflare Pages Secrets.
+                Se guardan solo en tu sesión actual para autenticar contra <code className="text-cyan-300">id.cisco.com</code> sin recargar. Para activarlas globalmente para todo el equipo, un Administrador debe configurarlas en las credenciales seguras del servidor.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

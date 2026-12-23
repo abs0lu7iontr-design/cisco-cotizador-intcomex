@@ -379,7 +379,7 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
                   onChange={(e) => setAcknowledgedRisk(e.target.checked)}
                   className="rounded border-amber-600 bg-slate-900 text-indigo-500 focus:ring-indigo-500"
                 />
-                <span>Comprendo el impacto en las vistas compartidas y autorizo la sincronización con Firestore.</span>
+                <span>Comprendo el impacto en las vistas compartidas y autorizo la sincronización con la nube.</span>
               </label>
             )}
           </div>
@@ -390,7 +390,7 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
               <div className="flex items-center justify-between text-indigo-200 font-bold">
                 <span className="flex items-center space-x-2">
                   <RefreshCw className="w-4 h-4 animate-spin text-indigo-400" />
-                  <span>Subiendo a Firebase Firestore: {progress.label || 'Sincronizando...'}</span>
+                  <span>Subiendo a la nube: {progress.label || 'Sincronizando...'}</span>
                 </span>
                 <span>
                   {progress.processed} / {progress.total}

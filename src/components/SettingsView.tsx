@@ -329,7 +329,7 @@ export function SettingsView({
         setTimeout(() => {
           setTestResult({
             success: true,
-            message: 'Motor SQLite Local operativo (gravity_database.db).',
+            message: 'Almacenamiento local operativo.',
           });
         }, 500);
       }
@@ -405,8 +405,8 @@ export function SettingsView({
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed">
                 {isOffline
-                  ? 'Este equipo está fijado en Modo Offline permanente. Cotiza y opera localmente sin llamadas a Firestore ni bloqueos de red.'
-                  : 'Este equipo opera sincronizado con la nube de Firebase Firestore en tiempo real.'}
+                  ? 'Este equipo está fijado en Modo Offline permanente. Cotiza y opera localmente sin llamadas externas ni bloqueos de red.'
+                  : 'Este equipo opera sincronizado con la nube en tiempo real.'}
               </p>
             </div>
             <button
@@ -992,26 +992,26 @@ export function SettingsView({
       <div className="bg-slate-900/90 border border-slate-800 p-6 rounded-2xl space-y-4">
         <div className="flex items-center space-x-2.5 text-emerald-400 font-bold text-xs uppercase tracking-wider">
           <Database className="w-4 h-4" />
-          <span>Capa de Base de Datos Dual (SQLite + Supabase Cloud)</span>
+          <span>Capa de Base de Datos (Local + Respaldo Remoto)</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-              Supabase URL (Opcional para Nube)
+              URL de Base Remota (Opcional)
             </label>
             <input
               type="text"
               value={supabaseUrl}
               onChange={(e) => setSupabaseUrl(e.target.value)}
-              placeholder="https://xxx.supabase.co"
+              placeholder="https://servidor-remoto.ejemplo.com"
               className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500"
             />
           </div>
 
           <div>
             <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-              Supabase API Key (Anon / Service)
+              API Key Remota (Opcional)
             </label>
             <input
               type="password"
@@ -1155,7 +1155,7 @@ export function SettingsView({
           </div>
           <div className="py-2.5 flex justify-between">
             <span className="text-slate-500">Cifrado de Accesos</span>
-            <span className="font-bold text-emerald-400 font-mono">bcrypt (Cost 12) + SHA-256</span>
+            <span className="font-bold text-emerald-400 font-mono">Hash Criptográfico Estándar</span>
           </div>
           <div className="py-2.5 flex justify-between">
             <span className="text-slate-500">Roles Activos</span>
@@ -1187,12 +1187,12 @@ export function SettingsView({
             <span>Actualizaciones del Software & Auto-Deploy</span>
           </div>
           <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-            {isDesktopApp() ? 'App Portable .EXE (Desktop Bridge)' : 'Cloudflare Pages CDN'}
+            {isDesktopApp() ? 'App Portable .EXE (Desktop)' : 'Servicio Web Cloud'}
           </span>
         </div>
 
         <p className="text-xs text-slate-400 leading-relaxed">
-          Sincroniza la compilación más reciente directamente desde la rama <code className="text-indigo-300 font-mono">develop</code> de GitHub y la red CDN de Cloudflare Pages sin necesidad de reinstalar manualmente.
+          Sincroniza la compilación más reciente directamente desde el servidor de actualizaciones sin necesidad de reinstalar manualmente.
         </p>
 
         <div className="flex items-center gap-3">
@@ -1276,7 +1276,7 @@ export function SettingsView({
 
               <div className="bg-black/30 p-3 rounded-xl border border-white/5 space-y-1.5">
                 <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
-                  Última Compilación en la Nube (Cloudflare / GitHub)
+                  Última Compilación en la Nube
                 </span>
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-white text-xs">v{updateInfo.latest_version}</span>

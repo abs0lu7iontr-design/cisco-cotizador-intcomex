@@ -1845,7 +1845,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
                   <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <div className="leading-relaxed">
                     <span className="font-bold text-amber-200">Gemini Cloud sin API Key activa:</span>{' '}
-                    Cloudflare Pages no tiene <code className="px-1 py-0.5 rounded bg-slate-900 text-amber-300 font-mono text-[10px]">GEMINI_API_KEY</code> configurada y tu sesión no tiene claves locales. Operará el motor determinístico local salvo que agregues tu clave.
+                    el servidor no tiene una clave corporativa configurada y tu sesión no tiene claves locales. Operará el motor determinístico local salvo que agregues tu clave.
                   </div>
                 </div>
                 <button

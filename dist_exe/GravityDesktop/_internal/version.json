@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.49.1",
-  "git_commit": "75819a0",
+  "version": "2.49.2",
+  "git_commit": "da4f6e0",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-20T19:46:08.315Z",
-  "release_notes": "• DSV aplica Deal, SO, OC y dirección del BOM activo. El historial separa las compras parciales por OC y confirma la SO sobre el borrador correspondiente. Las eliminaciones se respetan también al sincronizar la cola offline.\n• Tracking BO conserva los montos, las líneas, la OC, la versión y la bodega de una compra confirmada al recopiarlos desde una cotización. El estado comercial de Cisco se muestra junto al último hito logístico. Demanda excluye las SO canceladas, rechazadas o retenidas.\n• La API de Estimates asigna líneas hijas a su madre real aunque Cisco las devuelva desordenadas. Forecast sustituye valores pendientes con identificadores válidos.\n• El tablero Pipeline muestra oportunidades perdidas y porcentajes intermedios. La importación Excel distingue las celdas en formato porcentaje de las cifras ingresadas en puntos.",
+  "build_timestamp": "2026-12-23T23:49:24.677Z",
+  "release_notes": "• Eliminación de Exposición de Infraestructura en Login y Frontend ([LoginScreen.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/components/LoginScreen.tsx), [TurnstileWidget.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/security/TurnstileWidget.tsx), [session-auth.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/api/session-auth.ts), [passkey-auth.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/api/passkey-auth.ts), [send-2fa-otp.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/api/send-2fa-otp.ts)):\n• Eliminadas leyendas, mensajes de error y nombres de secretos internos (`Firestore`, `Firebase`, `Cloudflare Turnstile`, `EDGE_SESSION_SECRET`, `EDGE_SECURITY_KV`, `RESEND_API_KEY`, `CISCO_DESKTOP_BRIDGE_SECRET`, `Entra ID / Google Workspace`, `cisco-automated.pages.dev`) de la pantalla de inicio de sesión y endpoints de autenticación públicos.\n• Limpieza Integral de Leyendas Técnicas en Vistas Internas ([DashboardView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/components/DashboardView.tsx), [EstimatesHistoryView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/components/EstimatesHistoryView.tsx), [SettingsView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/components/SettingsView.tsx), [HealthDashboardView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/health/HealthDashboardView.tsx)):\n• Reemplazadas las referencias visibles a proveedores (`Firebase Firestore`, `Firestore NoSQL`, `Cloudflare Pages CDN`, `Supabase`, `bcrypt`) y correo personal en tooltips por etiquetas neutras orientadas a negocio (*la nube*, *Base Cloud*, *almacenamiento local*).",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "4af26717749147c874eb57eff2bc51273ec3f1b7e05f51aaf9a2fa058c774faa",
+  "desktop_bundle_sha256": "b73d608857569b229c4edcf2f13a5c6ba3d67441363d109aec246b0ef78e3ed7",
   "release_channel": "develop"
 }

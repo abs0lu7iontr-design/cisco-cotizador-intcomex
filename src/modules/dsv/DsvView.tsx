@@ -640,7 +640,7 @@ export const DsvView: React.FC = () => {
                 onClick={handleSaveDsvToCloud}
                 disabled={isSavingCloud || isProcessing}
                 className="inline-flex items-center space-x-2 text-xs font-bold bg-cyan-600 hover:bg-cyan-500 text-white px-4 py-2.5 rounded-xl shadow-lg shadow-cyan-600/30 transition-all cursor-pointer disabled:opacity-50"
-                title="Guardar orden DSV en Firebase Firestore (Nube)"
+                title="Guardar orden DSV en la nube"
               >
                 <UploadCloud className="w-4 h-4 text-cyan-100" />
                 <span>{isSavingCloud ? 'Guardando...' : 'Guardar en la Nube'}</span>

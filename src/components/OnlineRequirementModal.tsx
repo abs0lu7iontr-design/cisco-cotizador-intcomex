@@ -63,7 +63,7 @@ export const OnlineRequirementModal: React.FC<OnlineRequirementModalProps> = ({
         <div className="space-y-3 text-xs text-slate-300 leading-relaxed mb-6">
           <p>
             El módulo <strong className="text-white underline decoration-amber-400">{featureName}</strong>{' '}
-            requiere conexión activa a la nube (Firebase Firestore / IA en vivo) para consultar o sincronizar datos.
+            requiere conexión activa a la nube para consultar o sincronizar datos.
           </p>
 
           {isNavigatorOffline ? (

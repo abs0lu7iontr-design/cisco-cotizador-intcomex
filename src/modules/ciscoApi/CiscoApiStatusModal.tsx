@@ -310,7 +310,7 @@ export const CiscoApiStatusModal: React.FC<Props> = ({ isOpen, onClose }) => {
                       {report.tokenInfo.transportMode === 'desktop_bridge'
                         ? 'Puente Nativo Desktop (.exe)'
                         : report.tokenInfo.transportMode === 'cloudflare_edge_proxy'
-                          ? 'Cloudflare Edge Server-to-Server'
+                          ? 'Proxy Seguro en la Nube (Server-to-Server)'
                           : 'Conexión Directa M2M'}
                     </span>
                   </div>

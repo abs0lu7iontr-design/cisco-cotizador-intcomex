@@ -177,7 +177,9 @@ const md = exportDiagnosticReportMarkdown(mockReport);
 assert.ok(md.includes('# 🏥 REPORTE DE SALUD Y DIAGNÓSTICO DEL SISTEMA'));
 assert.ok(md.includes('v2.12.0'));
 assert.ok(md.includes('98/100'));
-assert.ok(md.includes('Firestore'));
+assert.ok(md.includes('Base Cloud'));
+assert.ok(!md.includes('Firestore'));
+assert.ok(!md.includes('Cloudflare CDN'));
 assert.ok(md.includes('0.48 MB (10%)'));
 assert.ok(md.includes('$979.50 CLP'));
 assert.ok(md.includes('Dólar Actual (BCCh)'));
@@ -238,7 +240,8 @@ const blockedReport: SystemHealthReport = {
 const blockedAlert = extractHealthAlertSummary(blockedReport);
 assert.equal(blockedAlert.severity, 'critical');
 assert.equal(blockedAlert.blockedCollections.length, 4);
-assert.ok(blockedAlert.headline.includes('4 colección(es) bloqueada(s)'));
+assert.ok(blockedAlert.headline.includes('4 módulo(s) restringido(s)'));
+assert.ok(!blockedAlert.headline.includes('Firestore'));
 
 const expectedOfflineReport: SystemHealthReport = {
   ...mockReport,

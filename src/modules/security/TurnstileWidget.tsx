@@ -120,20 +120,20 @@ export function TurnstileWidget({
             // Format message with exact errorCode
             let explanation = 'Desafío de seguridad no superado.';
             if (errorCode === '110600' || errorCode === '600000') {
-              explanation = 'Dominio no autorizado en Cloudflare Dashboard (Error 110600). Agrega cisco-automated.pages.dev.';
+              explanation = 'Dominio no autorizado para la verificación de seguridad (Error 110600).';
             } else if (errorCode === '110200') {
-              explanation = 'Site Key no válida o inactiva (Error 110200).';
+              explanation = 'Clave de verificación no válida o inactiva (Error 110200).';
             } else if (errorCode === '300030') {
               explanation = 'Fallo de red o conexión bloqueada (Error 300030).';
             }
 
-            setWidgetError(`[Turnstile Error: ${errorCode || 'N/A'}] ${explanation}`);
+            setWidgetError(`[Verificación ${errorCode || 'N/A'}] ${explanation}`);
             emitError(errorCode);
           },
           'expired-callback': () => {
             if (!isSubscribed) return;
             setIsVerified(false);
-            setWidgetError('El desafío Turnstile expiró. Por favor verifícalo nuevamente.');
+            setWidgetError('La verificación de seguridad expiró. Por favor inténtalo nuevamente.');
             emitExpire();
           },
         });
@@ -141,9 +141,9 @@ export function TurnstileWidget({
         widgetIdRef.current = id;
         setIsLoaded(true);
       } catch (err: any) {
-        console.warn('[Turnstile Render Error]:', err);
+        console.warn('[Security Widget Render Error]:', err);
         if (isSubscribed) {
-          setWidgetError(`Error al inicializar Turnstile: ${err?.message || err}`);
+          setWidgetError(`Error al inicializar verificación de seguridad: ${err?.message || err}`);
         }
       }
     };
@@ -213,7 +213,7 @@ export function TurnstileWidget({
                 },
                 'error-callback': (code: string) => {
                   setLastErrorCode(code);
-                  setWidgetError(`[Turnstile Error: ${code}] Desafío no superado.`);
+                  setWidgetError(`[Verificación ${code}] Desafío no superado.`);
                   onError?.(code);
                 },
               });
@@ -240,7 +240,7 @@ export function TurnstileWidget({
       {!isLoaded && !widgetError && !isVerified && (
         <div className="flex items-center justify-center space-x-2 text-xs text-slate-400 py-3 font-mono">
           <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
-          <span>Esperando script Cloudflare Turnstile...</span>
+          <span>Cargando verificación de seguridad...</span>
         </div>
       )}
 

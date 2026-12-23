@@ -336,7 +336,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
                   Queda guardado exclusivamente en el almacenamiento interno de este computador.
-                  <strong> NO se sube a Firestore</strong>. Aparecerá en tu historial con la etiqueta
+                  <strong> NO se sube a la nube</strong>. Aparecerá en tu historial con la etiqueta
                   &quot;Solo en este PC&quot; y podrás subirlo a la nube más adelante con 1 clic si lo deseas.
                 </p>
               </div>

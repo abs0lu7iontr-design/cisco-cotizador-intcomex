@@ -803,7 +803,7 @@ export interface EdgeAiStatusResponse {
 let cachedEdgeAiStatus: { at: number; value: EdgeAiStatusResponse } | null = null;
 
 /**
- * Queries `/api/ai-proxy` (GET) to detect which AI providers have Cloudflare Pages Secrets configured.
+ * Queries `/api/ai-proxy` (GET) to detect which AI providers have server-managed secrets configured.
  */
 export async function checkEdgeAiStatus(forceRefresh = false): Promise<EdgeAiStatusResponse> {
   if (!forceRefresh && cachedEdgeAiStatus && Date.now() - cachedEdgeAiStatus.at < 60_000) {
@@ -1028,7 +1028,7 @@ async function callGeminiProvider(
         if (isNotConfigured) {
           throw new Error(
             cleanMsg ||
-              "Sin clave GEMINI_API_KEY en Cloudflare Pages Secrets ni API Key en 'IA Keys'."
+              "Sin credenciales IA configuradas en el servidor ni API Key en 'IA Keys'."
           );
         }
 
@@ -2442,15 +2442,15 @@ export async function extractBOMRequirementsFromInput(
       label: string;
       model: string;
     }> = [
-      { provider: 'gemini', label: 'Cloudflare Edge AI Proxy (Gemini)', model: 'gemini-2.5-flash' },
-      { provider: 'openrouter', label: 'Cloudflare Edge AI Proxy (OpenRouter)', model: 'openrouter/auto' },
-      { provider: 'groq', label: 'Cloudflare Edge AI Proxy (Groq)', model: 'meta-llama/llama-4-scout-17b-16e-instruct' },
-      { provider: 'deepseek', label: 'Cloudflare Edge AI Proxy (DeepSeek)', model: 'deepseek-chat' },
+      { provider: 'gemini', label: 'Proxy Corporativo IA (Gemini)', model: 'gemini-2.5-flash' },
+      { provider: 'openrouter', label: 'Proxy Corporativo IA (OpenRouter)', model: 'openrouter/auto' },
+      { provider: 'groq', label: 'Proxy Corporativo IA (Groq)', model: 'meta-llama/llama-4-scout-17b-16e-instruct' },
+      { provider: 'deepseek', label: 'Proxy Corporativo IA (DeepSeek)', model: 'deepseek-chat' },
     ];
 
     if (edgeStatus.checked && !edgeStatus.hasAnyConfigured) {
       rotatedKeysLog.push(
-        '[Cloudflare Edge AI Proxy]: Ningún proveedor IA tiene Secret configurado en Cloudflare Pages (falta GEMINI_API_KEY). Agrega tu API Key en el botón "IA Keys" o configura GEMINI_API_KEY en Cloudflare Secrets.'
+        '[Proxy Corporativo IA]: Ningún proveedor IA está configurado en el servidor. Agrega tu API Key en el botón "IA Keys" o solicita al administrador habilitar el servicio.'
       );
     } else {
       const enabledSet = new Set(

@@ -317,7 +317,7 @@ export function SharedSkuManagerModal({
                   Gestión de Reglas de SKU Compartidas
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Sincronización Cloud (Firestore) & Transferencia Local con Autorización Previa
+                  Sincronización Cloud & Transferencia Local con Autorización Previa
                 </p>
               </div>
             </div>

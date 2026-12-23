@@ -117,7 +117,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const current = await verifyEdgeSessionToken(context.request, context.env);
       if (!current.valid || !current.username) {
         return new Response(
-          JSON.stringify({ success: false, error: current.error || 'Sesión Edge requerida.' }),
+          JSON.stringify({ success: false, error: current.error || 'Sesión de servidor requerida.' }),
           { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
@@ -159,7 +159,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
       if (!firebaseCustomToken) {
         return new Response(
-          JSON.stringify({ success: false, error: 'No fue posible emitir token Firebase Custom.' }),
+          JSON.stringify({ success: false, error: 'No fue posible emitir token de sesión seguro.' }),
           { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
@@ -246,8 +246,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
             code: denyCode,
             error:
               denyCode === 'DESKTOP_SECRET_REQUIRED'
-                ? 'Autenticación Desktop Edge requiere CISCO_DESKTOP_BRIDGE_SECRET / DESKTOP_BRIDGE_SECRET o verificación Turnstile.'
-                : 'Verificación Cloudflare Turnstile requerida.',
+                ? 'Autenticación de escritorio no habilitada o verificación de seguridad requerida.'
+                : 'Verificación de seguridad requerida.',
           }),
           { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
         );
@@ -266,7 +266,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const tsData: any = await tsRes.json().catch(() => ({}));
       if (!tsData?.success) {
         return new Response(
-          JSON.stringify({ success: false, error: 'Desafío de seguridad Turnstile inválido o expirado.' }),
+          JSON.stringify({ success: false, error: 'Desafío de seguridad inválido o expirado.' }),
           { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
         );
       }
@@ -284,7 +284,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       return new Response(
         JSON.stringify({
           success: false,
-          error: 'Servicio de directorio Firebase no accesible desde Edge (verifica FIREBASE_SERVICE_ACCOUNT_JSON).',
+          error: 'Servicio de directorio de usuarios no disponible temporalmente.',
         }),
         { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
       );
@@ -346,7 +346,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const session = await mintEdgeSessionToken(verifiedUser.username, normalizedVerifiedRole, context.env, ttlSeconds);
     if (!session) {
       return new Response(
-        JSON.stringify({ success: false, error: 'Servicio de sesión Edge no configurado.' }),
+        JSON.stringify({ success: false, error: 'Servicio de autenticación no configurado en el servidor.' }),
         { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
       );
     }
@@ -410,7 +410,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     );
   } catch {
     return new Response(
-      JSON.stringify({ success: false, error: 'Error interno en autenticación Edge.' }),
+      JSON.stringify({ success: false, error: 'Error interno en autenticación.' }),
       { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
     );
   }

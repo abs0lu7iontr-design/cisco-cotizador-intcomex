@@ -236,7 +236,7 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              Telemetría en tiempo real de Cloud Firestore, Almacenamiento PC, Indicadores BCCh y Resiliencia
+              Telemetría en tiempo real de Base Cloud, Almacenamiento PC, Indicadores BCCh y Resiliencia
             </p>
           </div>
         </div>
@@ -318,7 +318,7 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
                 </div>
                 <div>
                   <h3 className="text-sm font-black text-white">Nube & Base de Datos</h3>
-                  <p className="text-[11px] text-slate-400">Firebase Firestore & Cloudflare CDN</p>
+                  <p className="text-[11px] text-slate-400">Almacenamiento Cloud & Red de Distribución</p>
                 </div>
               </div>
               {report?.checks.firestore && (
@@ -334,7 +334,7 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
 
             <div className="mt-4 space-y-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Latencia Firestore:</span>
+                <span className="text-slate-400">Latencia Base Cloud:</span>
                 <span className="font-bold text-white">
                   {report?.checks.firestore?.latencyMs !== undefined
                     ? `${report.checks.firestore.latencyMs} ms`
@@ -343,14 +343,14 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
               </div>
 
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Proyecto Firebase:</span>
+                <span className="text-slate-400">Instancia Cloud:</span>
                 <span className="font-mono text-[11px] text-slate-300">
                   {report?.checks.firestore?.details?.projectId || 'cisco-automated'}
                 </span>
               </div>
 
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Cloudflare Pages CDN:</span>
+                <span className="text-slate-400">Servicio CDN / Versión Remota:</span>
                 {(() => {
                   const cdnStatus = report?.checks.cdn?.status;
                   const rawVer = String(report?.checks.cdn?.details?.remoteVersion || getFormattedAppVersion()).replace(/^v+/i, '');
@@ -931,7 +931,7 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
             <div>
               <h3 className="text-sm font-black text-white">Telemetría Estructurada en Vivo (Secretos Redactados)</h3>
               <p className="text-[11px] text-slate-400">
-                Trazabilidad de Web Workers, OPFS WAL, Edge API y errores capturados ({getTelemetrySummary().errors} errores · {getTelemetrySummary().warnings} alertas)
+                Trazabilidad de Web Workers, almacenamiento local, API de servidor y errores capturados ({getTelemetrySummary().errors} errores · {getTelemetrySummary().warnings} alertas)
               </p>
             </div>
           </div>

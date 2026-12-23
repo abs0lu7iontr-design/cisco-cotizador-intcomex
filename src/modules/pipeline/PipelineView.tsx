@@ -462,7 +462,7 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
             onClick={handleSyncCloud}
             disabled={isSyncing}
             className="px-3 py-2 rounded-xl bg-indigo-950/70 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/50 text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
-            title="Sincronizar oportunidades con Cloud Firestore"
+            title="Sincronizar oportunidades con la nube"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
             <span>{isSyncing ? 'Sincronizando...' : 'Nube'}</span>

@@ -4400,7 +4400,7 @@ export async function authenticateCloudUser(
   if (!isReady || !db) {
     return {
       success: false,
-      error: error || 'No se pudo conectar con el servidor de autenticación en la nube (Firestore). Verifique su conexión.',
+      error: error || 'No se pudo conectar con el servidor de autenticación en la nube. Verifique su conexión.',
     };
   }
 

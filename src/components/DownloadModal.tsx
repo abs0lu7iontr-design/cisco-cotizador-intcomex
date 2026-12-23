@@ -444,7 +444,7 @@ export function DownloadModal({
       setCloudSaveNote(
         isLocalOnly
           ? '💻 Guardando en almacenamiento local de este PC...'
-          : '☁️ Subiendo respaldo a Historial Cloud (Firestore)...'
+          : '☁️ Subiendo respaldo al Historial Cloud...'
       );
       const cloudRes = await saveCurrentEstimateToCloud({
         partnerName: partnerName.trim() || defaultPartner || 'Intcomex',

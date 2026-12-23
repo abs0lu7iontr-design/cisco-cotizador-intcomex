@@ -333,11 +333,11 @@ export function ForecastView() {
     }
   };
 
-  // Cloud Firestore Sync (Bidirectional pull + push)
+  // Cloud Sync (Bidirectional pull + push)
   const handleCloudSync = async () => {
     try {
       setIsSyncingCloud(true);
-      setCrossSyncStatus('Sincronizando matriz Forecast con Cloud Firestore...');
+      setCrossSyncStatus('Sincronizando matriz Forecast con la nube...');
       const res = await syncForecastWithCloud(true);
       await loadRecords();
       setCrossSyncStatus(
@@ -480,12 +480,12 @@ export function ForecastView() {
               )}
             </button>
 
-            {/* Cloud Firestore Sync */}
+            {/* Cloud Sync */}
             <button
               onClick={handleCloudSync}
               disabled={isSyncingCloud}
               className="px-3 py-2 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-xs font-medium text-sky-300 flex items-center gap-2 transition-all shadow-sm active:scale-95 disabled:opacity-50"
-              title="Sincronizar matriz Forecast con Cloud Firestore"
+              title="Sincronizar matriz Forecast con la nube"
             >
               <RefreshCw className={`w-4 h-4 text-sky-400 ${isSyncingCloud ? 'animate-spin' : ''}`} />
               <span>Nube</span>

@@ -147,7 +147,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false
         if (res.error) {
           setSyncNote(res.error);
         } else if (isManual) {
-          showToast('Espejo analítico sincronizado con Firebase Firestore.', 'success');
+          showToast('Espejo analítico sincronizado con la nube.', 'success');
         }
       } catch (e: any) {
         console.warn('Dashboard sync warning:', e);
@@ -511,11 +511,11 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false
             </h1>
             <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-950 text-cyan-300 border border-cyan-700/40">
               <Zap className="w-3 h-3 text-cyan-400" />
-              <span>Modo Espejo Firebase ({mirrorEstimates.length} en caché)</span>
+              <span>Modo Espejo Cloud ({mirrorEstimates.length} en caché)</span>
             </span>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            Análisis en tiempo real conectado a Firebase Firestore con Snapshot Espejo de carga instantánea &bull;{' '}
+            Análisis en tiempo real conectado a la nube con Snapshot Espejo de carga instantánea &bull;{' '}
             <strong className="text-indigo-300">{periodLabel}</strong>
             {lastSyncIso && (
               <span className="text-slate-500 ml-2 font-mono text-[10px]">
@@ -536,7 +536,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false
             onClick={() => syncMirrorWithFirebase(true)}
             disabled={isSyncingCloud}
             className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-bold flex items-center gap-2 border border-slate-700 hover:border-cyan-500/40 transition-all cursor-pointer disabled:opacity-50"
-            title="Sincronizar Snapshot Espejo con Firebase Firestore"
+            title="Sincronizar Snapshot Espejo con la nube"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCloud ? 'animate-spin' : ''}`} />
             <span>{isSyncingCloud ? 'Sincronizando...' : 'Sincronizar Espejo'}</span>
@@ -872,7 +872,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false
             {computedAnalytics.totalEstimates}
           </div>
           <p className="text-[11px] text-slate-500 mt-2 flex items-center justify-between">
-            <span>Sincronizado con Firebase</span>
+            <span>Sincronizado en la nube</span>
             <span className="font-mono text-indigo-300">{computedAnalytics.totalItems} ítems</span>
           </p>
         </div>

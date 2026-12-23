@@ -1,7 +1,7 @@
 // ============================================================================
 // CISCO AUTOMATED - FEDEX TRACK API CONFIGURATION & LIVE SYNC MODAL
 // Permite conectar FedEx Track API v1 (OAuth2 Client Credentials) mediante
-// Cloudflare Secrets (`FEDEX_API_KEY` / `FEDEX_SECRET_KEY`) o credenciales de sesión.
+// credenciales administradas en el servidor o credenciales de sesión.
 // ============================================================================
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -89,7 +89,7 @@ export const FedExApiConfigModal: React.FC<FedExApiConfigModalProps> = ({
         }
         setStatusBanner({
           ok: true,
-          text: `Secretos FEDEX_API_KEY / FEDEX_SECRET_KEY activos en el servidor Edge (${st.environment || 'PROD'}).`,
+          text: `Credenciales corporativas de FedEx activas en el servidor (${st.environment || 'PROD'}).`,
         });
       }
     }).catch(() => {});
@@ -153,7 +153,7 @@ export const FedExApiConfigModal: React.FC<FedExApiConfigModalProps> = ({
     setStatusBanner({
       ok: true,
       text: hasServerSecrets
-        ? 'Credenciales locales limpiadas. Se usarán los Secretos activos en Cloudflare Edge.'
+        ? 'Credenciales locales limpiadas. Se usarán las credenciales seguras del servidor.'
         : 'Campos limpiados. Ingresa tu FedEx API Key y Secret Key.',
     });
   };
@@ -209,9 +209,7 @@ export const FedExApiConfigModal: React.FC<FedExApiConfigModalProps> = ({
               1. Crea un proyecto gratuito en <strong className="text-white">developer.fedex.com</strong> y habilita{' '}
               <strong className="text-purple-200">Track API</strong>.<br />
               2. Copia tu <code className="text-purple-300">API Key (Client ID)</code> y{' '}
-              <code className="text-purple-300">Secret Key</code> abajo (se guardan de forma persistente en este navegador/PC), o pídele al administrador fijarlos en Cloudflare Secrets como{' '}
-              <code className="text-emerald-300">FEDEX_API_KEY</code> y{' '}
-              <code className="text-emerald-300">FEDEX_SECRET_KEY</code> para todo el equipo.
+              <code className="text-purple-300">Secret Key</code> abajo (se guardan de forma persistente en este navegador/PC), o pídele al administrador fijarlos en la configuración segura del servidor para todo el equipo.
             </p>
           </div>
 
@@ -235,7 +233,7 @@ export const FedExApiConfigModal: React.FC<FedExApiConfigModalProps> = ({
           {hasServerSecrets && (
             <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-800/80">
               <span className="text-[11px] text-slate-300">
-                Usando credenciales activas de Cloudflare Pages.
+                Usando credenciales activas configuradas en el servidor.
               </span>
               <button
                 type="button"

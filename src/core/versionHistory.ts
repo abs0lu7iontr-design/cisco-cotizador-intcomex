@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.49.2',
+    date: '2026-12-23',
+    commit: 'security-v2.49.2-hide-infra-legends-login-and-frontend',
+    title: 'Blindaje de Seguridad UI: Eliminación de Leyendas de Infraestructura',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Login y Autenticación sin Exposición: Removidas referencias a proveedores, endpoints, dominios y nombres de variables secretas desde LoginScreen, TurnstileWidget y respuestas de sesión/2FA/Passkeys.',
+      'Auditoría y Limpieza Total del Frontend: Reemplazadas todas las leyendas y tooltips visibles que mencionaban motores de base de datos, CDN o algoritmos criptográficos en Dashboard, Historial, Configuración, Modales de Descarga/Sync y Módulos Comerciales.',
+    ],
+  },
+  {
     version: '2.49.1',
     date: '2026-12-20',
     commit: 'fix-v2.49.1-dsv-ids-commercial-qa',
     title: 'Historial DSV y consistencia de compras parciales',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'DSV mantiene los datos del BOM activo, separa compras parciales por OC y respeta las eliminaciones durante la sincronización.',

@@ -6,6 +6,14 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.49.2] - 2026-12-23
+
+### Seguridad
+- **Eliminación de Exposición de Infraestructura en Login y Frontend ([LoginScreen.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/components/LoginScreen.tsx), [TurnstileWidget.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/security/TurnstileWidget.tsx), [session-auth.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/api/session-auth.ts), [passkey-auth.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/api/passkey-auth.ts), [send-2fa-otp.ts](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/functions/api/send-2fa-otp.ts)):**
+  - Eliminadas leyendas, mensajes de error y nombres de secretos internos (`Firestore`, `Firebase`, `Cloudflare Turnstile`, `EDGE_SESSION_SECRET`, `EDGE_SECURITY_KV`, `RESEND_API_KEY`, `CISCO_DESKTOP_BRIDGE_SECRET`, `Entra ID / Google Workspace`, `cisco-automated.pages.dev`) de la pantalla de inicio de sesión y endpoints de autenticación públicos.
+- **Limpieza Integral de Leyendas Técnicas en Vistas Internas ([DashboardView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/components/DashboardView.tsx), [EstimatesHistoryView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/components/EstimatesHistoryView.tsx), [SettingsView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/components/SettingsView.tsx), [HealthDashboardView.tsx](file:///C:/Users/Adm/antigravity/Remix-Cotizador-Autom%C3%A1tico-Cisco---Intcomex/src/modules/health/HealthDashboardView.tsx)):**
+  - Reemplazadas las referencias visibles a proveedores (`Firebase Firestore`, `Firestore NoSQL`, `Cloudflare Pages CDN`, `Supabase`, `bcrypt`) y correo personal en tooltips por etiquetas neutras orientadas a negocio (*la nube*, *Base Cloud*, *almacenamiento local*).
+
 ## [v2.49.1] - 2026-12-20
 
 ### Corregido

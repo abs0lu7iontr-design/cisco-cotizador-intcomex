@@ -17,8 +17,8 @@ export function estimateSaveFeedback(result: SaveResult, options: {
       return {
         kind: 'synced',
         message: options.restricted
-          ? `Cotización guardada en Firestore (${version}) con acceso restringido.`
-          : `Cotización guardada en Firestore (${version}) y disponible para el equipo.`,
+          ? `Cotización guardada en la nube (${version}) con acceso restringido.`
+          : `Cotización guardada en la nube (${version}) y disponible para el equipo.`,
       };
     case 'PENDING_SYNC':
       return {
@@ -28,7 +28,7 @@ export function estimateSaveFeedback(result: SaveResult, options: {
     case 'UNCERTAIN_COMMIT':
       return {
         kind: 'queued',
-        message: `Se conserva la copia local (${version}). Firestore aún no confirmó el guardado.`,
+        message: `Se conserva la copia local (${version}). La nube aún no confirmó el guardado.`,
       };
     case 'LOCAL_ONLY':
       if (result.success && options.privateLocal) {
@@ -36,7 +36,7 @@ export function estimateSaveFeedback(result: SaveResult, options: {
       }
       return {
         kind: 'error',
-        message: result.error || `La cotización quedó en este PC (${version}). Firestore no confirmó el guardado.`,
+        message: result.error || `La cotización quedó en este PC (${version}). La nube no confirmó el guardado.`,
       };
   }
   return { kind: 'error', message: result.error || 'No se pudo confirmar dónde quedó guardada la cotización.' };

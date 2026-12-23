@@ -1000,7 +1000,7 @@ export function EstimatesHistoryView() {
                 Historial Compartido & Cloud Storage
               </h1>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-950 text-cyan-300 border border-cyan-700/40">
-                Firestore NoSQL
+                Base Cloud
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700/40">
                 Auto-Guardado al Descargar
@@ -1018,10 +1018,10 @@ export function EstimatesHistoryView() {
             <button
               onClick={() => setIsFirebaseModalOpen(true)}
               className="inline-flex items-center space-x-2 text-xs font-bold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 hover:border-cyan-500/40 px-3.5 py-2.5 rounded-xl transition-all cursor-pointer"
-              title="Vincular con tu cuenta de Google Console (abs0lu7iontr@gmail.com)"
+              title="Configurar credenciales de almacenamiento Cloud"
             >
               <Database className="w-4 h-4 text-cyan-400" />
-              <span>Configurar Conexión Firebase</span>
+              <span>Configurar Base Cloud</span>
             </button>
           )}
 
@@ -1029,7 +1029,7 @@ export function EstimatesHistoryView() {
             onClick={() => fetchAllHistory(true)}
             disabled={isLoading}
             className="inline-flex items-center space-x-2 text-xs font-bold bg-cyan-600 hover:bg-cyan-500 text-white px-4 py-2.5 rounded-xl shadow-lg shadow-cyan-600/30 transition-all cursor-pointer disabled:opacity-50"
-            title="Refrescar historial desde Firebase Firestore"
+            title="Refrescar historial desde la nube"
           >
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
             <span>Actualizar Historial</span>
@@ -1393,7 +1393,7 @@ export function EstimatesHistoryView() {
             {isFromCacheOnly && (
               <span
                 className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-950/90 text-amber-300 border border-amber-700/50"
-                title="Los resultados mostrados provienen exclusivamente de la caché local (sin conexión o Firebase no disponible)"
+                title="Los resultados mostrados provienen exclusivamente de la caché local (sin conexión o nube no disponible)"
               >
                 <CloudRain className="w-3 h-3 text-amber-400" />
                 <span>Modo Caché Local</span>
@@ -1784,7 +1784,7 @@ export function EstimatesHistoryView() {
                               <button
                                 onClick={() => handlePublishLocalToCloud(est)}
                                 className="inline-flex items-center space-x-1 px-1.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[9.5px] font-bold shadow-sm transition-all cursor-pointer"
-                                title="Subir esta cotización privada local a la nube de Firestore (compartir con el equipo)"
+                                title="Subir esta cotización privada local a la nube (compartir con el equipo)"
                               >
                                 <Cloud className="w-3 h-3" />
                                 <span>Nube</span>

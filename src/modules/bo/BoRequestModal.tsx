@@ -805,7 +805,7 @@ export const BoRequestModal: React.FC<Props> = ({
                     ? 'bg-emerald-950/40 border-emerald-800/50 text-emerald-400'
                     : 'bg-zinc-900 border-zinc-800 text-zinc-400'
                 }`}
-                title="Sincronización en la nube con Firestore y almacenamiento local para memoria de SKUs"
+                title="Sincronización en la nube y almacenamiento local para memoria de SKUs"
               >
                 {cloudStatus === 'saving' ? (
                   <RefreshCw className="w-3 h-3 animate-spin text-amber-400" />

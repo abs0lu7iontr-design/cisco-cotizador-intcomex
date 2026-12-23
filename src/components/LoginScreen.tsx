@@ -365,7 +365,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
       if (!effectiveTurnstileToken && !effectiveUnavailable) {
         setIsLoading(false);
-        setErrorMsg('Por favor completa la verificación de seguridad Cloudflare Turnstile antes de ingresar.');
+        setErrorMsg('Por favor completa la verificación de seguridad antes de ingresar.');
         return;
       }
     }
@@ -437,7 +437,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
               await (window as any).pywebview?.api?.logout_user?.();
             } catch {}
             setErrorMsg(
-              '🔐 Verificación 2FA internacional requerida por seguridad. Habilita el servidor Edge / CISCO_DESKTOP_BRIDGE_SECRET para autenticar fuera de Chile.'
+              '🔐 Verificación 2FA internacional requerida por seguridad. Contacta al administrador para habilitar el acceso remoto.'
             );
             setIsLoading(false);
             return;
@@ -575,7 +575,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
       }
 
       if (!serverAuthHandled && !isOffline && isTauriRuntime()) {
-        setErrorMsg('La sesión Tauri Desktop requiere autenticación en el servidor Edge (o activar Modo Offline con credenciales previas).');
+        setErrorMsg('La sesión de escritorio requiere conexión activa con el servidor de autenticación (o activar Modo Offline con credenciales previas).');
         return;
       }
 
@@ -857,9 +857,11 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             <HardDrive className="w-4 h-4 text-slate-300 shrink-0" aria-hidden="true" />
             <div className="flex flex-col">
               <span className="text-xs font-bold text-slate-100">Perfil de este Computador</span>
-              <span className="text-[11px] text-slate-300">
-                {isOffline ? 'Operación local aislada (sin nube)' : 'Sincronización activa con Firestore'}
-              </span>
+              {isOffline && (
+                <span className="text-[11px] text-slate-300">
+                  Operación local aislada
+                </span>
+              )}
             </div>
           </div>
           <button
@@ -879,7 +881,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             title={
               isOffline
                 ? 'Modo Offline activo en este PC. Clic para pasar a Online.'
-                : 'Conectado a la nube. Clic para activar Modo Offline en este PC.'
+                : 'Modo Online activo. Clic para activar Modo Offline en este PC.'
             }
           >
             {isOffline ? (
@@ -1042,7 +1044,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                 <Loader2 className="w-4 h-4 animate-spin text-white" aria-hidden="true" />
                 <span>
                   {isWaitingTurnstile
-                    ? 'Completando verificación Cloudflare...'
+                    ? 'Completando verificación de seguridad...'
                     : 'Verificando Credenciales...'}
                 </span>
               </>
@@ -1100,7 +1102,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
           {!isOffline && isCorporateSsoEnabled() && (
             <div className="mt-2 text-center text-[11px] text-slate-400">
-              SSO Corporativo (Entra ID / Google Workspace) habilitado en este tenant.
+              SSO Corporativo habilitado.
             </div>
           )}
         </form>

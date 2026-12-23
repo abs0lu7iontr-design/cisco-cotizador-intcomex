@@ -103,7 +103,7 @@ async function dispatchEmail(
   if (!env.RESEND_API_KEY) {
     return {
       success: false,
-      error: 'Servicio de correo 2FA no configurado (falta RESEND_API_KEY en Cloudflare Pages).',
+      error: 'Servicio de correo 2FA no configurado en el servidor.',
     };
   }
   const fromAddress = (env.ALLOWED_REMINDER_DOMAINS ? `Cisco Automated Security <seguridad@${env.ALLOWED_REMINDER_DOMAINS.split(',')[0].trim()}>` : 'Cisco Automated Security <seguridad@intcomex.com>');
@@ -131,7 +131,7 @@ async function dispatchEmail(
 
   return {
     success: false,
-    error: 'No se pudo despachar el correo 2FA mediante Resend.',
+    error: 'No se pudo despachar el correo de verificación 2FA.',
   };
 }
 
@@ -299,7 +299,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return new Response(
           JSON.stringify({
             success: false,
-            error: 'Usuario inactivo o sin correo corporativo registrado en Firestore para recibir 2FA.',
+            error: 'Usuario inactivo o sin correo corporativo registrado para recibir 2FA.',
           }),
           { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
         );
