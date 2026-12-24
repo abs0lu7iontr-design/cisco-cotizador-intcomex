@@ -74,7 +74,9 @@ for (const vPath of [
   try {
     if (fs.existsSync(vPath)) {
       const meta = JSON.parse(fs.readFileSync(vPath, 'utf8'));
-      meta.desktop_bundle_sha256 = desktopBundleSha256;
+      const publicManifest = vPath === path.join(rootDir, 'public', 'version.json');
+      if (!publicManifest || desktopBundleSigEd25519) meta.desktop_bundle_sha256 = desktopBundleSha256;
+      if (publicManifest) meta.desktop_update_available = Boolean(desktopBundleSigEd25519);
       meta.release_channel = process.env.RELEASE_CHANNEL || 'develop';
       if (desktopBundleSigEd25519) {
         meta.desktop_bundle_sig_ed25519 = desktopBundleSigEd25519;
@@ -145,17 +147,21 @@ function copyDirRecursive(src, dst) {
 
 copyDirRecursive(path.join(rootDir, 'dist'), distPagesDir);
 
-// Añadir el bundle portable compilado a dist-pages y dist como desktop_build.html, preservando version.json con SHA-256
+// El canal público solo ofrece paquetes con firma. El paquete portable local se genera en ambos casos.
 const cdnDesktopBundlePath = path.join(distPagesDir, 'desktop_build.html');
-fs.writeFileSync(cdnDesktopBundlePath, portableBundleBuffer);
-fs.writeFileSync(path.join(rootDir, 'dist', 'desktop_build.html'), portableBundleBuffer);
+if (desktopBundleSigEd25519) {
+  fs.writeFileSync(cdnDesktopBundlePath, portableBundleBuffer);
+  fs.writeFileSync(path.join(rootDir, 'dist', 'desktop_build.html'), portableBundleBuffer);
+}
 const pubVerPath = path.join(rootDir, 'public', 'version.json');
 if (fs.existsSync(pubVerPath)) {
   const verRaw = fs.readFileSync(pubVerPath, 'utf8');
   fs.writeFileSync(path.join(rootDir, 'dist', 'version.json'), verRaw, 'utf8');
   fs.writeFileSync(path.join(distPagesDir, 'version.json'), verRaw, 'utf8');
 }
-console.log(`🚀 [deploy-prep] Inyectado en CDN Cloudflare: desktop_build.html (${(portableBundleBuffer.length / (1024 * 1024)).toFixed(2)} MB)`);
+console.log(desktopBundleSigEd25519
+  ? '🚀 [deploy-prep] Paquete Desktop firmado incluido en Cloudflare.'
+  : '📦 [deploy-prep] App web preparada. El paquete Desktop sin firma quedó disponible solo para pruebas locales.');
 
 // Asegurar headers, version.json y PWA assets
 const staticAssetsToSync = [
