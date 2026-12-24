@@ -49,6 +49,8 @@ export interface EdgeSessionPayload {
   jti: string; // unique revocable session id
   iat: number;
   exp: number;
+  mfa?: boolean;
+  sessionEpoch?: string;
 }
 
 const EDGE_SESSION_COOKIE_NAME = 'cisco_edge_session';
@@ -182,10 +184,25 @@ export async function readBoundedJson(
     return { ok: false, status: 413, error: 'Payload excede el tamaño máximo permitido.' };
   }
   try {
-    const raw = await request.text();
-    const byteLen = new TextEncoder().encode(raw).length;
-    if (byteLen > maxBytes) {
-      return { ok: false, status: 413, error: 'Payload excede el tamaño máximo permitido.' };
+    if (!request.body) return { ok: true, data: {} };
+    const reader = request.body.getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let bytes = 0;
+    let raw = '';
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > maxBytes) {
+          void reader.cancel().catch(() => {});
+          return { ok: false, status: 413, error: 'Payload excede el tamaño máximo permitido.' };
+        }
+        raw += decoder.decode(value, { stream: true });
+      }
+      raw += decoder.decode();
+    } finally {
+      reader.releaseLock();
     }
     if (!raw.trim()) return { ok: true, data: {} };
     return { ok: true, data: JSON.parse(raw) };
@@ -201,6 +218,7 @@ export interface FirestoreUserInfo {
   password_hash: string;
   email: string;
   full_name: string;
+  sessionEpoch?: string;
 }
 
 export function escapeHtml(value: unknown): string {
@@ -459,7 +477,8 @@ export type FirestoreUserLookupResult =
 export async function fetchFirestoreUserRecordDetailed(
   projectId: string,
   username: string,
-  serviceAccountJson?: string
+  serviceAccountJson?: string,
+  options?: { includeCredential?: boolean },
 ): Promise<FirestoreUserLookupResult> {
   const cleanUser = username.trim().toLowerCase();
   if (!cleanUser || !/^[a-z0-9._-]{1,64}$/.test(cleanUser)) {
@@ -493,6 +512,24 @@ export async function fetchFirestoreUserRecordDetailed(
   const docJson: any = await res.json().catch(() => null);
   const fields = docJson?.fields;
   if (!fields) return { status: 'not_found' };
+  let passwordHash = '';
+  if (options?.includeCredential !== false) {
+    passwordHash = String(fields.password_hash?.stringValue || '').trim();
+    try {
+      const credential = await fetch(firestoreUrl.replace('/documents/users/', '/documents/user_credentials/'), {
+        headers: { Authorization: `Bearer ${adminToken || ''}` },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (credential.ok) {
+        const data = await credential.json() as { fields?: { password_hash?: { stringValue?: string } } };
+        passwordHash = String(data.fields?.password_hash?.stringValue || '').trim();
+      } else if (credential.status !== 404) {
+        return { status: 'backend_error', httpStatus: credential.status };
+      }
+    } catch {
+      return { status: 'backend_error', httpStatus: 503 };
+    }
+  }
 
   const isActiveRaw = fields.is_active?.integerValue ?? fields.is_active?.doubleValue ?? '0';
   return {
@@ -501,9 +538,10 @@ export async function fetchFirestoreUserRecordDetailed(
       username: String(fields.username?.stringValue || cleanUser).trim().toLowerCase(),
       role: normalizeRoleName(fields.role?.stringValue || ''),
       is_active: Number(isActiveRaw),
-      password_hash: String(fields.password_hash?.stringValue || '').trim(),
+      password_hash: passwordHash,
       email: String(fields.email?.stringValue || '').trim(),
       full_name: String(fields.full_name?.stringValue || cleanUser).trim(),
+      sessionEpoch: fields.sessionEpoch?.stringValue,
     },
   };
 }
@@ -590,14 +628,10 @@ export async function upgradeFirestoreUserLoginMetadata(
   const cleanUser = username.trim().toLowerCase();
   if (!cleanUser || !/^[a-z0-9._-]{1,64}$/.test(cleanUser)) return 'skipped';
 
-  const updateMasks = ['updateMask.fieldPaths=last_login'];
+  const updateMasks = ['updateMask.fieldPaths=last_login', 'currentDocument.exists=true'];
   const fields: Record<string, { stringValue: string }> = {
     last_login: { stringValue: new Date().toISOString() },
   };
-  if (upgradedPbkdf2Hash && upgradedPbkdf2Hash.startsWith('pbkdf2$')) {
-    updateMasks.push('updateMask.fieldPaths=password_hash');
-    fields.password_hash = { stringValue: upgradedPbkdf2Hash };
-  }
 
   const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     projectId
@@ -613,7 +647,10 @@ export async function upgradeFirestoreUserLoginMetadata(
       body: JSON.stringify({ fields }),
       signal: AbortSignal.timeout(5000),
     });
-    if (response.ok) return 'saved';
+    if (response.ok) {
+      // Credential upgrades must use a conditional update to avoid replacing a concurrent reset.
+      return 'saved';
+    }
     console.warn('[Session metadata] Firestore rechazó la actualización', { status: response.status });
   } catch (error) {
     console.warn('[Session metadata] Error de conexión al actualizar Firestore', {
@@ -637,15 +674,46 @@ export async function checkEdgeRateLimit(
   options?: { useKv?: boolean }
 ): Promise<{ allowed: boolean; remaining: number; resetAt: number }> {
   const now = Date.now();
+  if (options?.useKv === true && env?.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    const window = Math.floor(now / (windowSeconds * 1000));
+    const resetAt = (window + 1) * windowSeconds * 1000;
+    const token = await getFirebaseAdminAccessToken(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    if (!token) return { allowed: false, remaining: 0, resetAt };
+    const project = encodeURIComponent(resolveFirebaseProjectId(env));
+    const id = await sha256Hex(`rate:${bucket}:${maxRequests}:${windowSeconds}:${window}`);
+    const base = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
+    const path = `edge_rate_limits/${id}`;
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const existing = await fetch(`${base}/${path}`, { headers, signal: AbortSignal.timeout(3500) });
+        if (!existing.ok && existing.status !== 404) break;
+        const doc = existing.ok ? await existing.json() as { updateTime?: string; fields?: { count?: { integerValue?: string } } } : null;
+        const count = Number(doc?.fields?.count?.integerValue || 0);
+        if (count >= maxRequests) break;
+        if (doc && !doc.updateTime) break;
+        const saved = await fetch(`${base}:commit`, {
+          method: 'POST', headers, signal: AbortSignal.timeout(3500),
+          body: JSON.stringify({ writes: [{
+            update: { name: `projects/${project}/databases/(default)/documents/${path}`, fields: {
+              count: { integerValue: String(count + 1) },
+              expiresAt: { timestampValue: new Date(resetAt + 3600000).toISOString() },
+            } },
+            currentDocument: doc ? { updateTime: doc.updateTime } : { exists: false },
+          }] }),
+        });
+        if (saved.ok) return { allowed: true, remaining: maxRequests - count - 1, resetAt };
+        const error = await saved.json().catch(() => ({})) as { error?: { status?: string } };
+        if (!['FAILED_PRECONDITION', 'ALREADY_EXISTS', 'ABORTED'].includes(error.error?.status || '')) break;
+      }
+    } catch {}
+    return { allowed: false, remaining: 0, resetAt };
+  }
   // Prefer native Cloudflare Workers Rate Limiting binding when attached in production
   if (env?.EDGE_RATE_LIMITER && typeof env.EDGE_RATE_LIMITER.limit === 'function') {
     try {
       const outcome = await env.EDGE_RATE_LIMITER.limit({ key: bucket });
-      return {
-        allowed: Boolean(outcome?.success),
-        remaining: outcome?.success ? Math.max(1, maxRequests - 1) : 0,
-        resetAt: now + windowSeconds * 1000,
-      };
+      if (!outcome?.success) return { allowed: false, remaining: 0, resetAt: now + windowSeconds * 1000 };
     } catch {
       // Fall through to KV/Cache fallback
     }
@@ -755,6 +823,25 @@ export async function revokeEdgeSessionJti(
   }
 }
 
+/** Stores a one-use authorization by creating its unique record through Firestore. */
+export async function consumeEdgeAuthorization(id: string, expiration: number, env: EdgeEnv): Promise<boolean> {
+  if (!id || expiration <= Math.floor(Date.now() / 1000)) return false;
+  const accessToken = await getFirebaseAdminAccessToken(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+  if (!accessToken) return false;
+  const project = encodeURIComponent(resolveFirebaseProjectId(env));
+  const key = await sha256Hex(id);
+  const response = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/edge_authorizations?documentId=${key}`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { expiresAt: { timestampValue: new Date(expiration * 1000).toISOString() } } }),
+      signal: AbortSignal.timeout(5000),
+    }
+  ).catch(() => null);
+  return Boolean(response?.ok);
+}
+
 export async function isEdgeSessionRevoked(jti?: string, env?: EdgeEnv): Promise<boolean> {
   if (!jti) return false;
   const memExp = revokedJtiMemory.get(jti);
@@ -841,7 +928,9 @@ export async function mintEdgeSessionToken(
   username: string,
   role: string,
   env: EdgeEnv,
-  ttlSeconds = 43200
+  ttlSeconds = 43200,
+  mfa = false,
+  sessionEpoch?: string,
 ): Promise<{ token: string; expiresAt: number; jti: string } | null> {
   const signingKey = await deriveScopedEdgeSecret(env, 'edge-session-v1', 'EDGE_SESSION_SECRET');
   if (!signingKey) return null;
@@ -855,6 +944,8 @@ export async function mintEdgeSessionToken(
     jti,
     iat: now,
     exp,
+    ...(mfa ? { mfa: true } : {}),
+    ...(sessionEpoch ? { sessionEpoch } : {}),
   };
   const encodedPayload = toBase64Url(JSON.stringify(payload));
   const sig = await createHmacSignature(encodedPayload, signingKey);
@@ -964,11 +1055,7 @@ export async function verifyTwoFactorProofToken(
     const nonce = String(parsed?.n || '').trim();
     if (!nonce) return false;
     const consumeKey = `pf1:${nonce}:${parsed.u}`;
-    if (await isEdgeSessionRevoked(consumeKey, env)) {
-      return false;
-    }
-    await revokeEdgeSessionJti(consumeKey, Number(parsed.exp), env);
-    return true;
+    return consumeEdgeAuthorization(consumeKey, Number(parsed.exp), env);
   } catch {
     return false;
   }
@@ -977,7 +1064,7 @@ export async function verifyTwoFactorProofToken(
 export async function verifyEdgeSessionToken(
   request: Request,
   env: EdgeEnv
-): Promise<{ valid: boolean; username?: string; role?: string; jti?: string; exp?: number; error?: string }> {
+): Promise<{ valid: boolean; username?: string; role?: string; jti?: string; exp?: number; reauthenticated?: boolean; error?: string }> {
   const signingKey = await deriveScopedEdgeSecret(env, 'edge-session-v1', 'EDGE_SESSION_SECRET');
   if (!signingKey) {
     return { valid: false, error: 'Secreto de sesión Edge no configurado en el servidor.' };
@@ -1012,12 +1099,26 @@ export async function verifyEdgeSessionToken(
     if (parsed.jti && (await isEdgeSessionRevoked(parsed.jti, env))) {
       return { valid: false, error: 'La sesión autenticada fue revocada.' };
     }
+    let role = normalizeRoleName(parsed.r);
+    if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+      const account = await fetchFirestoreUserRecordDetailed(resolveFirebaseProjectId(env), parsed.u,
+        env.FIREBASE_SERVICE_ACCOUNT_JSON, { includeCredential: false });
+      if (account.status !== 'ok' || account.user.is_active !== 1) {
+        return { valid: false, error: 'Cuenta inactiva o directorio no disponible.' };
+      }
+      const liveRole = normalizeRoleName(account.user.role);
+      if (liveRole !== role) return { valid: false, error: 'El rol cambió. Inicia sesión nuevamente.' };
+      if (account.user.sessionEpoch && account.user.sessionEpoch !== parsed.sessionEpoch) {
+        return { valid: false, error: 'La sesión fue renovada. Inicia sesión nuevamente.' };
+      }
+    }
     return {
       valid: true,
       username: String(parsed.u).toLowerCase(),
-      role: String(parsed.r || 'user').toLowerCase(),
+      role,
       jti: parsed.jti,
       exp: Number(parsed.exp),
+      reauthenticated: parsed.mfa === true && nowSec - Number(parsed.iat) <= 300,
     };
   } catch {
     return { valid: false, error: 'Payload de sesión corrupto.' };

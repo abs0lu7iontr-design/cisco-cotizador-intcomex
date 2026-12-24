@@ -5,6 +5,7 @@
 // ============================================================================
 
 import { idbSet, idbGet, idbGetAll, idbDelete, STORES } from './indexedDbStorage';
+import { getStorageActor } from './storageActor';
 import {
   isManualOfflineMode,
   isNavigatorOffline,
@@ -43,6 +44,7 @@ export interface OfflineQueueItem {
   action: OfflineActionType;
   projectScopeKey?: string;
   projectId?: string;
+  ownerUsername?: string;
   entityKey?: string;
   moduleLabel?: string;
   summary?: string;
@@ -201,6 +203,7 @@ export async function enqueueOfflineAction(
   meta?: OfflineActionMetadata
 ): Promise<string> {
   const { projectScopeKey: activeScopeKey, projectId: activeProjectId } = captureProjectContext();
+  const ownerUsername = getStorageActor();
   const work = async (): Promise<string> => {
     const existingItems = await getPendingOfflineActions({ projectScopeKey: activeScopeKey });
     const entityKey = meta?.entityKey;
@@ -227,6 +230,7 @@ export async function enqueueOfflineAction(
       action,
       projectScopeKey: activeScopeKey,
       projectId: activeProjectId,
+      ...(ownerUsername ? { ownerUsername } : {}),
       entityKey,
       moduleLabel: meta?.moduleLabel || getOfflineModuleLabel(action),
       summary: meta?.summary || buildDefaultSummary(action, effectivePayload),
@@ -263,7 +267,8 @@ export async function getPendingOfflineActions(options?: {
   const items = await idbGetAll<OfflineQueueItem>(STORES.OFFLINE_QUEUE);
   const filtered = options?.allProjects
     ? items
-    : items.filter((item) => itemBelongsToProjectScope(item, scope));
+    : items.filter((item) => itemBelongsToProjectScope(item, scope) &&
+      String(item.ownerUsername || '') === getStorageActor());
   return filtered.sort((a, b) => a.createdAt - b.createdAt);
 }
 
@@ -609,6 +614,7 @@ export async function flushOfflineQueue(options?: {
     }
 
     const flushProjectCtx = captureProjectContext();
+    const flushActor = getStorageActor();
     const initialPending = await getPendingOfflineActions();
     if (initialPending.length === 0) {
       return { successCount: 0, failedCount: 0, remainingCount: 0, errors: [] };
@@ -636,14 +642,14 @@ export async function flushOfflineQueue(options?: {
       const blockedEstimates = new Set<string>();
       try {
         for (let idx = 0; idx < items.length; idx++) {
-          if (!isProjectContextCurrent(flushProjectCtx)) {
+          if (!isProjectContextCurrent(flushProjectCtx) || flushActor !== getStorageActor()) {
             errors.push('Cambio de proyecto Firebase detectado durante la sincronización: envío detenido para evitar cruce de datos.');
             break;
           }
           const queued = items[idx];
           const item = await idbGet<OfflineQueueItem>(STORES.OFFLINE_QUEUE, queued.id).catch(() => null);
           const estimateKey = item?.action === 'save_estimate' ? item.entityKey : undefined;
-          if (!item || (estimateKey && blockedEstimates.has(estimateKey))) {
+          if (!item || String(item.ownerUsername || '') !== flushActor || (estimateKey && blockedEstimates.has(estimateKey))) {
             options?.onProgress?.(idx + 1, items.length, queued);
             continue;
           }

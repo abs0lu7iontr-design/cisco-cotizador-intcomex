@@ -9,16 +9,15 @@ import { buildEdgeCorsHeaders, isAllowedEdgeOrigin, verifyEdgeCsrfOrigin } from 
 import {
   buildEdgeSessionCookie,
   checkEdgeRateLimit,
+  consumeEdgeAuthorization,
   createHmacSignature,
   deriveScopedEdgeSecret,
   EdgeEnv,
   fetchFirestoreUserRecordDetailed,
-  isEdgeSessionRevoked,
   mintEdgeSessionToken,
   mintFirebaseCustomToken,
   readBoundedJson,
   resolveFirebaseProjectId,
-  revokeEdgeSessionJti,
   sha256Hex,
   timingSafeEqualStr,
   verifyEdgeSessionToken,
@@ -287,6 +286,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 401, headers: corsHeaders }
         );
       }
+      if (!session.reauthenticated) {
+        return Response.json({ success: false, error: 'Verifica un factor existente antes de registrar una Passkey.' },
+          { status: 403, headers: corsHeaders });
+      }
       const credentialId = String(body?.credentialId || '').trim();
       const publicKeySpkiB64 = String(body?.publicKeySpki || '').trim();
       const challengeToken = String(body?.challengeToken || '').trim();
@@ -333,10 +336,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: 'Desafío de registro expirado.' }, { status: 403, headers: corsHeaders });
       }
       const replayKey = `pkr:${chObj.c.slice(0, 24)}`;
-      if (await isEdgeSessionRevoked(replayKey, env)) {
+      if (!await consumeEdgeAuthorization(replayKey, Number(chObj.exp), env)) {
         return Response.json({ success: false, error: 'Desafío de registro ya utilizado.' }, { status: 403, headers: corsHeaders });
       }
-      await revokeEdgeSessionJti(replayKey, Number(chObj.exp), env);
 
       if (
         clientData?.type !== 'webauthn.create' ||
@@ -617,12 +619,6 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: 'Desafío Passkey expirado.' }, { status: 403, headers: corsHeaders });
       }
 
-      const replayKey = `pkc:${challengeObj.c.slice(0, 24)}`;
-      if (await isEdgeSessionRevoked(replayKey, env)) {
-        return Response.json({ success: false, error: 'Desafío Passkey ya utilizado.' }, { status: 403, headers: corsHeaders });
-      }
-      await revokeEdgeSessionJti(replayKey, Number(challengeObj.exp), env);
-
       // Verify clientDataJSON matches type, challenge AND exact origin (anti-phishing)
       if (
         clientData?.type !== 'webauthn.get' ||
@@ -728,6 +724,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       if (!validSig) {
         return Response.json({ success: false, error: 'Verificación criptográfica Passkey fallida.' }, { status: 403, headers: corsHeaders });
       }
+      if (!await consumeEdgeAuthorization(`pkc:${challengeObj.c}`, Number(challengeObj.exp), env)) {
+        return Response.json({ success: false, error: 'No se pudo consumir el desafío Passkey.' }, { status: 403, headers: corsHeaders });
+      }
 
       // Persist updated signCount (and migrate legacy key to hashed KV key when needed)
       if (newSignCount > prevSignCount || activeKvKey !== kvKey) {
@@ -740,14 +739,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
       // Lookup active user in Firestore
       const projectId = resolveFirebaseProjectId(env);
-      const userLookup = await fetchFirestoreUserRecordDetailed(projectId, username, env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      const userLookup = await fetchFirestoreUserRecordDetailed(projectId, username, env.FIREBASE_SERVICE_ACCOUNT_JSON, { includeCredential: false });
       if (userLookup.status !== 'ok' || userLookup.user.is_active !== 1) {
         return Response.json({ success: false, error: 'Usuario inactivo o no encontrado.' }, { status: 403, headers: corsHeaders });
       }
 
       const rawRole = String(userLookup.user.role || 'user').trim().toLowerCase();
       const normalizedRole = rawRole === 'administrador' ? 'admin' : rawRole;
-      const session = await mintEdgeSessionToken(userLookup.user.username, normalizedRole, env);
+      const session = await mintEdgeSessionToken(userLookup.user.username, normalizedRole, env, 43200, true, userLookup.user.sessionEpoch);
       if (!session) {
         return Response.json({ success: false, error: 'No se pudo emitir sesión Edge.' }, { status: 500, headers: corsHeaders });
       }

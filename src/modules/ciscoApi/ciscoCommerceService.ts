@@ -4,6 +4,7 @@
 // Obtiene Estimates oficiales, Jerarquías Madre-Hijo y Tiempos de Entrega (Lead Time)
 // ============================================================================
 
+import { CISCO_ESTIMATE_QUERY } from './ciscoReadQueries';
 import { getCiscoConfig } from './ciscoAuthService';
 import { callCiscoGateway } from './ciscoApiService';
 import { CiscoGraphQLEstimate, CiscoGraphQLLine } from './types';
@@ -58,81 +59,7 @@ export async function fetchEstimateFromCiscoApi(
   const targetUrl = COMMERCE_ENDPOINTS[envMode] || COMMERCE_ENDPOINTS.POE;
   const priceListCode = options.priceListCode || 'GLUS';
 
-  const query = `
-    query GetEstimate($estimateId: String!, $priceListCode: String) {
-      getEstimate(
-        input: {
-          uuid: ""
-          createdDateTime: ""
-          estimateReference: {
-            id: $estimateId
-            priceList: { code: $priceListCode }
-          }
-        }
-      ) {
-        messages {
-          code
-          description
-        }
-        uuid
-        id
-        name
-        estimateStatus
-        metaData {
-          createdOn
-          lastUpdatedAt
-        }
-        expirationDate
-        priceList {
-          id
-          code
-          description
-          currencies
-        }
-        lines {
-          line {
-            configurationLineReference {
-              lineId
-              parentLineId
-              magicKey
-            }
-            item {
-              sku
-              description
-              leadTime {
-                measurement
-                unitOfMeasure
-              }
-            }
-            quantity {
-              measurement
-              unitOfMeasure
-            }
-            financialDetails {
-              unitListPrice {
-                amount
-                currency
-              }
-              discounts {
-                rate {
-                  measurement
-                  unitOfMeasure
-                }
-              }
-              unitNetPrice {
-                amount
-                currency
-              }
-              extendedNetPrice {
-                amount
-                currency
-              }
-            }
-          }
-        }
-      }
-    }
-  `;
+  const query = CISCO_ESTIMATE_QUERY;
 
   try {
     const payload = await callCiscoGateway(targetUrl, 'POST', {

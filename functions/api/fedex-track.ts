@@ -8,6 +8,7 @@
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { checkEdgeRateLimit, EdgeEnv, readBoundedJson, sha256Hex, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { readServiceRecord } from '../lib/readServiceRecord';
 
 const FEDEX_BASE_URLS = {
   PROD: 'https://apis.fedex.com',
@@ -17,6 +18,7 @@ const FEDEX_BASE_URLS = {
 interface FedExRequestPayload {
   action?: 'status' | 'test' | 'track';
   trackingNumbers?: string[];
+  orderIds?: string[];
   environment?: 'PROD' | 'SANDBOX';
   apiKey?: string;
   secretKey?: string;
@@ -441,13 +443,24 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const cleanNumbers = Array.from(
+    let cleanNumbers = Array.from(
       new Set(
         (Array.isArray(body.trackingNumbers) ? body.trackingNumbers : [])
           .map((n) => String(n || '').replace(/[^a-zA-Z0-9]/g, '').trim())
           .filter((n) => n.length >= 8 && n.length <= 34)
       )
     ).slice(0, 30);
+    if (usingServerCreds && cleanNumbers.length > 0) {
+      const orderIds = Array.isArray(body.orderIds) ? body.orderIds.slice(0, 30) : [];
+      const trustedOrders = await Promise.all(orderIds.map((id: unknown) =>
+        typeof id === 'string' && /^[A-Za-z0-9_%.-]{1,140}$/.test(id) ? readServiceRecord(env, `bo_order_tracking/${id}`) : null));
+      const allowed = new Set(trustedOrders.flatMap((order) =>
+        order?.courierTrackingNumber && !order?.archived ? [String(order.courierTrackingNumber).replace(/[^a-zA-Z0-9]/g, '')] : []));
+      if (cleanNumbers.some((number) => !allowed.has(number))) {
+        return Response.json({ success: false, error: 'La guía no está vinculada a una orden BO activa.' }, { status: 403, headers: jsonHeaders });
+      }
+      cleanNumbers = cleanNumbers.filter((number) => allowed.has(number));
+    }
 
     if (cleanNumbers.length === 0) {
       return new Response(

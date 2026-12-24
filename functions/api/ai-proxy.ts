@@ -6,7 +6,7 @@
 // ============================================================================
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
-import { checkEdgeRateLimit, EdgeEnv, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { checkEdgeRateLimit, EdgeEnv, readBoundedJson, verifyEdgeSessionToken } from '../lib/edgeAuth';
 
 type SupportedAiProvider = 'gemini' | 'openrouter' | 'groq' | 'deepseek';
 
@@ -119,29 +119,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const MAX_AI_PAYLOAD_BYTES = 5 * 1024 * 1024;
-    const contentLength = Number(context.request.headers.get('Content-Length') || 0);
-    if (contentLength > MAX_AI_PAYLOAD_BYTES) {
-      return new Response(
-        JSON.stringify({ success: false, error: 'Payload demasiado grande para el proxy IA (máx 5 MB).' }),
-        { status: 413, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
-      );
-    }
-
-    const rawBodyText = await context.request.text().catch(() => '');
-    if (new TextEncoder().encode(rawBodyText).byteLength > MAX_AI_PAYLOAD_BYTES) {
-      return new Response(
-        JSON.stringify({ success: false, error: 'Payload demasiado grande para el proxy IA (máx 5 MB).' }),
-        { status: 413, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
-      );
-    }
-
-    let body: any = null;
-    try {
-      body = rawBodyText ? JSON.parse(rawBodyText) : null;
-    } catch {
-      body = null;
-    }
+    const parsed = await readBoundedJson(context.request, 5 * 1024 * 1024);
+    if (!parsed.ok) return Response.json({ success: false, error: parsed.error },
+      { status: parsed.status, headers: corsHeaders });
+    const body = parsed.data;
     const provider = String(body?.provider || 'gemini').trim().toLowerCase() as SupportedAiProvider;
     const model = String(body?.model || '').trim();
     const payload = body?.payload;

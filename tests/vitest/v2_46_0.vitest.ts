@@ -144,7 +144,7 @@ describe('Cisco Automated v2.46.0 — Etapa 1 BFF Edge Cloud DB (Sin Firebase Au
     expect(cloudDbCode).toContain('getFirebaseAdminAccessToken');
     expect(cloudDbCode).toContain('actor.isViewer');
     expect(cloudDbCode).toContain('delete clone.password_hash');
-    expect(cloudDbCode).toContain("versionTag === 'v0_RAW'");
+    expect(cloudDbCode).toContain("tag === 'v0_RAW'");
 
     const desktopPy = fs.readFileSync(path.join(rootDir, 'desktop_app', 'desktop_window.py'), 'utf8');
     expect(desktopPy).toContain('def edge_cloud_db(self, payload_json: str, session_token: str = ""):');

@@ -4,7 +4,7 @@
 // CERO exposición de costos Cisco, márgenes, internación o parámetros internos.
 // ============================================================================
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ShieldCheck,
   Printer,
@@ -30,6 +30,33 @@ interface PartnerQuotePortalViewProps {
   token: string;
 }
 
+type ConfirmationResponse = {
+  success?: boolean;
+  _httpStatus?: number;
+  error?: string;
+  challenge?: { nonce: string; expiresAt: number; signature: string };
+  confirmationReceiptId?: string;
+  receiptId?: string;
+  confirmedAt?: string;
+  persistedInServer?: boolean;
+};
+
+async function submitPartnerConfirmation(payload: Record<string, unknown>): Promise<{ data: ConfirmationResponse | null; ok: boolean }> {
+  const pyApi = (window as any).pywebview?.api;
+  if (!window.location?.protocol?.startsWith('http') && typeof pyApi?.edge_partner_quote === 'function') {
+    const data = await pyApi.edge_partner_quote('POST', '', JSON.stringify(payload), '');
+    return { data, ok: Boolean(data?.success && (!data._httpStatus || data._httpStatus < 400)) };
+  }
+  const response = await fetch(resolveEdgeApiUrl('/api/partner-quote'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) return { data: await response.json().catch(() => null) as ConfirmationResponse | null, ok: false };
+  const data = await response.json().catch(() => null) as ConfirmationResponse | null;
+  return { data, ok: Boolean(data?.success) };
+}
+
 export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ token }) => {
   const [quote, setQuote] = useState<PartnerQuoteSharePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +70,9 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
   } | null>(null);
   const [confirming, setConfirming] = useState<boolean>(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [challenge, setChallenge] = useState<{ nonce: string; expiresAt: number; signature: string } | null>(null);
+  const [code, setCode] = useState('');
+  const confirmationInFlight = useRef(false);
   const isPartialQuote = Boolean(quote && (quote.truncatedFromCount ?? 0) > quote.items.length);
   const canConfirmQuote = Boolean(quote?.items.length) && !isPartialQuote;
 
@@ -94,31 +124,19 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
   }, [token]);
 
   const handleConfirmProposal = async () => {
-    if (!quote || !canConfirmQuote || confirming) return;
+    if (!quote || !canConfirmQuote || confirmationInFlight.current) return;
+    confirmationInFlight.current = true;
     setConfirming(true);
     setConfirmError(null);
     try {
-      const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
-      const isDesktopFile = typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http');
-      let data: any = null;
-      let ok = false;
-      if (isDesktopFile && pyApi && typeof pyApi.edge_partner_quote === 'function') {
-        data = await pyApi.edge_partner_quote('POST', '', JSON.stringify({ action: 'confirm', token }), '');
-        ok = Boolean(data && (data._httpStatus ? data._httpStatus < 400 : true) && data.success);
-      } else {
-        const res = await fetch(resolveEdgeApiUrl('/api/partner-quote'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({
-            action: 'confirm',
-            token,
-          }),
-        });
-        data = await res.json().catch(() => null);
-        ok = Boolean(res.ok && data?.success);
-      }
-      if (!ok) {
+      const payload = { action: challenge ? 'confirm' : 'send-confirmation-code', token, challenge, code };
+      const { data, ok } = await submitPartnerConfirmation(payload);
+      if (!ok || !data) {
         setConfirmError(data?.error || 'No se pudo registrar la conformidad en el servidor.');
+        return;
+      }
+      if (data.challenge) {
+        setChallenge(data.challenge);
         return;
       }
       setConfirmed(true);
@@ -130,6 +148,7 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
     } catch {
       setConfirmError('Error de red al confirmar la propuesta. Intenta nuevamente.');
     } finally {
+      confirmationInFlight.current = false;
       setConfirming(false);
     }
   };
@@ -332,15 +351,25 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
             </div>
           ) : (
             <div className="flex flex-col items-end gap-1.5">
+              {challenge && (
+                <label className="text-xs text-slate-200">
+                  Código enviado al correo del destinatario
+                  <input className="ml-2 bg-slate-800 px-2 py-1 rounded" autoComplete="one-time-code" inputMode="numeric"
+                    value={code} maxLength={6} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} />
+                </label>
+              )}
               <button
                 type="button"
-                disabled={confirming || !canConfirmQuote}
+                disabled={confirming || !canConfirmQuote || Boolean(challenge && code.length !== 6)}
                 onClick={handleConfirmProposal}
                 className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-black flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/25"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{confirming ? 'Registrando conformidad...' : 'Confirmar Propuesta para Emisión de OC'}</span>
+                <span>{confirming ? 'Procesando...' : challenge ? 'Confirmar propuesta' : 'Solicitar código de confirmación'}</span>
               </button>
+              {challenge && <button type="button" onClick={() => { setChallenge(null); setCode(''); }} className="text-xs text-sky-300">
+                Usar un código nuevo
+              </button>}
               {confirmError && (
                 <span className="text-[11px] text-rose-400 font-semibold">{confirmError}</span>
               )}

@@ -6,6 +6,15 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.50.4] - 2026-12-24
+
+### Seguridad
+
+- Cloud DB comprueba permisos sobre cotizaciones, protege versiones publicadas y reserva campos de gobierno y credenciales.
+- El servidor verifica el estado vigente de la cuenta, registra el uso único de desafíos y acota el tamaño del cuerpo de las solicitudes.
+- Portal Partner comparte revisiones persistidas y comprueba al destinatario antes de registrar conformidad.
+- Desktop valida manifiestos de actualización y el propietario de las revisiones. La cola offline distingue el usuario que registró cada acción.
+
 ## [v2.50.3] - 2026-12-23
 
 ### Corregido

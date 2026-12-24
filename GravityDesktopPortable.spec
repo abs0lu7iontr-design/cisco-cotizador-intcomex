@@ -21,7 +21,7 @@ a = Analysis(
         ('desktop_app/version.json', '.'),
         ('desktop_app/app_icon.ico', 'desktop_app'),
         ('desktop_app/app_icon.png', 'desktop_app'),
-    ],
+    ] + ([('desktop_app/desktop-release-public.pem', '.')] if os.path.isfile('desktop_app/desktop-release-public.pem') else []),
     hiddenimports=[
         'webview',
         'webview.platforms.winforms',

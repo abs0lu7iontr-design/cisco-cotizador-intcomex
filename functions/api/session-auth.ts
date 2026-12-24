@@ -10,7 +10,6 @@ import {
   checkEdgeRateLimit,
   EdgeEnv,
   fetchFirestoreUserRecordDetailed,
-  hashPasswordPbkdf2Server,
   mintEdgeSessionToken,
   mintFirebaseCustomToken,
   mintTwoFactorChallengeToken,
@@ -302,7 +301,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const hasCfCountry = Boolean(cf && cf.country && String(cf.country).trim().length > 0);
     const localDev = !hasCfCountry && isLocalOrigin(context.request);
     const country = hasCfCountry ? String(cf.country).toUpperCase().trim() : localDev ? 'CL' : 'UNKNOWN';
-    const requires2FA = country !== 'CL';
+    const requires2FA = country !== 'CL' || normalizeRoleName(verifiedUser.role) === 'admin';
 
     if (requires2FA) {
       // Reuse single-use proof verified above (avoid double-consumption lockout!)
@@ -324,7 +323,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
               city: String(cf.city || (localDev ? 'Santiago' : 'Desconocida')).trim(),
               region: String(cf.region || (localDev ? 'RM' : 'N/A')).trim(),
               ip,
-              isChile: false,
+              isChile: country === 'CL',
               requires2FA: true,
             },
             user: {
@@ -343,7 +342,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const ttlSeconds = 43200;
     const normalizedVerifiedRole = normalizeRoleName(verifiedUser.role);
     const isVerifiedAdmin = normalizedVerifiedRole === 'admin';
-    const session = await mintEdgeSessionToken(verifiedUser.username, normalizedVerifiedRole, context.env, ttlSeconds);
+    const session = await mintEdgeSessionToken(verifiedUser.username, normalizedVerifiedRole, context.env, ttlSeconds,
+      hasVerifiedTwoFactorProof, verifiedUser.sessionEpoch);
     if (!session) {
       return new Response(
         JSON.stringify({ success: false, error: 'Servicio de autenticación no configurado en el servidor.' }),
@@ -362,18 +362,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       context.env.FIREBASE_SERVICE_ACCOUNT_JSON
     );
 
-    const pbkdf2IterMatch = verifiedUser.password_hash.match(/^pbkdf2\$(\d+)\$/);
-    const needsHashUpgrade =
-      !verifiedUser.password_hash.startsWith('pbkdf2$') ||
-      (pbkdf2IterMatch && parseInt(pbkdf2IterMatch[1], 10) > 100000);
     const metadataTask = (async () => {
-      const upgradedHash = needsHashUpgrade
-        ? await hashPasswordPbkdf2Server(password.trim())
-        : undefined;
       await upgradeFirestoreUserLoginMetadata(
         projectId,
         verifiedUser.username,
-        upgradedHash,
+        undefined,
         context.env.FIREBASE_SERVICE_ACCOUNT_JSON
       );
     })().catch((error) => {

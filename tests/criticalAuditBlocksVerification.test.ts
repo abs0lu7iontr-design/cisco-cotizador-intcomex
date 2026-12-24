@@ -216,7 +216,7 @@ async function runTests() {
   assert.strictEqual(restored.reconstructedItems[1].isInfoRow, true, 'Fila info debe conservar isInfoRow: true');
 
   const storeCode = fs.readFileSync(path.join(rootDir, 'src/core/store.tsx'), 'utf8');
-  assert.ok(storeCode.includes('clearEdgeSessionToken()'), 'logout() debe limpiar el token de sesión Edge');
+  assert.ok(storeCode.includes('logoutEdgeSession()'), 'logout() debe gestionar revocación y limpieza del token Edge');
   assert.ok(storeCode.includes('clearEstimate()'), 'logout() debe limpiar la cotización activa');
   console.log('  ✅ Bloque B (Meraki 36x, porcentajes <= 1%, Cloud round-trip y aislamiento logout) verificado.');
 

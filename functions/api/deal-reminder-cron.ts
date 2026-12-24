@@ -7,6 +7,7 @@
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { checkEdgeRateLimit, EdgeEnv, escapeHtml, readBoundedJson, timingSafeEqualStr, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { readServiceRecord } from '../lib/readServiceRecord';
 
 function isAllowedReminderRecipient(email: string, env: EdgeEnv): boolean {
   const clean = email.trim().toLowerCase();
@@ -133,7 +134,8 @@ async function sendEmail(
   toEmail: string,
   subject: string,
   htmlContent: string,
-  env: EdgeEnv
+  env: EdgeEnv,
+  idempotencyKey?: string,
 ): Promise<{ success: boolean; error?: string }> {
   if (!env.RESEND_API_KEY) {
     return {
@@ -151,6 +153,7 @@ async function sendEmail(
       headers: {
         Authorization: `Bearer ${env.RESEND_API_KEY}`,
         'Content-Type': 'application/json',
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
       body: JSON.stringify({
         from: `Cisco Automated <notificaciones@${primaryDomain}>`,
@@ -211,6 +214,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     } else {
       const url = new URL(context.request.url);
       body = {
+        reminderId: url.searchParams.get('reminderId') || '',
         dealId: url.searchParams.get('dealId') || 'DEAL-GENERAL',
         recipientEmail: url.searchParams.get('recipientEmail') || context.env.DEFAULT_REMINDER_EMAIL || '',
         partnerName: url.searchParams.get('partnerName') || 'Partner Intcomex',
@@ -225,7 +229,21 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       };
     }
 
-    const targetEmail = String(body.recipientEmail || context.env.DEFAULT_REMINDER_EMAIL || '').trim();
+    const reminderId = String(body.reminderId || '').trim();
+    if (!/^[A-Za-z0-9_.-]{1,140}$/.test(reminderId)) {
+      return Response.json({ success: false, error: 'Selecciona un recordatorio guardado antes de enviar.' }, { status: 400, headers: corsHeaders });
+    }
+    const reminder = await readServiceRecord(context.env, `deal_reminders/${reminderId}`);
+    if (!reminder || reminder.archived) {
+      return Response.json({ success: false, error: 'Recordatorio activo no disponible.' }, { status: 404, headers: corsHeaders });
+    }
+    const actor = await verifyEdgeSessionToken(context.request, context.env);
+    const owner = String(reminder.createdBy || '').trim().toLowerCase();
+    if (actor.valid && actor.role !== 'admin' && owner !== actor.username) {
+      return Response.json({ success: false, error: 'Solo el responsable del Deal puede enviar este recordatorio.' }, { status: 403, headers: corsHeaders });
+    }
+    body = reminder;
+    const targetEmail = String(reminder.notificationEmail || context.env.DEFAULT_REMINDER_EMAIL || '').trim();
     if (!targetEmail) {
       return new Response(
         JSON.stringify({
@@ -260,7 +278,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       estimatedTotalUsd: body.estimatedTotalUsd,
     }, context.env.PUBLIC_APP_URL);
 
-    const sendResult = await sendEmail(targetEmail, subject, htmlContent, context.env);
+    const sendResult = await sendEmail(targetEmail, subject, htmlContent, context.env,
+      `deal-reminder/${reminderId}/${new Date().toISOString().slice(0, 10)}`);
     if (!sendResult.success) {
       return new Response(
         JSON.stringify({ success: false, error: sendResult.error, targetEmail, dealId }),

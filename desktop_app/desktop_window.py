@@ -10,7 +10,7 @@ import webview
 from datetime import datetime
 from typing import Dict, Any, Optional
 
-APP_VERSION = "2.50.3"
+APP_VERSION = "2.50.4"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -800,7 +800,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.50.3",
+            "version": "2.50.4",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -816,7 +816,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.50.3")
+        current_version = local_meta.get("version", "2.50.4")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 
@@ -842,7 +842,7 @@ class DesktopBridge:
                     if response.status == 200:
                         raw_text = response.read().decode('utf-8')
                         parsed = json.loads(raw_text)
-                        if isinstance(parsed, dict) and ("git_commit" in parsed or "version" in parsed):
+                        if self._is_trusted_update_url(response.geturl()) and _verify_release_manifest(parsed):
                             remote_data = parsed
                             break
             except Exception:
@@ -856,13 +856,7 @@ class DesktopBridge:
             download_url = remote_data.get("download_url", f"{EDGE_BASE_URL}/desktop_build.html")
             fallback_url = remote_data.get("fallback_url", "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html")
 
-            has_update = False
-            if latest_commit and current_commit and latest_commit != current_commit:
-                has_update = True
-            elif latest_version != current_version:
-                has_update = True
-            elif latest_timestamp and current_timestamp and latest_timestamp > current_timestamp:
-                has_update = True
+            has_update = _release_version(latest_version) > _release_version(current_version)
 
             return {
                 "success": True,
@@ -990,6 +984,11 @@ class DesktopBridge:
                         if len(raw_v_bytes) > 512 * 1024:
                             continue
                         v_meta = json.loads(raw_v_bytes.decode('utf-8'))
+                        if not _verify_release_manifest(v_meta):
+                            continue
+                        current_version = self._get_local_version_metadata().get("version", APP_VERSION)
+                        if _release_version(v_meta.get("version")) <= max(_release_version(current_version), _release_version(APP_VERSION)):
+                            continue
                         raw_hash = v_meta.get("desktop_bundle_sha256") or v_meta.get("sha256")
                         if isinstance(raw_hash, str) and len(raw_hash.strip()) == 64:
                             expected_sha256 = raw_hash.strip().lower()
@@ -1036,7 +1035,7 @@ class DesktopBridge:
                         last_error = f"Verificación SHA-256 fallida para {u}"
                         continue
                     # Optional Ed25519 signature check matching startup verification
-                    pubkey_pem = os.environ.get("CISCO_DESKTOP_ED25519_PUBKEY", "").strip()
+                    pubkey_pem = _desktop_release_public_key()
                     if pubkey_pem:
                         if not expected_sig_ed25519:
                             last_error = "Firma Ed25519 requerida por política corporativa ausente en version.json."
@@ -1049,6 +1048,9 @@ class DesktopBridge:
                         except Exception:
                             last_error = f"Firma criptográfica Ed25519 inválida para {u}"
                             continue
+                    else:
+                        last_error = "Clave pública corporativa requerida para instalar actualizaciones."
+                        break
                     # Minimum sanity check: must be > 500 KB and contain html declaration
                     if len(content) > 500 * 1024:
                         head_chunk = content[:2048].decode('utf-8', errors='ignore').lower()
@@ -1797,7 +1799,44 @@ class DesktopBridge:
             }
 
 
-def _verify_bundle_manifest_sha256(html_path: str, require_manifest: bool = False) -> bool:
+def _desktop_release_public_key() -> str:
+    try:
+        with open(get_resource_path("desktop-release-public.pem"), "r", encoding="ascii") as key_file:
+            return key_file.read().strip()
+    except OSError:
+        if getattr(sys, "frozen", False):
+            return ""
+        return os.environ.get("CISCO_DESKTOP_ED25519_PUBKEY", "").strip()
+
+
+def _release_version(value) -> tuple:
+    parts = str(value or "").split(".")
+    return tuple(map(int, parts)) if len(parts) == 3 and all(p.isascii() and p.isdigit() for p in parts) else (0, 0, 0)
+
+
+def _verify_release_manifest(meta) -> bool:
+    try:
+        import base64
+        from cryptography.hazmat.primitives.serialization import load_pem_public_key
+        public_key = _desktop_release_public_key()
+        channel = "develop" if urllib.parse.urlparse(EDGE_BASE_URL).hostname == "develop.cisco-automated.pages.dev" else "production"
+        if not public_key or meta.get("release_channel") != channel or _release_version(meta.get("version")) < _release_version(APP_VERSION):
+            return False
+        metadata = json.dumps(
+            [meta["version"], meta["release_channel"], meta["desktop_bundle_sha256"], meta["git_commit"]],
+            separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")
+        load_pem_public_key(public_key.encode("ascii")).verify(
+            base64.b64decode(meta["desktop_manifest_sig_ed25519"], validate=True), metadata,
+        )
+        return True
+    except (ImportError, ValueError, TypeError, KeyError, AttributeError):
+        return False
+    except Exception:
+        return False
+
+
+def _verify_bundle_manifest_sha256(html_path: str, require_manifest: bool = False, require_release_signature: bool = False) -> bool:
     """
     Validates the local bundle's SHA-256 hash against its sibling version.json manifest
     (and optional Ed25519 signature when CISCO_DESKTOP_ED25519_PUBKEY is configured)
@@ -1821,7 +1860,9 @@ def _verify_bundle_manifest_sha256(html_path: str, require_manifest: bool = Fals
             return False
 
         # Optional Ed25519 asymmetric signature verification (v2.37.0)
-        pubkey_pem = os.environ.get("CISCO_DESKTOP_ED25519_PUBKEY", "").strip()
+        if require_release_signature and not _verify_release_manifest(meta):
+            return False
+        pubkey_pem = _desktop_release_public_key() if require_release_signature else ""
         sig_b64 = meta.get("desktop_bundle_sig_ed25519")
         if pubkey_pem:
             if not isinstance(sig_b64, str) or not sig_b64.strip():
@@ -1879,7 +1920,7 @@ def get_index_html_path() -> str:
     # En binarios empaquetados (PyInstaller frozen), jamás cargar HTML arbitrario desde CWD;
     # priorizar _internal/_MEIPASS y bundle persistente en LOCALAPPDATA (verificando SHA-256 + Ed25519 si está configurado).
     if getattr(sys, "frozen", False) or hasattr(sys, "_MEIPASS"):
-        has_pinned_ed25519 = bool(os.environ.get("CISCO_DESKTOP_ED25519_PUBKEY", "").strip())
+        has_pinned_ed25519 = bool(_desktop_release_public_key())
         trusted_frozen_paths = [
             persistent_bundle_html,
             os.path.join(exe_dir, "_internal", "dist", "index.html"),
@@ -1894,7 +1935,8 @@ def get_index_html_path() -> str:
             os.path.abspath(p)
             for p in trusted_frozen_paths
             if os.path.exists(os.path.abspath(p))
-            and _verify_bundle_manifest_sha256(os.path.abspath(p), require_manifest=True)
+            and _verify_bundle_manifest_sha256(os.path.abspath(p), require_manifest=True,
+                                               require_release_signature=os.path.abspath(p) not in map(os.path.abspath, bundled_candidates))
         ]
         if existing_trusted:
             def _bundle_sort_key(html_path: str):
@@ -1940,6 +1982,27 @@ def launch_desktop_app():
         html_path = get_index_html_path()
         file_url = f"file:///{os.path.abspath(html_path).replace(os.sep, '/')}"
         bridge = DesktopBridge()
+        if bridge._db.needs_local_admin_setup():
+            import tkinter as tk
+            from tkinter import messagebox, simpledialog
+            setup = tk.Tk()
+            setup.withdraw()
+            try:
+                while bridge._db.needs_local_admin_setup():
+                    password = simpledialog.askstring(
+                        "Configurar administrador local", "Elige una contraseña de al menos 12 caracteres.",
+                        show="*", parent=setup,
+                    )
+                    if password is None:
+                        break
+                    repeat = simpledialog.askstring("Confirmar contraseña", "Vuelve a escribir la contraseña.",
+                                                    show="*", parent=setup)
+                    if password == repeat and bridge._db.provision_local_admin(password):
+                        break
+                    messagebox.showerror("Contraseña inválida", "Usa al menos 12 caracteres e ingresa el mismo valor.",
+                                         parent=setup)
+            finally:
+                setup.destroy()
 
         window = webview.create_window(
             title="Cisco Automated - Gestor de Cotizaciones Cisco CCW | Intcomex",

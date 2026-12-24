@@ -15,11 +15,25 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.50.4',
+    date: '2026-12-24',
+    commit: 'fix-v2.50.4-cloud-authorization',
+    title: 'Permisos Cloud y verificación de integraciones',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Validación de permisos en cabeceras, versiones y bloques de cotizaciones.',
+      'Revocación de sesiones, uso único de desafíos y protección de credenciales.',
+      'Verificación del destinatario en Portal Partner y operaciones autorizadas en integraciones.',
+      'Validación de manifiestos Desktop y separación por usuario de los cambios offline.',
+    ],
+  },
+  {
     version: '2.50.3',
     date: '2026-12-23',
     commit: 'fix-v2.50.3-cloud-session-link-modal-health-offline-transition',
     title: 'Vinculación In-Place de Sesión Cloud en Salud y Transición Offline → Online',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Botón Directo en Salud del Sistema (HealthDashboardView.tsx, CloudSessionLinkModal.tsx): Permite vincular o renovar la sesión en la nube en 1 clic (con contraseña o Passkey y 2FA si aplica) cuando el módulo reporta "Sesión en la nube no vinculada aún", re-evaluando las 4 colecciones al instante.',

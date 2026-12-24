@@ -12,10 +12,15 @@ import {
   createHmacSignature,
   deriveScopedEdgeSecret,
   EdgeEnv,
+  escapeHtml,
+  sha256Hex,
   readBoundedJson,
   timingSafeEqualStr,
   verifyEdgeSessionToken,
 } from '../lib/edgeAuth';
+import { createServiceRecord, readServiceRecord } from '../lib/readServiceRecord';
+import { dispatchEmail } from './send-2fa-otp';
+import { unpackEstimateDetail, validEstimateManifest } from '../../src/modules/cloud/estimateDetailBlocks';
 
 export interface PartnerPortalLineItem {
   lineNumber: string;
@@ -45,9 +50,10 @@ export interface PartnerQuoteSharePayload {
   confirmedAt?: string;
   confirmationReceiptId?: string;
   confirmedByEmail?: string;
+  recipientEmail?: string;
+  estimateVersionTag?: string;
 }
 
-const MAX_STATELESS_TOKEN_CHARS = 12000;
 
 function toBase64Url(str: string): string {
   const bytes = new TextEncoder().encode(str);
@@ -234,7 +240,11 @@ export const onRequestGet: PagesFunction<EdgeEnv> = async (context) => {
     if (!verified.valid || !verified.payload) {
       return Response.json({ success: false, error: verified.error }, { status: 403, headers: corsHeaders });
     }
-    return Response.json({ success: true, quote: verified.payload }, { status: 200, headers: corsHeaders });
+    const receipt = await readServiceRecord(env, `partner_quote_receipts/${await sha256Hex(token)}`);
+    const { recipientEmail: _recipient, confirmedByEmail: _email, ...quote } = verified.payload;
+    return Response.json({ success: true, quote: { ...quote, ...(receipt ? {
+      confirmedAt: receipt.confirmedAt, confirmationReceiptId: receipt.confirmationReceiptId,
+    } : {}) } }, { status: 200, headers: corsHeaders });
   } catch {
     return Response.json({ success: false, error: 'Error cargando cotización compartida.' }, { status: 500, headers: corsHeaders });
   }
@@ -261,18 +271,25 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const action = String(body?.action || 'create').trim().toLowerCase();
 
     // Public Partner Confirmation Action (verified by valid signed quote token)
-    if (action === 'confirm') {
+    if (action === 'confirm' || action === 'send-confirmation-code') {
       const ip = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
       const confirmRate = await checkEdgeRateLimit(`partner-quote-confirm:${ip}`, 15, 300, env);
       if (!confirmRate.allowed) {
         return Response.json({ success: false, error: 'Demasiadas confirmaciones.' }, { status: 429, headers: corsHeaders });
       }
       const token = String(body?.token || '').trim();
-      const confirmedByEmail = String(body?.email || '').trim().slice(0, 120);
       const verified = await verifyPartnerQuoteToken(token, secret, env);
       if (!verified.valid || !verified.payload) {
         return Response.json({ success: false, error: verified.error || 'Enlace inválido.' }, { status: 403, headers: corsHeaders });
       }
+      const confirmedByEmail = verified.payload.recipientEmail;
+      if (!confirmedByEmail) return Response.json({ success: false, error: 'El enlace requiere un destinatario. Solicita un enlace nuevo.' },
+        { status: 409, headers: corsHeaders });
+      const key = await sha256Hex(token);
+      const receiptPath = `partner_quote_receipts/${key}`;
+      const prior = await readServiceRecord(env, receiptPath);
+      if (prior) return Response.json({ success: true, alreadyConfirmed: true, persistedInServer: true,
+        confirmedAt: prior.confirmedAt, confirmationReceiptId: prior.confirmationReceiptId }, { headers: corsHeaders });
 
       // Idempotent confirmation: never overwrite an already persisted receipt
       if (verified.payload.confirmedAt && verified.payload.confirmationReceiptId) {
@@ -292,44 +309,51 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: 'La propuesta debe estar completa para registrar la conformidad.' },
           { status: 409, headers: corsHeaders });
       }
+      if (action === 'send-confirmation-code') {
+        const sendLimit = await checkEdgeRateLimit(`partner-quote-delivery:${key}`, 3, 600, env, { useKv: true });
+        if (!sendLimit.allowed) return Response.json({ success: false, error: 'Límite de envíos alcanzado.' }, { status: 429, headers: corsHeaders });
+        const nonce = crypto.randomUUID();
+        const expiresAt = Math.floor(Date.now() / 1000) + 600;
+        const random = new Uint32Array(1);
+        const code = String(crypto.getRandomValues(random)[0] % 1000000).padStart(6, '0');
+        const signature = await createHmacSignature(JSON.stringify([key, nonce, expiresAt, code]), secret);
+        const sent = await dispatchEmail(confirmedByEmail, 'Verifica la aceptación de tu cotización',
+          `<p>Código para confirmar la cotización ${escapeHtml(verified.payload.estimateId)}: <strong>${code}</strong></p>`, env);
+        return Response.json(sent.success ? { success: true, challenge: { nonce, expiresAt, signature } } : { success: false, error: sent.error },
+          { status: sent.success ? 200 : 503, headers: corsHeaders });
+      }
+      const challenge = body.challenge;
+      const code = String(body.code || '');
+      const expiresAt = Number(challenge?.expiresAt);
+      const attempts = await checkEdgeRateLimit(`partner-quote-code:${key}`, 5, 600, env, { useKv: true });
+      if (!attempts.allowed || !/^\d{6}$/.test(code) || typeof challenge?.nonce !== 'string' ||
+          !Number.isInteger(expiresAt) || expiresAt <= Date.now() / 1000 ||
+          !timingSafeEqualStr(String(challenge.signature || ''),
+            await createHmacSignature(JSON.stringify([key, challenge.nonce, expiresAt, code]), secret))) {
+        return Response.json({ success: false, error: 'Código inválido o vencido.' }, { status: 403, headers: corsHeaders });
+      }
 
       const confirmedAt = new Date().toISOString();
       const receiptPayload = `${verified.payload.estimateId}:${confirmedAt}:${confirmedByEmail}`;
       const receiptSig = (await createHmacSignature(receiptPayload, secret)).slice(0, 16).toUpperCase();
       const confirmationReceiptId = `OC-CONF-${receiptSig}`;
 
-      let persisted = false;
-      if (env.EDGE_SECURITY_KV) {
-        const remainingTtl = Math.max(300, verified.payload.expiresAt - Math.floor(Date.now() / 1000));
-        if (verified.kvKey) {
-          await env.EDGE_SECURITY_KV.put(
-            verified.kvKey,
-            JSON.stringify({
-              ...verified.payload,
-              confirmedAt,
-              confirmationReceiptId,
-              ...(confirmedByEmail ? { confirmedByEmail } : {}),
-            }),
-            { expirationTtl: remainingTtl }
-          );
-          persisted = true;
-        } else {
-          const sigKey = (token.split('.')[2] || receiptSig).toLowerCase().slice(0, 24);
-          await env.EDGE_SECURITY_KV.put(
-            `pquote-confirm:${sigKey}`,
-            JSON.stringify({ confirmedAt, confirmationReceiptId, confirmedByEmail }),
-            { expirationTtl: remainingTtl }
-          );
-          persisted = true;
-        }
+      const durable = await createServiceRecord(env, 'partner_quote_receipts', key,
+        { confirmedAt, confirmationReceiptId, confirmedByEmail, estimateVersionTag: verified.payload.estimateVersionTag || '' });
+      if (durable === 'exists') {
+        const receipt = await readServiceRecord(env, receiptPath);
+        return Response.json(receipt ? { success: true, alreadyConfirmed: true, persistedInServer: true,
+          confirmedAt: receipt.confirmedAt, confirmationReceiptId: receipt.confirmationReceiptId } : { success: false },
+          { status: receipt ? 200 : 503, headers: corsHeaders });
       }
-
+      if (durable !== 'created') return Response.json({ success: false, error: 'No se pudo registrar la conformidad.' },
+        { status: 503, headers: corsHeaders });
       return Response.json(
         {
           success: true,
           confirmedAt,
           confirmationReceiptId,
-          persistedInServer: persisted,
+          persistedInServer: true,
         },
         { status: 200, headers: corsHeaders }
       );
@@ -351,11 +375,54 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       return Response.json({ success: false, error: 'Demasiados enlaces generados.' }, { status: 429, headers: corsHeaders });
     }
 
-    const sanitized = sanitizePartnerQuotePayload(body, session.username, body?.ttlDays);
+    const sourceId = String(body.sourceId || '');
+    const tag = String(body.versionTag || '');
+    const recipientEmail = String(body.recipientEmail || '').trim().toLowerCase();
+    if (!/^[A-Za-z0-9_-]{1,140}$/.test(sourceId) || !/^v[1-9][0-9]*$/.test(tag) ||
+        !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(recipientEmail) || recipientEmail.length > 120) {
+      return Response.json({ success: false, error: 'Guarda una versión comercial e indica el correo del destinatario.' },
+        { status: 400, headers: corsHeaders });
+    }
+    if (!env.EDGE_SECURITY_KV || !env.FIREBASE_SERVICE_ACCOUNT_JSON || !env.RESEND_API_KEY) {
+      return Response.json({ success: false, error: 'El Portal Partner requiere almacenamiento y correo verificado.' },
+        { status: 503, headers: corsHeaders });
+    }
+    const rootPath = `estimates/${sourceId}`;
+    const [root, version] = await Promise.all([
+      readServiceRecord(env, rootPath), readServiceRecord(env, `${rootPath}/versions/${tag}`),
+    ]);
+    if (!root || !version || root.isLocalOnly || root.storageScope === 'local_only' || root.detailStaging ||
+        ['ARCHIVED', 'PENDING_DELETE'].includes(root.lifecycleState) ||
+        (session.role !== 'admin' && String(root.creator?.username || '').toLowerCase() !== session.username &&
+          (root.isRestricted || root.privacyLevel === 'restricted') &&
+          !(Array.isArray(root.allowedUsers) && root.allowedUsers.includes(session.username)))) {
+      return Response.json({ success: false, error: 'Versión comercial no disponible para compartir.' }, { status: 403, headers: corsHeaders });
+    }
+    let items: any[] = Array.isArray(version.items) ? version.items : [];
+    if (validEstimateManifest(version.detailManifest)) {
+      const manifest = version.detailManifest;
+      const blocks: (Uint8Array<ArrayBuffer> | null)[] = [];
+      for (let start = 0; start < manifest.blocks; start += 8) {
+        blocks.push(...await Promise.all(Array.from({ length: Math.min(8, manifest.blocks - start) }, async (_, offset) => {
+          const index = start + offset;
+          const block = await readServiceRecord(env, `${rootPath}/detail_blocks/${manifest.generation}_${index}`);
+          if (block?.versionTag !== tag || block.generation !== manifest.generation || block.index !== index || !block.payload?.b64) return null;
+          return Uint8Array.from(atob(block.payload.b64), (char) => char.charCodeAt(0));
+        })));
+      }
+      items = (await unpackEstimateDetail(manifest, blocks)).items;
+    }
+    const sanitized = sanitizePartnerQuotePayload({
+      estimateId: root.estimateId, dealId: root.dealId, partnerName: root.partnerName, clientName: root.clientFinalName,
+      currency: body.currency, usdToClp: body.usdToClp, ufToClp: body.ufToClp,
+      items: items.filter((item) => !item.isInfoRow),
+    }, session.username, body?.ttlDays);
+    sanitized.recipientEmail = recipientEmail;
+    sanitized.estimateVersionTag = tag;
     const origin = new URL(context.request.url).origin;
 
     // Prefer short KV-backed token when EDGE_SECURITY_KV is attached (supports up to 120 items with ~60-char URL!)
-    if (env.EDGE_SECURITY_KV) {
+    {
       const id = generateShortQuoteId();
       const sig = await createHmacSignature(`pqk1:${id}`, secret);
       const ttlSeconds = Math.max(300, sanitized.expiresAt - Math.floor(Date.now() / 1000));
@@ -374,29 +441,6 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const token = await signPartnerQuoteToken(sanitized, secret);
-    if (token.length > MAX_STATELESS_TOKEN_CHARS) {
-      return Response.json(
-        {
-          success: false,
-          error:
-            'Esta cotización supera el límite seguro de enlace URL sin KV (>12 KB). Activa EDGE_SECURITY_KV en Cloudflare Pages o exporta PDF/Excel.',
-        },
-        { status: 413, headers: corsHeaders }
-      );
-    }
-    const shareUrl = `${origin}/?quote_share=${encodeURIComponent(token)}`;
-
-    return Response.json(
-      {
-        success: true,
-        token,
-        shareUrl,
-        storageMode: 'stateless-hmac',
-        expiresAt: new Date(sanitized.expiresAt * 1000).toISOString(),
-      },
-      { status: 200, headers: corsHeaders }
-    );
   } catch {
     return Response.json({ success: false, error: 'Error generando enlace compartible.' }, { status: 500, headers: corsHeaders });
   }

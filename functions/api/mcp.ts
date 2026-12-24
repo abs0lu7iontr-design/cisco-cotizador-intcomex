@@ -8,6 +8,7 @@
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import {
   checkEdgeRateLimit,
+  readBoundedJson,
   EdgeEnv,
   timingSafeEqualStr,
   verifyEdgeSessionToken,
@@ -336,23 +337,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const rawText = await context.request.text().catch(() => '');
-    if (new TextEncoder().encode(rawText).byteLength > MAX_MCP_BODY_BYTES) {
-      return Response.json(
-        { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Payload MCP excede 64 KB.' } },
-        { status: 413, headers: corsHeaders }
-      );
-    }
-
-    let rpc: any = null;
-    try {
-      rpc = rawText ? JSON.parse(rawText) : null;
-    } catch {
-      return Response.json(
-        { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON-RPC malformado.' } },
-        { status: 400, headers: corsHeaders }
-      );
-    }
+    const parsed = await readBoundedJson(context.request, MAX_MCP_BODY_BYTES);
+    if (!parsed.ok) return Response.json(
+      { jsonrpc: '2.0', id: null, error: { code: -32700, message: parsed.error } },
+      { status: parsed.status, headers: corsHeaders }
+    );
+    const rpc = parsed.data;
     if (!rpc || typeof rpc !== 'object' || Array.isArray(rpc) || rpc.jsonrpc !== '2.0') {
       return Response.json(
         { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request.' } },

@@ -10,7 +10,7 @@ a = Analysis(
         ('desktop_app/schema.sql', 'desktop_app'),
         ('desktop_app/version.json', 'desktop_app'),
         ('desktop_app/version.json', '.'),
-    ],
+    ] + ([('desktop_app/desktop-release-public.pem', '.')] if __import__('os').path.isfile('desktop_app/desktop-release-public.pem') else []),
     hiddenimports=[
         'webview',
         'webview.platforms.winforms',

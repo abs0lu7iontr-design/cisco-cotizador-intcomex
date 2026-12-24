@@ -52,6 +52,7 @@ export interface SerializedWriteOp {
   merge?: boolean;
   mergeFields?: string[];
   updateTime?: string;
+  createOnly?: boolean;
 }
 
 const FIRESTORE_OP_MAP: Record<SerializedWhereClause['op'], string> = {
@@ -343,8 +344,9 @@ export function buildCommitWriteObject(projectId: string, op: SerializedWriteOp)
     writeObj.updateMask = { fieldPaths: maskPaths };
   }
 
-  if (op.type === 'set' && op.updateTime) {
-    writeObj.currentDocument = { updateTime: op.updateTime };
+  if (op.type === 'set') {
+    if (op.createOnly) writeObj.currentDocument = { exists: false };
+    else if (op.updateTime) writeObj.currentDocument = { updateTime: op.updateTime };
   }
 
   return writeObj;

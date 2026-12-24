@@ -7,6 +7,24 @@
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { checkEdgeRateLimit, EdgeEnv, readBoundedJson, sha256Hex, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { CISCO_ESTIMATE_QUERY, CISCO_ORDER_QUERY } from '../../src/modules/ciscoApi/ciscoReadQueries';
+
+function allowedCorporateRead(target: URL, method: string, raw: unknown): boolean {
+  if (target.port || target.hash) return false;
+  if (method === 'GET' && target.hostname === 'apix.cisco.com') {
+    return /^\/(?:security\/advisories\/v2\/(?:latest\/[0-9]+|product)|supporttools\/eox\/rest\/5\/EOXByProductID\/1\/[A-Za-z0-9%._,+-]+|hellocommerce\/v1\/?|cs\/api\/v2\/(?:inventory\/hardware|contracts\/contract-details|product-alerts\/hardware-eol|customer-info\/customer-details))$/.test(target.pathname);
+  }
+  if (method !== 'POST' || !['capi.cisco.com', 'capitest.cisco.com'].includes(target.hostname) ||
+      target.pathname !== '/commerce/graphql' || target.search) return false;
+  const payload = typeof raw === 'string' ? JSON.parse(raw) : raw as Record<string, unknown> | undefined;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+      Object.keys(payload).some((key) => !['query', 'variables'].includes(key))) return false;
+  const field = payload.query === CISCO_ESTIMATE_QUERY ? 'estimateId' : payload.query === CISCO_ORDER_QUERY ? 'orderNumber' : '';
+  const vars = payload.variables as Record<string, unknown> | undefined;
+  return Boolean(field && vars && typeof vars[field] === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(vars[field] as string) &&
+    Object.keys(vars).every((key) => key === field || (field === 'estimateId' && key === 'priceListCode')) &&
+    (vars.priceListCode === undefined || (typeof vars.priceListCode === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(vars.priceListCode))));
+}
 
 const DEFAULT_AUTH_URL = 'https://id.cisco.com/oauth2/default/v1/token';
 const SERVER_MANAGED_TOKEN_SENTINEL = '__EDGE_MANAGED__';
@@ -405,6 +423,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
       let token = String(body?.token || '').trim();
       const usedManagedToken = !token || token === SERVER_MANAGED_TOKEN_SENTINEL;
+      if (usedManagedToken && usingServerCreds) {
+        let allowed = false;
+        try { allowed = allowedCorporateRead(new URL(targetUrl), reqMethod, body?.body ?? body?.data); } catch {}
+        if (!allowed) return Response.json({ success: false, error: 'Operación fuera del catálogo corporativo de lectura.' },
+          { status: 403, headers: corsHeaders });
+      }
       if (usedManagedToken) {
         if (!clientId || !clientSecret) {
           return new Response(

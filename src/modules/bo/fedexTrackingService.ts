@@ -520,6 +520,8 @@ export async function syncFedExTrackingsForOrders(
     const { ok, status, data: payload } = await postFedExEndpoint({
       action: 'track',
       trackingNumbers: chunk,
+      orderIds: chunk.map((number) => targetOrders.find((order) =>
+        normalizeFedExTrackingNumber(order.courierTrackingNumber) === number)?.id),
       environment: cfg.environment,
       ...(cfg.apiKey && cfg.secretKey ? { apiKey: cfg.apiKey, secretKey: cfg.secretKey } : {}),
     });

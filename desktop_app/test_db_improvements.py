@@ -199,6 +199,8 @@ def test_item7_version_uniqueness_and_idempotency():
     with tempfile.TemporaryDirectory() as tmpdir:
         db_path = os.path.join(tmpdir, "test_item7.db")
         db = DatabaseManager(db_path=db_path, auto_migrate=True, consolidate_on_init=False)
+        if db.needs_local_admin_setup():
+            assert db.provision_local_admin("local-qa-setup-password")
 
         items = [
             {

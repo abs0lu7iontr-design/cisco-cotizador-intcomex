@@ -5,6 +5,7 @@
 // NUNCA realiza compras, órdenes de compra ni mutaciones comerciales en Cisco CCW
 // ============================================================================
 
+import { CISCO_ORDER_QUERY } from './ciscoReadQueries';
 import { getCiscoConfig } from './ciscoAuthService';
 import { callCiscoGateway } from './ciscoApiService';
 import { COMMERCE_ENDPOINTS } from './ciscoCommerceService';
@@ -146,44 +147,7 @@ export async function fetchOrderDetailsFromCiscoApi(
   const envMode = options.environment || cfg.commerceEnvironment || 'POE';
   const targetUrl = COMMERCE_ENDPOINTS[envMode] || COMMERCE_ENDPOINTS.POE;
 
-  const query = `
-    query GetOrderDetails($orderNumber: String!) {
-      getOrderDetails(input: { orderNumber: $orderNumber }) {
-        orderNumber
-        orderStatus
-        orderDate
-        customerPoNumber
-        estimatedShipDate
-        actualShipDate
-        carrier
-        trackingNumber
-        trackingUrl
-        lines {
-          lineNumber
-          item {
-            sku
-            description
-          }
-          quantity
-          fulfillment {
-            carrier
-            trackingNumber
-            trackingUrl
-            shipmentStatus
-            estimatedShipDate
-            actualShipDate
-            serialNumbers
-          }
-        }
-        messages {
-          code
-          description
-          message
-          type
-        }
-      }
-    }
-  `;
+  const query = CISCO_ORDER_QUERY;
 
   try {
     const payload = await callCiscoGateway(targetUrl, 'POST', {

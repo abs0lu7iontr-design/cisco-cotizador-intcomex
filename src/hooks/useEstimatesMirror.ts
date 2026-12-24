@@ -23,6 +23,8 @@ import {
 import { idbGet, readIndexedDbBackup, STORES } from '../core/storage/indexedDbStorage';
 import { ESTIMATES_HISTORY_BACKUP_KEY } from '../core/storage/modernStorageEngine';
 import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
+import { getStorageActor } from '../core/storage/storageActor';
+import { canUserAccessEstimate } from '../utils/accessControl';
 
 // ----------------------------------------------------------------------------
 // Redundant Multi-Tier Storage Keys ("Blindaje de Persistencia Local")
@@ -61,6 +63,24 @@ export function addDeletedEstimateId(idOrEstimateId: string, projectId?: string)
 
 let cachedHash: string | null = null;
 let cachedSnapshot: CloudEstimateRecord[] = [];
+export function resetEstimateMirrorForAccountChange(): void {
+  cachedHash = null;
+  cachedSnapshot = [];
+}
+
+function accountEstimateRecords(records: CloudEstimateRecord[]): CloudEstimateRecord[] {
+  const username = getStorageActor();
+  return records.filter((record) => {
+    const confidential = record.isRestricted || record.isLocalOnly ||
+      ['restricted', 'local_only'].includes(record.privacyLevel || '') || record.storageScope === 'local_only';
+    if (!username) return typeof window === 'undefined' || !confidential;
+    if (!confidential) return true;
+    if (record.isLocalOnly || record.storageScope === 'local_only' || record.privacyLevel === 'local_only') {
+      return record.creator?.username?.toLowerCase() === username;
+    }
+    return canUserAccessEstimate({ ...record, isRestricted: true }, { username, role: 'standard' });
+  });
+}
 let lastMirrorStorageWarning: string | null = null;
 
 export function getLastEstimatesMirrorWarning(): string | null {
@@ -208,7 +228,7 @@ export function getEstimatesMirrorSnapshot(): CloudEstimateRecord[] {
         return cachedSnapshot;
       }
       if (idbRecords.length > 0) {
-        cachedSnapshot = mergeAndDeduplicateEstimates(idbRecords);
+        cachedSnapshot = accountEstimateRecords(mergeAndDeduplicateEstimates(idbRecords));
         cachedHash = noLsFingerprint;
       }
       return cachedSnapshot;
@@ -302,7 +322,7 @@ export function getEstimatesMirrorSnapshot(): CloudEstimateRecord[] {
     ]);
 
     cachedHash = currentFingerprint;
-    cachedSnapshot = merged;
+    cachedSnapshot = accountEstimateRecords(merged);
     return cachedSnapshot;
   } catch {
     return cachedSnapshot;
@@ -383,7 +403,7 @@ export function saveEstimatesMirrorSnapshot(
     }).catch(() => {});
 
     if (typeof localStorage === 'undefined') {
-      cachedSnapshot = cleanList;
+      cachedSnapshot = accountEstimateRecords(cleanList);
       return;
     }
 
@@ -424,7 +444,7 @@ export function saveEstimatesMirrorSnapshot(
       writeProjectScopedStorage(LOCAL_MIRROR_SYNC_TS_KEY, nowIso, scopeKey);
     }
 
-    cachedSnapshot = cleanList;
+    cachedSnapshot = accountEstimateRecords(cleanList);
     const postPrimary = readProjectScopedStorage(LOCAL_ESTIMATES_PRIMARY_KEY, scopeKey) || payloadForLocalStorage;
     const postVault = readProjectScopedStorage(LOCAL_ESTIMATES_VAULT_KEY, scopeKey) || '';
     const postMirror = readProjectScopedStorage(LOCAL_ESTIMATES_MIRROR_KEY, scopeKey) || '';

@@ -1318,7 +1318,8 @@ service cloud.firestore {
     // 3. COLECCIÓN USERS (Gestión de Identidades y RBAC)
     // ------------------------------------------------------------------------
     match /users/{userId} {
-      allow read: if isAuthenticated() && (isOwner(userId) || isAdmin());
+      // Profiles are served by Cloud DB while legacy credentials are migrated.
+      allow read: if false;
       allow create: if isAuthenticated() &&
         isAdmin() &&
         isValidUser(request.resource.data, userId) &&
@@ -1331,6 +1332,10 @@ service cloud.firestore {
           (isOwner(userId) && areImmutableFieldsUnchanged(['role', 'is_active', 'password_hash', 'email']))
         );
       allow delete: if false;
+    }
+
+    match /user_credentials/{userId} {
+      allow read, write: if false;
     }
 
     // ------------------------------------------------------------------------

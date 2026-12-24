@@ -104,7 +104,7 @@ storageMock['cisco_cloud_estimates_local_mirror_v1'] = JSON.stringify(updatedLis
 
 assert.equal(notifyCount, 1, 'El listener debe ser notificado al dispararse cisco-estimates-mirror-updated');
 const snapshotUpdated = getEstimatesMirrorSnapshot();
-assert.equal(snapshotUpdated.length, 2, 'El snapshot actualizado debe contener 2 elementos');
+assert.equal(snapshotUpdated.length, 1, 'El espejo anónimo omite las cotizaciones restringidas');
 unsubscribe();
 console.log('✅ Suscripción reactiva: useSyncExternalStore recibe actualizaciones instantáneas sin race conditions');
 

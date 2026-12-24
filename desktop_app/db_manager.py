@@ -1188,32 +1188,36 @@ class DatabaseManager:
                 from auth_manager import AuthManager
             except ImportError:
                 from desktop_app.auth_manager import AuthManager
-            import secrets as _secrets
             env_pwd = os.getenv("INITIAL_ADMIN_PASSWORD")
-            initial_pwd = env_pwd if env_pwd else _secrets.token_urlsafe(18)
-            default_pwd_hash = AuthManager.hash_password(initial_pwd)
+            if not env_pwd:
+                return
+            default_pwd_hash = AuthManager.hash_password(env_pwd)
             cursor.execute("""
                 INSERT OR IGNORE INTO users (id, username, full_name, email, password_hash, role)
                 VALUES (?, ?, ?, ?, ?, ?)
             """, ("usr-001-admin", "admin", "Administrador del Sistema", "admin@cotizador.local", default_pwd_hash, "admin"))
-            if not env_pwd:
-                try:
-                    cred_dir = os.path.dirname(os.path.abspath(self.db_path))
-                    os.makedirs(cred_dir, exist_ok=True)
-                    cred_path = os.path.join(cred_dir, "bootstrap_admin_credentials.txt")
-                    with open(cred_path, "w", encoding="utf-8") as cf:
-                        cf.write(
-                            "=== CISCO AUTOMATED DESKTOP - CREDENCIAL INICIAL DE ADMINISTRADOR ===\n"
-                            "Usuario: admin\n"
-                            f"Contraseña temporal única: {initial_pwd}\n"
-                            "Cambia esta contraseña tras el primer inicio de sesión y elimina este archivo.\n"
-                        )
-                    try:
-                        os.chmod(cred_path, 0o600)
-                    except Exception:
-                        pass
-                except Exception:
-                    pass
+
+    def needs_local_admin_setup(self) -> bool:
+        if self.use_supabase:
+            return False
+        with self.get_connection() as conn:
+            return conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
+
+    def provision_local_admin(self, password: str) -> bool:
+        if self.use_supabase or len(password) < 12:
+            return False
+        try:
+            from auth_manager import AuthManager
+        except ImportError:
+            from desktop_app.auth_manager import AuthManager
+        verifier = AuthManager.hash_password(password)
+        with self.get_connection() as conn:
+            cursor = conn.execute(
+                """INSERT INTO users (id, username, full_name, email, password_hash, role)
+                   SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)""",
+                ("usr-001-admin", "admin", "Administrador del Sistema", "", verifier, "admin"),
+            )
+            return cursor.rowcount == 1
 
     def update_user_role(self, username: str, new_role: str) -> Tuple[bool, str]:
         """Updates user role (admin, pm, preventa, viewer, standard, user)."""
@@ -1344,6 +1348,17 @@ class DatabaseManager:
             conn.execute("BEGIN IMMEDIATE")
             try:
                 cursor = conn.cursor()
+
+                caller_uid = str(estimate_data.get("user_id") or "")
+                if not estimate_data.get("_is_admin", False):
+                    other_owner = cursor.execute(
+                        """SELECT 1 FROM estimates
+                           WHERE commercial_scope_key = ? AND legacy_duplicate_of IS NULL
+                             AND (user_id IS NULL OR user_id <> ?) LIMIT 1""",
+                        (scope_key, caller_uid),
+                    ).fetchone()
+                    if not caller_uid or other_owner:
+                        raise PermissionError("La cotización pertenece a otro usuario.")
 
                 # 1. Idempotency check by `idempotency_key`
                 cursor.execute(

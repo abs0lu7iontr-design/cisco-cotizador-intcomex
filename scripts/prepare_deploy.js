@@ -51,10 +51,11 @@ const portableBundleBuffer = fs.readFileSync(portableHtmlPath);
 const desktopBundleSha256 = crypto.createHash('sha256').update(portableBundleBuffer).digest('hex');
 let desktopBundleSigEd25519 = null;
 const ed25519PrivateKeyPem = String(process.env.DESKTOP_ED25519_PRIVATE_KEY_PEM || '').trim();
+const desktopSigningKey = ed25519PrivateKeyPem ? crypto.createPrivateKey(ed25519PrivateKeyPem) : null;
 if (ed25519PrivateKeyPem) {
   try {
     desktopBundleSigEd25519 = crypto
-      .sign(null, portableBundleBuffer, crypto.createPrivateKey(ed25519PrivateKeyPem))
+      .sign(null, portableBundleBuffer, desktopSigningKey)
       .toString('base64');
     console.log('🔐 [deploy-prep] Firma asimétrica Ed25519 generada para desktop_build.html');
   } catch (e) {
@@ -77,6 +78,8 @@ for (const vPath of [
       meta.release_channel = process.env.RELEASE_CHANNEL || 'develop';
       if (desktopBundleSigEd25519) {
         meta.desktop_bundle_sig_ed25519 = desktopBundleSigEd25519;
+        const signedMetadata = JSON.stringify([meta.version, meta.release_channel, desktopBundleSha256, meta.git_commit]);
+        meta.desktop_manifest_sig_ed25519 = crypto.sign(null, Buffer.from(signedMetadata), desktopSigningKey).toString('base64');
       }
       fs.writeFileSync(vPath, JSON.stringify(meta, null, 2), 'utf8');
     }

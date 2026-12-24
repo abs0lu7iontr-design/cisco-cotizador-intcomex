@@ -109,8 +109,8 @@ async function runSecurityProtectionSuite() {
   assert.ok(pfToken && pfToken.startsWith('pf1.'), 'Debe emitir token 2FA proof');
   assert.strictEqual(
     await verifyTwoFactorProofToken(pfToken!, 'mskill', '200.1.2.3', testEnv),
-    true,
-    'Primer uso del token 2FA proof debe aprobar'
+    false,
+    'Sin el almacén atómico el comprobante no debe autorizar una sesión'
   );
   assert.strictEqual(
     await verifyTwoFactorProofToken(pfToken!, 'mskill', '200.1.2.3', testEnv),

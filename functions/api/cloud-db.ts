@@ -6,6 +6,7 @@
 // ============================================================================
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
+import { validEstimateManifest } from '../../src/modules/cloud/estimateDetailBlocks';
 import {
   checkEdgeRateLimit,
   deriveScopedEdgeSecret,
@@ -56,6 +57,23 @@ const ADMIN_ONLY_WRITE_COLLECTIONS = new Set([
   'cisco_fast_track_catalog',
   'partners_xcl',
 ]);
+const ADMIN_ONLY_DELETE_COLLECTIONS = new Set([
+  'bo_order_tracking', 'cisco_bo_sku_catalog', 'cisco_pipeline_deals', 'cisco_forecast_records',
+  'shared_sku_rules', 'partner_custom_params', 'deal_reminders',
+]);
+const ESTIMATE_GOVERNANCE_FIELDS = new Set([
+  'creator', 'createdBy', 'ownerUsername', 'creatorUsername', 'userId', 'uid', 'author',
+  'allowedUsers', 'accessRequests', 'isRestricted', 'isLocalOnly', 'storageScope', 'privacyLevel',
+  'archivedAt', 'archivedBy', 'lifecycleState', 'baselineV0Amount',
+]);
+const SELF_PROFILE_FIELDS = new Set(['full_name', 'last_login', 'updated_at']);
+const denyWrite = (error: string) => ({ ok: false as const, status: 403, code: 'permission-denied', error });
+function touchedFields(op: SerializedWriteOp): string[] {
+  return [...Object.keys(op.data || {}), ...(op.mergeFields || [])].map((field) => field.split('.')[0]);
+}
+function touchesProtectedField(op: SerializedWriteOp, fields: Set<string>): boolean {
+  return touchedFields(op).some((field) => fields.has(field));
+}
 
 interface ActorContext {
   username: string;
@@ -94,10 +112,10 @@ function canReadEstimateHeader(data: Record<string, any>, actor: ActorContext): 
   if (actor.isAdmin) return true;
   const owners = extractOwnerUsernames(data);
   const isOwner = owners.includes(actor.username);
-  if (data.isLocalOnly === true) {
+  if (data.isLocalOnly === true || data.storageScope === 'local_only' || data.privacyLevel === 'local_only') {
     return isOwner;
   }
-  if (data.isRestricted === true) {
+  if (data.isRestricted === true || data.privacyLevel === 'restricted') {
     const allowed = Array.isArray(data.allowedUsers)
       ? data.allowedUsers.map((u: unknown) => String(u || '').trim().toLowerCase())
       : [];
@@ -154,10 +172,23 @@ async function fetchExistingFirestoreDoc(
 
 async function authorizeCollectionRead(
   segments: string[],
-  actor: ActorContext
+  actor: ActorContext,
+  projectId: string,
+  adminToken: string,
+  transaction?: string,
 ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   if (!isAllowedPathSegments(segments)) {
     return { ok: false, status: 403, error: `Colección no autorizada: ${segments.join('/')}` };
+  }
+  if (segments[0] === 'estimates' && segments.length > 2) {
+    const parent = await fetchExistingFirestoreDoc(projectId, adminToken, `estimates/${segments[1]}`, transaction);
+    if (parent.error) return { ok: false, status: 503, error: 'No se pudieron comprobar los permisos de la cotización.' };
+    if (!parent.exists) return { ok: false, status: 404, error: 'Cotización no encontrada.' };
+    const owner = actor.isAdmin || extractOwnerUsernames(parent.data).includes(actor.username);
+    const allowed = segments[2] === 'access_requests'
+      ? owner || (segments.length === 4 && segments[3].toLowerCase() === actor.username)
+      : canReadEstimateHeader(parent.data || {}, actor);
+    if (!allowed) return { ok: false, status: 403, error: 'No tienes acceso a este detalle de cotización.' };
   }
   if (segments[0] === 'users' && !actor.isAdmin) {
     // Non-admins cannot list the entire user directory; they may still read their own profile via get_doc
@@ -177,7 +208,8 @@ async function authorizeWriteOp(
   actor: ActorContext,
   projectId: string,
   adminToken: string,
-  transaction?: string
+  transaction?: string,
+  newEstimateRoots = new Set<string>(),
 ): Promise<{ ok: true; normalizedPath: string } | { ok: false; status: number; code: string; error: string }> {
   const pathRes = normalizeSafeFirestorePath(op.path, 'document');
   if (!pathRes.ok) {
@@ -195,6 +227,13 @@ async function authorizeWriteOp(
       error: 'Perfil Solo Lectura (Viewer) no tiene permisos de escritura en la nube.',
     };
   }
+  if (!['set', 'update', 'delete'].includes(op.type) ||
+      (op.type !== 'delete' && (!op.data || typeof op.data !== 'object' || Array.isArray(op.data))) ||
+      (op.mergeFields !== undefined && (!Array.isArray(op.mergeFields) ||
+        op.mergeFields.some((field) => typeof field !== 'string' || !field.trim())))) {
+    return denyWrite('Operación de escritura inválida.');
+  }
+  delete op.createOnly;
 
   const top = segments[0];
 
@@ -242,13 +281,7 @@ async function authorizeWriteOp(
           error: 'Solo puedes actualizar campos individuales de tu perfil mediante update o merge.',
         };
       }
-      const touched = Object.keys(op.data || {});
-      const mergeFields = Array.isArray(op.mergeFields) ? op.mergeFields.map((f) => String(f || '').trim()) : [];
-      const restrictedUserKeys = ['role', 'is_active', 'username', 'created_at', 'password_hash', 'passwordHash'];
-      if (
-        touched.some((k) => restrictedUserKeys.includes(k)) ||
-        mergeFields.some((f) => restrictedUserKeys.includes(f) || restrictedUserKeys.some((rk) => f.startsWith(`${rk}.`)))
-      ) {
+      if (touchedFields(op).some((field) => !SELF_PROFILE_FIELDS.has(field))) {
         return {
           ok: false,
           status: 403,
@@ -258,6 +291,33 @@ async function authorizeWriteOp(
       }
     }
     return { ok: true, normalizedPath: pathRes.path };
+  }
+
+  if (op.type === 'delete' && ADMIN_ONLY_DELETE_COLLECTIONS.has(top) && !actor.isAdmin) {
+    return denyWrite('Solo administradores pueden eliminar estos registros.');
+  }
+  if (top === 'dsv_records' && !actor.isAdmin) {
+    const dsv = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    if (dsv.error || (dsv.exists && !extractOwnerUsernames(dsv.data).includes(actor.username))) {
+      return denyWrite('Solo el propietario puede modificar este registro DSV.');
+    }
+    if (op.type !== 'delete') {
+      const creator = dsv.data?.creator || { ...(op.data?.creator as Record<string, unknown> | undefined), username: actor.username };
+      op.data = { ...op.data, creator };
+      if (op.mergeFields && !op.mergeFields.includes('creator')) op.mergeFields.push('creator');
+      if (!dsv.exists && op.type === 'set') op.createOnly = true;
+    }
+    if (dsv.updateTime) op.updateTime = dsv.updateTime;
+  }
+  if (top === 'deal_reminders' && !actor.isAdmin && op.type !== 'delete') {
+    const reminder = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    if (reminder.error || (reminder.exists && reminder.data?.createdBy !== actor.username)) {
+      return denyWrite('Solo el responsable del Deal puede modificar el recordatorio.');
+    }
+    op.data = { ...op.data, createdBy: actor.username };
+    if (op.mergeFields && !op.mergeFields.includes('createdBy')) op.mergeFields.push('createdBy');
+    if (!reminder.exists && op.type === 'set') op.createOnly = true;
+    if (reminder.updateTime) op.updateTime = reminder.updateTime;
   }
 
   // Admin-only collections
@@ -280,109 +340,115 @@ async function authorizeWriteOp(
     };
   }
 
-  // Estimates & Subcollections governance & immutability
+  // Authorization is evaluated here because the Firestore credential belongs to the service.
   if (top === 'estimates') {
     const docId = segments[1];
-    // Root delete
-    if (segments.length === 2 && op.type === 'delete') {
-      const existing = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path);
-      if (existing.exists && existing.data) {
-        const owners = extractOwnerUsernames(existing.data);
-        if (!actor.isAdmin && !owners.includes(actor.username)) {
-          return {
-            ok: false,
-            status: 403,
-            code: 'permission-denied',
-            error: 'Solo el creador o un administrador puede eliminar esta cotización.',
-          };
+    const parentPath = `estimates/${docId}`;
+    const savedRoot = await fetchExistingFirestoreDoc(projectId, adminToken, parentPath, transaction);
+    if (savedRoot.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudieron comprobar los permisos de la cotización.' };
+    const owner = actor.isAdmin || extractOwnerUsernames(savedRoot.data).includes(actor.username);
+    if (!savedRoot.exists && !newEstimateRoots.has(parentPath) && segments.length > 2) {
+      return denyWrite('La cotización de origen no existe.');
+    }
+
+    if (segments.length === 2) {
+      if (op.data?.detailManifest && !validEstimateManifest(op.data.detailManifest)) return denyWrite('Manifiesto inválido.');
+      if (op.type === 'delete') {
+        if (savedRoot.exists && !owner) return denyWrite('Solo el propietario o un administrador puede eliminar la cotización.');
+        const originals = await Promise.all(['v0_RAW', 'v0'].map((tag) =>
+          fetchExistingFirestoreDoc(projectId, adminToken, `${parentPath}/versions/${tag}`, transaction)));
+        if (originals.some((record) => record.error)) return denyWrite('No se pudo verificar la versión original.');
+        if (originals.some((record) => record.exists)) return denyWrite('La cotización tiene una versión original inmutable.');
+      } else if (!savedRoot.exists) {
+        if (op.type !== 'set') return denyWrite('La cotización de origen no existe.');
+        if (!actor.isAdmin) {
+          const currentCreator = op.data?.creator;
+          op.data = { ...op.data, creator: {
+            ...(currentCreator && typeof currentCreator === 'object' ? currentCreator : {}),
+            username: actor.username, role: actor.role,
+          } };
+          if (op.mergeFields && !op.mergeFields.includes('creator')) op.mergeFields.push('creator');
+          const claimedOwners = extractOwnerUsernames(op.data);
+          if (claimedOwners.some((name) => name !== actor.username)) return denyWrite('Propietario de cotización inválido.');
         }
-        // Check if v0_RAW / v0 exists before allowing physical delete
-        const [v0Raw, v0Legacy] = await Promise.all([
-          fetchExistingFirestoreDoc(projectId, adminToken, `estimates/${docId}/versions/v0_RAW`),
-          fetchExistingFirestoreDoc(projectId, adminToken, `estimates/${docId}/versions/v0`),
-        ]);
-        if (v0Raw.exists || v0Legacy.exists) {
-          return {
-            ok: false,
-            status: 403,
-            code: 'permission-denied',
-            error: 'No se puede eliminar físicamente un Estimate que posee versión original inmutable (v0/v0_RAW).',
-          };
+        op.createOnly = true;
+        newEstimateRoots.add(parentPath);
+      } else {
+        if (!canReadEstimateHeader(savedRoot.data || {}, actor)) return denyWrite('Cotización restringida.');
+        if (!owner && ((op.type === 'set' && !op.merge && !op.mergeFields?.length) ||
+            touchesProtectedField(op, ESTIMATE_GOVERNANCE_FIELDS))) {
+          return denyWrite('Solo el propietario o un administrador puede cambiar la gobernanza de la cotización.');
         }
+      }
+      if (savedRoot.updateTime) op.updateTime = savedRoot.updateTime;
+      return { ok: true, normalizedPath: pathRes.path };
+    }
+
+    if (segments[2] === 'access_requests') {
+      const requester = segments[3].toLowerCase() === actor.username;
+      if (!owner && (!requester || (op.type !== 'delete' &&
+          (op.data?.status !== 'pending' ||
+           ['username', 'requester_username', 'requester_uid'].some((field) =>
+             op.data?.[field] && String(op.data[field]).toLowerCase() !== actor.username))))) {
+        return denyWrite('La solicitud debe corresponder a la sesión y permanecer pendiente.');
       }
       return { ok: true, normalizedPath: pathRes.path };
     }
 
-    // Root confidential write guard when updating existing restricted/localOnly docs
-    if (segments.length === 2 && (op.type === 'set' || op.type === 'update')) {
-      if (actor.isAdmin) {
-        return { ok: true, normalizedPath: pathRes.path };
+    if (savedRoot.exists && !canReadEstimateHeader(savedRoot.data || {}, actor)) return denyWrite('Cotización restringida.');
+    if (savedRoot.data?.detailStaging === true && !owner) return denyWrite('Solo el propietario puede publicar el detalle inicial.');
+    const canManageChangelog = owner || newEstimateRoots.has(parentPath);
+    if (segments[2] === 'presence') {
+      const presence = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+      if (presence.error || (!actor.isAdmin &&
+          ((presence.exists && presence.data?.username !== actor.username) ||
+           (op.type !== 'delete' && op.data?.username !== actor.username)))) {
+        return denyWrite('Presencia reservada a la sesión.');
       }
-      const existing = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
-      if (existing.exists && existing.data && !canReadEstimateHeader(existing.data, actor)) {
-        return {
-          ok: false,
-          status: 403,
-          code: 'permission-denied',
-          error: 'Estimate confidencial o restringido perteneciente a otro usuario.',
-        };
-      }
+      if (presence.updateTime) op.updateTime = presence.updateTime;
+      if (!presence.exists && op.type === 'set') op.createOnly = true;
       return { ok: true, normalizedPath: pathRes.path };
     }
 
-    // Subcollection: versions
-    if (segments.length === 4 && segments[2] === 'versions') {
-      const versionTag = segments[3];
-      if ((versionTag === 'v0' || versionTag === 'v0_RAW') && op.type === 'delete') {
-        return {
-          ok: false,
-          status: 403,
-          code: 'permission-denied',
-          error: 'La versión original v0/v0_RAW es inmutable y no puede eliminarse.',
-        };
-      }
-      return { ok: true, normalizedPath: pathRes.path };
+    const document = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    if (document.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo comprobar el estado del historial.' };
+    const tag = segments[2] === 'versions' ? segments[3] : String(document.data?.versionTag || op.data?.versionTag || '');
+    const isOriginal = tag === 'v0' || tag === 'v0_RAW';
+    if (segments[2] === 'versions' && op.type !== 'delete' &&
+        (!/^v(?:[0-9]+|0_RAW)$/.test(tag) || (op.data?.versionTag !== undefined && op.data.versionTag !== tag))) {
+      return denyWrite('La versión no coincide con la cotización.');
     }
-
-    // Subcollection: detail_blocks
-    if (segments.length === 4 && segments[2] === 'detail_blocks' && op.type === 'delete') {
-      const existingBlock = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path);
-      if (existingBlock.exists) {
-        const tag = String(existingBlock.data?.versionTag || '');
-        if (tag === 'v0' || tag === 'v0_RAW') {
-          return {
-            ok: false,
-            status: 403,
-            code: 'permission-denied',
-            error: 'Los bloques originales v0/v0_RAW son inmutables y no pueden eliminarse.',
-          };
-        }
-      }
-      return { ok: true, normalizedPath: pathRes.path };
+    if (segments[2] === 'versions' && op.data?.detailManifest && !validEstimateManifest(op.data.detailManifest)) {
+      return denyWrite('Manifiesto de versión inválido.');
     }
-
-    // Subcollection: access_requests
-    if (segments.length === 4 && segments[2] === 'access_requests') {
-      const reqId = String(segments[3] || '').trim().toLowerCase();
-      if (!actor.isAdmin && op.type !== 'delete' && reqId !== actor.username) {
-        const parentEst = await fetchExistingFirestoreDoc(projectId, adminToken, `estimates/${docId}`);
-        const parentOwners = extractOwnerUsernames(parentEst.data);
-        if (!parentOwners.includes(actor.username)) {
-          return {
-            ok: false,
-            status: 403,
-            code: 'permission-denied',
-            error: 'Solo el solicitante, dueño del Estimate o administrador puede gestionar esta solicitud.',
-          };
-        }
-      }
-      return { ok: true, normalizedPath: pathRes.path };
+    if (segments[2] === 'versions' && document.exists && document.data?.detailManifest && op.type !== 'delete') {
+      return denyWrite('La revisión publicada con bloques es inmutable.');
     }
+    if (isOriginal && (!canManageChangelog || op.type !== 'set' || document.exists)) {
+      return denyWrite('La versión original y sus bloques son inmutables.');
+    }
+    if (op.type === 'delete' && !canManageChangelog) return denyWrite('Solo el propietario o un administrador puede eliminar el historial.');
+    if (segments[2] === 'detail_blocks' && op.type !== 'delete') {
+      const data = op.data;
+      const index = Number(data?.index);
+      const generation = String(data?.generation || '');
+      const bytes = data?.payload as { __edgeType?: string; b64?: string } | undefined;
+      if (document.exists || op.type !== 'set' || !/^v(?:[0-9]+|0_RAW)$/.test(tag) ||
+          !/^[a-f0-9]{64}$/.test(generation) || !Number.isInteger(index) || index < 0 || index >= 160 ||
+          segments[3] !== `${generation}_${index}` || bytes?.__edgeType !== 'bytes' ||
+          typeof bytes.b64 !== 'string' || bytes.b64.length > 819200) {
+        return denyWrite('Bloque de cotización inválido o previamente publicado.');
+      }
+    }
+    if (!document.exists && op.type === 'set') op.createOnly = true;
+    if (document.updateTime) op.updateTime = document.updateTime;
+    return { ok: true, normalizedPath: pathRes.path };
   }
 
   // Feedback tickets delete/update authorization
   if (top === 'app_feedback_tickets' && (op.type === 'delete' || op.type === 'update' || op.type === 'set')) {
     const existing = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    if (existing.error) return denyWrite('No se pudo verificar el propietario del ticket.');
     if (existing.exists && existing.data) {
       const owners = extractOwnerUsernames(existing.data);
       const isAuthor = owners.includes(actor.username);
@@ -560,12 +626,15 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       if (!pathCheck.ok) {
         return jsonResponse({ success: false, code: 'invalid-argument', error: pathCheck.error }, 400, corsHeaders);
       }
-      const authz = await authorizeCollectionRead(pathCheck.segments, actor);
+      const txId = typeof body.transaction === 'string' && body.transaction.trim() ? body.transaction.trim() : undefined;
+      const authz = await authorizeCollectionRead(pathCheck.segments, actor, projectId, adminToken, txId);
       if (!authz.ok) {
+        if (authz.status === 404 && pathCheck.segments[0] === 'estimates') {
+          return jsonResponse({ success: true, exists: false, data: null }, 200, corsHeaders);
+        }
         return jsonResponse({ success: false, code: 'permission-denied', error: authz.error }, authz.status, corsHeaders);
       }
 
-      const txId = typeof body.transaction === 'string' && body.transaction.trim() ? body.transaction.trim() : undefined;
       const fetched = await fetchExistingFirestoreDoc(projectId, adminToken, pathCheck.path, txId);
       if (fetched.error) {
         return jsonResponse(
@@ -607,7 +676,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       if (!pathCheck.ok) {
         return jsonResponse({ success: false, code: 'invalid-argument', error: pathCheck.error }, 400, corsHeaders);
       }
-      const authz = await authorizeCollectionRead(pathCheck.segments, actor);
+      const authz = await authorizeCollectionRead(pathCheck.segments, actor, projectId, adminToken);
       if (!authz.ok) {
         return jsonResponse({ success: false, code: 'permission-denied', error: authz.error }, authz.status, corsHeaders);
       }
@@ -846,15 +915,39 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
 
       const txId = typeof body.transaction === 'string' && body.transaction.trim() ? body.transaction.trim() : undefined;
-      for (const op of ops) {
-        const authz = await authorizeWriteOp(op, actor, projectId, adminToken, txId);
+      const newEstimateRoots = new Set<string>();
+      const pathDepth = (op: SerializedWriteOp) => String(op?.path || '').split('/').length;
+      for (const op of [...ops].sort((a, b) => pathDepth(a) - pathDepth(b))) {
+        if (!op || typeof op !== 'object') return jsonResponse({ success: false, error: 'Operación inválida.' }, 400, corsHeaders);
+        const authz = await authorizeWriteOp(op, actor, projectId, adminToken, txId, newEstimateRoots);
         if (!authz.ok) {
           return jsonResponse({ success: false, code: authz.code, error: authz.error }, authz.status, corsHeaders);
         }
         op.path = authz.normalizedPath;
       }
 
-      const writes = ops.map((op) => buildCommitWriteObject(projectId, op));
+      const accountSecrets: SerializedWriteOp[] = [];
+      for (const op of ops) {
+        if (!op.path.startsWith('users/') || op.type === 'delete') continue;
+        const hash = op.data?.password_hash;
+        if (touchedFields(op).some((field) => ['role', 'is_active', 'email', 'password_hash'].includes(field))) {
+          op.data = { ...op.data, sessionEpoch: crypto.randomUUID() };
+          if (op.mergeFields && !op.mergeFields.includes('sessionEpoch')) op.mergeFields.push('sessionEpoch');
+        }
+        if (hash === undefined) continue;
+        if (typeof hash !== 'string' || !/^(?:[a-f0-9]{64}|pbkdf2\$(?:[0-9]+\$)?[a-f0-9]+\$[a-f0-9]+)$/i.test(hash)) {
+          return jsonResponse({ success: false, error: 'Verificador de cuenta inválido.' }, 400, corsHeaders);
+        }
+        const userId = op.path.split('/')[1];
+        accountSecrets.push({ type: 'set', path: `user_credentials/${userId}`,
+          data: { password_hash: hash }, merge: true });
+        op.data = { ...op.data, password_hash: { __edgeType: 'deleteField' }, passwordHash: { __edgeType: 'deleteField' } };
+        if (op.mergeFields) op.mergeFields = [...new Set([...op.mergeFields, 'password_hash', 'passwordHash'])];
+      }
+      if (ops.length + accountSecrets.length > 500) {
+        return jsonResponse({ success: false, error: 'El lote excede el tamaño de escritura.' }, 400, corsHeaders);
+      }
+      const writes = [...ops, ...accountSecrets].map((op) => buildCommitWriteObject(projectId, op));
       const commitUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
         projectId
       )}/databases/(default)/documents:commit`;

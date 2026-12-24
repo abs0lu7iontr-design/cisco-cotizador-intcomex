@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { APP_VERSION } from '../../core/appVersion';
+import { getStorageActor } from '../../core/storage/storageActor';
 import {
   collection,
   setDoc,
@@ -398,8 +399,13 @@ function resolveVersionsVaultScope(projectId?: string): string {
   return scope || 'default_local';
 }
 
+function versionsStorageKey(key: string): string {
+  const actor = getStorageActor();
+  return actor ? `${key}::user:${actor}` : key;
+}
+
 function getIdbVersionsVaultKey(projectId?: string): string {
-  return `${IDB_VERSIONS_VAULT_PREFIX}${resolveVersionsVaultScope(projectId)}`;
+  return versionsStorageKey(`${IDB_VERSIONS_VAULT_PREFIX}${resolveVersionsVaultScope(projectId)}`);
 }
 
 /**
@@ -410,7 +416,9 @@ export async function hydrateEstimateVersionsVaultFromIdb(
   projectId?: string,
   forceRefresh: boolean = false
 ): Promise<Record<string, Record<string, EstimateVersionDetail>>> {
-  const scopeKey = resolveVersionsVaultScope(projectId);
+  const scopeKey = versionsStorageKey(resolveVersionsVaultScope(projectId));
+  const storageKey = versionsStorageKey(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY);
+  const idbKey = getIdbVersionsVaultKey(projectId);
   if (!forceRefresh && hydratedVersionsVaultScopes.has(scopeKey) && inMemoryVersionsVaultByScope.has(scopeKey)) {
     return inMemoryVersionsVaultByScope.get(scopeKey)!;
   }
@@ -422,7 +430,7 @@ export async function hydrateEstimateVersionsVaultFromIdb(
   try {
     const idbVault = await idbGet<Record<string, Record<string, EstimateVersionDetail>>>(
       STORES.KEYVAL,
-      getIdbVersionsVaultKey(projectId)
+      idbKey
     );
     if (idbVault && typeof idbVault === 'object') {
       for (const [docId, vers] of Object.entries(idbVault)) {
@@ -436,7 +444,7 @@ export async function hydrateEstimateVersionsVaultFromIdb(
   // Migrar cualquier copia heredada en localStorage (incluyendo clave consolidada por modernStorageEngine)
   try {
     if (typeof localStorage !== 'undefined') {
-      const legacyLsRaw = readProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
+      const legacyLsRaw = readProjectScopedStorage(storageKey, projectId);
       if (legacyLsRaw) {
         const parsed = JSON.parse(legacyLsRaw);
         if (parsed && typeof parsed === 'object') {
@@ -447,8 +455,8 @@ export async function hydrateEstimateVersionsVaultFromIdb(
           }
         }
         if (legacyLsRaw.length > VERSIONS_VAULT_LOCALSTORAGE_MAX_BYTES) {
-          await idbSet(STORES.KEYVAL, getIdbVersionsVaultKey(projectId), merged).catch(() => {});
-          removeProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
+          await idbSet(STORES.KEYVAL, idbKey, merged).catch(() => {});
+          removeProjectScopedStorage(storageKey, projectId);
         }
       }
     }
@@ -466,7 +474,8 @@ export async function hydrateEstimateVersionsVaultFromIdb(
 export function getLocalEstimateVersionsVault(
   projectId?: string
 ): Record<string, Record<string, EstimateVersionDetail>> {
-  const scopeKey = resolveVersionsVaultScope(projectId);
+  const scopeKey = versionsStorageKey(resolveVersionsVaultScope(projectId));
+  const storageKey = versionsStorageKey(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY);
   const inMem = inMemoryVersionsVaultByScope.get(scopeKey);
   if (inMem) {
     return inMem;
@@ -475,7 +484,7 @@ export function getLocalEstimateVersionsVault(
   let seeded: Record<string, Record<string, EstimateVersionDetail>> = {};
   try {
     if (typeof localStorage !== 'undefined') {
-      const raw = readProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
+      const raw = readProjectScopedStorage(storageKey, projectId);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
@@ -484,7 +493,7 @@ export function getLocalEstimateVersionsVault(
         if (raw.length > VERSIONS_VAULT_LOCALSTORAGE_MAX_BYTES) {
           idbSet(STORES.KEYVAL, getIdbVersionsVaultKey(projectId), seeded)
             .then((ok) => {
-              if (ok) removeProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
+              if (ok) removeProjectScopedStorage(storageKey, projectId);
             })
             .catch(() => {});
         }
@@ -500,7 +509,8 @@ export function saveLocalEstimateVersionsVault(
   vault: Record<string, Record<string, EstimateVersionDetail>>,
   projectId?: string
 ): void {
-  const scopeKey = resolveVersionsVaultScope(projectId);
+  const scopeKey = versionsStorageKey(resolveVersionsVaultScope(projectId));
+  const storageKey = versionsStorageKey(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY);
   const safeVault = vault && typeof vault === 'object' ? vault : {};
   inMemoryVersionsVaultByScope.set(scopeKey, safeVault);
 
@@ -512,12 +522,12 @@ export function saveLocalEstimateVersionsVault(
     if (typeof localStorage === 'undefined') return;
     const serialized = JSON.stringify(safeVault);
     if (serialized.length <= VERSIONS_VAULT_LOCALSTORAGE_MAX_BYTES) {
-      writeProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, serialized, projectId);
+      writeProjectScopedStorage(storageKey, serialized, projectId);
     } else {
-      removeProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
+      removeProjectScopedStorage(storageKey, projectId);
     }
   } catch {
-    removeProjectScopedStorage(LOCAL_ESTIMATE_VERSIONS_VAULT_KEY, projectId);
+    removeProjectScopedStorage(storageKey, projectId);
   }
 }
 
@@ -2507,6 +2517,9 @@ export async function loadEstimateVersionDetail(
     }
 
   } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      return { success: false, error: 'No tienes acceso al detalle de esta cotización.' };
+    }
     remoteFailure = err?.message || 'Error cargando detalle de versión';
   }
 

@@ -1260,40 +1260,36 @@ export function DownloadModal({
                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                   <button
                     type="button"
-                    disabled={isSaving || !processedResult || (isGuardrailTriggered && !guardrailConfirmed)}
+                    disabled={isSaving || !processedResult || historySaveMode === 'local_only' ||
+                      (exportFormat === 'by_line' && selectedLine !== 'ALL') || (isGuardrailTriggered && !guardrailConfirmed)}
                     onClick={async () => {
                       if (!processedResult) return;
                       try {
                         setIsSaving(true);
                         const { getEdgeSessionHeaders } = await import('../modules/security/edgeSessionService');
-                        const activeItems = processedResult.items
-                          .filter(
-                            (i) =>
-                              !i.isInfoRow &&
-                              (exportFormat !== 'by_line' ||
-                                selectedLine === 'ALL' ||
-                                getMotherLineKey(i.lineNumber) === selectedLine)
-                          )
-                          .map((i) => ({
-                            lineNumber: i.lineNumber,
-                            partNumber: i.partNumber,
-                            description: i.description,
-                            qty: i.qty,
-                            unitSalePriceUsd: i.precioVentaUnitario,
-                            extendedSalePriceUsd: i.precioVentaExtendido,
-                            leadTime: i.transformedLeadTime,
-                          }));
-                        const partnerPayload = {
-                          estimateId: headerInfo?.estimateId || 'N/A',
-                          dealId: headerInfo?.dealId || 'N/A',
+                        const recipientEmail = window.prompt('Correo del destinatario de la cotización')?.trim();
+                        if (!recipientEmail) return;
+                        if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(recipientEmail)) {
+                          setErrorMessage('Ingresa un correo válido para la confirmación del partner.');
+                          return;
+                        }
+                        const saved = await saveCurrentEstimateToCloud({
                           partnerName: partnerName.trim() || 'Partner Intcomex',
-                          clientName: clientName.trim() || 'Cliente Final',
+                          clientFinalName: clientName.trim() || 'Cliente Final',
+                          modelName: modelName.trim() || 'Cisco',
+                          privacyLevel: 'restricted', isRestricted: true,
+                          autoIncrementIfExisting: true,
+                        });
+                        if (!saved.success || saved.syncStatus !== 'SYNCED' || !saved.id || !saved.versionTag) {
+                          setErrorMessage(saved.error || 'Sincroniza la revisión comercial antes de compartirla.');
+                          return;
+                        }
+                        const partnerPayload = {
+                          sourceId: saved.id, versionTag: saved.versionTag, recipientEmail,
                           currency: enableClp ? 'CLP' : 'USD',
                           usdToClp: clpExchangeRate || initialOfficialRates.CLP,
                           ufToClp: ufExchangeRate || initialOfficialRates.UF,
-                          totalSaleUsd: solutionSummary.grandTotal,
                           ttlDays: 14,
-                          items: activeItems,
                         };
                         let data: any = null;
                         let isOk = false;

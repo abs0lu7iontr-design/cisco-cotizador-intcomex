@@ -32,10 +32,11 @@ import { executeSafeMiningAudit } from '../modules/mining/estimateAuditAdapter';
 import { inspectEstimateForMining, type MiningAlertData } from '../modules/mining/miningDetector';
 import type { MiningFastTrackAlertData } from '../modules/mining/miningFastTrackDetector';
 import {
-  clearEdgeSessionToken,
   logoutEdgeSession,
   subscribeEdgeAuthEvents,
 } from '../modules/security/edgeSessionService';
+import { setStorageActor } from './storage/storageActor';
+import { resetEstimateMirrorForAccountChange } from '../hooks/useEstimatesMirror';
 import {
   getDesktopPyWebViewApi,
   readLocalSkuOverrides,
@@ -275,6 +276,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   const [currentUser, setCurrentUserState] = useState<UserSession | null>(null);
 
   const setCurrentUser = useCallback((user: UserSession | null) => {
+    if (setStorageActor(user?.username)) resetEstimateMirrorForAccountChange();
     setCurrentUserState(user);
     if (user?.username) {
       try {
@@ -1801,11 +1803,11 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   }, [setCustomOverrideMap, setParams]);
 
   const logout = useCallback(async () => {
-    clearEdgeSessionToken();
+    const edgeLogout = logoutEdgeSession();
+    if (setStorageActor()) resetEstimateMirrorForAccountChange();
     import('../modules/configuriator/aiProviderManager')
       .then((m) => m.clearSessionAiKeys())
       .catch(() => {});
-    logoutEdgeSession().catch(() => {});
     clearEstimate();
     const desktopApi = getDesktopPyWebViewApi();
     await checkAndApplyUpdateOnLogout().catch(() => {});
@@ -1816,6 +1818,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         console.warn(e);
       }
     }
+    await edgeLogout.catch(() => {});
     setCurrentUser(null);
     setCurrentView('dashboard');
   }, [clearEstimate, setCurrentUser, setCurrentView]);

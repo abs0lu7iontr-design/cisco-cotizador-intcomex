@@ -1013,6 +1013,7 @@ export async function triggerOfflineEmailNotification(
 ): Promise<{ success: boolean; message: string }> {
   try {
     const payloadObj = {
+      reminderId: deal.id,
       dealId: deal.dealId,
       recipientEmail: recipientEmail.trim() || deal.notificationEmail || 'mauricio.skill@intcomex.com',
       partnerName: deal.partnerName,

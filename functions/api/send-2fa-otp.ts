@@ -8,6 +8,7 @@
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import {
   checkEdgeRateLimit,
+  consumeEdgeAuthorization,
   createHmacSignature,
   deriveScopedEdgeSecret,
   EdgeEnv,
@@ -94,7 +95,7 @@ export const onRequestOptions: PagesFunction<EdgeEnv> = async (context) => {
   });
 };
 
-async function dispatchEmail(
+export async function dispatchEmail(
   toEmail: string,
   subject: string,
   htmlContent: string,
@@ -472,6 +473,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const hasKvOverride = kv && kvOverrideKey ? Boolean(await kv.get(kvOverrideKey)) : false;
 
       if (hasKvOverride || timingSafeEqualStr(inputCode.toUpperCase(), expectedAdminSig)) {
+        if (!await consumeEdgeAuthorization(`override:${username}:${inputCode.toUpperCase()}`, Math.floor(Date.now() / 1000) + 86400, context.env)) {
+          return Response.json({ success: false, error: 'No se pudo confirmar un uso único del código.' }, { status: 403, headers: corsHeaders });
+        }
         if (hasKvOverride && kv && kvOverrideKey) {
           await kv.delete?.(kvOverrideKey).catch(() => {});
         } else {
@@ -545,6 +549,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
+      if (!await consumeEdgeAuthorization(`otp:${otpSignature}`, Math.ceil(expiresAt / 1000), context.env)) {
+        return Response.json({ success: false, error: 'No se pudo confirmar un uso único del código.' }, { status: 403, headers: corsHeaders });
+      }
       await writeOtpGuardState(otpSignature, { fails: guard.fails, used: true }, expiresAt, context.env);
       const twoFactorProof = await mintTwoFactorProofToken(username, reqIp, context.env);
       return new Response(
