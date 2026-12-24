@@ -1,10 +1,10 @@
 {
   "name": "cisco-automated",
-  "version": "2.50.3",
-  "git_commit": "5e101ef",
+  "version": "2.50.4",
+  "git_commit": "6f6c5d8",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-24T00:45:54.001Z",
-  "release_notes": "• Vinculación Directa de Sesión Cloud sin Cerrar Trabajo (`CloudSessionLinkModal.tsx`, `HealthDashboardView.tsx`, `OfflineSyncModal.tsx`, `App.tsx`):\n• Añadido modal `Vincular Sesión Cloud` (con contraseña, Passkey opcional y 2FA adaptativo) para vincular o renovar la sincronización Cloud sin cerrar sesión ni perder cotizaciones abiertas.\n• Al pasar desde Modo Offline a Online en `OfflineSyncModal` o `OnlineRequirementModal` sin sesión Cloud activa (por ejemplo tras un ingreso en Modo Offline), la aplicación solicita vincular la sesión automáticamente antes de sincronizar o marcar degradación.\n• Incorporado botón directo `Vincular Sesión Cloud` en la tarjeta Nube & Base de Datos de *Salud del Sistema* y en el banner global de alerta cuando `authReady === false`, ejecutando un re-diagnóstico inmediato al completar.",
+  "build_timestamp": "2026-12-24T11:17:53.281Z",
+  "release_notes": "• Cloud DB comprueba permisos sobre cotizaciones, protege versiones publicadas y reserva campos de gobierno y credenciales.\n• El servidor verifica el estado vigente de la cuenta, registra el uso único de desafíos y acota el tamaño del cuerpo de las solicitudes.\n• Portal Partner comparte revisiones persistidas y comprueba al destinatario antes de registrar conformidad.\n• Desktop valida manifiestos de actualización y el propietario de las revisiones. La cola offline distingue el usuario que registró cada acción.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop"
