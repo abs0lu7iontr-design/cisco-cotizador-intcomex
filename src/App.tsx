@@ -45,6 +45,11 @@ const Navbar = lazy(() =>
 const SummaryCards = lazy(() =>
   import('./components/SummaryCards').then((m) => ({ default: m.SummaryCards }))
 );
+const PartnerCreditAndGroupBanner = lazy(() =>
+  import('./components/PartnerCreditAndGroupBanner').then((m) => ({
+    default: m.PartnerCreditAndGroupBanner,
+  }))
+);
 const ParameterSidebar = lazy(() =>
   import('./components/ParameterSidebar').then((m) => ({ default: m.ParameterSidebar }))
 );
@@ -234,6 +239,7 @@ function AuthenticatedApp() {
     params,
     setParams,
     detectedPartner,
+    setDetectedPartner,
     activePartnerProfile,
     setActivePartnerProfile,
     rawWorkbookBuffer,
@@ -1711,6 +1717,34 @@ function AuthenticatedApp() {
                       params={params}
                       miningAudit={miningAuditData}
                       onOpenMiningAudit={() => setIsMiningAuditModalOpen(true)}
+                    />
+                  </Suspense>
+
+                  {/* Partner Credit Semaphore & Related Groups / Branches Switcher */}
+                  <Suspense fallback={null}>
+                    <PartnerCreditAndGroupBanner
+                      partnerName={detectedPartner || processedResult.headerInfo?.companyName}
+                      quoteAmountUsd={processedResult.calculatedProductTotal}
+                      allowManualLookup
+                      contextLabel="Cotizador CCW"
+                      onSelectPartner={async (entry) => {
+                        setDetectedPartner(entry.resellerName);
+                        try {
+                          const { resolveActiveParams } = await import(
+                            './modules/cloud/partnerParamsService'
+                          );
+                          const { params: nextParams, appliedProfile } = await resolveActiveParams(
+                            entry.resellerName,
+                            entry.resellerName
+                          );
+                          setActivePartnerProfile(appliedProfile);
+                          if (!processedResult.preserveSavedPrices && appliedProfile) {
+                            setParams(nextParams);
+                          }
+                        } catch {
+                          // Non-fatal if cloud profile lookup is unavailable offline
+                        }
+                      }}
                     />
                   </Suspense>
 

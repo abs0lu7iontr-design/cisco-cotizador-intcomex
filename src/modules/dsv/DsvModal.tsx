@@ -36,6 +36,7 @@ import { saveDsvToCloud } from '../cloud/firestoreService';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
 import { isDesktopApp, saveDesktopBinaryFile, saveStructuredDesktopEstimate } from '../../core/desktopBridge';
 import { downloadBlobSafe } from '../../utils/downloadHelper';
+import { PartnerCreditAndGroupBanner } from '../../components/PartnerCreditAndGroupBanner';
 
 interface DsvModalProps {
   isOpen: boolean;
@@ -162,6 +163,22 @@ export const DsvModal: React.FC<DsvModalProps> = ({
       }
     });
     return { valid, discarded, discardedSaas, total: rawBom.items.length, forced };
+  }, [rawBom, forceIncludedLines, manualExcludedRows]);
+
+  const estimatedDsvTotalUsd = useMemo(() => {
+    if (!rawBom || !rawBom.items) return 0;
+    const forceSet = forceIncludedLines || new Set<string>();
+    return rawBom.items.reduce((sum, item) => {
+      if (manualExcludedRows?.has(item.rowIdx)) return sum;
+      if (isDefaultExcludedFromDsv(item) && !forceSet.has(item.lineNumber)) return sum;
+      const net =
+        Number(item.durationNetPrice) > 0
+          ? Number(item.durationNetPrice)
+          : Number(item.extendedNetPrice) > 0
+            ? Number(item.extendedNetPrice)
+            : Number(item.unitNetPrice || 0) * Math.max(1, Number(item.qty || 1));
+      return sum + (Number.isFinite(net) ? net : 0);
+    }, 0);
   }, [rawBom, forceIncludedLines, manualExcludedRows]);
 
   // Validation checks according to Section 7
@@ -752,6 +769,22 @@ export const DsvModal: React.FC<DsvModalProps> = ({
                 Acepta comas libremente. Se sanitiza automáticamente con .trim() al exportar.
               </p>
             </div>
+
+            {/* Partner Credit Semaphore & Related Groups / Branches Switcher for DSV Col U */}
+            <PartnerCreditAndGroupBanner
+              partnerName={formData.partnerName || originalBomName}
+              preferredXcl={formData.partnerId || suggestedXcl}
+              quoteAmountUsd={estimatedDsvTotalUsd}
+              compact
+              allowManualLookup
+              contextLabel="DSV Col U"
+              onSelectPartner={(entry) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  partnerId: entry.xclCode,
+                }))
+              }
+            />
 
             {/* Standardized Live Filename Preview Card */}
             <div className="p-3.5 rounded-2xl bg-slate-950 border border-blue-900/40 shadow-inner space-y-1.5">

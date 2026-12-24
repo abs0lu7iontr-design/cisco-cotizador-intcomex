@@ -6,6 +6,18 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.50.0] - 2026-12-23
+
+### Añadido
+- **Catálogo Maestro Intcomex XCL de 67 Partners (`src/core/partnerMasterCatalog.ts`, `src/hooks/usePartnerDatabase.ts`):**
+  - Integrados y deduplicados 67 socios oficiales de Intcomex Chile (`XCL`), separando comentarios operativos en campos estructurados (`relatedGroup`, `aliases`, `creditFlag`, `branchLabel`) junto a organización, `KAM ID`, plazo crediticio (`Cr Term`), límite de crédito en CLP, ciudad, `Inside Sales` y `KAM`.
+  - Auto-completado DSV (`Col U`) enriquecido directamente con el catálogo maestro y sus alias comerciales (ej. *SINATEX*, *SICOT*, *OPCIONES*, *R Y C*).
+- **Semáforo de Límite de Crédito y Prepago (`src/components/PartnerCreditAndGroupBanner.tsx`):**
+  - Comparación en tiempo real del total de cotización/BO/DSV convertido a CLP (sincronizado con el tipo de cambio activo) frente al cupo de crédito asignado (`Verde < 80%`, `Ámbar >= 80% / XP30 / Sin cupo`, `Rojo` para cuentas `XCASH` / `X` / `Solo Debe` o sobre cupo).
+  - Respeto estricto del Modo Presentación Cliente (`isClientMode`): oculta toda información crediticia y comercial interna de Intcomex.
+- **Mapa y Selector de Grupos Relacionados y Sucursales (`App.tsx`, `BoRequestModal.tsx`, `DsvModal.tsx`):**
+  - Identificación automática de los 8 clústeres corporativos (`OPCIONES`, `SICOT`, `SINATEX`, `SUMATEC`, `TODOCLICK`, `ARTEC`, `COMP INTEGRAL`, `ALCA`) con cambio en 1 clic entre sucursales y sociedades relacionadas mostrando XCL, ciudad, condición crediticia y cupo disponible.
+
 ## [v2.49.2] - 2026-12-23
 
 ### Seguridad

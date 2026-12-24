@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.50.0',
+    date: '2026-12-23',
+    commit: 'feat-v2.50.0-partner-xcl-credit-semaphore-and-groups',
+    title: 'Maestro XCL Intcomex: Semáforo de Crédito/Prepago & Grupos Relacionados',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Maestro Oficial de 67 Partners XCL (partnerMasterCatalog.ts, usePartnerDatabase.ts): Base deduplicada con límites de crédito en CLP, términos crediticios (N60/P60N3/XCASH/XP30), ciudad, KAM, Inside Sales y aliases comerciales.',
+      'Semáforo de Crédito y Prepago en Vivo (PartnerCreditAndGroupBanner.tsx): Alerta en Cotizador CCW, Tracking Back Order y DSV cuando la operación excede el cupo CLP, consume >=80% o corresponde a cuentas Contado / Solo Debe (con ocultamiento automático en Modo Cliente).',
+      'Selector de Grupos Relacionados y Sucursales en 1 Clic (App.tsx, BoRequestModal.tsx, DsvModal.tsx): Navegación rápida entre sociedades hermanas y sucursales regionales (OPCIONES, SICOT, SINATEX, SUMATEC, TODOCLICK, ARTEC, COMP INTEGRAL, ALCA) con alternativas con cupo disponible.',
+    ],
+  },
+  {
     version: '2.49.2',
     date: '2026-12-23',
     commit: 'security-v2.49.2-hide-infra-legends-login-and-frontend',
     title: 'Blindaje de Seguridad UI: Eliminación de Leyendas de Infraestructura',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Login y Autenticación sin Exposición: Removidas referencias a proveedores, endpoints, dominios y nombres de variables secretas desde LoginScreen, TurnstileWidget y respuestas de sesión/2FA/Passkeys.',

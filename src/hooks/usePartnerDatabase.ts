@@ -8,6 +8,12 @@ import { doc, setDoc, collection, onSnapshot, type Firestore } from '../modules/
 import { getSimilarityScore } from '../utils/fuzzyMatch';
 import { getPartnerDocId } from '../utils/partnerDbUtils';
 import {
+  getMasterPartnerSeedRecords,
+  resolveMasterPartner,
+  getRelatedGroupMembers,
+  type MasterPartnerEntry,
+} from '../core/partnerMasterCatalog';
+import {
   getFirestoreInstance,
   readProjectScopedStorage,
   writeProjectScopedStorage,
@@ -501,19 +507,24 @@ export function usePartnerDatabase(originalBomName: string) {
     };
   }, []);
 
-  // 2. Ejecutar búsqueda difusa matemática (Fuzzy Matching >= 90%)
+  // 2. Ejecutar búsqueda difusa matemática (Maestro XCL Oficial + Caché Local/Cloud >= 90%)
   useEffect(() => {
-    if (!originalBomName || originalBomName.trim().length === 0 || partners.length === 0) {
+    if (!originalBomName || originalBomName.trim().length === 0) {
       setSuggestedXcl('');
       setMatchScore(0);
       setMatchedNameDb('');
       return;
     }
 
+    const effectivePartners = mergePartnerListsDeterministically(
+      getMasterPartnerSeedRecords(),
+      partners
+    );
+
     let bestScore = 0;
     let bestMatch: PartnerRecord | null = null;
 
-    for (const p of partners) {
+    for (const p of effectivePartners) {
       const score = getSimilarityScore(originalBomName, p.resellerName);
       if (score > bestScore) {
         bestScore = score;
@@ -525,7 +536,18 @@ export function usePartnerDatabase(originalBomName: string) {
       setSuggestedXcl(bestMatch.xclCode);
       setMatchScore(bestScore);
       setMatchedNameDb(bestMatch.resellerName);
-    } else if (bestMatch && bestScore > 0) {
+      return;
+    }
+
+    const masterResolved = resolveMasterPartner(originalBomName);
+    if (masterResolved) {
+      setSuggestedXcl(masterResolved.xclCode);
+      setMatchScore(Math.max(bestScore, 92));
+      setMatchedNameDb(masterResolved.resellerName);
+      return;
+    }
+
+    if (bestMatch && bestScore > 0) {
       setSuggestedXcl('');
       setMatchScore(bestScore);
       setMatchedNameDb(bestMatch.resellerName);
@@ -601,5 +623,18 @@ export function usePartnerDatabase(originalBomName: string) {
     }
   }, []);
 
-  return { suggestedXcl, matchScore, matchedNameDb, learnNewPartner };
+  const masterPartner: MasterPartnerEntry | null = resolveMasterPartner(
+    matchedNameDb || originalBomName,
+    suggestedXcl
+  );
+  const relatedGroupMembers = getRelatedGroupMembers(masterPartner);
+
+  return {
+    suggestedXcl,
+    matchScore,
+    matchedNameDb,
+    learnNewPartner,
+    masterPartner,
+    relatedGroupMembers,
+  };
 }

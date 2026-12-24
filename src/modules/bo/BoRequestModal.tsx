@@ -37,6 +37,7 @@ import { ProcessedEstimateResult } from '../../core/types';
 import { openDesktopEmailClient, isDesktopApp, saveDesktopBinaryFile } from '../../core/desktopBridge';
 import { downloadBlobSafe } from '../../utils/downloadHelper';
 import { canWrite } from '../../utils/accessControl';
+import { PartnerCreditAndGroupBanner } from '../../components/PartnerCreditAndGroupBanner';
 import {
   ChevronDown,
   ChevronUp,
@@ -935,6 +936,18 @@ export const BoRequestModal: React.FC<Props> = ({
               </span>
             </div>
           </div>
+        </div>
+
+        {/* Semáforo de Límite de Crédito / Prepago & Grupos Relacionados */}
+        <div className="mb-3">
+          <PartnerCreditAndGroupBanner
+            partnerName={partnerName}
+            quoteAmountUsd={displayTotals.totalExtended}
+            compact
+            allowManualLookup
+            contextLabel="Solicitud Back Order"
+            onSelectPartner={(entry) => setPartnerName(capitalizeBusinessName(entry.resellerName))}
+          />
         </div>
 
         {/* Contenedor con Scroll para Tablas */}
