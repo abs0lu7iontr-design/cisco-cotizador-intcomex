@@ -9,6 +9,8 @@ import { useSyncExternalStore } from 'react';
 import {
   getLocalPlatformConfig,
   saveLocalPlatformConfig,
+  LOCAL_PLATFORM_CONFIG_STORAGE_KEY,
+  LOCAL_PLATFORM_CONFIG_CHANGED_EVENT,
 } from './localPlatformConfig';
 
 export const MANUAL_OFFLINE_STORAGE_KEY = 'cisco_manual_offline_mode_v1';
@@ -19,7 +21,31 @@ export const OFFLINE_SYNC_COMPLETED_EVENT = 'cisco-offline-sync-completed';
 let cachedManualOffline: boolean | null = null;
 let stateVersion = 0;
 let isFlushingQueue = false;
+let cachedOfflineSnapshot: OfflineModeSnapshot | null = null;
 const listeners = new Set<() => void>();
+
+function syncOfflineSnapshotObject(): OfflineModeSnapshot {
+  const manual = isManualOfflineMode();
+  const net = isNavigatorOffline();
+  const offline = manual || net;
+  const flushing = isFlushingQueue;
+  if (
+    cachedOfflineSnapshot &&
+    cachedOfflineSnapshot.isManualOffline === manual &&
+    cachedOfflineSnapshot.isNavigatorOffline === net &&
+    cachedOfflineSnapshot.isOffline === offline &&
+    cachedOfflineSnapshot.isFlushing === flushing
+  ) {
+    return cachedOfflineSnapshot;
+  }
+  cachedOfflineSnapshot = {
+    isManualOffline: manual,
+    isNavigatorOffline: net,
+    isOffline: offline,
+    isFlushing: flushing,
+  };
+  return cachedOfflineSnapshot;
+}
 
 export function readStoredManualOffline(): boolean {
   try {
@@ -36,6 +62,7 @@ export function readStoredManualOffline(): boolean {
 
 function emitChange(): void {
   stateVersion += 1;
+  syncOfflineSnapshotObject();
   for (const listener of Array.from(listeners)) {
     try {
       listener();
@@ -47,9 +74,16 @@ if (typeof window !== 'undefined') {
   window.addEventListener('online', () => emitChange());
   window.addEventListener('offline', () => emitChange());
   window.addEventListener(OFFLINE_QUEUE_UPDATED_EVENT, () => emitChange());
+  window.addEventListener(LOCAL_PLATFORM_CONFIG_CHANGED_EVENT, () => {
+    cachedManualOffline = readStoredManualOffline();
+    emitChange();
+  });
   window.addEventListener('storage', (e) => {
     if (e.key === MANUAL_OFFLINE_STORAGE_KEY) {
       cachedManualOffline = e.newValue === 'true';
+      emitChange();
+    } else if (e.key === LOCAL_PLATFORM_CONFIG_STORAGE_KEY) {
+      cachedManualOffline = null;
       emitChange();
     }
   });
@@ -152,6 +186,10 @@ export function getOfflineStateSnapshot(): string {
   }|v${stateVersion}`;
 }
 
+export function getOfflineModeSnapshotObject(): OfflineModeSnapshot {
+  return syncOfflineSnapshotObject();
+}
+
 export interface OfflineModeSnapshot {
   isManualOffline: boolean;
   isNavigatorOffline: boolean;
@@ -160,22 +198,13 @@ export interface OfflineModeSnapshot {
 }
 
 /**
- * Hook reactivo compatible con React 19 para observar en tiempo real el estado Offline/Online.
+ * Hook reactivo compatible con React 19 y React Compiler:
+ * retorna directamente el snapshot de useSyncExternalStore para evitar memoización estática.
  */
 export function useOfflineMode(): OfflineModeSnapshot {
-  useSyncExternalStore(
+  return useSyncExternalStore(
     subscribeOfflineState,
-    getOfflineStateSnapshot,
-    getOfflineStateSnapshot
+    getOfflineModeSnapshotObject,
+    getOfflineModeSnapshotObject
   );
-
-  const manual = isManualOfflineMode();
-  const net = isNavigatorOffline();
-
-  return {
-    isManualOffline: manual,
-    isNavigatorOffline: net,
-    isOffline: manual || net,
-    isFlushing: isFlushingQueue,
-  };
 }

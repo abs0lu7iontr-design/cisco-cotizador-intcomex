@@ -206,6 +206,10 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   // Sync Cloud Users and check security on mount
   useEffect(() => {
     if (isOffline) {
+      turnstileTokenRef.current = '';
+      turnstileUnavailableRef.current = false;
+      setTurnstileToken('');
+      setTurnstileUnavailable(false);
       // En modo offline asigna inmediatamente la geolocalización local sin realizar llamadas HTTP externas
       setGeoInfo({
         country: 'CL',

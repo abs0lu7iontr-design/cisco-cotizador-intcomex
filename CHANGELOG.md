@@ -6,6 +6,13 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.50.1] - 2026-12-23
+
+### Corregido
+- **Cambio Instantáneo Online ↔ Modo Offline sin Refrescar Página (`offlineModeManager.ts`, `localPlatformConfig.ts`, `LoginScreen.tsx`):**
+  - Corregido fallo de compilación con React Compiler en `useOfflineMode()` y `useLocalPlatformConfig()`: ambos hooks invocaban `useSyncExternalStore(...)` descartando su valor de retorno y leyendo funciones globales aparte, por lo que React Compiler memorizaba permanentemente (`react.memo_cache_sentinel`) el estado inicial hasta recargar la página con F5. Ahora ambos hooks retornan directamente el snapshot reactivo de `useSyncExternalStore` con identidad referencial estable.
+  - Sincronizado también `cachedManualOffline` ante cambios en `LOCAL_PLATFORM_CONFIG_CHANGED_EVENT` y limpieza automática de tokens Turnstile al activar Modo Offline desde Login.
+
 ## [v2.50.0] - 2026-12-23
 
 ### Añadido

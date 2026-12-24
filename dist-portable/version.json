@@ -1,10 +1,10 @@
 {
   "name": "cisco-automated",
-  "version": "2.50.0",
-  "git_commit": "a2c97df",
+  "version": "2.50.1",
+  "git_commit": "ac53287",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-24T00:08:05.120Z",
-  "release_notes": "• Catálogo Maestro Intcomex XCL de 67 Partners (`src/core/partnerMasterCatalog.ts`, `src/hooks/usePartnerDatabase.ts`):\n• Integrados y deduplicados 67 socios oficiales de Intcomex Chile (`XCL`), separando comentarios operativos en campos estructurados (`relatedGroup`, `aliases`, `creditFlag`, `branchLabel`) junto a organización, `KAM ID`, plazo crediticio (`Cr Term`), límite de crédito en CLP, ciudad, `Inside Sales` y `KAM`.\n• Auto-completado DSV (`Col U`) enriquecido directamente con el catálogo maestro y sus alias comerciales (ej. *SINATEX*, *SICOT*, *OPCIONES*, *R Y C*).\n• Semáforo de Límite de Crédito y Prepago (`src/components/PartnerCreditAndGroupBanner.tsx`):\n• Comparación en tiempo real del total de cotización/BO/DSV convertido a CLP (sincronizado con el tipo de cambio activo) frente al cupo de crédito asignado (`Verde < 80%`, `Ámbar >= 80% / XP30 / Sin cupo`, `Rojo` para cuentas `XCASH` / `X` / `Solo Debe` o sobre cupo).\n• Respeto estricto del Modo Presentación Cliente (`isClientMode`): oculta toda información crediticia y comercial interna de Intcomex.",
+  "build_timestamp": "2026-12-24T00:17:06.285Z",
+  "release_notes": "• Cambio Instantáneo Online ↔ Modo Offline sin Refrescar Página (`offlineModeManager.ts`, `localPlatformConfig.ts`, `LoginScreen.tsx`):\n• Corregido fallo de compilación con React Compiler en `useOfflineMode()` y `useLocalPlatformConfig()`: ambos hooks invocaban `useSyncExternalStore(...)` descartando su valor de retorno y leyendo funciones globales aparte, por lo que React Compiler memorizaba permanentemente (`react.memo_cache_sentinel`) el estado inicial hasta recargar la página con F5. Ahora ambos hooks retornan directamente el snapshot reactivo de `useSyncExternalStore` con identidad referencial estable.\n• Sincronizado también `cachedManualOffline` ante cambios en `LOCAL_PLATFORM_CONFIG_CHANGED_EVENT` y limpieza automática de tokens Turnstile al activar Modo Offline desde Login.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop"

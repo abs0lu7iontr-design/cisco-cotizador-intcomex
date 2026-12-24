@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.50.1',
+    date: '2026-12-23',
+    commit: 'fix-v2.50.1-offline-toggle-react-compiler-reactivity',
+    title: 'Reactividad Instantánea Online ↔ Modo Offline (Sin Recargar Página)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Cambio Inmediato sin F5 (offlineModeManager.ts, localPlatformConfig.ts): Corregido bug de memoización estática generado por React Compiler cuando useOfflineMode() y useLocalPlatformConfig() descartaban el retorno de useSyncExternalStore(); el botón ONLINE ↔ MODO OFFLINE ahora cambia al instante tanto en el Login como en la barra superior.',
+      'Sincronización Segura de Sesión Pre-Auth (LoginScreen.tsx): Limpieza automática de desafío de seguridad al pasar a Modo Offline para evitar tokens caducados al reconectar a Online.',
+    ],
+  },
+  {
     version: '2.50.0',
     date: '2026-12-23',
     commit: 'feat-v2.50.0-partner-xcl-credit-semaphore-and-groups',
     title: 'Maestro XCL Intcomex: Semáforo de Crédito/Prepago & Grupos Relacionados',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Maestro Oficial de 67 Partners XCL (partnerMasterCatalog.ts, usePartnerDatabase.ts): Base deduplicada con límites de crédito en CLP, términos crediticios (N60/P60N3/XCASH/XP30), ciudad, KAM, Inside Sales y aliases comerciales.',

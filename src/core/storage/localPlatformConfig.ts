@@ -215,13 +215,13 @@ export function getLocalPlatformConfigSnapshot(): string {
 }
 
 /**
- * Hook reactivo compatible con React 19 para observar en vivo la configuración del equipo.
+ * Hook reactivo compatible con React 19 y React Compiler:
+ * retorna directamente el resultado de useSyncExternalStore para evitar cacheo permanente.
  */
 export function useLocalPlatformConfig(): LocalPlatformConfig {
-  useSyncExternalStore(
+  return useSyncExternalStore(
     subscribeLocalPlatformConfig,
-    getLocalPlatformConfigSnapshot,
-    getLocalPlatformConfigSnapshot
+    getLocalPlatformConfig,
+    getLocalPlatformConfig
   );
-  return getLocalPlatformConfig();
 }
