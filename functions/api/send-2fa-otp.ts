@@ -16,6 +16,7 @@ import {
   fetchFirestoreUserRecord,
   mintTwoFactorProofToken,
   readBoundedJson,
+  resolveEmailFromAddress,
   resolveFirebaseProjectId,
   timingSafeEqualStr,
   verifyEdgeSessionToken,
@@ -107,7 +108,7 @@ export async function dispatchEmail(
       error: 'Servicio de correo 2FA no configurado en el servidor.',
     };
   }
-  const fromAddress = (env.ALLOWED_REMINDER_DOMAINS ? `Cisco Automated Security <seguridad@${env.ALLOWED_REMINDER_DOMAINS.split(',')[0].trim()}>` : 'Cisco Automated Security <seguridad@intcomex.com>');
+  const fromAddress = resolveEmailFromAddress(env, 'Cisco Automated Security', 'seguridad');
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -126,8 +127,29 @@ export async function dispatchEmail(
       }),
     });
     if (res.ok) return { success: true };
+    const errBody = await res.text().catch(() => '');
+    console.warn('[2FA Dispatch] Email API HTTP', res.status, errBody.slice(0, 300));
+    const lowerErr = errBody.toLowerCase();
+    if (
+      (res.status === 401 || res.status === 403) &&
+      (lowerErr.includes('not verified') ||
+        lowerErr.includes('verify a domain') ||
+        lowerErr.includes('testing emails'))
+    ) {
+      return {
+        success: false,
+        error:
+          'El dominio remitente del correo 2FA aún no está verificado en el servidor de correo corporativo.',
+      };
+    }
+    if (res.status === 401 || res.status === 403) {
+      return {
+        success: false,
+        error: 'El servicio de correo 2FA rechazó las credenciales o permisos de envío.',
+      };
+    }
   } catch (err: any) {
-    console.warn('[2FA Dispatch] Resend error:', err);
+    console.warn('[2FA Dispatch] Email transport error:', err);
   }
 
   return {
@@ -393,7 +415,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const adminEmail = String(
         context.env.ADMIN_ALERT_EMAIL ||
           context.env.DEFAULT_REMINDER_EMAIL ||
-          'mauricio.skill@intcomex.com'
+          'mauricio.skill@mayor.cl'
       ).trim();
       const adminSubject = `🚨 [URGENTE 2FA] Solicitud de Desbloqueo Internacional: ${username} (${country})`;
       const adminHtml = buildAdminAlertHtml(

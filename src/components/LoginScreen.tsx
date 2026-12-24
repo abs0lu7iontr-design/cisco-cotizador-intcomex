@@ -538,6 +538,15 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             resolvedGeo,
             edgeRes.twoFactorChallenge
           );
+          if (!otpRes.success) {
+            pendingPasswordRef.current = '';
+            setErrorMsg(
+              otpRes.error ||
+                'No se pudo enviar el código de verificación 2FA. Revisa tu conexión o correo.'
+            );
+            setIsLoading(false);
+            return;
+          }
           pendingPasswordRef.current = cleanPass;
           setPendingTwoFactorChallenge(edgeRes.twoFactorChallenge);
           setPendingUserSession({

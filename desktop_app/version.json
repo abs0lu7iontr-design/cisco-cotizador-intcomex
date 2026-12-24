@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.50.4",
-  "git_commit": "6f6c5d8",
+  "version": "2.50.5",
+  "git_commit": "921d0dd",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-24T11:17:53.281Z",
-  "release_notes": "• Cloud DB comprueba permisos sobre cotizaciones, protege versiones publicadas y reserva campos de gobierno y credenciales.\n• El servidor verifica el estado vigente de la cuenta, registra el uso único de desafíos y acota el tamaño del cuerpo de las solicitudes.\n• Portal Partner comparte revisiones persistidas y comprueba al destinatario antes de registrar conformidad.\n• Desktop valida manifiestos de actualización y el propietario de las revisiones. La cola offline distingue el usuario que registró cada acción.",
+  "build_timestamp": "2026-12-24T16:15:34.712Z",
+  "release_notes": "• Soporte de Remitente Configurable y Manejo de Error 2FA en Login Web (`edgeAuth.ts`, `send-2fa-otp.ts`, `deal-reminder-cron.ts`, `LoginScreen.tsx`):\n• Centralizada la resolución de dirección de envío mediante `resolveEmailFromAddress` con soporte opcional de remitente personalizado (`RESEND_FROM_EMAIL`) y dominio principal configurado.\n• Propagación clara de rechazos de verificación de dominio o credenciales en el servicio de correo 2FA y actualización del destinatario de contingencia por defecto a `mauricio.skill@mayor.cl`.\n• Validación de respuesta `!otpRes.success` en el flujo Web de `LoginScreen` antes de abrir `TwoFactorModal`, mostrando el error real en pantalla en lugar de simular un envío exitoso.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "9752e087a9624a62178ce8018c11064418e132f6591b97d334c6329fa4053282",
+  "desktop_bundle_sha256": "09e2dd93c355045b27d103634533b39d597440204991a920162d6b85646f154b",
   "release_channel": "develop"
 }

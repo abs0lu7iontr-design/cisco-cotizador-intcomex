@@ -15,11 +15,25 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.50.5',
+    date: '2026-12-24',
+    commit: 'fix-v2.50.5-2fa-email-sender-and-login-error-guard',
+    title: 'Remitente Configurable 2FA y Control de Errores en Login Web',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Resolución unificada de remitente para correos 2FA y recordatorios con soporte de dirección personalizada y dominio corporativo.',
+      'Detección y reporte claro en servidor cuando el dominio remitente aún no está verificado para envíos a destinatarios externos.',
+      'Actualización del correo de contingencia administrativa por defecto a mauricio.skill@mayor.cl.',
+      'Validación en LoginScreen Web para mostrar el error real si falla el despacho OTP en vez de abrir el modal 2FA.',
+    ],
+  },
+  {
     version: '2.50.4',
     date: '2026-12-24',
     commit: 'fix-v2.50.4-cloud-authorization',
     title: 'Permisos Cloud y verificación de integraciones',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Validación de permisos en cabeceras, versiones y bloques de cotizaciones.',

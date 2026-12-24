@@ -39,7 +39,6 @@ const EmailSignatureSettingsModal = lazy(() =>
 );
 import { Settings } from 'lucide-react';
 import { QuoteParameters, OverrideRuleType, EstimateHeaderInfo } from '../core/types';
-import { getMotherLineKey } from '../core/calculations';
 import {
   fetchDailyOfficialChileanRates,
   getCachedDailyOfficialRates,

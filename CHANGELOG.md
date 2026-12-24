@@ -6,6 +6,15 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.50.5] - 2026-12-24
+
+### Corregido
+
+- **Soporte de Remitente Configurable y Manejo de Error 2FA en Login Web (`edgeAuth.ts`, `send-2fa-otp.ts`, `deal-reminder-cron.ts`, `LoginScreen.tsx`):**
+  - Centralizada la resolución de dirección de envío mediante `resolveEmailFromAddress` con soporte opcional de remitente personalizado (`RESEND_FROM_EMAIL`) y dominio principal configurado.
+  - Propagación clara de rechazos de verificación de dominio o credenciales en el servicio de correo 2FA y actualización del destinatario de contingencia por defecto a `mauricio.skill@mayor.cl`.
+  - Validación de respuesta `!otpRes.success` en el flujo Web de `LoginScreen` antes de abrir `TwoFactorModal`, mostrando el error real en pantalla en lugar de simular un envío exitoso.
+
 ## [v2.50.4] - 2026-12-24
 
 ### Seguridad

@@ -6,7 +6,7 @@
 // ============================================================================
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
-import { checkEdgeRateLimit, EdgeEnv, escapeHtml, readBoundedJson, timingSafeEqualStr, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { checkEdgeRateLimit, EdgeEnv, escapeHtml, readBoundedJson, resolveEmailFromAddress, timingSafeEqualStr, verifyEdgeSessionToken } from '../lib/edgeAuth';
 import { readServiceRecord } from '../lib/readServiceRecord';
 
 function isAllowedReminderRecipient(email: string, env: EdgeEnv): boolean {
@@ -143,7 +143,7 @@ async function sendEmail(
       error: 'Servicio de recordatorios no configurado (falta RESEND_API_KEY en Cloudflare Pages).',
     };
   }
-  const primaryDomain = env.ALLOWED_REMINDER_DOMAINS?.split(',')[0]?.trim() || 'intcomex.com';
+  const fromAddress = resolveEmailFromAddress(env, 'Cisco Automated', 'notificaciones');
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -156,15 +156,17 @@ async function sendEmail(
         ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
       body: JSON.stringify({
-        from: `Cisco Automated <notificaciones@${primaryDomain}>`,
+        from: fromAddress,
         to: [toEmail],
         subject,
         html: htmlContent,
       }),
     });
     if (res.ok) return { success: true };
+    const errBody = await res.text().catch(() => '');
+    console.warn('[deal-reminder-cron] Email API HTTP', res.status, errBody.slice(0, 300));
   } catch (err: any) {
-    console.warn('[deal-reminder-cron] Resend error:', err);
+    console.warn('[deal-reminder-cron] Email transport error:', err);
   }
 
   return {

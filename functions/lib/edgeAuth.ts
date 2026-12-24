@@ -12,6 +12,7 @@ export interface EdgeEnv {
   DESKTOP_BRIDGE_SECRET?: string;
   TURNSTILE_SECRET_KEY?: string;
   RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
   CISCO_CLIENT_ID?: string;
   CISCO_CLIENT_SECRET?: string;
   CISCO_AUTH_URL?: string;
@@ -1099,7 +1100,7 @@ export async function verifyEdgeSessionToken(
     if (parsed.jti && (await isEdgeSessionRevoked(parsed.jti, env))) {
       return { valid: false, error: 'La sesión autenticada fue revocada.' };
     }
-    let role = normalizeRoleName(parsed.r);
+    const role = normalizeRoleName(parsed.r);
     if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
       const account = await fetchFirestoreUserRecordDetailed(resolveFirebaseProjectId(env), parsed.u,
         env.FIREBASE_SERVICE_ACCOUNT_JSON, { includeCredential: false });
@@ -1162,4 +1163,24 @@ export async function mintFirebaseCustomToken(
     console.warn('[FirebaseCustomToken] Signing error:', err);
     return null;
   }
+}
+
+/** Resolves the outbound sender address for transactional emails (2FA, partner portal, reminders). */
+export function resolveEmailFromAddress(
+  env: EdgeEnv,
+  displayName: string,
+  defaultLocalPart: string
+): string {
+  const customFrom = String(env.RESEND_FROM_EMAIL || '').trim();
+  if (customFrom) {
+    if (customFrom.includes('<') && customFrom.includes('>')) {
+      return customFrom;
+    }
+    return `${displayName} <${customFrom}>`;
+  }
+  const primaryDomain = String(env.ALLOWED_REMINDER_DOMAINS || '')
+    .split(',')[0]
+    ?.trim();
+  const domain = primaryDomain || 'mayor.cl';
+  return `${displayName} <${defaultLocalPart}@${domain}>`;
 }
