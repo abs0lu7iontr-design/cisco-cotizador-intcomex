@@ -557,6 +557,7 @@ export interface SystemHealthAlertSummary {
   detail: string;
   affectedIds: string[];
   blockedCollections: string[];
+  authUnlinked?: boolean;
   timestamp: string;
 }
 
@@ -614,6 +615,12 @@ export function extractHealthAlertSummary(report: SystemHealthReport): SystemHea
     detail = degradedChecks.map((c) => c.message).join(' • ');
   }
 
+  const authUnlinked = Boolean(
+    !isOfflineEnv &&
+      firestoreCheck?.details &&
+      firestoreCheck.details.authReady === false
+  );
+
   return {
     severity,
     score: report.score,
@@ -621,6 +628,7 @@ export function extractHealthAlertSummary(report: SystemHealthReport): SystemHea
     detail,
     affectedIds: actionableChecks.map((c) => c.id),
     blockedCollections,
+    authUnlinked,
     timestamp: report.timestamp,
   };
 }

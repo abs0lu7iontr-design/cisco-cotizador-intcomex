@@ -185,6 +185,9 @@ const SkuOverrideAuthorizationModal = lazy(() =>
 const OnlineRequirementModal = lazy(() =>
   import('./components/OnlineRequirementModal').then((m) => ({ default: m.OnlineRequirementModal }))
 );
+const CloudSessionLinkModal = lazy(() =>
+  import('./components/CloudSessionLinkModal').then((m) => ({ default: m.CloudSessionLinkModal }))
+);
 
 function LazyViewFallback() {
   return (
@@ -229,6 +232,7 @@ import {
   UploadCloud,
   X,
   Activity,
+  KeyRound,
 } from 'lucide-react';
 
 function AuthenticatedApp() {
@@ -618,15 +622,26 @@ function AuthenticatedApp() {
     });
   };
 
-  const handleSwitchOnlineFromModal = () => {
+  const handleSwitchOnlineFromModal = async () => {
     setManualOfflineMode(false);
     if (cloudRequirementTarget.viewId) {
       setCurrentView(cloudRequirementTarget.viewId);
     }
     showCloudToast('Modo Online activado: sincronización con la nube habilitada.', 'success', 4000);
+    try {
+      const { verifyActiveEdgeSessionOnServer } = await import('./modules/security/edgeSessionService');
+      const authCheck = await verifyActiveEdgeSessionOnServer();
+      if (!authCheck.authenticated) {
+        setIsCloudLinkModalOpen(true);
+      } else {
+        const { triggerBackgroundHealthCheck } = await import('./modules/health/healthService');
+        void triggerBackgroundHealthCheck(true);
+      }
+    } catch {}
   };
 
   // Modal States
+  const [isCloudLinkModalOpen, setIsCloudLinkModalOpen] = useState(false);
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
@@ -927,6 +942,26 @@ function AuthenticatedApp() {
               } else if (result.wentOnline) {
                 showCloudToast('Modo Online reactivado correctamente.', 'success', 3500);
               }
+              if (result.wentOnline) {
+                import('./modules/health/healthService')
+                  .then(({ triggerBackgroundHealthCheck }) => triggerBackgroundHealthCheck(true))
+                  .catch(() => {});
+              }
+            }}
+          />
+        </LazyModalBoundary>
+      )}
+
+      {/* In-Session Cloud Link Modal */}
+      {isCloudLinkModalOpen && (
+        <LazyModalBoundary title="Error en Vinculación Cloud" onReset={() => setIsCloudLinkModalOpen(false)}>
+          <CloudSessionLinkModal
+            isOpen={isCloudLinkModalOpen}
+            onClose={() => setIsCloudLinkModalOpen(false)}
+            onLinked={() => {
+              setIsCloudLinkModalOpen(false);
+              setIsHealthBannerDismissed(false);
+              showCloudToast('Sesión Cloud vinculada correctamente.', 'success', 4000);
             }}
           />
         </LazyModalBoundary>
@@ -1364,6 +1399,16 @@ function AuthenticatedApp() {
                   </div>
                 </div>
                 <div className="flex items-center space-x-2 shrink-0">
+                  {systemHealthAlert.authUnlinked && (
+                    <button
+                      type="button"
+                      onClick={() => setIsCloudLinkModalOpen(true)}
+                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] flex items-center space-x-1.5 transition-colors cursor-pointer shadow-md"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>Vincular Sesión Cloud</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={isRetryingHealth}

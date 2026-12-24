@@ -24,7 +24,10 @@ import {
   Sparkles,
   Download,
   Zap,
+  KeyRound,
 } from 'lucide-react';
+import { CloudSessionLinkModal } from '../../components/CloudSessionLinkModal';
+import { isAppOffline } from '../../core/storage/offlineModeManager';
 import {
   SystemHealthReport,
   HealthStatusLevel,
@@ -66,6 +69,7 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
   const [copiedReport, setCopiedReport] = useState<boolean>(false);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [repairFeedback, setRepairFeedback] = useState<string | null>(null);
+  const [isLinkModalOpen, setIsLinkModalOpen] = useState<boolean>(false);
   const [telemetryEvents, setTelemetryEvents] = useState<readonly TelemetryEvent[]>(() => getTelemetryEvents());
 
   useEffect(() => {
@@ -416,10 +420,29 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
             </div>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-slate-800 text-[11px] text-slate-400">
-            {report?.checks.firestore?.message}
+          <div className="mt-4 pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2.5 text-[11px] text-slate-400">
+            <span className="flex-1 min-w-[200px]">{report?.checks.firestore?.message}</span>
+            {!isAppOffline() && report?.checks.firestore?.details?.authReady === false && (
+              <button
+                type="button"
+                onClick={() => setIsLinkModalOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] flex items-center gap-1.5 shadow-md shadow-emerald-950/50 cursor-pointer transition-colors shrink-0"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Vincular Sesión Cloud</span>
+              </button>
+            )}
           </div>
         </div>
+
+        <CloudSessionLinkModal
+          isOpen={isLinkModalOpen}
+          onClose={() => setIsLinkModalOpen(false)}
+          onLinked={() => {
+            setIsLinkModalOpen(false);
+            void executeDiagnostics();
+          }}
+        />
 
         {/* Card 2: Almacenamiento Local en PC (Motor Relacional SQLite WASM + OPFS) */}
         <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-6 flex flex-col justify-between shadow-xl">

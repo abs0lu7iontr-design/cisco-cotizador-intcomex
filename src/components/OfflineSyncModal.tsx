@@ -35,6 +35,8 @@ import {
 } from '../core/storage/offlineConflictDetector';
 import { useAccessibleModal } from '../utils/useAccessibleModal';
 import { OfflineConflictModal } from './OfflineConflictModal';
+import { CloudSessionLinkModal } from './CloudSessionLinkModal';
+import { verifyActiveEdgeSessionOnServer } from '../modules/security/edgeSessionService';
 
 interface OfflineSyncModalProps {
   isOpen: boolean;
@@ -65,8 +67,9 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
   const [isConfirmingClear, setIsConfirmingClear] = useState(false);
   const [detectedConflicts, setDetectedConflicts] = useState<OfflineConflictItem[]>([]);
   const [isConflictModalOpen, setIsConflictModalOpen] = useState(false);
+  const [pendingCloudAction, setPendingCloudAction] = useState<'upload' | 'online_only' | null>(null);
   const { dialogProps, titleId } = useAccessibleModal({
-    isOpen: isOpen && !isConflictModalOpen,
+    isOpen: isOpen && !isConflictModalOpen && !pendingCloudAction,
     onClose: () => {
       if (!isUploading) onClose();
     },
@@ -87,6 +90,7 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setAcknowledgedRisk(false);
+      setPendingCloudAction(null);
       loadSummary();
     }
   }, [isOpen]);
@@ -96,9 +100,21 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
   const netOffline = isNavigatorOffline();
   const totalPending = items.length;
 
-  const handleUploadAndGoOnline = async () => {
+  const ensureLinkedSessionBeforeOnline = async (action: 'upload' | 'online_only'): Promise<boolean> => {
+    try {
+      const check = await verifyActiveEdgeSessionOnServer();
+      if (check.authenticated) return true;
+    } catch {}
+    setPendingCloudAction(action);
+    return false;
+  };
+
+  const handleUploadAndGoOnline = async (skipAuthCheck = false) => {
     if (netOffline) {
-      setErrors(['No se detecta conexión a internet real en este equipo para subir los datos a Firestore.']);
+      setErrors(['No se detecta conexión a internet real en este equipo para subir los datos a la nube.']);
+      return;
+    }
+    if (!skipAuthCheck && !(await ensureLinkedSessionBeforeOnline('upload'))) {
       return;
     }
 
@@ -197,7 +213,7 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
     }
   };
 
-  const handleGoOnlineWithoutUpload = () => {
+  const completeGoOnlineWithoutUpload = () => {
     setManualOfflineMode(false);
     onSyncFinished?.({
       wentOnline: true,
@@ -206,6 +222,13 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
       remainingCount: totalPending,
     });
     onClose();
+  };
+
+  const handleGoOnlineWithoutUpload = async () => {
+    if (!netOffline && !(await ensureLinkedSessionBeforeOnline('online_only'))) {
+      return;
+    }
+    completeGoOnlineWithoutUpload();
   };
 
   const handleClearQueueAndGoOnline = async () => {
@@ -485,7 +508,7 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
                 <button
                   type="button"
                   disabled={isUploading || netOffline || !acknowledgedRisk}
-                  onClick={handleUploadAndGoOnline}
+                  onClick={() => void handleUploadAndGoOnline()}
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black flex items-center space-x-1.5 shadow-lg shadow-emerald-600/25 transition-all cursor-pointer"
                 >
                   <UploadCloud className="w-4 h-4" />
@@ -517,7 +540,24 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
             setIsConflictModalOpen(false);
             setDetectedConflicts([]);
             await loadSummary();
-            await handleUploadAndGoOnline();
+            await handleUploadAndGoOnline(true);
+          }}
+        />
+      )}
+
+      {pendingCloudAction !== null && (
+        <CloudSessionLinkModal
+          isOpen={pendingCloudAction !== null}
+          onClose={() => setPendingCloudAction(null)}
+          subtitle="Tu sesión comenzó en Modo Offline. Ingresa tu contraseña o Passkey para vincular la nube y activar el modo Online."
+          onLinked={() => {
+            const action = pendingCloudAction;
+            setPendingCloudAction(null);
+            if (action === 'upload') {
+              void handleUploadAndGoOnline(true);
+            } else if (action === 'online_only') {
+              completeGoOnlineWithoutUpload();
+            }
           }}
         />
       )}

@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.50.3',
+    date: '2026-12-23',
+    commit: 'fix-v2.50.3-cloud-session-link-modal-health-offline-transition',
+    title: 'Vinculación In-Place de Sesión Cloud en Salud y Transición Offline → Online',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Botón Directo en Salud del Sistema (HealthDashboardView.tsx, CloudSessionLinkModal.tsx): Permite vincular o renovar la sesión en la nube en 1 clic (con contraseña o Passkey y 2FA si aplica) cuando el módulo reporta "Sesión en la nube no vinculada aún", re-evaluando las 4 colecciones al instante.',
+      'Transición Limpia Offline → Online (OfflineSyncModal.tsx, App.tsx): Al salir de Modo Offline tras haber iniciado sesión localmente, solicita la vinculación Cloud antes de subir la cola offline o cambiar a Online, evitando falsos estados degradados.',
+    ],
+  },
+  {
     version: '2.50.2',
     date: '2026-12-23',
     commit: 'fix-v2.50.2-device-offline-auth-login',
     title: 'Ingreso en Modo Offline Habilitado por Dispositivo (PBKDF2-SHA256)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Login Funcional en Modo Offline (offlineDeviceAuth.ts, LoginScreen.tsx): Tras validar al menos un ingreso Online en el navegador/PC, se enrola un verificador local PBKDF2-SHA256 aislado en IndexedDB (30 días de vigencia) que permite iniciar sesión en Modo Offline sin conexión a la nube.',

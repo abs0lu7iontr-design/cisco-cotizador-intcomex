@@ -1,10 +1,10 @@
 {
   "name": "cisco-automated",
-  "version": "2.50.2",
-  "git_commit": "32ac06f",
+  "version": "2.50.3",
+  "git_commit": "5e101ef",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-24T00:27:21.102Z",
-  "release_notes": "• Acceso Offline Seguro desde Navegador y Tauri (`offlineDeviceAuth.ts`, `LoginScreen.tsx`):\n• Al autenticar exitosamente en modo Online en un equipo, se registra en IndexedDB un verificador local PBKDF2-SHA256 (`100.000` iteraciones con sal aleatoria por dispositivo y vigencia de 30 días, sin copiar hashes de la nube ni guardar secretos en `localStorage`).\n• Al activar Modo Offline en el Login e ingresar usuario y contraseña, la app valida contra el verificador local del equipo y permite ingresar a trabajar offline sin exigir conexión a Internet (y mostrando guía clara si el computador aún no tuvo un primer ingreso Online previo).",
+  "build_timestamp": "2026-12-24T00:45:54.001Z",
+  "release_notes": "• Vinculación Directa de Sesión Cloud sin Cerrar Trabajo (`CloudSessionLinkModal.tsx`, `HealthDashboardView.tsx`, `OfflineSyncModal.tsx`, `App.tsx`):\n• Añadido modal `Vincular Sesión Cloud` (con contraseña, Passkey opcional y 2FA adaptativo) para vincular o renovar la sincronización Cloud sin cerrar sesión ni perder cotizaciones abiertas.\n• Al pasar desde Modo Offline a Online en `OfflineSyncModal` o `OnlineRequirementModal` sin sesión Cloud activa (por ejemplo tras un ingreso en Modo Offline), la aplicación solicita vincular la sesión automáticamente antes de sincronizar o marcar degradación.\n• Incorporado botón directo `Vincular Sesión Cloud` en la tarjeta Nube & Base de Datos de *Salud del Sistema* y en el banner global de alerta cuando `authReady === false`, ejecutando un re-diagnóstico inmediato al completar.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop"

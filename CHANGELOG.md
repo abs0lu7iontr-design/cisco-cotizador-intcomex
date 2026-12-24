@@ -6,6 +6,14 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.50.3] - 2026-12-23
+
+### Corregido
+- **Vinculación Directa de Sesión Cloud sin Cerrar Trabajo (`CloudSessionLinkModal.tsx`, `HealthDashboardView.tsx`, `OfflineSyncModal.tsx`, `App.tsx`):**
+  - Añadido modal `Vincular Sesión Cloud` (con contraseña, Passkey opcional y 2FA adaptativo) para vincular o renovar la sincronización Cloud sin cerrar sesión ni perder cotizaciones abiertas.
+  - Al pasar desde Modo Offline a Online en `OfflineSyncModal` o `OnlineRequirementModal` sin sesión Cloud activa (por ejemplo tras un ingreso en Modo Offline), la aplicación solicita vincular la sesión automáticamente antes de sincronizar o marcar degradación.
+  - Incorporado botón directo `Vincular Sesión Cloud` en la tarjeta **Nube & Base de Datos** de *Salud del Sistema* y en el banner global de alerta cuando `authReady === false`, ejecutando un re-diagnóstico inmediato al completar.
+
 ## [v2.50.2] - 2026-12-23
 
 ### Corregido
