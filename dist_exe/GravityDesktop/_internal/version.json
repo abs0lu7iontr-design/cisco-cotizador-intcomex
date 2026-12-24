@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.50.1",
-  "git_commit": "ac53287",
+  "version": "2.50.2",
+  "git_commit": "32ac06f",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-24T00:17:06.285Z",
-  "release_notes": "• Cambio Instantáneo Online ↔ Modo Offline sin Refrescar Página (`offlineModeManager.ts`, `localPlatformConfig.ts`, `LoginScreen.tsx`):\n• Corregido fallo de compilación con React Compiler en `useOfflineMode()` y `useLocalPlatformConfig()`: ambos hooks invocaban `useSyncExternalStore(...)` descartando su valor de retorno y leyendo funciones globales aparte, por lo que React Compiler memorizaba permanentemente (`react.memo_cache_sentinel`) el estado inicial hasta recargar la página con F5. Ahora ambos hooks retornan directamente el snapshot reactivo de `useSyncExternalStore` con identidad referencial estable.\n• Sincronizado también `cachedManualOffline` ante cambios en `LOCAL_PLATFORM_CONFIG_CHANGED_EVENT` y limpieza automática de tokens Turnstile al activar Modo Offline desde Login.",
+  "build_timestamp": "2026-12-24T00:27:21.102Z",
+  "release_notes": "• Acceso Offline Seguro desde Navegador y Tauri (`offlineDeviceAuth.ts`, `LoginScreen.tsx`):\n• Al autenticar exitosamente en modo Online en un equipo, se registra en IndexedDB un verificador local PBKDF2-SHA256 (`100.000` iteraciones con sal aleatoria por dispositivo y vigencia de 30 días, sin copiar hashes de la nube ni guardar secretos en `localStorage`).\n• Al activar Modo Offline en el Login e ingresar usuario y contraseña, la app valida contra el verificador local del equipo y permite ingresar a trabajar offline sin exigir conexión a Internet (y mostrando guía clara si el computador aún no tuvo un primer ingreso Online previo).",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "ff06316e988cbcb8ef975a65a7569eb0e13aae5ab8c3935987cfbd7d4b733279",
+  "desktop_bundle_sha256": "23bea72ab7eb12232dfa02fed1a5c485f972fb3a062730ada897ba1218ea6fa6",
   "release_channel": "develop"
 }

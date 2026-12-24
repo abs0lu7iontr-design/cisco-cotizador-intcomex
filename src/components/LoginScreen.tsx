@@ -49,6 +49,10 @@ import { requestEdgeSessionToken, clearEdgeSessionToken } from '../modules/secur
 import { isTauriRuntime } from '../utils/edgeCors';
 import { TurnstileWidget } from '../modules/security/TurnstileWidget';
 import { TwoFactorModal } from '../modules/security/TwoFactorModal';
+import {
+  authenticateDeviceOffline,
+  enrollDeviceOfflineVerifier,
+} from '../modules/security/offlineDeviceAuth';
 
 function isLocalOrDesktopLogin(): boolean {
   if (typeof window === 'undefined') return true;
@@ -298,6 +302,13 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
               'La verificación 2FA se completó, pero no se pudo emitir la sesión segura en el servidor. Intenta iniciar sesión nuevamente.'
           );
           return;
+        }
+        if (challengePass) {
+          void enrollDeviceOfflineVerifier(
+            sessionToComplete.username,
+            challengePass,
+            sessionToComplete
+          ).catch(() => {});
         }
       }
       onLoginSuccess(sessionToComplete);
@@ -584,38 +595,78 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
       }
 
       if (!serverAuthHandled) {
-        const { authenticateCloudUser } = await import('../modules/cloud/firestoreService');
-        const authRes = await authenticateCloudUser(cleanUser, cleanPass);
-        if (!authRes.success || !authRes.user) {
-          if (authRes.isOfflineBlocked) {
-            setErrorMsg(authRes.error || 'Se requiere conexión a Internet para iniciar sesión.');
+        if (isOffline) {
+          const offlineRes = await authenticateDeviceOffline(cleanUser, cleanPass);
+          if (!offlineRes.success) {
+            if (offlineRes.reason === 'not_enrolled' || offlineRes.reason === 'expired' || offlineRes.reason === 'crypto_unavailable') {
+              setErrorMsg(offlineRes.error);
+              return;
+            }
+
+            const newFailed = secState.failedAttempts + 1;
+            const willLock = newFailed >= MAX_FAILED_ATTEMPTS;
+            const lockedUntil = willLock ? now + LOCKOUT_DURATION_MS : 0;
+
+            saveSecurityState({
+              failedAttempts: willLock ? MAX_FAILED_ATTEMPTS : newFailed,
+              lockedUntil,
+              lastAttemptTime: now,
+              recentRequestTimestamps: recentRequests,
+            });
+
+            setFailedCount(newFailed);
+            if (willLock) {
+              setIsLocked(true);
+              setRemainingLockSeconds(LOCKOUT_DURATION_MS / 1000);
+              setErrorMsg('⛔ Acceso restringido temporalmente por motivos de seguridad.');
+            } else {
+              setErrorMsg(offlineRes.error);
+            }
             return;
           }
 
-          const newFailed = secState.failedAttempts + 1;
-          const willLock = newFailed >= MAX_FAILED_ATTEMPTS;
-          const lockedUntil = willLock ? now + LOCKOUT_DURATION_MS : 0;
+          foundUser = {
+            username: offlineRes.user.username,
+            full_name: offlineRes.user.full_name,
+            role: offlineRes.user.role,
+            email: offlineRes.user.email || '',
+            is_active: 1,
+            created_at: new Date().toISOString(),
+          };
+        } else {
+          const { authenticateCloudUser } = await import('../modules/cloud/firestoreService');
+          const authRes = await authenticateCloudUser(cleanUser, cleanPass);
+          if (!authRes.success || !authRes.user) {
+            if (authRes.isOfflineBlocked) {
+              setErrorMsg(authRes.error || 'Se requiere conexión a Internet para iniciar sesión.');
+              return;
+            }
 
-          saveSecurityState({
-            failedAttempts: willLock ? MAX_FAILED_ATTEMPTS : newFailed,
-            lockedUntil,
-            lastAttemptTime: now,
-            recentRequestTimestamps: recentRequests,
-          });
+            const newFailed = secState.failedAttempts + 1;
+            const willLock = newFailed >= MAX_FAILED_ATTEMPTS;
+            const lockedUntil = willLock ? now + LOCKOUT_DURATION_MS : 0;
 
-          setFailedCount(newFailed);
+            saveSecurityState({
+              failedAttempts: willLock ? MAX_FAILED_ATTEMPTS : newFailed,
+              lockedUntil,
+              lastAttemptTime: now,
+              recentRequestTimestamps: recentRequests,
+            });
 
-          if (willLock) {
-            setIsLocked(true);
-            setRemainingLockSeconds(LOCKOUT_DURATION_MS / 1000);
-            setErrorMsg('⛔ Acceso restringido temporalmente por motivos de seguridad.');
-          } else {
-            setErrorMsg(authRes.error || 'Usuario o contraseña incorrectos.');
+            setFailedCount(newFailed);
+
+            if (willLock) {
+              setIsLocked(true);
+              setRemainingLockSeconds(LOCKOUT_DURATION_MS / 1000);
+              setErrorMsg('⛔ Acceso restringido temporalmente por motivos de seguridad.');
+            } else {
+              setErrorMsg(authRes.error || 'Usuario o contraseña incorrectos.');
+            }
+            return;
           }
-          return;
-        }
 
-        foundUser = authRes.user;
+          foundUser = authRes.user;
+        }
       }
 
       if (!foundUser) {
@@ -667,6 +718,10 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
         role: foundUser.role as any,
         email: foundUser.email,
       };
+
+      if (!isOffline) {
+        void enrollDeviceOfflineVerifier(cleanUser, cleanPass, userSession).catch(() => {});
+      }
 
       onLoginSuccess(userSession);
       return;

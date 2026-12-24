@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.50.2',
+    date: '2026-12-23',
+    commit: 'fix-v2.50.2-device-offline-auth-login',
+    title: 'Ingreso en Modo Offline Habilitado por Dispositivo (PBKDF2-SHA256)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Login Funcional en Modo Offline (offlineDeviceAuth.ts, LoginScreen.tsx): Tras validar al menos un ingreso Online en el navegador/PC, se enrola un verificador local PBKDF2-SHA256 aislado en IndexedDB (30 días de vigencia) que permite iniciar sesión en Modo Offline sin conexión a la nube.',
+      'Guía Clara en Primer Uso Offline: Si el computador aún no registra un ingreso Online previo para ese usuario, informa de forma explícita cómo habilitarlo con el primer login Online.',
+    ],
+  },
+  {
     version: '2.50.1',
     date: '2026-12-23',
     commit: 'fix-v2.50.1-offline-toggle-react-compiler-reactivity',
     title: 'Reactividad Instantánea Online ↔ Modo Offline (Sin Recargar Página)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Cambio Inmediato sin F5 (offlineModeManager.ts, localPlatformConfig.ts): Corregido bug de memoización estática generado por React Compiler cuando useOfflineMode() y useLocalPlatformConfig() descartaban el retorno de useSyncExternalStore(); el botón ONLINE ↔ MODO OFFLINE ahora cambia al instante tanto en el Login como en la barra superior.',

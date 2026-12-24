@@ -6,6 +6,13 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.50.2] - 2026-12-23
+
+### Corregido
+- **Acceso Offline Seguro desde Navegador y Tauri (`offlineDeviceAuth.ts`, `LoginScreen.tsx`):**
+  - Al autenticar exitosamente en modo Online en un equipo, se registra en IndexedDB un verificador local PBKDF2-SHA256 (`100.000` iteraciones con sal aleatoria por dispositivo y vigencia de 30 días, sin copiar hashes de la nube ni guardar secretos en `localStorage`).
+  - Al activar **Modo Offline** en el Login e ingresar usuario y contraseña, la app valida contra el verificador local del equipo y permite ingresar a trabajar offline sin exigir conexión a Internet (y mostrando guía clara si el computador aún no tuvo un primer ingreso Online previo).
+
 ## [v2.50.1] - 2026-12-23
 
 ### Corregido
