@@ -6,6 +6,17 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.50.7] - 2026-12-25
+
+### Añadido
+
+- **Doble Medición Anti-Inflación y Gráficos de Tendencia en Demanda & Stock E1 (`demandIntelligenceService.ts`, `demandTypes.ts`, `DemandChartsPanel.tsx`, `DemandIntelligenceView.tsx`, `DashboardView.tsx`):**
+  - **Medición 1 — Solo Cotizaciones (Pulso de Mercado):** pestaña independiente basada exclusivamente en Estimates deduplicados por `partner + dealId` (evitando doble conteo en re-cotizaciones), con mediana por cotización (`P50`), partners distintos, índice de diversidad `N_eff = 1/HHI`, recorte winsorizado por familia y score de popularidad `N_eff × ln(1 + mediana)`.
+  - **Medición 2 — Cruce Real vs Cotizado (Plan Stock E1):** aplica winsorización por familia (`APs: 12`, `Teléfonos: 10`, `Switches Acceso: 8`, `C9300: 6`, `Firewalls/Routers/Core: 4`) y `N_eff` tanto a cotizado como a vendido; exige `>= 3` deals, `>= 2` partners (cuando está disponible) y `N_eff >= 2.0` para sugerir stock en Bodega E1; elimina la meseta artificial de `20 u.` usando velocidad mensual por ventana temporal (`90d`, `180d`, `12m`, `Todo`).
+  - **Precios unitarios robustos:** prioriza la mediana de `precioVentaUnitario` desde Estimates sobre los montos divididos de BO/Forecast, manteniendo el bloqueo Back-to-Back en equipos `-CFG`/alto ticket aunque una orden externa no traiga USD completo.
+  - **Gráficos interactivos Apache ECharts (chunk diferido `DemandChartsPanel.tsx`):** tendencia mensual global o por SKU (al hacer clic en una fila), matriz de cuadrantes (`N_eff` vs `Hit Rate %`) y auditoría de inflación Top 10 (base acotada vs excedente recortado).
+  - **Exportación Excel y Widget Dashboard:** columnas adicionales de `Cotizado Acotado`, `Mediana/Orden`, `Partners`, `N_eff` y `Tendencia` (`↗` / `→` / `↘` / `★`).
+
 ## [v2.50.6] - 2026-12-25
 
 ### Corregido

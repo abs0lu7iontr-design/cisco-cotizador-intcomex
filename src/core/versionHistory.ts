@@ -15,11 +15,26 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.50.7',
+    date: '2026-12-25',
+    commit: 'feat-v2.50.7-demand-dual-metrics-echarts-trends',
+    title: 'Doble Medición Anti-Inflación y Tendencias ECharts en Demanda & Stock E1',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Nueva pestaña Solo Cotizaciones (Pulso de Mercado) con deduplicación partner+deal, mediana P50, N_eff (1/HHI) y score sin sesgo por mega-cotizaciones.',
+      'Winsorización por familia tanto en ventas reales como en cotizaciones, compuerta >=3 deals / >=2 partners / N_eff >=2.0 para Bodega E1 y velocidad mensual con selector 90d/180d/12m/Todo.',
+      'Mediana de precio unitario priorizando Estimates sobre BO/Forecast para proteger filtros Back-to-Back (-CFG/Core).',
+      'Panel interactivo Apache ECharts (chunk diferido): Tendencia Mensual por SKU/Global, Matriz de Cuadrantes (N_eff vs Hit Rate) y Auditoría de Inflación Top 10.',
+      'Widget Dashboard y Excel de propuesta de stock enriquecidos con Acotado vs Bruto, Partners, N_eff y flecha de tendencia.',
+    ],
+  },
+  {
     version: '2.50.6',
     date: '2026-12-25',
     commit: 'fix-v2.50.6-2fa-modal-admin-unlock-fallback',
     title: 'Contingencia 2FA Accesible ante Falla de Despacho de Correo',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Apertura garantizada del modal 2FA en Web, Desktop y Vinculación Cloud cuando falla el envío inicial del código OTP, evitando bloqueos sin salida.',

@@ -1142,7 +1142,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false
                   </span>
                 </h3>
                 <p className="text-xs text-slate-400">
-                  Cruce holístico de Ventas Reales (BO + Forecast Ganado) vs Demanda Cotizada (Estimates + Pipeline) &bull; Solo Equipos Principales (sin accesorios internos)
+                  Cruce holístico anti-inflación (Winsorización por familia + N_eff) de Ventas Reales (BO + Forecast Ganado) vs Cotizaciones (Estimates) &bull; Solo Equipos Principales
                 </p>
               </div>
             </div>
@@ -1198,7 +1198,8 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false
                 <th className="px-3 py-2">Part Number (Equipo Principal)</th>
                 <th className="px-3 py-2">Familia Cisco</th>
                 <th className="px-3 py-2 text-right">Venta Real</th>
-                <th className="px-3 py-2 text-right">Cotizado</th>
+                <th className="px-3 py-2 text-right">Cotiz. Acotado</th>
+                <th className="px-3 py-2 text-center" title="Diversidad de operaciones (1/HHI) y tendencia">N_eff / Tend.</th>
                 <th className="px-3 py-2 text-center">Hit Rate %</th>
                 <th className="px-3 py-2 text-right">Venta USD</th>
                 <th className="px-3 py-2 text-center">Sugerencia Stock E1</th>
@@ -1207,14 +1208,14 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false
             <tbody className="divide-y divide-slate-800/60 font-sans">
               {isLoadingDemand ? (
                 <tr>
-                  <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
+                  <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
                     <RefreshCw className="w-4 h-4 animate-spin inline-block mr-2" />
                     Analizando demanda en tiempo real...
                   </td>
                 </tr>
               ) : !demandSummary || demandSummary.topHardwareItems.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
+                  <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
                     Sin registros de hardware suficientes para análisis de inventario.
                   </td>
                 </tr>
@@ -1242,9 +1243,28 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono font-bold text-emerald-400">
                         {item.realSoldUnits} u.
+                        {item.winsorizedSoldUnits !== undefined && item.winsorizedSoldUnits !== item.realSoldUnits && (
+                          <span className="block text-[9px] text-amber-400 font-normal" title="Unidades vendidas acotadas por operación">
+                            Acot: {item.winsorizedSoldUnits} u.
+                          </span>
+                        )}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono text-slate-400">
-                        {item.quotedUnits} u.
+                      <td className="px-3 py-2.5 text-right font-mono text-indigo-300" title={`Bruto: ${item.quotedUnits} u.`}>
+                        {item.winsorizedQuotedUnits ?? item.quotedUnits} u.
+                        {(item.winsorizedQuotedUnits ?? item.quotedUnits) !== item.quotedUnits && (
+                          <span className="block text-[9px] text-slate-500 font-normal">
+                            Bruto: {item.quotedUnits} u.
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 text-center font-mono text-[11px]">
+                        <span className={`font-bold ${(item.effectiveOrders ?? 0) >= 2 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                          {(item.effectiveOrders ?? item.ordersCount).toFixed(1)}
+                        </span>
+                        <span className="ml-1 text-[10px]" title="Tendencia últimos 90d vs 90d previos">
+                          {item.trendDirection === 'up' ? '↗' : item.trendDirection === 'down' ? '↘' : item.trendDirection === 'new' ? '★' : '→'}
+                        </span>
+                        <span className="block text-[9px] text-slate-500">{item.distinctPartners ?? 0} part.</span>
                       </td>
                       <td className="px-3 py-2.5 text-center">
                         <div className="flex items-center justify-center space-x-1.5">

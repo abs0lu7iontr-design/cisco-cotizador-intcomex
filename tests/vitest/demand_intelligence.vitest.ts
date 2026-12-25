@@ -3,6 +3,11 @@ import {
   detectSkuFamily,
   extractSkusAndQuantitiesFromText,
   computeStockRecommendation,
+  computeMedian,
+  computeHerfindahlAndEffectiveN,
+  computeTrendDirection,
+  getFamilyWinsorCap,
+  getFamilyStockCap,
   generateDemandIntelligenceReport,
 } from '../../src/modules/demandIntelligence/demandIntelligenceService';
 import * as firestoreService from '../../src/modules/cloud/firestoreService';
@@ -365,5 +370,150 @@ describe('Demand & Stock Intelligence E1 (v2.48.0)', () => {
     // Verifica que ni 'MS130-24P', 'CW9164I-A', 'C9300-48P-A' ni 'C1000-24T-4G-L' fueron inventados desde Forecast
     expect(report.topHardwareItems.find((i) => i.partNumber === 'C9300-48P-A')).toBeUndefined();
     expect(report.topHardwareItems.find((i) => i.partNumber === 'MS130-24P')).toBeUndefined();
+  });
+
+  it('aplica Winsorización por familia, HHI/N_eff, Mediana y Momentum de tendencia correctamente', () => {
+    expect(computeMedian([2, 2, 3, 3, 100])).toBe(3);
+    expect(computeMedian([4, 4, 4, 4])).toBe(4);
+    expect(computeMedian([])).toBe(0);
+
+    const single = computeHerfindahlAndEffectiveN([100]);
+    expect(single.hhi).toBe(1);
+    expect(single.effectiveN).toBe(1);
+
+    const concentrated = computeHerfindahlAndEffectiveN([2, 2, 3, 3, 100]);
+    expect(concentrated.effectiveN).toBeLessThan(1.5);
+
+    const distributed = computeHerfindahlAndEffectiveN([4, 4, 4, 4, 4]);
+    expect(distributed.hhi).toBe(0.2);
+    expect(distributed.effectiveN).toBe(5);
+
+    expect(getFamilyWinsorCap('Meraki Cloud Wireless')).toBe(12);
+    expect(getFamilyWinsorCap('Catalyst 9200 / 9200L')).toBe(8);
+    expect(getFamilyWinsorCap('Cisco Secure Firewalls')).toBe(4);
+    expect(getFamilyStockCap('Wireless Wi-Fi 6 / 6E')).toBe(24);
+    expect(getFamilyStockCap('Cisco Secure Firewalls')).toBe(6);
+
+    expect(computeTrendDirection(12, 8)).toBe('up');
+    expect(computeTrendDirection(5, 10)).toBe('down');
+    expect(computeTrendDirection(5, 0)).toBe('new');
+    expect(computeTrendDirection(10, 10)).toBe('flat');
+  });
+
+  it('doble medición: un mega-proyecto aislado no supera demanda recurrente ni infla Stock E1, y deduplica re-cotizaciones por partner+deal', async () => {
+    const mkEst = (
+      id: string,
+      dealId: string,
+      partnerName: string,
+      date: string,
+      partNumber: string,
+      qty: number,
+      unitPrice = 1500
+    ): CloudEstimateRecord => ({
+      id: `est_${id}`,
+      estimateId: id,
+      dealId,
+      partnerName,
+      createdAt: `${date}T12:00:00Z`,
+      updatedAt: `${date}T12:00:00Z`,
+      activeVersion: 1,
+      activeVersionTag: 'v1',
+      itemsCount: 1,
+      items: [{
+        rowIdx: 1,
+        lineNumber: '1.0',
+        partNumber,
+        description: partNumber,
+        qty,
+        unitListPrice: unitPrice,
+        netCiscoUnit: unitPrice,
+        discPct: 0,
+        transformedLeadTime: '',
+        isIntangible: false,
+        llevaArancel: false,
+        costoInternacion: 0,
+        costoArancel: 0,
+        costoTotalUnitario: unitPrice,
+        precioVentaUnitario: unitPrice,
+        precioVentaExtendido: unitPrice * qty,
+      }],
+    } as CloudEstimateRecord);
+
+    const estimates: CloudEstimateRecord[] = [
+      // 1 mega-proyecto vendido de 103 u. (concentrado en 1 solo partner/deal)
+      mkEst('MEGA1', 'D-MEGA', 'Partner Mega', '2026-12-01', 'C9200L-48T-4G-E', 103, 1800),
+      // 5 cotizaciones recurrentes de 4 u. en 5 partners distintos (3 con SO real!)
+      mkEst('REC1', 'D-R1', 'Alpha', '2026-08-15', 'C9200L-24P-4G-E', 4, 1600),
+      mkEst('REC2', 'D-R2', 'Beta', '2026-09-20', 'C9200L-24P-4G-E', 4, 1600),
+      mkEst('REC3', 'D-R3', 'Gamma', '2026-10-10', 'C9200L-24P-4G-E', 4, 1600),
+      mkEst('REC4', 'D-R4', 'Delta', '2026-11-05', 'C9200L-24P-4G-E', 4, 1600),
+      mkEst('REC5', 'D-R5', 'Epsilon', '2026-12-12', 'C9200L-24P-4G-E', 4, 1600),
+      // Re-cotización del mismo partner+deal que NO debe duplicarse en Medición 1
+      mkEst('REC5-DUP', 'D-R5', 'epsilon ', '2026-12-14', 'C9200L-24P-4G-E', 4, 1600),
+      // CW9171I-CFG con precio real de Estimate ($1,945/u) + BO con monto distorsionado ($11/u)
+      mkEst('CFG1', 'D-C1', 'Alpha', '2026-11-01', 'CW9171I-CFG', 20, 1945),
+    ];
+
+    const orders: BoOrderTrackingRecord[] = [
+      { id: 'BO-MEGA', estimateId: 'MEGA1', dealId: 'D-MEGA', partnerName: 'Partner Mega',
+        ciscoSoNumber: '120900001', createdAt: '2026-12-02T00:00:00Z',
+        orderedLines: [{ lineNumber: '1.0', partNumber: 'C9200L-48T-4G-E', quantity: 103 }] } as BoOrderTrackingRecord,
+      { id: 'BO-R1', estimateId: 'REC1', dealId: 'D-R1', partnerName: 'Alpha',
+        ciscoSoNumber: '120900002', createdAt: '2026-08-20T00:00:00Z',
+        orderedLines: [{ lineNumber: '1.0', partNumber: 'C9200L-24P-4G-E', quantity: 4 }] } as BoOrderTrackingRecord,
+      { id: 'BO-R2', estimateId: 'REC2', dealId: 'D-R2', partnerName: 'Beta',
+        ciscoSoNumber: '120900003', createdAt: '2026-09-25T00:00:00Z',
+        orderedLines: [{ lineNumber: '1.0', partNumber: 'C9200L-24P-4G-E', quantity: 4 }] } as BoOrderTrackingRecord,
+      { id: 'BO-R3', estimateId: 'REC3', dealId: 'D-R3', partnerName: 'Gamma',
+        ciscoSoNumber: '120900004', createdAt: '2026-10-15T00:00:00Z',
+        orderedLines: [{ lineNumber: '1.0', partNumber: 'C9200L-24P-4G-E', quantity: 4 }] } as BoOrderTrackingRecord,
+      // BO extra sin Estimate con USD distorsionado para CW9171I-CFG
+      { id: 'BO-CFG-DIST', estimateId: '', dealId: 'D-CFG-OTHER', partnerName: 'Beta',
+        ciscoSoNumber: '120900099', totalSaleUsd: 1100, createdAt: '2026-12-01T00:00:00Z',
+        orderedLines: [{ lineNumber: '1.0', partNumber: 'CW9171I-CFG', quantity: 100 }] } as BoOrderTrackingRecord,
+    ];
+
+    vi.spyOn(mirrorHook, 'hydrateEstimatesMirrorFromIdb').mockResolvedValue(undefined);
+    vi.spyOn(firestoreService, 'hydrateEstimateVersionsVaultFromIdb').mockResolvedValue({});
+    vi.spyOn(firestoreService, 'getEstimatesMirrorSnapshot').mockReturnValue(estimates);
+    vi.spyOn(boTrackingService, 'getBoTrackings').mockResolvedValue(orders);
+    vi.spyOn(forecastStorage, 'getForecastRecords').mockResolvedValue([]);
+    vi.spyOn(pipelineStorage, 'getPipelineDeals').mockResolvedValue([]);
+    vi.spyOn(ccwrStorage, 'getCcwrQuoteHistory').mockResolvedValue([]);
+
+    const nowMs = Date.parse('2026-12-25T12:00:00Z');
+    const reportAll = await generateDemandIntelligenceReport(admin, { timeWindow: 'all', nowMs });
+
+    // 1. Recurrente supera al mega-proyecto en AMBOS rankings
+    expect(reportAll.topHardwareItems[0].partNumber).toBe('C9200L-24P-4G-E');
+    expect(reportAll.topQuotedOnlyItems?.[0].partNumber).toBe('C9200L-24P-4G-E');
+
+    const recurrent = reportAll.topHardwareItems.find((i) => i.partNumber === 'C9200L-24P-4G-E')!;
+    expect(recurrent.quotesOnly?.distinctQuotes).toBe(5); // REC5-DUP deduplicado por partner+deal
+    expect(recurrent.quotesOnly?.distinctPartners).toBe(5);
+    expect(recurrent.quotesOnly?.effectiveOrders).toBe(5);
+    expect(recurrent.stockRecommendation.suggestedUnits).toBeGreaterThan(0);
+    expect(recurrent.stockRecommendation.suggestedUnits).toBeLessThan(20); // sin meseta artificial
+
+    const mega = reportAll.topHardwareItems.find((i) => i.partNumber === 'C9200L-48T-4G-E')!;
+    expect(mega.isMegadealOutlier).toBe(true);
+    expect(mega.quadrant).toBe('MEGA_OUTLIER');
+    expect(mega.stockRecommendation.suggestedUnits).toBe(0);
+    expect(mega.winsorizedSoldUnits).toBe(8); // tope familia Catalyst 9200L
+    expect(mega.inflatedSoldUnits).toBe(95);
+
+    // 2. Mediana de precio unitario prioriza Estimate ($1,945) sobre BO distorsionado ($11/u) -> -CFG sigue Back-to-Back
+    const cfg = reportAll.topHardwareItems.find((i) => i.partNumber === 'CW9171I-CFG')!;
+    expect(cfg.medianUnitPriceUsd).toBe(1945);
+    expect(cfg.stockRecommendation.suggestedUnits).toBe(0);
+
+    // 3. Tendencia mensual y auditoría de inflación pobladas
+    expect((reportAll.monthlyTrend || []).length).toBeGreaterThanOrEqual(4);
+    expect((reportAll.inflationSummaryTop || []).some((r) => r.partNumber === 'C9200L-48T-4G-E')).toBe(true);
+
+    // 4. Filtro temporal 90d excluye órdenes anteriores al 26-sep-2026
+    const report90 = await generateDemandIntelligenceReport(admin, { timeWindow: '90d', nowMs });
+    const rec90 = report90.topHardwareItems.find((i) => i.partNumber === 'C9200L-24P-4G-E')!;
+    expect(rec90.quotesOnly?.distinctQuotes).toBe(3); // Oct, Nov, Dic
   });
 });
