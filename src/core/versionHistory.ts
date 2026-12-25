@@ -15,11 +15,25 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.51.0',
+    date: '2026-12-25',
+    commit: 'feat-v2.51.0-governance',
+    title: 'Gobernanza de datos comerciales y privacidad',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Acceso Cloud por responsable y lectores autorizados con configuración administrativa por registro.',
+      'Verificación de destinatarios y revocación de enlaces del Portal Partner.',
+      'Texto técnico minimizado para los modelos aprobados, bitácora de operaciones y exportación de respaldos cifrados.',
+      'Aislamiento de caché y evidencia del alcance de la compra parcial DSV.',
+    ],
+  },
+  {
     version: '2.50.5',
     date: '2026-12-24',
     commit: 'fix-v2.50.5-2fa-email-sender-and-login-error-guard',
     title: 'Remitente Configurable 2FA y Control de Errores en Login Web',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Resolución unificada de remitente para correos 2FA y recordatorios con soporte de dirección personalizada y dominio corporativo.',
@@ -1416,7 +1430,7 @@ export const VERSION_HISTORY: VersionHistoryItem[] = [
     type: 'minor',
     highlights: [
       'Auto-Guardado Obligatorio en Historial de Órdenes DSV (DsvModal.tsx y DsvView.tsx): Corrección estructural en el flujo de exportación DSV donde la generación del archivo Excel de 48 columnas ahora invoca de forma automática e inmediata saveDsvToCloud(...) y syncBoOrderFromDsvRecord(...), garantizando que toda gestión DSV quede registrada permanentemente en el historial compartido y en el tablero logístico sin requerir acciones manuales adicionales.',
-      'Blindaje Anti-Purga y Cero Pérdida de BD en DSV (firestoreService.ts): Erradicación del bug que eliminaba la caché local con removeItem cuando el tamaño serializado superaba los 20 KB. Implementación de una arquitectura de almacenamiento blindada con caché en memoria, hidratación asíncrona desde IndexedDB (STORES.KEYVAL), bóveda de respaldo dual y semillas maestras históricas (dsvSeeds.ts, incluyendo Infocorp Deal 86146758, Sonda 8899201, Telefónica Tech 7744102 y Entel 6612984).',
+      'Blindaje Anti-Purga y Cero Pérdida de BD en DSV (firestoreService.ts): Corrección de la eliminación de caché al superar 20 KB. Persistencia con caché en memoria, hidratación desde IndexedDB y respaldo dual.',
       'Nuevo Módulo de Historial Individual de Órdenes BO (BoIndividualHistoryView.tsx): Creación de una pestaña principal dedicada en Tracking BO para la auditoría y consulta detallada de todas las órdenes BO generadas, complementando el cruce de datos y el flujo Kanban con fichas de detalle completas, desglose financiero, resumen de despacho y bitácora de notas históricas.',
       'Filtro Mensual por Defecto con Avance Continuo y Selector Histórico: El nuevo módulo de historial individual BO se abre por defecto en el mes actual y permite alternar fluidamente entre meses específicos, vista histórica completa, filtros por Partner, Bodega (E1 Física vs ED Digital) y Etapa Logística.',
       'Adaptabilidad Multiresolución con Zoom Local en Historial BO: Integración de TableDensityZoomControls y useTableDensityAndZoom en BoIndividualHistoryView para ajuste automático a cualquier tamaño de pantalla, con controles de densidad (Auto-Fit, Compacto, Estándar) y zoom porcentual sin afectar el navegador.',

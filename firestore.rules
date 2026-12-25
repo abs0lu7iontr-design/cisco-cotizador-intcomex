@@ -257,24 +257,47 @@ service cloud.firestore {
 
     function canReadEstimate(estData) {
       return estData is map && (
-        !('isRestricted' in estData) ||
-        estData.isRestricted != true ||
         isAdmin() ||
         isDocOwner(estData) ||
-        isUserInAllowedUsers(estData)
+        (isUserInAllowedUsers(estData) &&
+          (!('isLocalOnly' in estData) || estData.isLocalOnly != true) &&
+          (!('storageScope' in estData) || estData.storageScope != 'local_only') &&
+          (!('privacyLevel' in estData) || estData.privacyLevel != 'local_only'))
       );
     }
 
     function canCollaborateOnEstimate(estData) {
-      return isAuthenticated() &&
-        isNotViewer() &&
-        estData is map && (
-          isAdmin() ||
-          isDocOwner(estData) ||
-          !('isRestricted' in estData) ||
-          estData.isRestricted != true ||
-          isUserInAllowedUsers(estData)
-        );
+      return isNotViewer() && canReadEstimate(estData);
+    }
+
+    function isCommercialPortfolioOwner(data) {
+      return 'governanceOwner' in data && isCallerUsername(data.governanceOwner);
+    }
+
+    function canReadCommercialPortfolio(data) {
+      return isAdmin() || isCommercialPortfolioOwner(data) || (
+        'governanceReaders' in data && data.governanceReaders is list && (
+          request.auth.uid in data.governanceReaders || (
+            'username' in request.auth.token && request.auth.token.username is string &&
+            request.auth.token.username.lower() in data.governanceReaders
+          )
+        )
+      );
+    }
+
+    function validCommercialPortfolio(data) {
+      return isValidOptionalString(data, 'governanceOwner', 1, 100) &&
+        isValidOptionalList(data, 'governanceReaders', 100);
+    }
+
+    function canCreateCommercialPortfolio() {
+      return validCommercialPortfolio(request.resource.data) && (isAdmin() ||
+        (isCommercialPortfolioOwner(request.resource.data) && !('governanceReaders' in request.resource.data)));
+    }
+
+    function canUpdateCommercialPortfolio() {
+      return validCommercialPortfolio(request.resource.data) && (isAdmin() ||
+        (isCommercialPortfolioOwner(resource.data) && areImmutableFieldsUnchanged(['governanceOwner', 'governanceReaders'])));
     }
 
     function estimateGovernanceFields() {
@@ -617,7 +640,7 @@ service cloud.firestore {
       return [
         'id', 'dealId', 'soNumber', 'poNumber', 'partnerId', 'resellerName',
         'endCustomerName', 'endCustomerAddress', 'originalFileName', 'createdAt',
-        'creator', 'financialSummary', 'items', 'overrides'
+        'creator', 'financialSummary', 'items', 'overrides', 'allowedUsers', 'updatedAt', 'purchaseScope'
       ];
     }
 
@@ -637,7 +660,10 @@ service cloud.firestore {
         isValidOptionalMap(data, 'creator', 15) &&
         isValidOptionalMap(data, 'financialSummary', 20) &&
         isValidOptionalList(data, 'items', 2500) &&
-        isValidOptionalMap(data, 'overrides', 2500);
+        isValidOptionalMap(data, 'overrides', 2500) &&
+        isValidOptionalString(data, 'updatedAt', 0, 100) &&
+        isValidOptionalMap(data, 'purchaseScope', 3) &&
+        isValidOptionalList(data, 'allowedUsers', 100);
     }
 
     function allowedUserFields() {
@@ -786,7 +812,7 @@ service cloud.firestore {
         'currentStage', 'estimatedShipDate', 'estimatedArrivalDate', 'actualDeliveryDate',
         'createdAt', 'updatedAt', 'lastDailyReviewAt', 'totalSaleUsd', 'grossProfitUsd',
         'marginPct', 'internacionUsd', 'arancelUsd', 'itemsCount', 'bodegaDestino',
-        'notes', 'archived', 'orderedLines'
+        'notes', 'archived', 'orderedLines', 'governanceOwner', 'governanceReaders'
       ];
     }
 
@@ -952,7 +978,7 @@ service cloud.firestore {
         'partner', 'ejecutivoPartner', 'endUser', 'usd', 'mesCierre', 'mesFacturacion',
         'porcentajeAvance', 'dealId', 'productosSuscripciones', 'servicios', 'meraki',
         'am', 'grupoVentas', 'notas', 'priceProtectionExpiryDate', 'createdAt', 'updatedAt',
-        'sourceEstimateId', 'sourceEstimateVersion', 'boTrackingId', 'isSeed'
+        'sourceEstimateId', 'sourceEstimateVersion', 'boTrackingId', 'isSeed', 'governanceOwner', 'governanceReaders'
       ];
     }
 
@@ -997,7 +1023,7 @@ service cloud.firestore {
         'promotionAuthorizationNumber', 'endCustomerName', 'endCustomerAddress1',
         'numeroVenta', 'bodega', 'caso', 'priceProtectionExpiryDate', 'credit',
         'nuevoCaso', 'confirmacionCredito', 'createdAt', 'updatedAt', 'isSeed',
-        'sourceEstimateId', 'sourceBoTrackingId', 'sourceDsvId', 'sourcePipelineId'
+        'sourceEstimateId', 'sourceBoTrackingId', 'sourceDsvId', 'sourcePipelineId', 'governanceOwner', 'governanceReaders'
       ];
     }
 
@@ -1297,17 +1323,17 @@ service cloud.firestore {
     // 2. COLECCIÓN DSV_RECORDS (Órdenes DSV 48 Horas)
     // ------------------------------------------------------------------------
     match /dsv_records/{dsvId} {
-      allow read: if isAuthenticated();
+      allow read: if isAuthenticated() && (isAdmin() || isDocOwner(resource.data) || isUserInAllowedUsers(resource.data));
       allow create: if isAuthenticated() &&
         isNotViewer() &&
-        (isAdmin() || isDocOwner(request.resource.data)) &&
+        (isAdmin() || (isDocOwner(request.resource.data) && !('allowedUsers' in request.resource.data))) &&
         hasOnlyAllowedFields(allowedDsvFields()) &&
         isValidDsvRecord(request.resource.data);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
         affectedKeysOnlyAllowed(allowedDsvFields()) &&
         isValidDsvRecord(request.resource.data) &&
-        (isAdmin() || isDocOwner(resource.data)) &&
+        (isAdmin() || (isDocOwner(resource.data) && areImmutableFieldsUnchanged(['allowedUsers']))) &&
         areImmutableFieldsUnchanged(['creator']);
       allow delete: if isAuthenticated() &&
         isNotViewer() &&
@@ -1408,13 +1434,15 @@ service cloud.firestore {
     // 8. COLECCIÓN BO_ORDER_TRACKING (Seguimiento Logístico de Back Orders)
     // ------------------------------------------------------------------------
     match /bo_order_tracking/{trackingId} {
-      allow read: if isAuthenticated();
+      allow read: if isAuthenticated() && canReadCommercialPortfolio(resource.data);
       allow create: if isAuthenticated() &&
         isNotViewer() &&
+        canCreateCommercialPortfolio() &&
         hasOnlyAllowedFields(allowedBoTrackingFields()) &&
         isValidBoOrderTracking(request.resource.data);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
+        canUpdateCommercialPortfolio() &&
         affectedKeysOnlyAllowed(allowedBoTrackingFields()) &&
         isValidBoOrderTracking(request.resource.data);
       allow delete: if isAdmin() && isNotViewer();
@@ -1485,13 +1513,15 @@ service cloud.firestore {
     // 12. COLECCIÓN CISCO_PIPELINE_DEALS (Pipeline Comercial & Oportunidades)
     // ------------------------------------------------------------------------
     match /cisco_pipeline_deals/{dealId} {
-      allow read: if isAuthenticated();
+      allow read: if isAuthenticated() && canReadCommercialPortfolio(resource.data);
       allow create: if isAuthenticated() &&
         isNotViewer() &&
+        canCreateCommercialPortfolio() &&
         hasOnlyAllowedFields(allowedPipelineDealFields()) &&
         isValidPipelineDeal(request.resource.data, dealId);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
+        canUpdateCommercialPortfolio() &&
         affectedKeysOnlyAllowed(allowedPipelineDealFields()) &&
         isValidPipelineDeal(request.resource.data, dealId);
       allow delete: if isAdmin() && isNotViewer();
@@ -1501,13 +1531,15 @@ service cloud.firestore {
     // 13. COLECCIÓN CISCO_FORECAST_RECORDS (Matriz Comercial Forecast Intcomex)
     // ------------------------------------------------------------------------
     match /cisco_forecast_records/{recordId} {
-      allow read: if isAuthenticated();
+      allow read: if isAuthenticated() && canReadCommercialPortfolio(resource.data);
       allow create: if isAuthenticated() &&
         isNotViewer() &&
+        canCreateCommercialPortfolio() &&
         hasOnlyAllowedFields(allowedForecastRecordFields()) &&
         isValidForecastRecord(request.resource.data, recordId);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
+        canUpdateCommercialPortfolio() &&
         affectedKeysOnlyAllowed(allowedForecastRecordFields()) &&
         isValidForecastRecord(request.resource.data, recordId);
       allow delete: if isAdmin() && isNotViewer();

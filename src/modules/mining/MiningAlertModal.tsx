@@ -75,7 +75,7 @@ export const MiningAlertModal: React.FC<Props> = ({
             maxLength={8}
             value={dealId}
             onChange={(e) => setDealId(e.target.value.replace(/\D/g, ''))}
-            placeholder="Ej: 86146758"
+            placeholder="Ej: 87654321"
             className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-xs font-mono text-white focus:border-amber-400 focus:outline-none"
           />
         </div>

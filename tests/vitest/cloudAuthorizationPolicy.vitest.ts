@@ -19,6 +19,11 @@ function setupFirestore() {
   const records = new Map<string, Record<string, unknown>>([
     ['estimates/e1', { creator: { username: 'owner' }, isRestricted: true, allowedUsers: ['collaborator'] }],
     ['estimates/e1/versions/v0_RAW', { versionTag: 'v0_RAW', items: [] }],
+    ['estimates/e2', { creator: { username: 'owner' }, isRestricted: false }],
+    ['dsv_records/d1', { creator: { username: 'owner' }, allowedUsers: ['collaborator'] }],
+    ['bo_order_tracking/b1', { governanceOwner: 'owner', governanceReaders: ['collaborator'] }],
+    ['cisco_pipeline_deals/p1', { pmResponsable: 'collaborator' }],
+    ['cisco_forecast_records/f1', { governanceOwner: 'owner' }],
   ]);
   vi.stubGlobal('fetch', async (address: string, init?: RequestInit) => {
     if (address.endsWith('documents:commit')) {
@@ -66,4 +71,17 @@ it('admite JSON UTF-8 dentro del presupuesto y detiene una lectura que lo excede
   const request = (text: string) => new Request('https://qa.example.test', { method: 'POST', body: text });
   expect(await readBoundedJson(request('{"nombre":"Ñ"}'), 16)).toEqual({ ok: true, data: { nombre: 'Ñ' } });
   expect(await readBoundedJson(request('{"nombre":"Ñ"}'), 12)).toMatchObject({ ok: false, status: 413 });
+});
+
+it('aísla carteras, protege registros sin responsable y asigna los nuevos al actor autenticado', async () => {
+  const { dispatch, writes } = setupFirestore();
+  for (const path of ['estimates/e2', 'dsv_records/d1', 'bo_order_tracking/b1', 'cisco_pipeline_deals/p1', 'cisco_forecast_records/f1']) {
+    expect((await dispatch('other', { action: 'get_doc', path })).status).toBe(403);
+  }
+  expect((await dispatch('collaborator', { action: 'get_doc', path: 'bo_order_tracking/b1' })).status).toBe(200);
+  expect((await dispatch('collaborator', { action: 'update_doc', path: 'bo_order_tracking/b1', data: { archived: true } })).status).toBe(403);
+  expect((await dispatch('owner', { action: 'update_doc', path: 'bo_order_tracking/b1', data: { governanceReaders: ['other'] } })).status).toBe(403);
+  expect((await dispatch('owner', { action: 'set_doc', path: 'cisco_forecast_records/f2', merge: true, data: { id: 'f2' } })).status).toBe(200);
+  expect(writes[0].update.fields.governanceOwner.stringValue).toBe('owner');
+  expect(writes[0].currentDocument).toEqual({ exists: false });
 });

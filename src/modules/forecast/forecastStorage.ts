@@ -5,6 +5,7 @@
 // - Strict firestore.rules Schema Sanitizer + Manual Offline Queue Integration
 // ============================================================================
 
+import { estimateMirrorScope as commercialCacheScope } from "../../hooks/useEstimatesMirror";
 import {
   collection,
   doc,
@@ -15,7 +16,6 @@ import {
 } from '../cloud/edgeFirestoreClient';
 import {
   getFirestoreInstance,
-  getActiveProjectScopeKey,
   readProjectScopedStorage,
   writeProjectScopedStorage,
   removeProjectScopedStorage,
@@ -422,7 +422,7 @@ export async function pushForecastDeleteToCloud(
  * Si es la primera vez que se ejecuta, auto-hidrata con los 158 registros oficiales iniciales.
  */
 export async function getForecastRecords(forceRefresh = false): Promise<ForecastRecord[]> {
-  const projectScope = getActiveProjectScopeKey();
+  const projectScope = commercialCacheScope();
 
   if (
     !forceRefresh &&
@@ -460,7 +460,7 @@ export async function getForecastRecords(forceRefresh = false): Promise<Forecast
  */
 export async function saveForecastRecord(record: ForecastRecord): Promise<ForecastRecord> {
   lastForecastSyncAt = 0;
-  const projectScope = getActiveProjectScopeKey();
+  const projectScope = commercialCacheScope();
   const existing = await getForecastRecords();
 
   clearTombstone(record.id, projectScope);
@@ -507,7 +507,7 @@ export async function saveForecastRecord(record: ForecastRecord): Promise<Foreca
 export async function bulkSaveForecastRecords(
   newOrUpdated: ForecastRecord[]
 ): Promise<ForecastRecord[]> {
-  const projectScope = getActiveProjectScopeKey();
+  const projectScope = commercialCacheScope();
   const existing = await getForecastRecords();
   const map = new Map<string, ForecastRecord>();
   const nowIso = new Date().toISOString();
@@ -558,7 +558,7 @@ export async function bulkSaveForecastRecords(
  */
 export async function deleteForecastRecord(id: string): Promise<boolean> {
   lastForecastSyncAt = 0;
-  const projectScope = getActiveProjectScopeKey();
+  const projectScope = commercialCacheScope();
   const existing = await getForecastRecords();
 
   recordTombstone(id, projectScope);
@@ -588,7 +588,7 @@ export async function deleteForecastRecord(id: string): Promise<boolean> {
  * Restaura los datos del Forecast al conjunto inicial de semillas oficiales Intcomex.
  */
 export async function resetForecastToSeeds(): Promise<ForecastRecord[]> {
-  const projectScope = getActiveProjectScopeKey();
+  const projectScope = commercialCacheScope();
   writeProjectScopedStorage(LOCAL_FORECAST_TOMBSTONES_KEY, '[]', projectScope);
   writeProjectScopedStorage(LOCAL_FORECAST_SEEDED_KEY, 'true', projectScope);
 
@@ -615,7 +615,7 @@ let lastForecastSyncScope = '';
  * Sincroniza bidireccionalmente el Forecast con Firestore Cloud sin truncamiento ni orderBy restrictivo.
  */
 export async function syncForecastWithCloud(forceRefresh = false): Promise<ForecastSyncResult> {
-  const projectScope = getActiveProjectScopeKey();
+  const projectScope = commercialCacheScope();
   if (forecastSyncInFlight && lastForecastSyncScope === projectScope) {
     return forecastSyncInFlight;
   }
@@ -646,6 +646,7 @@ export async function syncForecastWithCloud(forceRefresh = false): Promise<Forec
     try {
       // Consultar colección completa sin orderBy para no excluir registros antiguos sin campo updatedAt
       const snap = await withTimeout(getDocs(collection(firestoreDb, FORECAST_COLLECTION)), 8000);
+      if (projectScope !== commercialCacheScope()) return { count: 0, source: 'local' };
 
       const { INITIAL_FORECAST_SEEDS } = await import('./forecastSeeds');
       const seedIds = new Set(INITIAL_FORECAST_SEEDS.map((s) => s.id));
@@ -653,7 +654,7 @@ export async function syncForecastWithCloud(forceRefresh = false): Promise<Forec
       if (snap.empty) {
         // Nunca auto-empujar semillas de demostración hacia una colección Firestore vacía;
         // solo subir registros reales creados por usuarios.
-        const userCreatedRecords = localRecords.filter((r) => !seedIds.has(r.id));
+        const userCreatedRecords = localRecords.filter((r) => !r.isSeed && !seedIds.has(r.id));
         if (userCreatedRecords.length > 0) {
           const pushRes = await pushForecastRecordsBatchToCloud(userCreatedRecords);
           lastForecastSyncAt = pushRes.success ? Date.now() : 0;
@@ -689,7 +690,7 @@ export async function syncForecastWithCloud(forceRefresh = false): Promise<Forec
         if (stones.has(local.id)) continue;
         const cloud = mergedMap.get(local.id);
         if (!cloud) {
-          if (!seedIds.has(local.id)) {
+          if (!local.isSeed && !seedIds.has(local.id)) {
             mergedMap.set(local.id, local);
             pendingToPush.push(local);
           }

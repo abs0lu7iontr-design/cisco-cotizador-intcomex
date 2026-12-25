@@ -15,10 +15,23 @@ export function resolveBuildTargetConfig(env: Record<string, string | undefined>
   };
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   const { isPortableSingleFile } = resolveBuildTargetConfig(process.env);
 
   const plugins: PluginOption[] = [
+    {
+      name: 'exclude-commercial-seeds',
+      enforce: 'pre',
+      transform(_code, id) {
+        if (command !== 'build') return;
+        const fixture = /\/(pipelineSeeds|forecastSeeds|dsvSeeds|boTrackingSeeds)\.ts$/.exec(id.replaceAll('\\', '/'))?.[1];
+        const exportsByFixture: Record<string, string> = {
+          pipelineSeeds: 'PIPELINE_INITIAL_SEEDS', forecastSeeds: 'INITIAL_FORECAST_SEEDS',
+          dsvSeeds: 'SEED_DSV_RECORDS', boTrackingSeeds: 'SEED_BO_ORDERS',
+        };
+        if (fixture) return `export const ${exportsByFixture[fixture]} = [];`;
+      },
+    },
     react(),
     babel({
       sourceMap: false,

@@ -39,6 +39,8 @@ type ConfirmationResponse = {
   receiptId?: string;
   confirmedAt?: string;
   persistedInServer?: boolean;
+  quote?: PartnerQuoteSharePayload;
+  access?: { viewUntil: number; proof: string };
 };
 
 async function submitPartnerConfirmation(payload: Record<string, unknown>): Promise<{ data: ConfirmationResponse | null; ok: boolean }> {
@@ -72,6 +74,8 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [challenge, setChallenge] = useState<{ nonce: string; expiresAt: number; signature: string } | null>(null);
   const [code, setCode] = useState('');
+  const [verificationRequired, setVerificationRequired] = useState(false);
+  const [access, setAccess] = useState<ConfirmationResponse['access']>();
   const confirmationInFlight = useRef(false);
   const isPartialQuote = Boolean(quote && (quote.truncatedFromCount ?? 0) > quote.items.length);
   const canConfirmQuote = Boolean(quote?.items.length) && !isPartialQuote;
@@ -80,12 +84,20 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
     let active = true;
     setLoading(true);
     setError(null);
+    setQuote(null);
+    setAccess(undefined);
+    setChallenge(null);
+    setCode('');
+    setVerificationRequired(false);
+    setConfirmed(false);
+    setConfirmationReceipt(null);
+    setConfirmError(null);
     const loadPortalQuote = async () => {
       const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
       const isDesktopFile = typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http');
       if (isDesktopFile && pyApi && typeof pyApi.edge_partner_quote === 'function') {
         const data: any = await pyApi.edge_partner_quote('GET', `token=${encodeURIComponent(token)}`, '', '');
-        const ok = Boolean(data && (data._httpStatus ? data._httpStatus < 400 : true) && data.success && data.quote);
+        const ok = Boolean(data && (data._httpStatus ? data._httpStatus < 400 : true) && data.success);
         return { ok, data };
       }
       const res = await fetch(resolveEdgeApiUrl(`/api/partner-quote?token=${encodeURIComponent(token)}`), {
@@ -93,24 +105,16 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
         headers: { Accept: 'application/json' },
       });
       const data: any = await res.json().catch(() => null);
-      return { ok: Boolean(res.ok && data?.success && data?.quote), data };
+      return { ok: Boolean(res.ok && data?.success), data };
     };
     loadPortalQuote()
       .then(({ ok, data }) => {
         if (!active) return;
-        if (!ok || !data?.quote) {
+        if (!ok || !data?.requiresVerification) {
           setError(data?.error || 'No se pudo validar el enlace de cotización.');
           return;
         }
-        setQuote(data.quote);
-        setCurrency(data.quote.currency || 'USD');
-        if (data.confirmation?.confirmedAt || data.quote.confirmedAt) {
-          setConfirmed(true);
-          setConfirmationReceipt({
-            receiptId: data.confirmation?.receiptId || data.quote.confirmationReceiptId,
-            confirmedAt: data.confirmation?.confirmedAt || data.quote.confirmedAt,
-          });
-        }
+        setVerificationRequired(true);
       })
       .catch(() => {
         if (active) setError('Error de red al consultar la cotización compartida.');
@@ -123,20 +127,54 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
     };
   }, [token]);
 
+  const verifyRecipient = async () => {
+    if (confirmationInFlight.current) return;
+    confirmationInFlight.current = true;
+    setConfirming(true);
+    setConfirmError(null);
+    try {
+      const { data, ok } = await submitPartnerConfirmation({
+        action: challenge ? 'verify-view' : 'send-confirmation-code', token, challenge, code,
+      });
+      if (!ok || !data) {
+        setConfirmError(data?.error || 'No se pudo verificar el correo.');
+      } else if (data.challenge) {
+        setChallenge(data.challenge);
+      } else if (data.quote && data.access) {
+        setQuote(data.quote);
+        setCurrency(data.quote.currency || 'USD');
+        setAccess(data.access);
+        setVerificationRequired(false);
+        if (data.quote.confirmedAt) {
+          setConfirmed(true);
+          setConfirmationReceipt({ receiptId: data.quote.confirmationReceiptId, confirmedAt: data.quote.confirmedAt });
+        }
+      }
+    } catch {
+      setConfirmError('Error de red al verificar el correo.');
+    } finally {
+      confirmationInFlight.current = false;
+      setConfirming(false);
+    }
+  };
+
   const handleConfirmProposal = async () => {
     if (!quote || !canConfirmQuote || confirmationInFlight.current) return;
     confirmationInFlight.current = true;
     setConfirming(true);
     setConfirmError(null);
     try {
-      const payload = { action: challenge ? 'confirm' : 'send-confirmation-code', token, challenge, code };
+      if (!access || access.viewUntil <= Date.now() / 1000) {
+        setQuote(null);
+        setChallenge(null);
+        setCode('');
+        setVerificationRequired(true);
+        return;
+      }
+      const payload = { action: 'confirm', token, access };
       const { data, ok } = await submitPartnerConfirmation(payload);
       if (!ok || !data) {
         setConfirmError(data?.error || 'No se pudo registrar la conformidad en el servidor.');
-        return;
-      }
-      if (data.challenge) {
-        setChallenge(data.challenge);
         return;
       }
       setConfirmed(true);
@@ -161,6 +199,29 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
           <p className="text-sm font-semibold text-slate-300">Verificando firma digital de cotización...</p>
         </div>
       </div>
+    );
+  }
+
+  if (verificationRequired) {
+    return (
+      <main className="min-h-screen bg-slate-950 text-slate-100 grid place-items-center p-6">
+        <form className="max-w-md w-full border border-slate-700 rounded-2xl bg-slate-900 p-6 space-y-4"
+          onSubmit={(event) => { event.preventDefault(); void verifyRecipient(); }}>
+          <h1 className="text-xl font-bold">Verifica tu correo para ver la cotización</h1>
+          <p className="text-sm text-slate-300">Enviaremos un código al destinatario autorizado por tu ejecutivo.</p>
+          {challenge && <label className="block text-sm">Código de seis dígitos
+            <input className="block w-full mt-1 p-2 rounded bg-slate-800" inputMode="numeric" autoComplete="one-time-code"
+              value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} />
+          </label>}
+          {confirmError && <p role="alert" className="text-sm text-rose-300">{confirmError}</p>}
+          <button className="rounded bg-indigo-600 px-4 py-2 disabled:opacity-50" type="submit"
+            disabled={confirming || (Boolean(challenge) && code.length !== 6)}>
+            {challenge ? 'Ver cotización' : 'Enviar código'}
+          </button>
+          {challenge && <button type="button" className="ml-3 text-sm underline" disabled={confirming}
+            onClick={() => { setChallenge(null); setCode(''); setConfirmError(null); }}>Solicitar otro código</button>}
+        </form>
+      </main>
     );
   }
 
@@ -351,25 +412,15 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
             </div>
           ) : (
             <div className="flex flex-col items-end gap-1.5">
-              {challenge && (
-                <label className="text-xs text-slate-200">
-                  Código enviado al correo del destinatario
-                  <input className="ml-2 bg-slate-800 px-2 py-1 rounded" autoComplete="one-time-code" inputMode="numeric"
-                    value={code} maxLength={6} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} />
-                </label>
-              )}
               <button
                 type="button"
-                disabled={confirming || !canConfirmQuote || Boolean(challenge && code.length !== 6)}
+                disabled={confirming || !canConfirmQuote}
                 onClick={handleConfirmProposal}
                 className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-black flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/25"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{confirming ? 'Procesando...' : challenge ? 'Confirmar propuesta' : 'Solicitar código de confirmación'}</span>
+                <span>{confirming ? 'Procesando...' : 'Confirmar propuesta'}</span>
               </button>
-              {challenge && <button type="button" onClick={() => { setChallenge(null); setCode(''); }} className="text-xs text-sky-300">
-                Usar un código nuevo
-              </button>}
               {confirmError && (
                 <span className="text-[11px] text-rose-400 font-semibold">{confirmError}</span>
               )}

@@ -1375,6 +1375,8 @@ function testPythonSqliteSuite() {
 }
 
 async function runAll() {
+  const { setStorageActor } = await import('../src/core/storage/storageActor');
+  setStorageActor('qa_user');
   console.log('=== Starting 15 Persistence, Database & QA Improvements Suite ===');
   await testItem1AtomicSaveOfEstimateAndVersion();
   await testItem2ConditionalV0AndImmutability();

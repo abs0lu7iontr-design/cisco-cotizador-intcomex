@@ -30,6 +30,7 @@ import { sanitizeCsvCell } from '../../utils/exportSanitizers';
 import { DsvModal } from './DsvModal';
 import { isDesktopApp, saveDesktopBinaryFile } from '../../core/desktopBridge';
 import { downloadBlobSafe } from '../../utils/downloadHelper';
+import { createDsvPurchaseScope } from './dsvPurchaseScope';
 import {
   isSaasIneligibleForDsv,
   isDefaultExcludedFromDsv,
@@ -436,6 +437,8 @@ export const DsvView: React.FC = () => {
           discardedZeroItems: summary.discardedZeroItems,
         },
         items: summary.rows,
+        purchaseScope: createDsvPurchaseScope({ source: rawBom.fileName, sourceRows: rawBom.items,
+          excludedRows: manualExcludedRows, includedRows: summary.rows }),
         overrides,
       }, { draftId });
 

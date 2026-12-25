@@ -36,6 +36,8 @@ import { saveDsvToCloud } from '../cloud/firestoreService';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
 import { isDesktopApp, saveDesktopBinaryFile, saveStructuredDesktopEstimate } from '../../core/desktopBridge';
 import { downloadBlobSafe } from '../../utils/downloadHelper';
+import { createDsvPurchaseScope } from './dsvPurchaseScope';
+import { recordCommercialFileEvent } from '../cloud/edgeFirestoreClient';
 import { PartnerCreditAndGroupBanner } from '../../components/PartnerCreditAndGroupBanner';
 
 interface DsvModalProps {
@@ -328,6 +330,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
         setSuccessMessage(`Descarga iniciada para ${outputFilename}`);
       }
       onSuccess?.(savedTarget);
+      void recordCommercialFileEvent('dsv-export', rows.length);
 
       const cleanXcl = formData.partnerId.trim().toUpperCase();
       const [partner, history] = await Promise.allSettled([
@@ -354,6 +357,8 @@ export const DsvModal: React.FC<DsvModalProps> = ({
             discardedZeroItems: stats.discarded,
           },
           items: rows,
+          purchaseScope: createDsvPurchaseScope({ source: rawBom.fileName, sourceRows: rawBom.items,
+            excludedRows: manualExcludedRows, includedRows: rows }),
           overrides,
         }, { draftId }),
       ]);

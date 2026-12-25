@@ -6,6 +6,20 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.51.0] - 2026-12-25
+
+### Añadido
+
+- Configuración administrativa de carteras, destinatarios autorizados, revocación de enlaces y copias cifradas.
+- Bitácora de operaciones comerciales y evidencia de líneas incluidas y excluidas en compras parciales DSV.
+- Procedimiento de gobernanza de datos personales y comerciales para Chile.
+
+### Seguridad
+
+- Cloud DB exige propiedad o autorización expresa para los registros comerciales. La App aísla el caché persistido por cuenta y proyecto.
+- Portal Partner verifica el correo aprobado antes de mostrar la revisión y registra las líneas de la conformidad.
+- El proxy de IA admite modelos aprobados y texto técnico minimizado. Los adjuntos y tickets se mantienen en local y los históricos comerciales de ejemplo quedan fuera de los paquetes.
+
 ## [v2.50.5] - 2026-12-24
 
 ### Corregido

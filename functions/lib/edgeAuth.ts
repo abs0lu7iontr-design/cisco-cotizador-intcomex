@@ -23,6 +23,7 @@ export interface EdgeEnv {
   OPENROUTER_API_KEY?: string;
   GROQ_API_KEY?: string;
   DEEPSEEK_API_KEY?: string;
+  GOVERNANCE_AI_MODELS?: string;
   FIREBASE_PROJECT_ID?: string;
   VITE_FIREBASE_PROJECT_ID?: string;
   FIREBASE_SERVICE_ACCOUNT_JSON?: string;

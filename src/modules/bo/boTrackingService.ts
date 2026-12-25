@@ -3,6 +3,7 @@
 // Implements Item 11 (IndexedDB Collection Store), Item 12 (Idempotent Event Log), Item 15 (Project Scope)
 // ============================================================================
 
+import { SEED_BO_ORDERS } from './boTrackingSeeds';
 import {
   collection,
   doc,
@@ -14,7 +15,6 @@ import {
 import {
   getFirestoreInstance,
   ensureFirebaseAuthSession,
-  getActiveProjectScopeKey,
   readProjectScopedStorage,
   writeProjectScopedStorage,
   removeProjectScopedStorage,
@@ -42,7 +42,7 @@ import {
   enqueueOfflineAction,
   removeQueuedOfflineActionsByEntity,
 } from '../../core/storage/offlineSyncQueue';
-import { getEstimatesMirrorSnapshot } from '../../hooks/useEstimatesMirror';
+import { estimateMirrorScope as commercialCacheScope, getEstimatesMirrorSnapshot } from '../../hooks/useEstimatesMirror';
 import {
   getCollectionRecordsSync,
   hydrateAndMigrateCollection,
@@ -302,7 +302,7 @@ export function getBoOrderEventsPaginated(
 export function getDeletedBoTrackingIds(projectId?: string): Set<string> {
   try {
     if (typeof localStorage !== 'undefined') {
-      const raw = readProjectScopedStorage(LOCAL_BO_TRACKING_DELETED_KEY, projectId);
+      const raw = readProjectScopedStorage(LOCAL_BO_TRACKING_DELETED_KEY, commercialCacheScope(projectId));
       if (raw) {
         const arr = JSON.parse(raw);
         if (Array.isArray(arr)) return new Set(arr);
@@ -320,14 +320,14 @@ export function addDeletedBoTrackingId(id: string, projectId?: string): void {
       writeProjectScopedStorage(
         LOCAL_BO_TRACKING_DELETED_KEY,
         JSON.stringify(Array.from(deleted)),
-        projectId
+        commercialCacheScope(projectId)
       );
     }
   } catch {}
 }
 
 export function getLocalBoTrackingCache(projectId?: string): BoOrderTrackingRecord[] {
-  const scopeKey = projectId || getActiveProjectScopeKey();
+  const scopeKey = commercialCacheScope(projectId);
   const deletedIds = getDeletedBoTrackingIds(scopeKey);
   const map = new Map<string, BoOrderTrackingRecord>();
 
@@ -400,7 +400,7 @@ export function saveLocalBoTrackingCache(
   records: BoOrderTrackingRecord[],
   projectId?: string
 ): void {
-  const scopeKey = projectId || getActiveProjectScopeKey();
+  const scopeKey = commercialCacheScope(projectId);
   const deletedIds = getDeletedBoTrackingIds(scopeKey);
   const cleanRecords = records
     .filter((r) => r && r.id && !deletedIds.has(r.id))
@@ -433,142 +433,7 @@ export function saveLocalBoTrackingCache(
 // ----------------------------------------------------------------------------
 // Semillas de Demostración Iniciales (Realistic Intcomex Chile BO Tracking)
 // ----------------------------------------------------------------------------
-const SEED_BO_ORDERS: BoOrderTrackingRecord[] = [
-  {
-    id: 'BO-OC99102-OE169047114NP',
-    estimateId: 'OE169047114NP',
-    estimateVersionTag: 'v1',
-    dealId: 'DEAL-8899201',
-    partnerName: 'Sonda Chile',
-    endCustomerName: 'Banco Santander',
-    clientPoNumber: 'OC-99102',
-    ciscoSoNumber: 'SO-10928371',
-    courier: 'FedEx',
-    courierTrackingNumber: '771234567890',
-    courierTrackingUrl: 'https://www.fedex.com/fedextrack/?trknbr=771234567890',
-    currentStage: 'SHIPPED_COURIER',
-    estimatedShipDate: '2026-10-02',
-    estimatedArrivalDate: '2026-10-12',
-    createdAt: new Date(Date.now() - 5 * 24 * 3600 * 1000).toISOString(),
-    updatedAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
-    lastDailyReviewAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
-    totalSaleUsd: 48500.0,
-    grossProfitUsd: 5820.0,
-    marginPct: 12.0,
-    internacionUsd: 650.0,
-    arancelUsd: 1450.0,
-    itemsCount: 14,
-    bodegaDestino: 'E1',
-    notes: [
-      {
-        id: 'note-1',
-        date: new Date(Date.now() - 5 * 24 * 3600 * 1000).toISOString(),
-        author: 'pm_cisco',
-        stage: 'OC_RECEIVED',
-        comment: 'OC recibida conforme de Sonda. Margen y aranceles validados según v1.',
-      },
-      {
-        id: 'note-2',
-        date: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
-        author: 'operaciones',
-        stage: 'CISCO_SO_BOOKED',
-        comment: 'Cisco SO-10928371 confirmada en CCW.',
-      },
-      {
-        id: 'note-3',
-        date: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
-        author: 'pm_cisco',
-        stage: 'SHIPPED_COURIER',
-        comment: 'Despachado desde planta Guadalajara vía FedEx 771234567890 con destino casillero Miami.',
-      },
-    ],
-  },
-  {
-    id: 'BO-OC4412-UE169044537CM',
-    estimateId: 'UE169044537CM',
-    estimateVersionTag: 'v2',
-    dealId: 'DEAL-7744102',
-    partnerName: 'Telefónica Tech SpA',
-    endCustomerName: 'Municipalidad de Ñuñoa',
-    clientPoNumber: 'OC-4412',
-    ciscoSoNumber: 'SO-10934112',
-    courier: 'FedEx',
-    courierTrackingNumber: '794561230089',
-    courierTrackingUrl: 'https://www.fedex.com/fedextrack/?trknbr=794561230089',
-    currentStage: 'MIAMI_FORWARDER',
-    estimatedShipDate: '2026-09-28',
-    estimatedArrivalDate: '2026-10-09',
-    createdAt: new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString(),
-    updatedAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
-    lastDailyReviewAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
-    totalSaleUsd: 19800.0,
-    grossProfitUsd: 2970.0,
-    marginPct: 15.0,
-    internacionUsd: 280.0,
-    arancelUsd: 590.0,
-    itemsCount: 6,
-    bodegaDestino: 'E1',
-    notes: [
-      {
-        id: 'note-t1',
-        date: new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString(),
-        author: 'preventa',
-        stage: 'OC_RECEIVED',
-        comment: 'OC recibida por renovación switches Catalyst 9300.',
-      },
-      {
-        id: 'note-t2',
-        date: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
-        author: 'operaciones',
-        stage: 'MIAMI_FORWARDER',
-        comment: 'Bultos recibidos en forwarder Miami. WR #45882 emitido para vuelo de consolidación a Santiago.',
-      },
-    ],
-  },
-  {
-    id: 'BO-OC1109-OE168772091KL',
-    estimateId: 'OE168772091KL',
-    estimateVersionTag: 'v1',
-    dealId: 'DEAL-6612984',
-    partnerName: 'Entel Chile',
-    endCustomerName: 'Clínica Las Condes',
-    clientPoNumber: 'OC-1109',
-    ciscoSoNumber: 'SO-10899432',
-    courier: 'FedEx',
-    courierTrackingNumber: '781900112233',
-    courierTrackingUrl: 'https://www.fedex.com/fedextrack/?trknbr=781900112233',
-    currentStage: 'INTCOMEX_WAREHOUSE',
-    estimatedShipDate: '2026-09-20',
-    estimatedArrivalDate: '2026-10-04',
-    actualDeliveryDate: '2026-10-04',
-    createdAt: new Date(Date.now() - 18 * 24 * 3600 * 1000).toISOString(),
-    updatedAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-    lastDailyReviewAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-    totalSaleUsd: 31200.0,
-    grossProfitUsd: 4368.0,
-    marginPct: 14.0,
-    internacionUsd: 420.0,
-    arancelUsd: 910.0,
-    itemsCount: 8,
-    bodegaDestino: 'E1',
-    notes: [
-      {
-        id: 'note-e1',
-        date: new Date(Date.now() - 18 * 24 * 3600 * 1000).toISOString(),
-        author: 'operaciones',
-        stage: 'OC_RECEIVED',
-        comment: 'Ingreso inicial de orden por licencias y equipos Meraki.',
-      },
-      {
-        id: 'note-e2',
-        date: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-        author: 'logistica',
-        stage: 'INTCOMEX_WAREHOUSE',
-        comment: 'Ingresado físicamente a Bodega ENEA Pudahuel. Disponible para retiro/despacho a Entel.',
-      },
-    ],
-  },
-];
+
 
 function mergeBoDailyNotes(a?: BoDailyNote[], b?: BoDailyNote[]): BoDailyNote[] {
   const byKey = new Map<string, BoDailyNote>();
@@ -598,7 +463,7 @@ let lastBoCloudSyncAt = 0;
 let lastBoCloudSyncScope = '';
 
 export async function getBoTrackings(forceRefresh = false): Promise<BoOrderTrackingRecord[]> {
-  const scopeKey = getActiveProjectScopeKey();
+  const scopeKey = commercialCacheScope();
   if (!forceRefresh && boTrackingsInFlight && lastBoCloudSyncScope === scopeKey) {
     return boTrackingsInFlight;
   }
@@ -653,6 +518,7 @@ export async function getBoTrackings(forceRefresh = false): Promise<BoOrderTrack
         await ensureFirebaseAuthSession().catch(() => false);
         // Consultar colección completa sin orderBy para no omitir documentos sin campo createdAt indexado
         const snapshot = await getDocs(collection(db, BO_TRACKING_COLLECTION));
+        if (scopeKey !== commercialCacheScope()) return [];
 
         const cloudRecords: BoOrderTrackingRecord[] = [];
         const pendingSyncToCloudMap = new Map<string, BoOrderTrackingRecord>();
@@ -863,7 +729,7 @@ export async function saveBoTracking(
 ): Promise<{ success: boolean; offlineQueued?: boolean; error?: string }> {
   lastBoCloudSyncAt = 0;
   try {
-    const scopeKey = getActiveProjectScopeKey();
+    const scopeKey = commercialCacheScope();
     const nowIso = new Date().toISOString();
     const current = getLocalBoTrackingCache(scopeKey);
     const existingIdx = current.findIndex((r) => r.id === record.id);

@@ -23,7 +23,7 @@ jobs:
       - name: Setup Node.js Environment
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
 
       - name: Install Dependencies
@@ -35,11 +35,14 @@ jobs:
       - name: Security & Domain Unit Tests
         run: npm test
 
+      - name: API Authorization and Governance Tests
+        run: npm run test:vitest
+
       - name: Python Desktop Syntax Check
         run: python3 -m py_compile desktop_app/*.py
 
       - name: Dependency Vulnerability Audit (Critical Fail-Closed)
         run: npm audit --audit-level=critical
 
-      - name: Dependency Production Report (High/Moderate Advisory Log)
-        run: npm audit --omit=dev --audit-level=high || true
+      - name: Production Dependency Audit (High Fail-Closed)
+        run: npm audit --omit=dev --audit-level=high

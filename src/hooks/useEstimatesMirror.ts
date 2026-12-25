@@ -24,6 +24,7 @@ import { idbGet, readIndexedDbBackup, STORES } from '../core/storage/indexedDbSt
 import { ESTIMATES_HISTORY_BACKUP_KEY } from '../core/storage/modernStorageEngine';
 import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
 import { getStorageActor } from '../core/storage/storageActor';
+import { getActiveEdgeSessionUser } from '../modules/security/edgeSessionService';
 import { canUserAccessEstimate } from '../utils/accessControl';
 
 // ----------------------------------------------------------------------------
@@ -36,10 +37,17 @@ export const LOCAL_ESTIMATES_LEGACY_KEY = 'cisco_estimates_history_v2';
 export const LOCAL_ESTIMATES_DELETED_KEY = 'cisco_estimates_deleted_ids_v1';
 export const LOCAL_MIRROR_SYNC_TS_KEY = 'cisco_cloud_estimates_mirror_sync_ts';
 
+export function estimateMirrorScope(projectId = getActiveProjectScopeKey(), actor = getStorageActor()): string {
+  if (/__estimate_(?:no_session|user_[a-f0-9]+)$/.test(projectId)) return projectId;
+  if (!actor) return typeof window === 'undefined' ? projectId : `${projectId}__estimate_no_session`;
+  const identity = Array.from(new TextEncoder().encode(actor), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${projectId}__estimate_user_${identity}`;
+}
+
 export function getDeletedEstimateIds(projectId?: string): Set<string> {
   try {
     if (typeof localStorage === 'undefined') return new Set();
-    const raw = readProjectScopedStorage(LOCAL_ESTIMATES_DELETED_KEY, projectId);
+    const raw = readProjectScopedStorage(LOCAL_ESTIMATES_DELETED_KEY, estimateMirrorScope(projectId));
     return raw ? new Set(JSON.parse(raw)) : new Set();
   } catch {
     return new Set();
@@ -56,7 +64,7 @@ export function addDeletedEstimateId(idOrEstimateId: string, projectId?: string)
     writeProjectScopedStorage(
       LOCAL_ESTIMATES_DELETED_KEY,
       JSON.stringify(Array.from(current)),
-      projectId
+      estimateMirrorScope(projectId)
     );
   } catch {}
 }
@@ -71,14 +79,12 @@ export function resetEstimateMirrorForAccountChange(): void {
 function accountEstimateRecords(records: CloudEstimateRecord[]): CloudEstimateRecord[] {
   const username = getStorageActor();
   return records.filter((record) => {
-    const confidential = record.isRestricted || record.isLocalOnly ||
-      ['restricted', 'local_only'].includes(record.privacyLevel || '') || record.storageScope === 'local_only';
-    if (!username) return typeof window === 'undefined' || !confidential;
-    if (!confidential) return true;
+    if (!username) return typeof window === 'undefined';
     if (record.isLocalOnly || record.storageScope === 'local_only' || record.privacyLevel === 'local_only') {
       return record.creator?.username?.toLowerCase() === username;
     }
-    return canUserAccessEstimate({ ...record, isRestricted: true }, { username, role: 'standard' });
+    const edgeUser = getActiveEdgeSessionUser();
+    return canUserAccessEstimate({ ...record, isRestricted: true }, { username, role: edgeUser?.username === username ? edgeUser.role : 'standard' });
   });
 }
 let lastMirrorStorageWarning: string | null = null;
@@ -152,9 +158,7 @@ export function mergeAndDeduplicateEstimates(records: CloudEstimateRecord[]): Cl
       const candidateHasItems = (cleanRecord.items?.length || 0) > 0;
       const existingHasItems = (existing.items?.length || 0) > 0;
 
-      const mergedAllowed = Array.from(
-        new Set([...(existing.allowedUsers || []), ...(cleanRecord.allowedUsers || [])])
-      );
+      const currentAccess = candidateTime >= existingTime ? cleanRecord : existing;
 
       const mergedRequests = deduplicateAccessRequests([
         ...(existing.accessRequests || []),
@@ -174,7 +178,7 @@ export function mergeAndDeduplicateEstimates(records: CloudEstimateRecord[]): Cl
         ...winner,
         id: existing.id?.startsWith('est_') ? existing.id : winner.id,
         isRestricted: Boolean(existing.isRestricted || cleanRecord.isRestricted),
-        allowedUsers: mergedAllowed,
+        allowedUsers: currentAccess.allowedUsers,
         accessRequests: mergedRequests,
       });
     }
@@ -217,7 +221,7 @@ function buildMirrorFingerprint(
  */
 export function getEstimatesMirrorSnapshot(): CloudEstimateRecord[] {
   try {
-    const scopeKey = getActiveProjectScopeKey();
+    const scopeKey = estimateMirrorScope();
     const idbRecords = getCollectionRecordsSync<CloudEstimateRecord>('estimates', scopeKey);
 
     const idbFingerprint = buildIdbRecordsFingerprint(idbRecords);
@@ -336,7 +340,7 @@ export function getEstimatesMirrorSnapshot(): CloudEstimateRecord[] {
 export function healEstimatesMirrorVaults(): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    const scopeKey = getActiveProjectScopeKey();
+    const scopeKey = estimateMirrorScope();
     const rawPrimary = readProjectScopedStorage(LOCAL_ESTIMATES_PRIMARY_KEY, scopeKey) || '';
     const rawVault = readProjectScopedStorage(LOCAL_ESTIMATES_VAULT_KEY, scopeKey) || '';
     const rawMirror = readProjectScopedStorage(LOCAL_ESTIMATES_MIRROR_KEY, scopeKey) || '';
@@ -389,8 +393,10 @@ export function saveEstimatesMirrorSnapshot(
   markSyncedNow: boolean = false
 ): void {
   try {
-    const scopeKey = getActiveProjectScopeKey();
-    const cleanList = mergeAndDeduplicateEstimates(list);
+    const scopeKey = estimateMirrorScope();
+    const actor = getStorageActor();
+    const cleanList = accountEstimateRecords(mergeAndDeduplicateEstimates(list)).filter((record) =>
+      typeof window === 'undefined' && !actor || record.creator?.username?.trim().toLowerCase() === actor);
 
     // 1. Persist individual records into IndexedDB collection store (handles large line item payloads)
     const idbEntries = cleanList.map((rec, idx) => ({
@@ -475,7 +481,9 @@ const hydratingPromises = new Map<string, Promise<void>>();
  * para conservar todos los `items` y el historial >15 registros en recargas offline.
  */
 export async function hydrateEstimatesMirrorFromIdb(projectId?: string): Promise<void> {
-  const scopeKey = projectId || getActiveProjectScopeKey();
+  const projectScope = projectId || getActiveProjectScopeKey();
+  const actor = getStorageActor();
+  const scopeKey = estimateMirrorScope(projectScope, actor);
   if (hydratedScopes.has(scopeKey)) return;
   const existing = hydratingPromises.get(scopeKey);
   if (existing) return existing;
@@ -503,11 +511,27 @@ export async function hydrateEstimatesMirrorFromIdb(projectId?: string): Promise
         scopeKey
       );
 
-      if (
-        backup.length > 0 &&
-        scopeKey === getActiveProjectScopeKey()
-      ) {
-        const deletedIds = getDeletedEstimateIds(scopeKey);
+      // Import historical records only for their original owner. Other legacy records stay preserved for supervised recovery.
+      if (actor && scopeKey === estimateMirrorScope()) {
+        const legacy = await hydrateAndMigrateCollection<CloudEstimateRecord>('estimates',
+          [LOCAL_ESTIMATES_PRIMARY_KEY, LOCAL_ESTIMATES_VAULT_KEY, LOCAL_ESTIMATES_MIRROR_KEY],
+          (r) => String(r?.id || r?.estimateId || '').trim(), projectScope);
+        const own = (record: CloudEstimateRecord) => record.creator?.username?.trim().toLowerCase() === actor;
+        const oldBackup = await readIndexedDbBackup<CloudEstimateRecord[]>(getScopedStorageKey(ESTIMATES_HISTORY_BACKUP_KEY, projectScope, true));
+        const oldDefaultBackup = isDefaultFirebaseProject(projectScope)
+          ? await readIndexedDbBackup<CloudEstimateRecord[]>(ESTIMATES_HISTORY_BACKUP_KEY)
+            ?? await idbGet<CloudEstimateRecord[]>(STORES.KEYVAL, ESTIMATES_HISTORY_BACKUP_KEY).catch(() => null)
+          : null;
+        const oldTombstones = new Set<string>();
+        try {
+          for (const id of JSON.parse(readProjectScopedStorage(LOCAL_ESTIMATES_DELETED_KEY, projectScope) || '[]')) oldTombstones.add(id);
+        } catch {}
+        backup.push(...[...legacy.records, ...(oldBackup ?? []), ...(oldDefaultBackup ?? [])].filter((record) =>
+          own(record) && !oldTombstones.has(String(record.id || '').toUpperCase()) &&
+          !oldTombstones.has(String(record.estimateId || '').toUpperCase())));
+      }
+      if (backup.length > 0 && scopeKey === estimateMirrorScope()) {
+        const deletedIds = getDeletedEstimateIds(projectScope);
         const latest = new Map(res.records.map((record) => [String(record.id || record.estimateId), record]));
         const recovered = new Map<string, CloudEstimateRecord>();
         for (const record of backup) {
@@ -629,7 +653,7 @@ export function useEstimatesMirror(): CloudEstimateRecord[] {
 export function getMirrorLastSyncTimestamp(projectId?: string): string | null {
   try {
     if (typeof localStorage === 'undefined') return null;
-    return readProjectScopedStorage(LOCAL_MIRROR_SYNC_TS_KEY, projectId);
+    return readProjectScopedStorage(LOCAL_MIRROR_SYNC_TS_KEY, estimateMirrorScope(projectId));
   } catch {
     return null;
   }

@@ -72,6 +72,7 @@ const CiscoApiStatusModal = lazy(() =>
 import { checkDesktopUpdate, applyDesktopUpdate, DesktopUpdateResult, isDesktopApp } from '../core/desktopBridge';
 import { APP_VERSION, getFormattedAppVersion } from '../core/appVersion';
 import type { VersionHistoryItem } from '../core/versionHistory';
+import { GovernanceSettings } from './GovernanceSettings';
 
 interface SettingsViewProps {
   onOpenThemes?: () => void;
@@ -355,6 +356,8 @@ export function SettingsView({
           Reglas del negocio, base de datos de partners, reclasificación SKU, promociones Fast Track y personalización.
         </p>
       </div>
+
+      {isAdmin && <GovernanceSettings />}
 
       {/* Configuración y Perfil Local de este Equipo (Local-First) */}
       <div className="bg-slate-900/90 border border-slate-800 p-6 rounded-2xl space-y-4">

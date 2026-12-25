@@ -81,8 +81,8 @@ it('Pipeline informa el rechazo parcial y el siguiente intento sube solo lo pend
       }
       throw new Error(`Operación inesperada ${rpc.action}`);
     });
-    await savePipelineDeal({ ...example, id: 'qa-yes' });
-    await savePipelineDeal({ ...example, id: 'qa-no' });
+    await savePipelineDeal({ ...example, id: 'qa-yes', isSeed: false });
+    await savePipelineDeal({ ...example, id: 'qa-no', isSeed: false });
     // La consulta ya trae una copia remota, por lo que se prueba la reconciliación de una colección existente.
     remote.set('qa-remote', { ...example, id: 'qa-remote' });
     reconciling = true;

@@ -404,12 +404,18 @@ export function DownloadModal({
     return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   };
 
+  const auditEstimateExport = () => void import('../modules/cloud/edgeFirestoreClient').then(({ recordCommercialFileEvent }) =>
+    recordCommercialFileEvent('estimate-export'));
+
   // Universal binary download: Desktop native dialog on PyWebView, clean Blob download on Web
   const browserDownload = async (name: string, buffer: ArrayBuffer, mimeType?: string): Promise<string | null> => {
     if (isDesktop) {
       const res = await saveDesktopBinaryFile(name, buffer);
       if (res.cancelled) return null;
-      if (res.success) return res.filePath || name;
+      if (res.success) {
+        auditEstimateExport();
+        return res.filePath || name;
+      }
       throw new Error(res.error || 'No se pudo guardar el archivo en Desktop.');
     }
     const blob = new Blob([buffer], {
@@ -423,6 +429,7 @@ export function DownloadModal({
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1500);
+    auditEstimateExport();
     return name;
   };
 
@@ -497,6 +504,7 @@ export function DownloadModal({
           targetBuffer
         );
         if (res?.success) {
+          auditEstimateExport();
           setSaveSuccess({
             filepath: res.filePath,
             folder: res.folder,

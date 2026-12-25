@@ -7,6 +7,8 @@
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { validEstimateManifest } from '../../src/modules/cloud/estimateDetailBlocks';
+import { canReadCommercialRecord, commercialOwner, MANAGED_PORTFOLIO_COLLECTIONS, PRIVATE_COMMERCIAL_COLLECTIONS } from '../lib/commercialAccess';
+import { recordGovernanceEvent, type GovernanceEvent } from '../lib/governanceAudit';
 import {
   checkEdgeRateLimit,
   deriveScopedEdgeSecret,
@@ -44,6 +46,8 @@ const ALLOWED_TOP_COLLECTIONS = new Set([
   'app_feedback_tickets',
   'deal_reminders',
   'users',
+  'governance_partner_contacts',
+  'governance_cases',
 ]);
 
 const ALLOWED_ESTIMATE_SUBCOLLECTIONS = new Set([
@@ -67,6 +71,8 @@ const ESTIMATE_GOVERNANCE_FIELDS = new Set([
   'archivedAt', 'archivedBy', 'lifecycleState', 'baselineV0Amount',
 ]);
 const SELF_PROFILE_FIELDS = new Set(['full_name', 'last_login', 'updated_at']);
+const GOVERNANCE_EVENTS = new Set(['estimate-export', 'dsv-export', 'backup-export', 'backup-restore']);
+const ADMIN_GOVERNANCE_COLLECTIONS = new Set(['governance_partner_contacts', 'governance_cases']);
 const denyWrite = (error: string) => ({ ok: false as const, status: 403, code: 'permission-denied', error });
 function touchedFields(op: SerializedWriteOp): string[] {
   return [...Object.keys(op.data || {}), ...(op.mergeFields || [])].map((field) => field.split('.')[0]);
@@ -109,19 +115,11 @@ function extractOwnerUsernames(data: Record<string, any> | null | undefined): st
 }
 
 function canReadEstimateHeader(data: Record<string, any>, actor: ActorContext): boolean {
-  if (actor.isAdmin) return true;
-  const owners = extractOwnerUsernames(data);
-  const isOwner = owners.includes(actor.username);
-  if (data.isLocalOnly === true || data.storageScope === 'local_only' || data.privacyLevel === 'local_only') {
-    return isOwner;
-  }
-  if (data.isRestricted === true || data.privacyLevel === 'restricted') {
-    const allowed = Array.isArray(data.allowedUsers)
-      ? data.allowedUsers.map((u: unknown) => String(u || '').trim().toLowerCase())
-      : [];
-    return isOwner || allowed.includes(actor.username);
-  }
-  return true;
+  return canReadCommercialRecord('estimates', data, actor);
+}
+
+function canReturnRecord(segments: string[], data: Record<string, any>, actor: ActorContext): boolean {
+  return segments.length > 2 || canReadCommercialRecord(segments[0], data, actor);
 }
 
 function redactDocForClient(segments: string[], data: Record<string, any> | null): Record<string, any> | null {
@@ -180,11 +178,14 @@ async function authorizeCollectionRead(
   if (!isAllowedPathSegments(segments)) {
     return { ok: false, status: 403, error: `Colección no autorizada: ${segments.join('/')}` };
   }
+  if (ADMIN_GOVERNANCE_COLLECTIONS.has(segments[0]) && !actor.isAdmin) {
+    return { ok: false, status: 403, error: 'Colección administrativa.' };
+  }
   if (segments[0] === 'estimates' && segments.length > 2) {
     const parent = await fetchExistingFirestoreDoc(projectId, adminToken, `estimates/${segments[1]}`, transaction);
     if (parent.error) return { ok: false, status: 503, error: 'No se pudieron comprobar los permisos de la cotización.' };
     if (!parent.exists) return { ok: false, status: 404, error: 'Cotización no encontrada.' };
-    const owner = actor.isAdmin || extractOwnerUsernames(parent.data).includes(actor.username);
+    const owner = actor.isAdmin || commercialOwner('estimates', parent.data) === actor.username;
     const allowed = segments[2] === 'access_requests'
       ? owner || (segments.length === 4 && segments[3].toLowerCase() === actor.username)
       : canReadEstimateHeader(parent.data || {}, actor);
@@ -236,6 +237,57 @@ async function authorizeWriteOp(
   delete op.createOnly;
 
   const top = segments[0];
+  if (actor.isAdmin && PRIVATE_COMMERCIAL_COLLECTIONS.has(top) && segments.length === 2 && op.type !== 'delete') {
+    const grantsField = MANAGED_PORTFOLIO_COLLECTIONS.has(top) ? 'governanceReaders' : 'allowedUsers';
+    if (Object.hasOwn(op.data || {}, grantsField)) {
+      const grants = op.data![grantsField];
+      if (grants !== null && (!Array.isArray(grants) || grants.length > (top === 'estimates' ? 500 : 100) ||
+          grants.some((value) => typeof value !== 'string' || !value.trim() || value.length > 100))) {
+        return denyWrite('La lista de lectores autorizados no es válida.');
+      }
+    }
+    if (MANAGED_PORTFOLIO_COLLECTIONS.has(top) && Object.hasOwn(op.data || {}, 'governanceOwner') &&
+        (typeof op.data!.governanceOwner !== 'string' || !op.data!.governanceOwner.trim() || op.data!.governanceOwner.length > 100)) {
+      return denyWrite('El responsable de cartera no es válido.');
+    }
+  }
+  if (top === 'governance_cases') {
+    if (!actor.isAdmin || op.type === 'delete') return denyWrite('Solo administración puede gestionar casos sin borrado físico.');
+    const { type, status, owner, dueAt } = op.data || {};
+    if (typeof type !== 'string' || !['rights', 'incident'].includes(type) ||
+        typeof status !== 'string' || !['open', 'investigating', 'closed'].includes(status) ||
+        typeof owner !== 'string' || !/^[a-z0-9_.@-]{1,100}$/.test(owner) ||
+        typeof dueAt !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dueAt) ||
+        !Number.isFinite(Date.parse(dueAt)) || new Date(dueAt).toISOString().slice(0, 10) !== dueAt) {
+      return denyWrite('Indica categoría, responsable, estado y fecha de seguimiento válidos.');
+    }
+    const saved = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    if (saved.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo verificar el caso.' };
+    if (saved.exists && saved.data?.type !== type) return denyWrite('Conserva la categoría del caso registrado.');
+    const now = new Date().toISOString();
+    op.data = { type, status, owner, dueAt, updatedAt: now, updatedBy: actor.username,
+      openedAt: saved.data?.openedAt || now, openedBy: saved.data?.openedBy || actor.username };
+    op.mergeFields = undefined;
+    if (op.type === 'set') op.merge = false;
+    if (saved.updateTime) op.updateTime = saved.updateTime;
+    if (!saved.exists && op.type === 'set') op.createOnly = true;
+    return { ok: true, normalizedPath: pathRes.path };
+  }
+  if (top === 'governance_partner_contacts') {
+    if (!actor.isAdmin) return denyWrite('La autorización de contactos es administrativa.');
+    if (op.type !== 'delete') {
+      const emails = op.data?.emails;
+      if (typeof op.data?.active !== 'boolean' || !Array.isArray(emails) || emails.length > 50 ||
+          emails.some((email) => typeof email !== 'string' || email.length > 120 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email))) {
+        return denyWrite('Indica el estado y los correos autorizados para la cotización.');
+      }
+      op.data = { active: op.data.active, emails: [...new Set(emails.map((email) => email.toLowerCase()))],
+        approvedBy: actor.username, approvedAt: new Date().toISOString() };
+      op.mergeFields = undefined;
+      if (op.type === 'set') op.merge = false;
+    }
+    return { ok: true, normalizedPath: pathRes.path };
+  }
 
   // Physical deletion of canonical users is prohibited; admins may purge strictly duplicate non-canonical user docs
   if (top === 'users') {
@@ -296,13 +348,37 @@ async function authorizeWriteOp(
   if (op.type === 'delete' && ADMIN_ONLY_DELETE_COLLECTIONS.has(top) && !actor.isAdmin) {
     return denyWrite('Solo administradores pueden eliminar estos registros.');
   }
+  if (MANAGED_PORTFOLIO_COLLECTIONS.has(top) && !actor.isAdmin) {
+    if (touchesProtectedField(op, new Set(['governanceOwner', 'governanceReaders']))) {
+      return denyWrite('La asignación de cartera requiere un administrador.');
+    }
+    if (op.type !== 'update' && (op.type !== 'set' || (!op.merge && !op.mergeFields?.length))) {
+      return denyWrite('Usa una actualización parcial para los registros de cartera.');
+    }
+    const portfolio = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    if (portfolio.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo comprobar la cartera.' };
+    if (portfolio.exists && commercialOwner(top, portfolio.data) !== actor.username) {
+      return denyWrite('Solo el responsable de la cartera puede modificar este registro.');
+    }
+    if (!portfolio.exists && op.type === 'set') {
+      op.data = { ...op.data, governanceOwner: actor.username };
+      if (op.mergeFields) op.mergeFields = [...new Set([...op.mergeFields, 'governanceOwner'])];
+      op.createOnly = true;
+    }
+    if (portfolio.updateTime) op.updateTime = portfolio.updateTime;
+  }
   if (top === 'dsv_records' && !actor.isAdmin) {
     const dsv = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
-    if (dsv.error || (dsv.exists && !extractOwnerUsernames(dsv.data).includes(actor.username))) {
+    if (dsv.error || (dsv.exists && commercialOwner(top, dsv.data) !== actor.username)) {
       return denyWrite('Solo el propietario puede modificar este registro DSV.');
     }
     if (op.type !== 'delete') {
-      const creator = dsv.data?.creator || { ...(op.data?.creator as Record<string, unknown> | undefined), username: actor.username };
+      if (touchesProtectedField(op, new Set(['allowedUsers'])) ||
+          (op.mergeFields || []).some((field) => field.startsWith('creator.')) ||
+          (dsv.exists && op.type === 'set' && !op.merge && !op.mergeFields?.length)) {
+        return denyWrite('La asignación de lectores DSV requiere un administrador.');
+      }
+      const creator = { ...(dsv.data?.creator || op.data?.creator || {}), username: actor.username };
       op.data = { ...op.data, creator };
       if (op.mergeFields && !op.mergeFields.includes('creator')) op.mergeFields.push('creator');
       if (!dsv.exists && op.type === 'set') op.createOnly = true;
@@ -346,7 +422,7 @@ async function authorizeWriteOp(
     const parentPath = `estimates/${docId}`;
     const savedRoot = await fetchExistingFirestoreDoc(projectId, adminToken, parentPath, transaction);
     if (savedRoot.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudieron comprobar los permisos de la cotización.' };
-    const owner = actor.isAdmin || extractOwnerUsernames(savedRoot.data).includes(actor.username);
+    const owner = actor.isAdmin || commercialOwner('estimates', savedRoot.data) === actor.username;
     if (!savedRoot.exists && !newEstimateRoots.has(parentPath) && segments.length > 2) {
       return denyWrite('La cotización de origen no existe.');
     }
@@ -555,6 +631,22 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     const body: any = parsedBody.data || {};
     const action = String(body.action || '').trim();
+    if (action === 'record_governance_event') {
+      const event = String(body.event || '');
+      if (!GOVERNANCE_EVENTS.has(event) || actor.isViewer || (event.startsWith('backup-') && !actor.isAdmin)) {
+        return jsonResponse({ success: false, error: 'Operación de auditoría no autorizada.' }, 403, corsHeaders);
+      }
+      const resource = event.startsWith('backup-') ? 'database-backups' : event === 'dsv-export' ? 'dsv_records' : 'estimates';
+      const count = Number.isSafeInteger(body.count) && body.count >= 0 && body.count <= 50_000 ? body.count : undefined;
+      const recorded = await recordGovernanceEvent(context.env, { actor: actor.username, action: event, resource, result: 'completed',
+        ...(count === undefined ? {} : { count }) });
+      return jsonResponse({ success: recorded }, recorded ? 200 : 503, corsHeaders);
+    }
+    const audit = (resource: string, result: GovernanceEvent['result'], count?: number) => {
+      const collection = resource.split('/')[0];
+      if (!PRIVATE_COMMERCIAL_COLLECTIONS.has(collection) && !ADMIN_GOVERNANCE_COLLECTIONS.has(collection)) return;
+      context.waitUntil?.(recordGovernanceEvent(context.env, { actor: actor.username, action, resource, result, ...(count === undefined ? {} : { count }) }));
+    };
     const projectId = resolveFirebaseProjectId(context.env);
     if (body.projectId && String(body.projectId).trim() && String(body.projectId).trim() !== projectId) {
       return jsonResponse(
@@ -629,6 +721,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const txId = typeof body.transaction === 'string' && body.transaction.trim() ? body.transaction.trim() : undefined;
       const authz = await authorizeCollectionRead(pathCheck.segments, actor, projectId, adminToken, txId);
       if (!authz.ok) {
+        audit(pathCheck.path, 'denied');
         if (authz.status === 404 && pathCheck.segments[0] === 'estimates') {
           return jsonResponse({ success: true, exists: false, data: null }, 200, corsHeaders);
         }
@@ -644,15 +737,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
 
-      if (fetched.exists && pathCheck.segments[0] === 'estimates' && pathCheck.segments.length === 2) {
-        if (!canReadEstimateHeader(fetched.data || {}, actor)) {
-          return jsonResponse(
-            { success: false, code: 'permission-denied', error: 'No tienes acceso a este Estimate confidencial.' },
-            403,
-            corsHeaders
-          );
-        }
+      if (fetched.exists && !canReturnRecord(pathCheck.segments, fetched.data || {}, actor)) {
+        audit(pathCheck.path, 'denied');
+        return jsonResponse({ success: false, code: 'permission-denied', error: 'No tienes acceso a este registro comercial.' }, 403, corsHeaders);
       }
+      if (fetched.exists) audit(pathCheck.path, 'allowed');
 
       return jsonResponse(
         {
@@ -678,6 +767,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
       const authz = await authorizeCollectionRead(pathCheck.segments, actor, projectId, adminToken);
       if (!authz.ok) {
+        audit(pathCheck.path, 'denied');
         return jsonResponse({ success: false, code: 'permission-denied', error: authz.error }, authz.status, corsHeaders);
       }
 
@@ -747,9 +837,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
             const relPath = extractRelativePathFromResourceName(projectId, String(d.name || ''));
             const docId = extractDocIdFromResourceName(String(d.name || ''));
             const decoded = d.fields ? decodeFirestoreFields(d.fields) : {};
-            if (pathCheck.segments[0] === 'estimates' && pathCheck.segments.length === 1) {
-              if (!canReadEstimateHeader(decoded, actor)) continue;
-            }
+            if (!canReturnRecord(pathCheck.segments, decoded, actor)) continue;
             const redacted = redactDocForClient(pathCheck.segments, decoded);
             if (redacted) {
               docsOut.push({
@@ -816,9 +904,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           const relPath = extractRelativePathFromResourceName(projectId, String(d.name));
           const docId = extractDocIdFromResourceName(String(d.name));
           const decoded = d.fields ? decodeFirestoreFields(d.fields) : {};
-          if (pathCheck.segments[0] === 'estimates' && pathCheck.segments.length === 1) {
-            if (!canReadEstimateHeader(decoded, actor)) continue;
-          }
+          if (!canReturnRecord(pathCheck.segments, decoded, actor)) continue;
           const redacted = redactDocForClient(pathCheck.segments, decoded);
           if (redacted) {
             docsOut.push({
@@ -831,6 +917,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         }
       }
 
+      audit(pathCheck.path, 'allowed', docsOut.length);
       return jsonResponse({ success: true, docs: docsOut, ...(trackEstimatePage ? { nextEstimatePageCursor } : {}) }, 200, corsHeaders);
     }
 
@@ -921,6 +1008,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         if (!op || typeof op !== 'object') return jsonResponse({ success: false, error: 'Operación inválida.' }, 400, corsHeaders);
         const authz = await authorizeWriteOp(op, actor, projectId, adminToken, txId, newEstimateRoots);
         if (!authz.ok) {
+          const requested = normalizeSafeFirestorePath(op.path, 'document');
+          if (requested.ok) audit(requested.path, 'denied');
           return jsonResponse({ success: false, code: authz.code, error: authz.error }, authz.status, corsHeaders);
         }
         op.path = authz.normalizedPath;
@@ -975,6 +1064,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
 
       const commitJson: any = await res.json().catch(() => ({}));
+      const audited = new Set(ops.map((op) => op.path.split('/').slice(0, 2).join('/')));
+      for (const resource of audited) audit(resource, 'completed');
       return jsonResponse({ success: true, writeResults: commitJson?.writeResults || [] }, 200, corsHeaders);
     }
 

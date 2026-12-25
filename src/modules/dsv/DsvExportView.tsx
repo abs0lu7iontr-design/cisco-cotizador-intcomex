@@ -68,7 +68,7 @@ export const DsvExportView: React.FC<DsvExportViewProps> = ({
                 maxLength={8}
                 value={dealId}
                 onChange={(e) => onDealIdChange(e.target.value.replace(/\D/g, ''))}
-                placeholder="86146758"
+                placeholder="87654321"
                 className="w-full bg-[#050c1a] border border-cyan-950 focus:border-cyan-500 rounded-lg pl-8 pr-3 py-2 text-xs font-mono text-white placeholder-slate-600 outline-none transition-all"
               />
             </div>

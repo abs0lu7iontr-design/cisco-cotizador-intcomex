@@ -89,6 +89,8 @@ export interface ExtractedRequirementItem {
 
 export type AiFailureKind = 'USER_ABORTED' | 'GLOBAL_TIMEOUT' | 'PROVIDER_ERROR';
 
+import { minimizeCommercialAiText } from './aiCommercialData';
+
 export interface AiBomExtractionOptions {
   explicitApiKey?: string;
   signal?: AbortSignal;
@@ -795,6 +797,7 @@ function parseCleanApiErrorMessage(errBody: string): string {
 }
 
 export interface EdgeAiStatusResponse {
+  approvedModels?: string[];
   checked: boolean;
   configuredProviders: string[];
   hasAnyConfigured: boolean;
@@ -826,6 +829,7 @@ export async function checkEdgeAiStatus(forceRefresh = false): Promise<EdgeAiSta
       }
       const configuredProviders = Array.isArray(data?.configuredProviders) ? data.configuredProviders : [];
       const value: EdgeAiStatusResponse = {
+        approvedModels: Array.isArray(data?.approvedModels) ? data.approvedModels : [],
         checked: true,
         configuredProviders,
         hasAnyConfigured: Boolean(data?.hasAnyConfigured && configuredProviders.length > 0),
@@ -851,6 +855,7 @@ export async function checkEdgeAiStatus(forceRefresh = false): Promise<EdgeAiSta
     const data: any = await res.json();
     const configuredProviders = Array.isArray(data?.configuredProviders) ? data.configuredProviders : [];
     const value: EdgeAiStatusResponse = {
+      approvedModels: Array.isArray(data?.approvedModels) ? data.approvedModels : [],
       checked: true,
       configuredProviders,
       hasAnyConfigured: Boolean(data?.hasAnyConfigured && configuredProviders.length > 0),
@@ -885,7 +890,7 @@ async function callGeminiProvider(
 
   const preferredModel = keyEntry.model || 'gemini-2.5-flash';
 
-  const modelCascade = Array.from(
+  const modelCascade = cleanKey === EDGE_AI_SENTINEL ? [preferredModel] : Array.from(
     new Set([
       preferredModel,
       'gemini-2.5-flash',
@@ -988,7 +993,7 @@ async function callGeminiProvider(
             },
             body: JSON.stringify(
               usingEdgeProxy
-                ? { provider: 'gemini', model: modelName, stream: useStream, payload: geminiPayload }
+                ? { purpose: 'bom-extraction', provider: 'gemini', model: modelName, stream: useStream, technicalText: input.text }
                 : geminiPayload
             ),
           },
@@ -1159,7 +1164,7 @@ async function callOpenAiCompatibleProvider(
         headers,
         body: JSON.stringify(
           isEdge
-            ? { provider: keyEntry.provider, model: effectiveModel, payload: openaiPayload }
+            ? { purpose: 'bom-extraction', provider: keyEntry.provider, model: effectiveModel, technicalText: input.text }
             : openaiPayload
         ),
       },
@@ -2405,9 +2410,14 @@ export async function extractBOMRequirementsFromInput(
     settings = await syncAiSettingsFromDesktopBridge().catch(() => settings);
   }
   const rotatedKeysLog: string[] = [];
+  const corporateRuntime = typeof window !== 'undefined' && !opts.fetchImpl;
+  const outboundInput = corporateRuntime ? { text: minimizeCommercialAiText(input.text) } : input;
+  if (corporateRuntime && (input.imageBase64 || input.documentBase64)) {
+    rotatedKeysLog.push('Los adjuntos originales se mantienen en el equipo. Usa texto técnico o ingresa los SKU manualmente.');
+  }
 
   const candidateKeys: ApiKeyEntry[] = [];
-  if (opts.explicitApiKey && opts.explicitApiKey.trim()) {
+  if (!corporateRuntime && opts.explicitApiKey && opts.explicitApiKey.trim()) {
     candidateKeys.push({
       id: 'explicit-runtime-key',
       provider: 'gemini',
@@ -2419,7 +2429,7 @@ export async function extractBOMRequirementsFromInput(
   }
 
   for (const k of settings.keys) {
-    if (k.enabled && k.apiKey && k.apiKey.trim()) {
+    if (!corporateRuntime && k.enabled && k.apiKey && k.apiKey.trim()) {
       candidateKeys.push(k);
     }
   }
@@ -2427,6 +2437,7 @@ export async function extractBOMRequirementsFromInput(
   // Si no hay BYOK configurada y hay sesión Edge activa, consultar proveedores disponibles en Cloudflare Pages
   if (
     candidateKeys.length === 0 &&
+    Boolean(outboundInput.text) &&
     typeof window !== 'undefined' &&
     (window.location?.protocol?.startsWith('http') ||
       isTauriRuntime() ||
@@ -2434,7 +2445,7 @@ export async function extractBOMRequirementsFromInput(
     getEdgeSessionToken()
   ) {
     const edgeStatus = opts.fetchImpl
-      ? { checked: false, configuredProviders: ['gemini'], hasAnyConfigured: true }
+      ? { checked: false, configuredProviders: ['gemini'], hasAnyConfigured: true, approvedModels: [] }
       : await checkEdgeAiStatus();
 
     const edgeProviderOrder: Array<{
@@ -2450,20 +2461,22 @@ export async function extractBOMRequirementsFromInput(
 
     if (edgeStatus.checked && !edgeStatus.hasAnyConfigured) {
       rotatedKeysLog.push(
-        '[Proxy Corporativo IA]: Ningún proveedor IA está configurado en el servidor. Agrega tu API Key en el botón "IA Keys" o solicita al administrador habilitar el servicio.'
+        '[Proxy Corporativo IA]: No hay un modelo externo aprobado. El texto se puede analizar en el equipo.'
       );
     } else {
       const enabledSet = new Set(
         edgeStatus.configuredProviders.length > 0 ? edgeStatus.configuredProviders : ['gemini']
       );
       for (const item of edgeProviderOrder) {
-        if (enabledSet.has(item.provider)) {
+        const models = corporateRuntime ? (edgeStatus.approvedModels || []).filter((entry) => entry.startsWith(`${item.provider}:`))
+          .map((entry) => entry.slice(item.provider.length + 1)) : [item.model];
+        for (const model of enabledSet.has(item.provider) ? models : []) {
           candidateKeys.push({
             id: `edge-managed-${item.provider}`,
             provider: item.provider,
             label: item.label,
             apiKey: EDGE_AI_SENTINEL,
-            model: item.model,
+            model,
             enabled: true,
           });
         }
@@ -2494,7 +2507,7 @@ export async function extractBOMRequirementsFromInput(
       if (keyEntry.provider === 'gemini') {
         result = await callGeminiProvider(
           keyEntry,
-          input,
+          outboundInput,
           settings.useCiscoOfficialGrounding,
           ctx
         );
@@ -2507,7 +2520,7 @@ export async function extractBOMRequirementsFromInput(
             continue;
           }
         }
-        result = await callOpenAiCompatibleProvider(keyEntry, input, ctx);
+        result = await callOpenAiCompatibleProvider(keyEntry, outboundInput, ctx);
       }
 
       if (result && Array.isArray(result.items) && result.items.length > 0) {
@@ -2584,7 +2597,7 @@ export async function extractBOMRequirementsFromInput(
   throw new AiExtractionError(
     rotatedKeysLog.length > 0
       ? `No se pudo completar el análisis con las APIs configuradas:\n${rotatedKeysLog.join('\n')}`
-      : 'No hay ninguna API Key activa en el pool. Revisa el botón "APIs & Rotación".',
+      : 'Ingresa texto técnico para el análisis local o solicita habilitar un modelo externo aprobado.',
     failureKind,
     rotatedKeysLog
   );

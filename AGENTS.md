@@ -6,6 +6,8 @@ Esta regla es de cumplimiento estricto y mandatorio para el asistente de IA (Ant
 
 ## Mandato de Sincronización Automática
 
+Los cambios de permisos, acceso a datos, bases de cálculo, copias, proveedores o versiones comerciales se validan primero en un entorno aislado y con datos sintéticos. La promoción a los canales compartidos `develop`, `main` y Desktop requiere evidencia de QA y aprobación de un revisor independiente asignado por la empresa. Para cambios de alcance de acceso, Comercial debe validar las asignaciones de registros históricos antes de activar el cambio en producción. El procedimiento y las evidencias se describen en [Gobernanza de datos](docs/GOBERNANZA_DATOS_CHILE.md).
+
 Cada vez que se complete cualquier modificación de código, reparación de errores, ajuste de cálculos, actualización de interfaz o nueva funcionalidad en la aplicación:
 
 ### 1. Actualización de Versión y Registro de Changelog (Memoria y UI)

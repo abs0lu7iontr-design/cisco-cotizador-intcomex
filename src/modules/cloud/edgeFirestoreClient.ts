@@ -471,6 +471,17 @@ async function callCloudDbRpc(firestore: Firestore, payload: Record<string, unkn
   return data;
 }
 
+export async function recordCommercialFileEvent(
+  event: 'estimate-export' | 'dsv-export' | 'backup-export' | 'backup-restore', count?: number,
+): Promise<boolean> {
+  try {
+    await callCloudDbRpc(createEdgeFirestore(''), { action: 'record_governance_event', event, count });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function makeDocSnapshot<T = DocumentData>(
   ref: DocumentReference<T>,
   exists: boolean,

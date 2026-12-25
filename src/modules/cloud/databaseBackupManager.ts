@@ -5,13 +5,14 @@
 // verificable por colección (restoredLocally, synced, pending, failed) y reintentos
 // ============================================================================
 
-import { getEstimatesMirrorSnapshot, hydrateEstimatesMirrorFromIdb, saveEstimatesMirrorSnapshot } from '../../hooks/useEstimatesMirror';
+import { estimateMirrorScope, getDeletedEstimateIds, getEstimatesMirrorSnapshot, hydrateEstimatesMirrorFromIdb, saveEstimatesMirrorSnapshot } from '../../hooks/useEstimatesMirror';
 import {
   saveLocalSharedSkuCache,
   saveCloudUser,
   getLocalUsersCache,
   saveLocalUsersCache,
   getLocalDsvCache,
+  getDeletedDsvIds,
   saveLocalDsvCache,
   hydrateDsvCacheFromIndexedDb,
   sanitizeForFirestore,
@@ -35,8 +36,11 @@ import {
   persistPartnersToStorage,
   hydratePartnersFromIndexedDb,
 } from '../../hooks/usePartnerDatabase';
-import { getFirestoreInstance } from './firebaseConfig';
-import { doc, getDocFromServer, setDoc } from './edgeFirestoreClient';
+import { captureProjectContext, getActiveProjectScopeKey, getFirestoreInstance, isProjectContextCurrent } from './firebaseConfig';
+import { doc, getDocFromServer, recordCommercialFileEvent, setDoc } from './edgeFirestoreClient';
+import { getActiveEdgeSessionUser } from '../security/edgeSessionService';
+import { getStorageActor } from '../../core/storage/storageActor';
+import { openBackupEnvelope, sealBackupEnvelope } from './backupEnvelope';
 import { estimateRevision, writeFirestoreEstimateBlocks } from './firestoreEstimateBlocks';
 import { downloadBlobSafe } from '../../utils/downloadHelper';
 import { APP_VERSION } from '../../core/appVersion';
@@ -161,21 +165,7 @@ let inMemoryPendingQueue: PendingSyncQueueItem[] = [];
 let inMemorySharedSkuSnapshot: any[] = [];
 
 function getDsvLocalSnapshot(): any[] {
-  try {
-    const hydratedOrMem = getLocalDsvCache();
-    if (Array.isArray(hydratedOrMem) && hydratedOrMem.length > 0) {
-      return hydratedOrMem;
-    }
-    if (typeof localStorage === 'undefined') return [];
-    const raw =
-      localStorage.getItem('cisco_cloud_dsv_cache_v2') ||
-      localStorage.getItem('cisco_dsv_permanent_vault_v1') ||
-      localStorage.getItem('cisco_dsv_backup_cache_v1');
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return getLocalDsvCache();
 }
 
 function getPartnersXclSnapshot(): any[] {
@@ -551,11 +541,14 @@ export async function exportAllDatabasesSnapshotAsync(user: string = 'mskill'): 
  */
 export function saveRollingEmergencyBackup(): void {
   try {
+    if (typeof window !== 'undefined' && !getStorageActor()) return;
+    const scope = estimateMirrorScope();
+    const key = `cisco_emergency_vault_backup_v2::${scope}`;
     // Guardar copia inmediata y actualizar asíncronamente con hidratación IDB completa
     const immediateSnapshot = exportAllDatabasesSnapshot('auto_scheduler');
-    idbSet(STORES.KEYVAL, 'cisco_emergency_vault_backup_v2', immediateSnapshot).catch(() => {});
+    idbSet(STORES.KEYVAL, key, immediateSnapshot).catch(() => {});
     exportAllDatabasesSnapshotAsync('auto_scheduler')
-      .then((fullSnapshot) => idbSet(STORES.KEYVAL, 'cisco_emergency_vault_backup_v2', fullSnapshot))
+      .then((fullSnapshot) => scope === estimateMirrorScope() ? idbSet(STORES.KEYVAL, key, fullSnapshot) : undefined)
       .catch(() => {});
 
     // Limpiar snapshot pesado de LocalStorage para liberar espacio
@@ -570,9 +563,11 @@ export function saveRollingEmergencyBackup(): void {
  */
 export function checkAndAutoHealFromEmergencyBackup(): boolean {
   try {
+    if (typeof window !== 'undefined' && !getStorageActor()) return false;
+    const scope = estimateMirrorScope();
     let backup: CiscoDatabaseMasterBackup | null = null;
 
-    if (typeof localStorage !== 'undefined') {
+    if (typeof window === 'undefined' && typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(EMERGENCY_BACKUP_KEY);
       if (raw) {
         try {
@@ -583,8 +578,8 @@ export function checkAndAutoHealFromEmergencyBackup(): boolean {
 
     // Si aún no se lee sincrónicamente y existe en IndexedDB, se agenda la restauración asíncrona
     if (!backup) {
-      idbGet<CiscoDatabaseMasterBackup>(STORES.KEYVAL, 'cisco_emergency_vault_backup_v2').then((idbBackup) => {
-        if (idbBackup && idbBackup.data) {
+      idbGet<CiscoDatabaseMasterBackup>(STORES.KEYVAL, `cisco_emergency_vault_backup_v2::${scope}`).then((idbBackup) => {
+        if (scope === estimateMirrorScope() && idbBackup && idbBackup.data) {
           const currentBo = getLocalBoTrackingCache();
           if (currentBo.length === 0 && (idbBackup.data.boOrders?.length || 0) > 0) {
             saveLocalBoTrackingCache(idbBackup.data.boOrders!);
@@ -595,11 +590,7 @@ export function checkAndAutoHealFromEmergencyBackup(): boolean {
           }
           const currentEsts = getEstimatesMirrorSnapshot();
           if (currentEsts.length === 0 && (idbBackup.data.estimates?.length || 0) > 0) {
-            saveEstimatesMirrorSnapshot(idbBackup.data.estimates!);
-          }
-          const currentUsers = getLocalUsersCache();
-          if (currentUsers.length === 0 && (idbBackup.data.users?.length || 0) > 0) {
-            saveLocalUsersCache(idbBackup.data.users!);
+            saveEstimatesMirrorSnapshot(idbBackup.data.estimates!.filter(canRestoreEstimate));
           }
         }
       }).catch(() => {});
@@ -637,17 +628,39 @@ export function checkAndAutoHealFromEmergencyBackup(): boolean {
 /**
  * Descarga el archivo de respaldo maestro en formato JSON utilizando liberación segura de recursos.
  */
-export async function downloadDatabaseBackupFile(user: string = 'mskill'): Promise<void> {
-  const snapshot = await exportAllDatabasesSnapshotAsync(user);
-  const jsonStr = JSON.stringify(snapshot, null, 2);
+export async function downloadDatabaseBackupFile(passphrase: string): Promise<void> {
+  const context = captureProjectContext();
+  const user = getActiveEdgeSessionUser();
+  if (user?.role !== 'admin' || !await recordCommercialFileEvent('backup-export')) {
+    throw new Error('La exportación de respaldos requiere una sesión administrativa y auditoría en línea.');
+  }
+  const snapshot = await exportAllDatabasesSnapshotAsync(user.username);
+  if (!isProjectContextCurrent(context)) throw new Error('Cambió la cuenta o el proyecto durante la exportación.');
+  const jsonStr = await sealBackupEnvelope({ project: context.projectScopeKey, snapshot }, passphrase);
+  if (!isProjectContextCurrent(context)) throw new Error('Cambió la cuenta o el proyecto durante la exportación.');
   const blob = new Blob([jsonStr], { type: 'application/json' });
 
   const now = new Date();
   const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
   const timeStr = `${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-  const fileName = `Cisco_Automated_Master_Database_Backup_${dateStr}_${timeStr}.json`;
+  const fileName = `Cisco_Automated_Backup_${dateStr}_${timeStr}.encrypted.json`;
 
-  downloadBlobSafe(blob, fileName);
+  const download = downloadBlobSafe(blob, fileName);
+  if (!download.success) throw new Error(download.error || 'No se pudo descargar el respaldo.');
+}
+
+function canRestoreEstimate(record: { id?: string; estimateId?: string }): boolean {
+  const deleted = getDeletedEstimateIds();
+  return !deleted.has(String(record.id || '')) && !deleted.has(String(record.estimateId || '').toUpperCase());
+}
+
+export async function restoreEncryptedDatabaseBackup(contents: string, passphrase: string): Promise<RestoreMasterBackupResult> {
+  const context = captureProjectContext();
+  if (getActiveEdgeSessionUser()?.role !== 'admin') throw new Error('La restauración requiere una sesión administrativa.');
+  const { project, snapshot } = await openBackupEnvelope<{ project: string; snapshot: CiscoDatabaseMasterBackup }>(contents, passphrase);
+  if (!isProjectContextCurrent(context)) throw new Error('Cambió la cuenta o el proyecto durante la restauración.');
+  if (project !== getActiveProjectScopeKey()) throw new Error('El respaldo pertenece a otro proyecto.');
+  return restoreAllDatabasesFromSnapshot(snapshot, { syncToCloud: false, mode: 'merge' });
 }
 
 /**
@@ -662,6 +675,11 @@ export async function restoreAllDatabasesFromSnapshot(
 ): Promise<RestoreMasterBackupResult> {
   if (!backup || typeof backup !== 'object' || !backup.data || typeof backup.data !== 'object') {
     throw new Error('El archivo de respaldo no tiene una estructura de datos válida.');
+  }
+  const customAdapter = typeof syncOrOptions === 'object' && syncOrOptions.cloudSyncAdapter;
+  if (typeof window !== 'undefined' && !customAdapter &&
+      (getActiveEdgeSessionUser()?.role !== 'admin' || !await recordCommercialFileEvent('backup-restore'))) {
+    throw new Error('La restauración requiere una sesión administrativa y auditoría en línea.');
   }
 
   const options: RestoreBackupOptions =
@@ -774,7 +792,7 @@ export async function restoreAllDatabasesFromSnapshot(
   if (Array.isArray(backup.data.estimateVersions)) {
     await hydrateEstimateVersionsVaultFromIdb().catch(() => null);
     for (const entry of backup.data.estimateVersions) {
-      if (entry?.docId && entry.detail?.versionTag && hasCompleteEstimateDetail(entry.detail)) {
+      if (entry?.docId && canRestoreEstimate({ id: entry.docId }) && entry.detail?.versionTag && hasCompleteEstimateDetail(entry.detail)) {
         putLocalEstimateVersionDetail(entry.docId, entry.detail.versionTag, entry.detail, { immutableIfV0: true });
       }
     }
@@ -786,7 +804,8 @@ export async function restoreAllDatabasesFromSnapshot(
       const k = e?.id || e?.estimateId;
       if (k) map.set(String(k), e);
     });
-    backup.data.estimates.forEach((e) => {
+    const restorable = backup.data.estimates.filter((estimate) => estimate && canRestoreEstimate(estimate));
+    restorable.forEach((e) => {
       const k = e?.id || e?.estimateId;
       if (k) map.set(String(k), e);
     });
@@ -797,7 +816,7 @@ export async function restoreAllDatabasesFromSnapshot(
     restoredStats.estimates = merged.length;
     collectionResults.estimates.restoredLocally = merged.length;
 
-    const toSync = backup.data.estimates
+    const toSync = restorable
       .filter((e) => e && (e.id || e.estimateId))
       .map((e) => ({ key: String(e.id || e.estimateId), payload: e }));
     await syncCollectionItems('estimates', toSync);
@@ -851,6 +870,8 @@ export async function restoreAllDatabasesFromSnapshot(
 
   // 4. Restaurar DSV Records (hidratando primero desde IDB si no está en localStorage)
   if (Array.isArray(backup.data.dsvRecords)) {
+    const deleted = getDeletedDsvIds();
+    const restorable = backup.data.dsvRecords.filter((record) => record && !deleted.has(String(record.id || '')));
     const existingDsv = isReplace ? [] : await hydrateDsvCacheFromIndexedDb().catch(() => []);
     const current = isReplace ? [] : existingDsv.length > 0 ? existingDsv : getDsvLocalSnapshot();
     const map = new Map<string, any>();
@@ -858,7 +879,7 @@ export async function restoreAllDatabasesFromSnapshot(
       const k = d?.id || d?.soNumber || d?.dealId;
       if (k) map.set(String(k), d);
     });
-    backup.data.dsvRecords.forEach((d) => {
+    restorable.forEach((d) => {
       const k = d?.id || d?.soNumber || d?.dealId;
       if (k) map.set(String(k), d);
     });
@@ -869,7 +890,7 @@ export async function restoreAllDatabasesFromSnapshot(
     restoredStats.dsvRecords = merged.length;
     collectionResults.dsvRecords.restoredLocally = merged.length;
 
-    const toSync = backup.data.dsvRecords
+    const toSync = restorable
       .filter((d) => d && (d.id || d.soNumber || d.dealId))
       .map((d) => ({ key: String(d.id || d.soNumber || d.dealId), payload: d }));
     await syncCollectionItems('dsvRecords', toSync);
@@ -959,7 +980,7 @@ export async function restoreAllDatabasesFromSnapshot(
   }
 
   // 9. Restaurar Usuarios (Users RBAC) - Previamente omitido
-  if (Array.isArray(backup.data.users)) {
+  if (Array.isArray(backup.data.users) && (typeof window === 'undefined' || customAdapter)) {
     const current = isReplace ? [] : getLocalUsersCache();
     const map = new Map<string, any>();
     current.forEach((u) => {

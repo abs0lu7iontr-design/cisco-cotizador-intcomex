@@ -213,6 +213,8 @@ export interface CloudDsvRecord {
   createdAt: string; // ISO 8601 string
   updatedAt?: string;
   creator: CloudCreatorInfo;
+  allowedUsers?: string[];
+  purchaseScope?: ReturnType<typeof import('../dsv/dsvPurchaseScope').createDsvPurchaseScope>;
   
   financialSummary: {
     totalReportedNetPrice: number;

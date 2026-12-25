@@ -6,6 +6,7 @@
 // - Strict firestore.rules Schema Sanitizer + Manual Offline Queue Integration
 // ============================================================================
 
+import { estimateMirrorScope as commercialCacheScope } from "../../hooks/useEstimatesMirror";
 import {
   collection,
   doc,
@@ -16,7 +17,6 @@ import {
 } from '../cloud/edgeFirestoreClient';
 import {
   getFirestoreInstance,
-  getActiveProjectScopeKey,
   readProjectScopedStorage,
   writeProjectScopedStorage,
   removeProjectScopedStorage,
@@ -412,7 +412,7 @@ export async function pushPipelineDeleteToCloud(
  * Si es la primera vez que se ejecuta, auto-hidrata con las 70 oportunidades oficiales iniciales.
  */
 export async function getPipelineDeals(forceRefresh = false): Promise<PipelineDealRecord[]> {
-  const projectScope = getActiveProjectScopeKey();
+  const projectScope = commercialCacheScope();
 
   if (
     !forceRefresh &&
@@ -450,7 +450,7 @@ export async function getPipelineDeals(forceRefresh = false): Promise<PipelineDe
  */
 export async function savePipelineDeal(deal: PipelineDealRecord): Promise<PipelineDealRecord> {
   lastPipelineSyncAt = 0;
-  const projectScope = getActiveProjectScopeKey();
+  const projectScope = commercialCacheScope();
   const existing = await getPipelineDeals();
 
   clearTombstone(deal.id, projectScope);
@@ -497,7 +497,7 @@ export async function savePipelineDeal(deal: PipelineDealRecord): Promise<Pipeli
 export async function bulkSavePipelineDeals(
   newOrUpdated: PipelineDealRecord[]
 ): Promise<PipelineDealRecord[]> {
-  const projectScope = getActiveProjectScopeKey();
+  const projectScope = commercialCacheScope();
   const existing = await getPipelineDeals();
   const map = new Map<string, PipelineDealRecord>();
   const nowIso = new Date().toISOString();
@@ -548,7 +548,7 @@ export async function bulkSavePipelineDeals(
  */
 export async function deletePipelineDeal(id: string): Promise<boolean> {
   lastPipelineSyncAt = 0;
-  const projectScope = getActiveProjectScopeKey();
+  const projectScope = commercialCacheScope();
   const existing = await getPipelineDeals();
 
   recordTombstone(id, projectScope);
@@ -590,7 +590,7 @@ let lastPipelineSyncScope = '';
  * Sincroniza bidireccionalmente el pipeline con Firestore Cloud sin truncamiento ni orderBy restrictivo.
  */
 export async function syncPipelineWithCloud(forceRefresh = false): Promise<PipelineSyncResult> {
-  const projectScope = getActiveProjectScopeKey();
+  const projectScope = commercialCacheScope();
   if (pipelineSyncInFlight && lastPipelineSyncScope === projectScope) {
     return pipelineSyncInFlight;
   }
@@ -621,6 +621,7 @@ export async function syncPipelineWithCloud(forceRefresh = false): Promise<Pipel
     try {
       // Consultar colección completa sin orderBy para no omitir registros sin updatedAt indexado
       const snap = await withTimeout(getDocs(collection(firestoreDb, PIPELINE_COLLECTION)), 8000);
+      if (projectScope !== commercialCacheScope()) return { count: 0, source: 'local' };
 
       const { PIPELINE_INITIAL_SEEDS } = await import('./pipelineSeeds');
       const seedIds = new Set(PIPELINE_INITIAL_SEEDS.map((s) => s.id));
@@ -628,7 +629,7 @@ export async function syncPipelineWithCloud(forceRefresh = false): Promise<Pipel
       if (snap.empty) {
         // Nunca auto-empujar semillas de demostración hacia una colección Firestore vacía;
         // solo subir registros reales creados por usuarios.
-        const userCreatedDeals = localDeals.filter((d) => !seedIds.has(d.id));
+        const userCreatedDeals = localDeals.filter((d) => !d.isSeed && !seedIds.has(d.id));
         if (userCreatedDeals.length > 0) {
           const pushRes = await pushPipelineDealsBatchToCloud(userCreatedDeals);
           lastPipelineSyncAt = pushRes.success ? Date.now() : 0;
@@ -665,7 +666,7 @@ export async function syncPipelineWithCloud(forceRefresh = false): Promise<Pipel
         const cloud = mergedMap.get(local.id);
         if (!cloud) {
           // Nunca subir semillas demo auto-hidratadas hacia una colección Firestore activa (!snap.empty)
-          if (!seedIds.has(local.id)) {
+          if (!local.isSeed && !seedIds.has(local.id)) {
             mergedMap.set(local.id, local);
             pendingToPush.push(local);
           }
@@ -718,7 +719,7 @@ export async function syncPipelineWithCloud(forceRefresh = false): Promise<Pipel
  */
 export async function resetPipelineToInitialSeeds(): Promise<number> {
   const { PIPELINE_INITIAL_SEEDS } = await import('./pipelineSeeds');
-  const projectScope = getActiveProjectScopeKey();
+  const projectScope = commercialCacheScope();
   writeProjectScopedStorage(LOCAL_PIPELINE_TOMBSTONES_KEY, '[]', projectScope);
   writeProjectScopedStorage(LOCAL_PIPELINE_SEEDED_KEY, 'true', projectScope);
   await persistDurableDeals([...PIPELINE_INITIAL_SEEDS], projectScope);

@@ -47,6 +47,7 @@ import {
 } from './types';
 import {
   getEstimatesMirrorSnapshot,
+  estimateMirrorScope,
   saveEstimatesMirrorSnapshot,
   getMirrorLastSyncTimestamp,
   getDeletedEstimateIds,
@@ -122,9 +123,10 @@ const LOCAL_DSV_DELETED_KEY = 'cisco_dsv_deleted_ids_v1';
 const inMemoryDsvDeletedByScope = new Map<string, Set<string>>();
 
 export function getDeletedDsvIds(): Set<string> {
-  const deleted = new Set(inMemoryDsvDeletedByScope.get(getActiveProjectScopeKey()));
+  const scope = dsvCacheScope();
+  const deleted = new Set(inMemoryDsvDeletedByScope.get(scope));
   try {
-    const raw = typeof localStorage === 'undefined' ? null : readProjectScopedStorage(LOCAL_DSV_DELETED_KEY);
+    const raw = typeof localStorage === 'undefined' ? null : readProjectScopedStorage(LOCAL_DSV_DELETED_KEY, scope);
     if (raw) for (const id of JSON.parse(raw)) deleted.add(id);
   } catch {}
   return deleted;
@@ -134,9 +136,10 @@ export function addDeletedDsvId(id: string): void {
   if (!id) return;
   const current = getDeletedDsvIds();
   current.add(id.trim());
-  inMemoryDsvDeletedByScope.set(getActiveProjectScopeKey(), current);
+  const scope = dsvCacheScope();
+  inMemoryDsvDeletedByScope.set(scope, current);
   try {
-    if (typeof localStorage !== 'undefined') writeProjectScopedStorage(LOCAL_DSV_DELETED_KEY, JSON.stringify(Array.from(current)));
+    if (typeof localStorage !== 'undefined') writeProjectScopedStorage(LOCAL_DSV_DELETED_KEY, JSON.stringify(Array.from(current)), scope);
   } catch {}
 }
 
@@ -154,24 +157,26 @@ export function saveLocalEstimatesCache(list: CloudEstimateRecord[], markSyncedN
 // Re-export mirror snapshot helpers for backwards-compatible consumers
 export { getEstimatesMirrorSnapshot, getMirrorLastSyncTimestamp, getDeletedEstimateIds, addDeletedEstimateId };
 
-let inMemoryDsvCache: CloudDsvRecord[] = [];
+const dsvCaches = new Map<string, CloudDsvRecord[]>();
+const dsvCacheScope = () => estimateMirrorScope();
+const getDsvMemory = () => dsvCaches.get(dsvCacheScope()) || [];
 const inMemoryVersionsVaultByScope = new Map<string, Record<string, Record<string, EstimateVersionDetail>>>();
 const hydratedVersionsVaultScopes = new Set<string>();
 
 registerProjectScopedCleanup(() => {
-  inMemoryDsvCache = [];
+  dsvCaches.clear();
   inMemoryVersionsVaultByScope.clear();
   hydratedVersionsVaultScopes.clear();
 });
 
 function getScopedDsvIdbKey(): string {
-  return `${LOCAL_DSV_BACKUP_KEY}::${getActiveProjectScopeKey()}`;
+  return `${LOCAL_DSV_BACKUP_KEY}::${dsvCacheScope()}`;
 }
 
 async function hydrateDsvTombstones(): Promise<void> {
-  const scope = getActiveProjectScopeKey();
+  const scope = dsvCacheScope();
   const stored = await idbGet<string[]>(STORES.KEYVAL, `${LOCAL_DSV_DELETED_KEY}::${scope}`).catch(() => null);
-  if (getActiveProjectScopeKey() === scope && Array.isArray(stored)) {
+  if (dsvCacheScope() === scope && Array.isArray(stored)) {
     inMemoryDsvDeletedByScope.set(scope, new Set([...getDeletedDsvIds(), ...stored]));
   }
 }
@@ -182,9 +187,9 @@ async function hydrateDsvTombstones(): Promise<void> {
  */
 export async function hydrateDsvCacheFromIndexedDb(): Promise<CloudDsvRecord[]> {
   try {
-    const scopeKey = getActiveProjectScopeKey();
+    const scopeKey = dsvCacheScope();
     await hydrateDsvTombstones();
-    if (getActiveProjectScopeKey() !== scopeKey) return [];
+    if (dsvCacheScope() !== scopeKey) return [];
     const deletedIds = getDeletedDsvIds();
     const mergedMap = new Map<string, CloudDsvRecord>();
     let migratedLegacy = false;
@@ -205,7 +210,9 @@ export async function hydrateDsvCacheFromIndexedDb(): Promise<CloudDsvRecord[]> 
     const legacyRecords =
       Array.isArray(scopedIdbRecords) && scopedIdbRecords.length > 0
         ? scopedIdbRecords
-        : await idbGet<CloudDsvRecord[]>(STORES.KEYVAL, LOCAL_DSV_BACKUP_KEY);
+        : typeof window === 'undefined' && !getStorageActor()
+          ? await idbGet<CloudDsvRecord[]>(STORES.KEYVAL, LOCAL_DSV_BACKUP_KEY)
+          : null;
 
     if (Array.isArray(legacyRecords) && legacyRecords.length > 0) {
       for (const r of legacyRecords) {
@@ -216,8 +223,8 @@ export async function hydrateDsvCacheFromIndexedDb(): Promise<CloudDsvRecord[]> 
       }
     }
 
-    if (getActiveProjectScopeKey() !== scopeKey) return [];
-    for (const record of inMemoryDsvCache) {
+    if (dsvCacheScope() !== scopeKey) return [];
+    for (const record of getDsvMemory()) {
       if (record.id) mergedMap.set(record.id, record);
     }
     const currentDeleted = getDeletedDsvIds();
@@ -234,11 +241,11 @@ export async function hydrateDsvCacheFromIndexedDb(): Promise<CloudDsvRecord[]> 
           { projectScope: scopeKey }
         ).catch(() => {});
       }
-      inMemoryDsvCache = clean;
+      dsvCaches.set(scopeKey, clean);
       return clean;
     }
   } catch {}
-  return inMemoryDsvCache;
+  return getDsvMemory();
 }
 
 export function getLocalDsvCache(): CloudDsvRecord[] {
@@ -247,7 +254,7 @@ export function getLocalDsvCache(): CloudDsvRecord[] {
     const map = new Map<string, CloudDsvRecord>();
 
     // 1. Memoria rápida
-    for (const r of inMemoryDsvCache) {
+    for (const r of getDsvMemory()) {
       if (r && r.id && !isDsvDeleted(r.id, r, deletedIds)) {
         map.set(r.id, r);
       }
@@ -255,9 +262,10 @@ export function getLocalDsvCache(): CloudDsvRecord[] {
 
     // 2. LocalStorage y Bóvedas de Respaldo
     if (typeof localStorage !== 'undefined') {
-      const rawV2 = readProjectScopedStorage(LOCAL_DSV_BACKUP_KEY);
-      const rawVault = readProjectScopedStorage(LOCAL_DSV_VAULT_KEY);
-      const rawLegacy = readProjectScopedStorage(LOCAL_DSV_LEGACY_KEY);
+      const scope = dsvCacheScope();
+      const rawV2 = readProjectScopedStorage(LOCAL_DSV_BACKUP_KEY, scope);
+      const rawVault = readProjectScopedStorage(LOCAL_DSV_VAULT_KEY, scope);
+      const rawLegacy = readProjectScopedStorage(LOCAL_DSV_LEGACY_KEY, scope);
 
       const listV2: CloudDsvRecord[] = rawV2 ? JSON.parse(rawV2) : [];
       const listVault: CloudDsvRecord[] = rawVault ? JSON.parse(rawVault) : [];
@@ -280,12 +288,12 @@ export function getLocalDsvCache(): CloudDsvRecord[] {
     }
 
     const result = Array.from(map.values()).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-    if (inMemoryDsvCache.length === 0 && result.length > 0) {
-      inMemoryDsvCache = result;
+    if (getDsvMemory().length === 0 && result.length > 0) {
+      dsvCaches.set(dsvCacheScope(), result);
     }
     return result;
   } catch {
-    return inMemoryDsvCache.length > 0 ? inMemoryDsvCache : SEED_DSV_RECORDS;
+    return getDsvMemory();
   }
 }
 
@@ -294,11 +302,11 @@ const DSV_KEYVAL_MAX_ITEMS = 500;
 
 export function saveLocalDsvCache(list: CloudDsvRecord[]) {
   try {
-    const scopeKey = getActiveProjectScopeKey();
+    const scopeKey = dsvCacheScope();
     const deletedIds = getDeletedDsvIds();
     // Preservar el historial completo sin truncamiento en IndexedDB/SQLite por registro
     const cleanList = list.filter((r) => r && r.id && !isDsvDeleted(r.id, r, deletedIds));
-    inMemoryDsvCache = cleanList;
+    dsvCaches.set(scopeKey, cleanList);
 
     // 1. Guardar por registro en CiscoAppCollectionsDB (`dsv_records`) y SQLite WASM sin límite de 500 ítems
     const batchResPromise = putCollectionRecordsBatch(
@@ -313,7 +321,7 @@ export function saveLocalDsvCache(list: CloudDsvRecord[]) {
       batchResPromise
         .then((res) => {
           if (res?.success) {
-            idbDelete(STORES.KEYVAL, getScopedDsvIdbKey()).catch(() => {});
+            idbDelete(STORES.KEYVAL, `${LOCAL_DSV_BACKUP_KEY}::${scopeKey}`).catch(() => {});
           }
         })
         .catch(() => {});
@@ -324,12 +332,12 @@ export function saveLocalDsvCache(list: CloudDsvRecord[]) {
     // 2. Preservar LocalStorage ultra-ligero (<= 20 KB): datos pesados DSV viven en SQLite + IndexedDB
     try {
       const serialized = JSON.stringify(cleanList);
-      removeProjectScopedStorage(LOCAL_DSV_VAULT_KEY);
-      removeProjectScopedStorage(LOCAL_DSV_LEGACY_KEY);
+      removeProjectScopedStorage(LOCAL_DSV_VAULT_KEY, scopeKey);
+      removeProjectScopedStorage(LOCAL_DSV_LEGACY_KEY, scopeKey);
       if (serialized.length <= LOCAL_DSV_MAX_BYTES) {
-        writeProjectScopedStorage(LOCAL_DSV_BACKUP_KEY, serialized);
+        writeProjectScopedStorage(LOCAL_DSV_BACKUP_KEY, serialized, scopeKey);
       } else {
-        removeProjectScopedStorage(LOCAL_DSV_BACKUP_KEY);
+        removeProjectScopedStorage(LOCAL_DSV_BACKUP_KEY, scopeKey);
       }
     } catch {}
   } catch {}
@@ -2662,7 +2670,8 @@ export async function getCloudEstimates(
   fromCacheOnly?: boolean;
   error?: string;
 }> {
-  const currentScope = getActiveProjectScopeKey();
+  const capturedCtx = captureProjectContext();
+  const currentScope = `${capturedCtx.projectScopeKey}:${capturedCtx.actorEpoch}`;
   if (!forceRefresh && estimatesCloudFetchInFlight && lastEstimatesCloudFetchScope === currentScope) {
     return estimatesCloudFetchInFlight;
   }
@@ -2673,6 +2682,7 @@ export async function getCloudEstimates(
         hydrateEstimatesMirrorFromIdb().catch(() => {}),
         hydrateEstimateVersionsVaultFromIdb().catch(() => {}),
       ]);
+      if (!isProjectContextCurrent(capturedCtx)) return { success: false, data: [], fromCacheOnly: true };
 
       const localCache = getLocalEstimatesCache();
       if (
@@ -2693,7 +2703,7 @@ export async function getCloudEstimates(
       const isOfflineNow = isAppOffline();
 
     const dedupMap = new Map<string, CloudEstimateRecord>();
-    const deletedIds = new Set(getDeletedEstimateIds(currentScope));
+    const deletedIds = new Set(getDeletedEstimateIds(capturedCtx.projectScopeKey));
     // Seed with localCache first so full-item BOMs & version summaries are never overwritten by 0-item PyWebView stubs
     for (const l of localCache) {
       if ((l.id && deletedIds.has(l.id)) || (l.estimateId && l.estimateId !== 'NA' && deletedIds.has(l.estimateId))) {
@@ -2734,8 +2744,11 @@ export async function getCloudEstimates(
     if (typeof window !== 'undefined' && (window as any).pywebview?.api?.get_estimates_list) {
       try {
         const desktopEsts = await (window as any).pywebview.api.get_estimates_list();
+        if (!isProjectContextCurrent(capturedCtx)) return { success: false, data: [], fromCacheOnly: true };
         if (Array.isArray(desktopEsts)) {
           for (const d of desktopEsts) {
+            const owner = String(d.username || '').trim().toLowerCase();
+            if (!owner || owner !== getStorageActor()) continue;
             const estId = String(d.estimate_id_cisco || d.estimate_id || '').trim();
             const fName = String(d.original_filename || d.filename || '').trim();
             if (
@@ -3017,9 +3030,6 @@ export async function getCloudEstimates(
       } else {
         const existingTime = existing.updatedAt || existing.createdAt || '';
         const candidateTime = r.updatedAt || r.createdAt || '';
-        const mergedAllowed = Array.from(
-          new Set([...(existing.allowedUsers || []), ...(r.allowedUsers || [])])
-        );
         const mergedRequests = deduplicateAccessRequests([
           ...(r.accessRequests || []),
           ...(existing.accessRequests || []),
@@ -3079,7 +3089,7 @@ export async function getCloudEstimates(
           ),
           versionsSummary: mergedSummaries,
           isRestricted: Boolean(existing.isRestricted || r.isRestricted),
-          allowedUsers: mergedAllowed,
+          allowedUsers: r.allowedUsers,
           accessRequests: mergedRequests,
         });
       }
@@ -3133,6 +3143,7 @@ export async function getCloudEstimates(
           const newerLocal: CloudEstimateRecord = {
             ...l,
             id: targetId,
+            allowedUsers: remoteExisting.allowedUsers,
             syncedToCloud: false,
             syncStatus: l.syncStatus === 'UNCERTAIN_COMMIT' ? 'UNCERTAIN_COMMIT' : 'PENDING_SYNC',
           };
@@ -3153,6 +3164,7 @@ export async function getCloudEstimates(
       // Atomic backfill in background (writes BOTH root doc + version subcollection)
       void (async () => {
         for (const rec of pendingReconciliation.slice(0, 10)) {
+          if (!isProjectContextCurrent(capturedCtx)) break;
           const { id: _omitId, ...payload } = rec;
           await saveEstimateToCloud(payload, {
             operationId: rec.lastOperationId,
@@ -3221,6 +3233,7 @@ export async function getCloudEstimates(
     }
 
     // Update multi-tier local mirror snapshot cache and timestamp without 300-record truncation
+    if (!isProjectContextCurrent(capturedCtx)) return { success: false, data: [], fromCacheOnly: true };
     saveLocalEstimatesCache(merged, true);
     lastEstimatesCloudFetchAt = Date.now();
     lastEstimatesCloudFetchScope = currentScope;
@@ -3230,7 +3243,7 @@ export async function getCloudEstimates(
     console.warn('[Firestore Cloud Warning - getEstimates]:', err);
     return {
       success: true,
-      data: getLocalEstimatesCache(),
+      data: isProjectContextCurrent(capturedCtx) ? getLocalEstimatesCache() : [],
       fromCacheOnly: true,
       error: `Mostrando registros locales (Aviso Cloud: ${err?.message || 'Sin conexión'})`,
     };
@@ -4062,7 +4075,7 @@ export async function saveDsvToCloud(
   options: DsvSaveOptions = {}
 ): Promise<{ success: boolean; id?: string; offlineQueued?: boolean; error?: string }> {
   const ctx = captureProjectContext();
-  if (inMemoryDsvCache.length === 0) await hydrateDsvCacheFromIndexedDb();
+  if (getDsvMemory().length === 0) await hydrateDsvCacheFromIndexedDb();
   if (!isProjectContextCurrent(ctx)) return { success: false, error: 'Cambió el proyecto durante el guardado DSV.' };
 
   const local = getLocalDsvCache();
@@ -4164,14 +4177,14 @@ export async function getCloudDsvs(
 ): Promise<{ success: boolean; data: CloudDsvRecord[]; fromCacheOnly?: boolean; error?: string }> {
   const ctx = captureProjectContext();
   try {
-    if (inMemoryDsvCache.length === 0) await hydrateDsvCacheFromIndexedDb();
+    if (getDsvMemory().length === 0) await hydrateDsvCacheFromIndexedDb();
     if (!isProjectContextCurrent(ctx)) return { success: true, data: [], fromCacheOnly: true };
     const { db, isReady, error } = getFirestoreInstance();
     if (isAppOffline() || !isReady || !db) {
       return { success: true, data: getLocalDsvCache(), fromCacheOnly: true, error: error || undefined };
     }
 
-    const q = query(collection(db, DSV_COLLECTION), orderBy('createdAt', 'desc'), limit(limitCount));
+    const q = db.type === 'edge-bff' ? collection(db, DSV_COLLECTION) : query(collection(db, DSV_COLLECTION), orderBy('createdAt', 'desc'), limit(limitCount));
     const snapshot = await withTimeout(getDocs(q), 6000);
     if (!isProjectContextCurrent(ctx)) return { success: true, data: [], fromCacheOnly: true };
 
@@ -4196,7 +4209,7 @@ export async function getCloudDsvs(
     }
     const data = [...merged.values()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     saveLocalDsvCache(data);
-    return { success: true, data };
+    return { success: true, data: data.slice(0, limitCount) };
   } catch (err) {
     return {
       success: true,
@@ -4213,7 +4226,7 @@ export async function deleteCloudDsv(
   options: { replay?: boolean } = {}
 ): Promise<{ success: boolean; error?: string }> {
   const ctx = captureProjectContext();
-  if (inMemoryDsvCache.length === 0) await hydrateDsvCacheFromIndexedDb();
+  if (getDsvMemory().length === 0) await hydrateDsvCacheFromIndexedDb();
   if (!isProjectContextCurrent(ctx)) return { success: false, error: 'Cambió el proyecto durante la eliminación DSV.' };
   const existing = getLocalDsvCache().find((entry) => entry.id === docId);
   addDeletedDsvId(docId);
@@ -4227,7 +4240,7 @@ export async function deleteCloudDsv(
   };
 
   try {
-    await idbSet(STORES.KEYVAL, `${LOCAL_DSV_DELETED_KEY}::${ctx.projectScopeKey}`, [...getDeletedDsvIds()]);
+    await idbSet(STORES.KEYVAL, `${LOCAL_DSV_DELETED_KEY}::${dsvCacheScope()}`, [...getDeletedDsvIds()]);
     await removePendingDsvWrites(docId, existing);
     const { db, isReady } = getFirestoreInstance();
     if (!isProjectContextCurrent(ctx)) return { success: false, error: 'Cambió el proyecto durante la eliminación DSV.' };

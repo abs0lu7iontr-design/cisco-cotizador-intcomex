@@ -7,7 +7,11 @@ import {
   getEstimatesMirrorSnapshot,
   subscribeEstimatesMirror,
   getMirrorLastSyncTimestamp,
+  estimateMirrorScope,
+  resetEstimateMirrorForAccountChange,
 } from '../src/hooks/useEstimatesMirror';
+import { getScopedStorageKey } from '../src/modules/cloud/firebaseConfig';
+import { setStorageActor } from '../src/core/storage/storageActor';
 import {
   PoeBudgetCard,
   AiDiscrepancyCard,
@@ -67,7 +71,9 @@ const mockList = [
   },
 ];
 
-storageMock['cisco_cloud_estimates_local_mirror_v1'] = JSON.stringify(mockList);
+setStorageActor('testuser');
+const mirrorKey = getScopedStorageKey('cisco_cloud_estimates_local_mirror_v1', estimateMirrorScope());
+storageMock[mirrorKey] = JSON.stringify(mockList);
 
 const snapshot1 = getEstimatesMirrorSnapshot();
 const snapshot2 = getEstimatesMirrorSnapshot();
@@ -97,14 +103,22 @@ const updatedList = [
     items: [],
   },
 ];
-storageMock['cisco_cloud_estimates_local_mirror_v1'] = JSON.stringify(updatedList);
+storageMock[mirrorKey] = JSON.stringify(updatedList);
 
 // Disparar evento
 (global as any).window.dispatchEvent({ type: 'cisco-estimates-mirror-updated' });
 
 assert.equal(notifyCount, 1, 'El listener debe ser notificado al dispararse cisco-estimates-mirror-updated');
 const snapshotUpdated = getEstimatesMirrorSnapshot();
-assert.equal(snapshotUpdated.length, 1, 'El espejo anónimo omite las cotizaciones restringidas');
+assert.equal(snapshotUpdated.length, 2, 'La cuenta propietaria puede acceder a sus dos cotizaciones');
+setStorageActor('another-user');
+resetEstimateMirrorForAccountChange();
+assert.deepEqual(getEstimatesMirrorSnapshot(), [], 'Otra cuenta no puede leer el espejo anterior');
+setStorageActor();
+resetEstimateMirrorForAccountChange();
+assert.deepEqual(getEstimatesMirrorSnapshot(), [], 'La sesión cerrada no puede leer el espejo autenticado');
+setStorageActor('testuser');
+resetEstimateMirrorForAccountChange();
 unsubscribe();
 console.log('✅ Suscripción reactiva: useSyncExternalStore recibe actualizaciones instantáneas sin race conditions');
 

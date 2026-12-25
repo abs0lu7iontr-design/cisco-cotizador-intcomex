@@ -16,7 +16,8 @@ it('continúa desde el último registro leído aunque la página no tenga cotiza
   const root = `projects/${projectId}/databases/(default)/documents/estimates`;
   const row = (id: string, restricted: boolean) => ({ document: {
     name: `${root}/${id}`,
-    fields: { createdAt: timestamp, isRestricted: { booleanValue: restricted } },
+    fields: { createdAt: timestamp, isRestricted: { booleanValue: restricted },
+      creator: { mapValue: { fields: { username: { stringValue: restricted ? 'other' : 'qa-pm' } } } } },
   } });
   const requestsToFirestore: Record<string, unknown>[] = [];
   const incoming = { FIREBASE_PROJECT_ID: projectId, EDGE_SESSION_SECRET: 'qa-estimate-pagination-local-test-key' };

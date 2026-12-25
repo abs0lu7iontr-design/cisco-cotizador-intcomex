@@ -17,6 +17,7 @@ vi.mock('../../functions/lib/readServiceRecord', () => ({
   readServiceRecord: async (_env: unknown, path: string) => {
     if (path === 'estimates/est_QA') return fixtures.quote;
     if (path === 'estimates/est_QA/versions/v1') return fixtures.version;
+    if (path === 'governance_partner_contacts/est_QA') return { active: true, emails: ['partner@example.test'] };
     return fixtures.receipts.get(path);
   },
   createServiceRecord: async (_env: unknown, collection: string, id: string, receipt: unknown) => {
@@ -39,28 +40,38 @@ it('publica el importe de la revisión y registra una sola conformidad del desti
   const env = {
     FIREBASE_SERVICE_ACCOUNT_JSON: 'mocked', RESEND_API_KEY: 'mocked',
     PARTNER_QUOTE_SECRET: 'qa-partner-signing-placeholder-in-tests',
-    EDGE_SECURITY_KV: { get: async (key: string) => kv.get(key), put: async (key: string, data: string) => kv.set(key, data) },
+    EDGE_SECURITY_KV: { get: async (key: string) => kv.get(key), put: async (key: string, data: string) => kv.set(key, data),
+      delete: async (key: string) => { kv.delete(key); } },
   };
   const url = 'https://qa.example.test/api/partner-quote';
-  const send = (body: Record<string, unknown>) => onRequestPost({ env, request: new Request(url, {
+  const tasks: Promise<unknown>[] = [];
+  const send = (body: Record<string, unknown>) => onRequestPost({ env, waitUntil: (task: Promise<unknown>) => tasks.push(task), request: new Request(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   }) } as unknown as Parameters<typeof onRequestPost>[0]);
   const created = await send({ sourceId: 'est_QA', versionTag: 'v1', recipientEmail: 'partner@example.test', totalSaleUsd: 999 });
   expect(created.status).toBe(200);
   const { token } = await created.json() as { token: string };
+  const get = () => onRequestGet({ env, request: new Request(`${url}?token=${encodeURIComponent(token)}`) } as unknown as Parameters<typeof onRequestGet>[0]);
+  expect(await (await get()).json()).toEqual({ success: true, requiresVerification: true });
+  expect((await send({ sourceId: 'est_QA', versionTag: 'v1', recipientEmail: 'other@example.test' })).status).toBe(403);
   const codeResponse = await send({ action: 'send-confirmation-code', token });
   expect(codeResponse.status).toBe(200);
   expect(fixtures.email.recipient).toBe('partner@example.test');
   const { challenge } = await codeResponse.json() as { challenge: unknown };
-  const acceptance = { action: 'confirm', token, challenge, code: fixtures.email.code };
+  expect((await send({ action: 'confirm', token })).status).toBe(403);
+  const verification = { action: 'verify-view', token, challenge, code: fixtures.email.code };
+  const verified = await send(verification);
+  expect(verified.status).toBe(200);
+  const { access, quote } = await verified.json() as { access: unknown; quote: Record<string, unknown> };
+  expect(quote).toMatchObject({ totalSaleUsd: 232 });
+  expect(quote).not.toHaveProperty('recipientEmail');
+  const acceptance = { action: 'confirm', token, access };
   const result = await send(acceptance);
   expect(result.status).toBe(200);
   const receipt = await result.json() as { confirmationReceiptId: string };
   expect(await (await send(acceptance)).json()).toMatchObject({ confirmationReceiptId: receipt.confirmationReceiptId, alreadyConfirmed: true });
-  const shared = await onRequestGet({ env,
-    request: new Request(`${url}?token=${encodeURIComponent(token)}`),
-  } as unknown as Parameters<typeof onRequestGet>[0]);
-  const { quote } = await shared.json() as { quote: Record<string, unknown> };
-  expect(quote).toMatchObject({ totalSaleUsd: 232, confirmationReceiptId: receipt.confirmationReceiptId });
-  expect(quote).not.toHaveProperty('recipientEmail');
+  expect(await (await send(verification)).json()).toMatchObject({ quote: { totalSaleUsd: 232, confirmationReceiptId: receipt.confirmationReceiptId } });
+  expect((await send({ action: 'revoke', token })).status).toBe(200);
+  expect((await get()).status).toBe(403);
+  await Promise.all(tasks);
 });

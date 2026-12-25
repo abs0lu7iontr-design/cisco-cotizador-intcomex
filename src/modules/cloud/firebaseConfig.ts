@@ -5,6 +5,7 @@
 
 import { createEdgeFirestore, type Firestore } from './edgeFirestoreClient';
 import { FirebaseCustomConfig } from './types';
+import { getStorageActorEpoch } from '../../core/storage/storageActor';
 import {
   clearEdgeSessionToken,
   getActiveEdgeSessionUser,
@@ -19,6 +20,7 @@ export interface ProjectExecutionContext {
   projectScopeKey: string;
   fingerprint: string;
   epoch: number;
+  actorEpoch: number;
 }
 
 type ProjectCleanupCallback = (prevProjectId: string, nextProjectId: string) => void;
@@ -132,6 +134,7 @@ export function captureProjectContext(): ProjectExecutionContext {
     projectScopeKey: normalizeProjectScopeKey(cfg.projectId),
     fingerprint: computeFirebaseConfigFingerprint(cfg),
     epoch: activeProjectEpoch,
+    actorEpoch: getStorageActorEpoch(),
   };
 }
 
@@ -140,7 +143,7 @@ export function captureProjectContext(): ProjectExecutionContext {
  * Returns false if the user switched projects (or if epoch advanced due to project switch).
  */
 export function isProjectContextCurrent(
-  captured: Pick<ProjectExecutionContext, 'projectId'> & { epoch?: number; fingerprint?: string }
+  captured: Pick<ProjectExecutionContext, 'projectId'> & Partial<ProjectExecutionContext>
 ): boolean {
   if (!captured) return false;
   const currentCfg = getActiveFirebaseConfig();
@@ -148,6 +151,7 @@ export function isProjectContextCurrent(
   const capturedScope = normalizeProjectScopeKey(captured.projectId);
   if (currentScope !== capturedScope) return false;
   if (captured.epoch !== undefined && captured.epoch !== activeProjectEpoch) return false;
+  if (captured.actorEpoch !== undefined && captured.actorEpoch !== getStorageActorEpoch()) return false;
   if (
     captured.fingerprint !== undefined &&
     captured.fingerprint !== computeFirebaseConfigFingerprint(currentCfg)

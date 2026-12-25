@@ -13,6 +13,7 @@ import {
   deriveScopedEdgeSecret,
   EdgeEnv,
   escapeHtml,
+  normalizeRoleName,
   sha256Hex,
   readBoundedJson,
   timingSafeEqualStr,
@@ -21,6 +22,8 @@ import {
 import { createServiceRecord, readServiceRecord } from '../lib/readServiceRecord';
 import { dispatchEmail } from './send-2fa-otp';
 import { unpackEstimateDetail, validEstimateManifest } from '../../src/modules/cloud/estimateDetailBlocks';
+import { canReadCommercialRecord, commercialOwner } from '../lib/commercialAccess';
+import { recordGovernanceEvent } from '../lib/governanceAudit';
 
 export interface PartnerPortalLineItem {
   lineNumber: string;
@@ -52,7 +55,10 @@ export interface PartnerQuoteSharePayload {
   confirmedByEmail?: string;
   recipientEmail?: string;
   estimateVersionTag?: string;
+  sourceId?: string;
 }
+
+const APPROVED_CONTACT = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
 
 function toBase64Url(str: string): string {
@@ -240,11 +246,10 @@ export const onRequestGet: PagesFunction<EdgeEnv> = async (context) => {
     if (!verified.valid || !verified.payload) {
       return Response.json({ success: false, error: verified.error }, { status: 403, headers: corsHeaders });
     }
-    const receipt = await readServiceRecord(env, `partner_quote_receipts/${await sha256Hex(token)}`);
-    const { recipientEmail: _recipient, confirmedByEmail: _email, ...quote } = verified.payload;
-    return Response.json({ success: true, quote: { ...quote, ...(receipt ? {
-      confirmedAt: receipt.confirmedAt, confirmationReceiptId: receipt.confirmationReceiptId,
-    } : {}) } }, { status: 200, headers: corsHeaders });
+    if (!verified.kvKey || !verified.payload.sourceId || !verified.payload.recipientEmail) {
+      return Response.json({ success: false, error: 'Solicita un enlace nuevo a tu ejecutivo.' }, { status: 409, headers: corsHeaders });
+    }
+    return Response.json({ success: true, requiresVerification: true }, { headers: { ...corsHeaders, 'Cache-Control': 'no-store' } });
   } catch {
     return Response.json({ success: false, error: 'Error cargando cotización compartida.' }, { status: 500, headers: corsHeaders });
   }
@@ -271,7 +276,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const action = String(body?.action || 'create').trim().toLowerCase();
 
     // Public Partner Confirmation Action (verified by valid signed quote token)
-    if (action === 'confirm' || action === 'send-confirmation-code') {
+    if (action === 'confirm' || action === 'verify-view' || action === 'send-confirmation-code') {
       const ip = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
       const confirmRate = await checkEdgeRateLimit(`partner-quote-confirm:${ip}`, 15, 300, env);
       if (!confirmRate.allowed) {
@@ -279,33 +284,19 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
       const token = String(body?.token || '').trim();
       const verified = await verifyPartnerQuoteToken(token, secret, env);
-      if (!verified.valid || !verified.payload) {
+      if (!verified.valid || !verified.payload || !verified.kvKey || !verified.payload.sourceId) {
         return Response.json({ success: false, error: verified.error || 'Enlace inválido.' }, { status: 403, headers: corsHeaders });
       }
       const confirmedByEmail = verified.payload.recipientEmail;
       if (!confirmedByEmail) return Response.json({ success: false, error: 'El enlace requiere un destinatario. Solicita un enlace nuevo.' },
         { status: 409, headers: corsHeaders });
+      const policy = await readServiceRecord(env, `governance_partner_contacts/${verified.payload.sourceId}`);
+      if (policy?.active !== true || !Array.isArray(policy.emails) || !policy.emails.includes(confirmedByEmail)) {
+        return Response.json({ success: false, error: 'El destinatario ya no está autorizado.' }, { status: 403, headers: corsHeaders });
+      }
       const key = await sha256Hex(token);
       const receiptPath = `partner_quote_receipts/${key}`;
-      const prior = await readServiceRecord(env, receiptPath);
-      if (prior) return Response.json({ success: true, alreadyConfirmed: true, persistedInServer: true,
-        confirmedAt: prior.confirmedAt, confirmationReceiptId: prior.confirmationReceiptId }, { headers: corsHeaders });
-
-      // Idempotent confirmation: never overwrite an already persisted receipt
-      if (verified.payload.confirmedAt && verified.payload.confirmationReceiptId) {
-        return Response.json(
-          {
-            success: true,
-            alreadyConfirmed: true,
-            confirmedAt: verified.payload.confirmedAt,
-            confirmationReceiptId: verified.payload.confirmationReceiptId,
-            persistedInServer: true,
-          },
-          { status: 200, headers: corsHeaders }
-        );
-      }
-
-      if (!verified.payload.items.length || (verified.payload.truncatedFromCount ?? 0) > verified.payload.items.length) {
+      if (action === 'confirm' && (!verified.payload.items.length || (verified.payload.truncatedFromCount ?? 0) > verified.payload.items.length)) {
         return Response.json({ success: false, error: 'La propuesta debe estar completa para registrar la conformidad.' },
           { status: 409, headers: corsHeaders });
       }
@@ -317,21 +308,44 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         const random = new Uint32Array(1);
         const code = String(crypto.getRandomValues(random)[0] % 1000000).padStart(6, '0');
         const signature = await createHmacSignature(JSON.stringify([key, nonce, expiresAt, code]), secret);
-        const sent = await dispatchEmail(confirmedByEmail, 'Verifica la aceptación de tu cotización',
-          `<p>Código para confirmar la cotización ${escapeHtml(verified.payload.estimateId)}: <strong>${code}</strong></p>`, env);
+        const sent = await dispatchEmail(confirmedByEmail, 'Verifica el acceso a tu cotización',
+          `<p>Código para acceder a la cotización ${escapeHtml(verified.payload.estimateId)}: <strong>${code}</strong></p>`, env);
         return Response.json(sent.success ? { success: true, challenge: { nonce, expiresAt, signature } } : { success: false, error: sent.error },
           { status: sent.success ? 200 : 503, headers: corsHeaders });
       }
       const challenge = body.challenge;
       const code = String(body.code || '');
       const expiresAt = Number(challenge?.expiresAt);
-      const attempts = await checkEdgeRateLimit(`partner-quote-code:${key}`, 5, 600, env, { useKv: true });
-      if (!attempts.allowed || !/^\d{6}$/.test(code) || typeof challenge?.nonce !== 'string' ||
-          !Number.isInteger(expiresAt) || expiresAt <= Date.now() / 1000 ||
-          !timingSafeEqualStr(String(challenge.signature || ''),
-            await createHmacSignature(JSON.stringify([key, challenge.nonce, expiresAt, code]), secret))) {
-        return Response.json({ success: false, error: 'Código inválido o vencido.' }, { status: 403, headers: corsHeaders });
+      const prior = () => readServiceRecord(env, receiptPath);
+      if (action === 'verify-view') {
+        const attempts = await checkEdgeRateLimit(`partner-quote-code:${key}`, 5, 600, env, { useKv: true });
+        if (!attempts.allowed || !/^\d{6}$/.test(code) || typeof challenge?.nonce !== 'string' ||
+            !Number.isInteger(expiresAt) || expiresAt <= Date.now() / 1000 ||
+            !timingSafeEqualStr(String(challenge.signature || ''),
+              await createHmacSignature(JSON.stringify([key, challenge.nonce, expiresAt, code]), secret))) {
+          return Response.json({ success: false, error: 'Código inválido o vencido.' }, { status: 403, headers: corsHeaders });
+        }
+        const viewUntil = Math.floor(Date.now() / 1000) + 900;
+        const proof = await createHmacSignature(JSON.stringify(['partner-view', key, viewUntil]), secret);
+        const receipt = await prior();
+        context.waitUntil(recordGovernanceEvent(env, { actor: 'partner-verified', action: 'partner-link-viewed',
+          resource: `estimates/${verified.payload.sourceId || 'legacy'}/versions/${verified.payload.estimateVersionTag || 'legacy'}`,
+          result: 'allowed' }));
+        const { recipientEmail: _recipient, confirmedByEmail: _email, sourceId: _source, ...quote } = verified.payload;
+        return Response.json({ success: true, access: { viewUntil, proof }, quote: { ...quote, ...(receipt ? {
+          confirmedAt: receipt.confirmedAt, confirmationReceiptId: receipt.confirmationReceiptId,
+        } : {}) } }, { headers: { ...corsHeaders, 'Cache-Control': 'no-store' } });
       }
+
+      const viewUntil = Number(body.access?.viewUntil);
+      if (!Number.isSafeInteger(viewUntil) || viewUntil <= Date.now() / 1000 ||
+          !timingSafeEqualStr(String(body.access?.proof || ''),
+            await createHmacSignature(JSON.stringify(['partner-view', key, viewUntil]), secret))) {
+        return Response.json({ success: false, error: 'Verifica tu correo nuevamente antes de confirmar.' }, { status: 403, headers: corsHeaders });
+      }
+      const existingReceipt = await prior();
+      if (existingReceipt) return Response.json({ success: true, alreadyConfirmed: true, persistedInServer: true,
+        confirmedAt: existingReceipt.confirmedAt, confirmationReceiptId: existingReceipt.confirmationReceiptId }, { headers: corsHeaders });
 
       const confirmedAt = new Date().toISOString();
       const receiptPayload = `${verified.payload.estimateId}:${confirmedAt}:${confirmedByEmail}`;
@@ -339,7 +353,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const confirmationReceiptId = `OC-CONF-${receiptSig}`;
 
       const durable = await createServiceRecord(env, 'partner_quote_receipts', key,
-        { confirmedAt, confirmationReceiptId, confirmedByEmail, estimateVersionTag: verified.payload.estimateVersionTag || '' });
+        { confirmedAt, confirmationReceiptId, confirmedByEmail, sourceId: verified.payload.sourceId || '',
+          estimateVersionTag: verified.payload.estimateVersionTag || '',
+          lines: verified.payload.items.map(({ lineNumber, partNumber, qty }) => ({ lineNumber, partNumber, qty })) });
       if (durable === 'exists') {
         const receipt = await readServiceRecord(env, receiptPath);
         return Response.json(receipt ? { success: true, alreadyConfirmed: true, persistedInServer: true,
@@ -375,11 +391,26 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       return Response.json({ success: false, error: 'Demasiados enlaces generados.' }, { status: 429, headers: corsHeaders });
     }
 
+    const actor = { username: session.username.trim().toLowerCase(), isAdmin: normalizeRoleName(session.role) === 'admin' };
+    if (action === 'revoke') {
+      const verified = await verifyPartnerQuoteToken(String(body.token || ''), secret, env);
+      if (!verified.kvKey || !verified.payload || (!actor.isAdmin && verified.payload.preparedBy !== actor.username)) {
+        return Response.json({ success: false, error: 'Enlace no disponible para revocar.' }, { status: 403, headers: corsHeaders });
+      }
+      if (!env.EDGE_SECURITY_KV?.delete) return Response.json({ success: false }, { status: 503, headers: corsHeaders });
+      await env.EDGE_SECURITY_KV.delete(verified.kvKey);
+      context.waitUntil(recordGovernanceEvent(env, { actor: actor.username, action: 'partner-link-revoked',
+        resource: `estimates/${verified.payload.sourceId || 'legacy'}`, result: 'completed' }));
+      return Response.json({ success: true }, { headers: corsHeaders });
+    }
+
+    if (action !== 'create') return Response.json({ success: false }, { status: 400, headers: corsHeaders });
+
     const sourceId = String(body.sourceId || '');
     const tag = String(body.versionTag || '');
     const recipientEmail = String(body.recipientEmail || '').trim().toLowerCase();
     if (!/^[A-Za-z0-9_-]{1,140}$/.test(sourceId) || !/^v[1-9][0-9]*$/.test(tag) ||
-        !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(recipientEmail) || recipientEmail.length > 120) {
+        !APPROVED_CONTACT.test(recipientEmail) || recipientEmail.length > 120) {
       return Response.json({ success: false, error: 'Guarda una versión comercial e indica el correo del destinatario.' },
         { status: 400, headers: corsHeaders });
     }
@@ -393,10 +424,13 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     ]);
     if (!root || !version || root.isLocalOnly || root.storageScope === 'local_only' || root.detailStaging ||
         ['ARCHIVED', 'PENDING_DELETE'].includes(root.lifecycleState) ||
-        (session.role !== 'admin' && String(root.creator?.username || '').toLowerCase() !== session.username &&
-          (root.isRestricted || root.privacyLevel === 'restricted') &&
-          !(Array.isArray(root.allowedUsers) && root.allowedUsers.includes(session.username)))) {
+        !canReadCommercialRecord('estimates', root, actor) ||
+        (!actor.isAdmin && commercialOwner('estimates', root) !== actor.username)) {
       return Response.json({ success: false, error: 'Versión comercial no disponible para compartir.' }, { status: 403, headers: corsHeaders });
+    }
+    const contactPolicy = await readServiceRecord(env, `governance_partner_contacts/${sourceId}`);
+    if (contactPolicy?.active !== true || !Array.isArray(contactPolicy.emails) || !contactPolicy.emails.includes(recipientEmail)) {
+      return Response.json({ success: false, error: 'El destinatario no ha sido autorizado por Comercial para esta cotización.' }, { status: 403, headers: corsHeaders });
     }
     let items: any[] = Array.isArray(version.items) ? version.items : [];
     if (validEstimateManifest(version.detailManifest)) {
@@ -416,8 +450,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       estimateId: root.estimateId, dealId: root.dealId, partnerName: root.partnerName, clientName: root.clientFinalName,
       currency: body.currency, usdToClp: body.usdToClp, ufToClp: body.ufToClp,
       items: items.filter((item) => !item.isInfoRow),
-    }, session.username, body?.ttlDays);
+    }, actor.username, body?.ttlDays);
     sanitized.recipientEmail = recipientEmail;
+    sanitized.sourceId = sourceId;
     sanitized.estimateVersionTag = tag;
     const origin = new URL(context.request.url).origin;
 
@@ -427,6 +462,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const sig = await createHmacSignature(`pqk1:${id}`, secret);
       const ttlSeconds = Math.max(300, sanitized.expiresAt - Math.floor(Date.now() / 1000));
       await env.EDGE_SECURITY_KV.put(`pquote:${id}`, JSON.stringify(sanitized), { expirationTtl: ttlSeconds });
+      context.waitUntil(recordGovernanceEvent(env, { actor: actor.username, action: 'partner-link-issued',
+        resource: `${rootPath}/versions/${tag}`, result: 'completed' }));
       const token = `pqk1.${id}.${sig}`;
       const shareUrl = `${origin}/?quote_share=${encodeURIComponent(token)}`;
       return Response.json(

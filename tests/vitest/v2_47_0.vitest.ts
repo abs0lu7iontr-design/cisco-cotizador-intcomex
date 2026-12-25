@@ -141,7 +141,7 @@ describe('Cisco Automated v2.47.0 — Auditoría Integral (#5-#58)', () => {
     const cloudDb = fs.readFileSync(path.join(rootDir, 'functions', 'api', 'cloud-db.ts'), 'utf8');
 
     expect(presenceConfig).toContain('wrappedUnsubscribe()');
-    expect(forecastStorage).toContain('if (!seedIds.has(local.id))');
+    expect(forecastStorage).toContain('if (!local.isSeed && !seedIds.has(local.id))');
     expect(dashboardCode).toContain('isClientMode = false');
     expect(dashboardCode).toContain('isStrictlyLocal && !evaluateAccess(e).hasAccess');
     expect(desktopPy).toContain('logout_after_update=False');

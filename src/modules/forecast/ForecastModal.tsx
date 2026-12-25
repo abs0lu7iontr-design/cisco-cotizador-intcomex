@@ -624,7 +624,7 @@ export function ForecastModal({
                   type="text"
                   value={formData.so || ''}
                   onChange={(e) => handleChange('so', e.target.value)}
-                  placeholder="Ej. 120636454 o 4977892"
+                  placeholder="Ej. 210000001 o 7000001"
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-sky-500"
                 />
               </div>
@@ -733,7 +733,7 @@ export function ForecastModal({
                   type="text"
                   value={formData.numeroVenta || ''}
                   onChange={(e) => handleChange('numeroVenta', e.target.value)}
-                  placeholder="Ej. 4977892, 5005918"
+                  placeholder="Ej. 7000001, 7000002"
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>

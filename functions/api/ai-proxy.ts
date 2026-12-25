@@ -7,6 +7,8 @@
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { checkEdgeRateLimit, EdgeEnv, readBoundedJson, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { configuredAiModels, minimizeCommercialAiText } from '../../src/modules/configuriator/aiCommercialData';
+import { recordGovernanceEvent } from '../lib/governanceAudit';
 
 type SupportedAiProvider = 'gemini' | 'openrouter' | 'groq' | 'deepseek';
 
@@ -35,9 +37,10 @@ const PROVIDER_CONFIG: Record<
 };
 
 function getConfiguredEdgeProviders(env: EdgeEnv): SupportedAiProvider[] {
+  const models = configuredAiModels(env.GOVERNANCE_AI_MODELS);
   return (Object.keys(PROVIDER_CONFIG) as SupportedAiProvider[]).filter((p) => {
     const raw = String(env[PROVIDER_CONFIG[p].envKey] || '').trim().replace(/^["']|["']$/g, '').trim();
-    return raw.length > 0;
+    return raw.length > 0 && models.some((entry) => entry.startsWith(`${p}:`));
   });
 }
 
@@ -73,6 +76,7 @@ export const onRequestGet: PagesFunction<EdgeEnv> = async (context) => {
       JSON.stringify({
         success: true,
         configuredProviders,
+        approvedModels: configuredAiModels(env.GOVERNANCE_AI_MODELS),
         hasAnyConfigured: configuredProviders.length > 0,
       }),
       { status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
@@ -119,24 +123,28 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const parsed = await readBoundedJson(context.request, 5 * 1024 * 1024);
+    const parsed = await readBoundedJson(context.request, 24 * 1024);
     if (!parsed.ok) return Response.json({ success: false, error: parsed.error },
       { status: parsed.status, headers: corsHeaders });
     const body = parsed.data;
     const provider = String(body?.provider || 'gemini').trim().toLowerCase() as SupportedAiProvider;
     const model = String(body?.model || '').trim();
-    const payload = body?.payload;
+    const technicalText = typeof body?.technicalText === 'string' ? minimizeCommercialAiText(body.technicalText) : '';
 
-    if (!(provider in PROVIDER_CONFIG)) {
+    if (!Object.hasOwn(PROVIDER_CONFIG, provider)) {
       return new Response(
         JSON.stringify({ success: false, error: 'Proveedor IA no soportado.' }),
         { status: 400, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
       );
     }
 
-    if (!model || !SAFE_MODEL_RE.test(model) || !payload || typeof payload !== 'object') {
+    if (!model || !SAFE_MODEL_RE.test(model) || !configuredAiModels(env.GOVERNANCE_AI_MODELS).includes(`${provider}:${model}`)) {
+      return Response.json({ success: false, error: 'Modelo externo sin aprobación corporativa.' }, { status: 403, headers: corsHeaders });
+    }
+    if (body?.purpose !== 'bom-extraction' || !technicalText || Object.keys(body).some((field) =>
+        !['purpose', 'provider', 'model', 'stream', 'technicalText'].includes(field))) {
       return new Response(
-        JSON.stringify({ success: false, error: 'Parámetros de modelo o payload IA inválidos.' }),
+        JSON.stringify({ success: false, error: 'Solo se admite texto técnico minimizado para extracción de BOM.' }),
         { status: 400, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
       );
     }
@@ -150,12 +158,15 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           success: false,
           notConfigured: true,
           configuredProviders,
-          error: `Proveedor IA '${provider}' sin clave ${String(cfg.envKey)} en Cloudflare Pages Secrets. Ingresa tu API Key en 'IA Keys' o configura ${String(cfg.envKey)} en Cloudflare.`,
+          error: `Proveedor IA '${provider}' sin credenciales corporativas.`,
         }),
         { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
       );
     }
 
+    const instruction = 'Extrae requerimientos técnicos de Cisco/Meraki como JSON con items. Cada item debe incluir partNumber, description, quantity, suggestedActiveSku y aiSubItems si corresponden. Usa normativa chilena para cable de alimentación.';
+    context.waitUntil?.(recordGovernanceEvent(env, { actor: sessionCheck.username || 'unknown', action: 'ai-bom-transfer',
+      resource: `${provider}:${model}`, result: 'allowed' }));
     if (provider === 'gemini') {
       const wantsStream = body?.stream === true;
       const geminiAction = wantsStream ? 'streamGenerateContent?alt=sse' : 'generateContent';
@@ -168,7 +179,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           'Content-Type': 'application/json',
           'x-goog-api-key': apiKey,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: instruction }] },
+          contents: [{ role: 'user', parts: [{ text: technicalText }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.05, maxOutputTokens: 8192 },
+        }),
         signal: AbortSignal.timeout(45_000),
       });
       if (upstream.status >= 500) {
@@ -214,7 +229,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const upstream = await fetch(cfg.endpoint, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ ...payload, model, ...(wantsOpenAiStream ? { stream: true } : {}) }),
+      body: JSON.stringify({ model, temperature: 0.1, max_tokens: 3500,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'system', content: instruction }, { role: 'user', content: technicalText }],
+        ...(wantsOpenAiStream ? { stream: true } : {}),
+      }),
       signal: AbortSignal.timeout(45_000),
     });
     if (upstream.status >= 500) {
