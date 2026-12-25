@@ -56,6 +56,7 @@ export const CloudSessionLinkModal: React.FC<CloudSessionLinkModalProps> = ({
   const [showTwoFactorModal, setShowTwoFactorModal] = useState(false);
   const [pendingChallenge, setPendingChallenge] = useState<string | undefined>(undefined);
   const [pendingOtpSession, setPendingOtpSession] = useState<OtpSessionState | undefined>(undefined);
+  const [pendingTwoFactorError, setPendingTwoFactorError] = useState<string | undefined>(undefined);
   const [geoInfo, setGeoInfo] = useState<GeoLocationInfo | null>(null);
   const pendingPasswordRef = useRef('');
   const passInputRef = useRef<HTMLInputElement | null>(null);
@@ -128,13 +129,14 @@ export const CloudSessionLinkModal: React.FC<CloudSessionLinkModalProps> = ({
           resolvedGeo,
           edgeRes.twoFactorChallenge
         );
-        if (!otpRes.success) {
-          setErrorMsg(otpRes.error || 'No se pudo enviar el código de verificación 2FA.');
-          return;
-        }
         pendingPasswordRef.current = password;
         setPendingChallenge(edgeRes.twoFactorChallenge);
-        setPendingOtpSession(otpRes.otpSession);
+        setPendingOtpSession(otpRes.success ? otpRes.otpSession : undefined);
+        setPendingTwoFactorError(
+          otpRes.success
+            ? undefined
+            : otpRes.error || otpRes.message || 'No se pudo enviar el código 2FA por correo. Solicita desbloqueo o ingresa tu Código Maestro.'
+        );
         setShowTwoFactorModal(true);
         return;
       }
@@ -340,11 +342,13 @@ export const CloudSessionLinkModal: React.FC<CloudSessionLinkModalProps> = ({
           email={currentUser?.email || ''}
           geoInfo={geoInfo || { country: 'EXT', city: '', region: '', ip: '', isChile: false, requires2FA: true }}
           initialOtpSession={pendingOtpSession}
+          initialErrorMsg={pendingTwoFactorError}
           twoFactorChallenge={pendingChallenge}
           onVerified={handleTwoFactorVerified}
           onCancel={() => {
             pendingPasswordRef.current = '';
             setShowTwoFactorModal(false);
+            setPendingTwoFactorError(undefined);
             setPendingChallenge(undefined);
           }}
         />

@@ -137,7 +137,8 @@ async function sendEmail(
   env: EdgeEnv,
   idempotencyKey?: string,
 ): Promise<{ success: boolean; error?: string }> {
-  if (!env.RESEND_API_KEY) {
+  const apiKey = String(env.RESEND_API_KEY || '').trim();
+  if (!apiKey) {
     return {
       success: false,
       error: 'Servicio de recordatorios no configurado (falta RESEND_API_KEY en Cloudflare Pages).',
@@ -151,7 +152,7 @@ async function sendEmail(
         ? AbortSignal.timeout(10000)
         : undefined,
       headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
         ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },

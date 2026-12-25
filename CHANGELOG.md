@@ -6,6 +6,14 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.50.6] - 2026-12-25
+
+### Corregido
+
+- **Desbloqueo 2FA y Contingencia Accesible ante Falla de Envío (`TwoFactorModal.tsx`, `LoginScreen.tsx`, `CloudSessionLinkModal.tsx`):**
+  - Al fallar el despacho inicial del código OTP por correo, `LoginScreen` (Web y Desktop) y `CloudSessionLinkModal` igualmente abren el modal 2FA mostrando el motivo real en pantalla y desplegando de forma inmediata la sección de **Desbloqueo por Administrador** (*Notificar a mskill*, *Reenviar* sin espera artificial y campo de *Código Maestro*).
+  - Normalización defensiva (`.trim()`) de credenciales en `send-2fa-otp.ts` y `deal-reminder-cron.ts`.
+
 ## [v2.50.5] - 2026-12-24
 
 ### Corregido

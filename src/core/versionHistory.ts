@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.50.6',
+    date: '2026-12-25',
+    commit: 'fix-v2.50.6-2fa-modal-admin-unlock-fallback',
+    title: 'Contingencia 2FA Accesible ante Falla de Despacho de Correo',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Apertura garantizada del modal 2FA en Web, Desktop y Vinculación Cloud cuando falla el envío inicial del código OTP, evitando bloqueos sin salida.',
+      'Despliegue automático de la sección de Desbloqueo por Administrador (Notificar a mskill, Reenviar inmediato y Código Maestro) con detalle del error en pantalla.',
+      'Sanitización defensiva de credenciales de envío de correo en el servidor.',
+    ],
+  },
+  {
     version: '2.50.5',
     date: '2026-12-24',
     commit: 'fix-v2.50.5-2fa-email-sender-and-login-error-guard',
     title: 'Remitente Configurable 2FA y Control de Errores en Login Web',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Resolución unificada de remitente para correos 2FA y recordatorios con soporte de dirección personalizada y dominio corporativo.',

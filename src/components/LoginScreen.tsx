@@ -169,6 +169,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const [showTwoFactorModal, setShowTwoFactorModal] = useState(false);
   const [pendingUserSession, setPendingUserSession] = useState<UserSession | null>(null);
   const [pendingOtpSession, setPendingOtpSession] = useState<OtpSessionState | undefined>(undefined);
+  const [pendingTwoFactorError, setPendingTwoFactorError] = useState<string | undefined>(undefined);
   const [pendingTwoFactorChallenge, setPendingTwoFactorChallenge] = useState<string | undefined>(undefined);
   const pendingPasswordRef = useRef<string>('');
   const [turnstileToken, setTurnstileToken] = useState<string>('');
@@ -320,6 +321,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     pendingPasswordRef.current = '';
     setShowTwoFactorModal(false);
     setPendingUserSession(null);
+    setPendingTwoFactorError(undefined);
     setPendingTwoFactorChallenge(undefined);
     clearEdgeSessionToken();
     try {
@@ -460,21 +462,15 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
           if (currentGeo.requires2FA && !isOffline && twoFactorChallenge) {
             const otpRes = await sendTwoFactorOtp(cleanUser, res.user.email || '', currentGeo, twoFactorChallenge);
-            if (!otpRes.success) {
-              try {
-                await (window as any).pywebview?.api?.logout_user?.();
-              } catch {}
-              setErrorMsg(
-                otpRes.error ||
-                  'No se pudo enviar el código de verificación 2FA. Revisa tu conexión o correo.'
-              );
-              setIsLoading(false);
-              return;
-            }
             pendingPasswordRef.current = cleanPass;
             setPendingTwoFactorChallenge(twoFactorChallenge);
             setPendingUserSession(res.user);
-            setPendingOtpSession(otpRes.otpSession);
+            setPendingOtpSession(otpRes.success ? otpRes.otpSession : undefined);
+            setPendingTwoFactorError(
+              otpRes.success
+                ? undefined
+                : otpRes.error || otpRes.message || 'No se pudo enviar el código 2FA por correo. Solicita desbloqueo o ingresa tu Código Maestro.'
+            );
             setShowTwoFactorModal(true);
             setIsLoading(false);
             return;
@@ -538,15 +534,6 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             resolvedGeo,
             edgeRes.twoFactorChallenge
           );
-          if (!otpRes.success) {
-            pendingPasswordRef.current = '';
-            setErrorMsg(
-              otpRes.error ||
-                'No se pudo enviar el código de verificación 2FA. Revisa tu conexión o correo.'
-            );
-            setIsLoading(false);
-            return;
-          }
           pendingPasswordRef.current = cleanPass;
           setPendingTwoFactorChallenge(edgeRes.twoFactorChallenge);
           setPendingUserSession({
@@ -555,7 +542,12 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             role: edgeRes.user.role as any,
             email: edgeRes.user.email,
           });
-          setPendingOtpSession(otpRes.otpSession);
+          setPendingOtpSession(otpRes.success ? otpRes.otpSession : undefined);
+          setPendingTwoFactorError(
+            otpRes.success
+              ? undefined
+              : otpRes.error || otpRes.message || 'No se pudo enviar el código 2FA por correo. Solicita desbloqueo o ingresa tu Código Maestro.'
+          );
           setShowTwoFactorModal(true);
           setIsLoading(false);
           return;
@@ -1193,6 +1185,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           email={pendingUserSession.email || ''}
           geoInfo={geoInfo || { country: 'EXT', city: '', region: '', ip: '', isChile: false, requires2FA: true }}
           initialOtpSession={pendingOtpSession}
+          initialErrorMsg={pendingTwoFactorError}
           twoFactorChallenge={pendingTwoFactorChallenge}
           onVerified={handleTwoFactorVerified}
           onCancel={handleTwoFactorCancel}
