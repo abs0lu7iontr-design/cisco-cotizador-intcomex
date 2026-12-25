@@ -1,12 +1,11 @@
 {
   "name": "cisco-automated",
-  "version": "2.51.0",
-  "git_commit": "409690a",
+  "version": "2.51.1",
+  "git_commit": "52eae84",
   "git_branch": "review/governance-v2.51.0",
-  "build_timestamp": "2026-12-25T16:06:55.535Z",
-  "release_notes": "• Configuración administrativa de carteras, destinatarios autorizados, revocación de enlaces y copias cifradas.\n• Bitácora de operaciones comerciales y evidencia de líneas incluidas y excluidas en compras parciales DSV.\n• Procedimiento de gobernanza de datos personales y comerciales para Chile.\n• Cloud DB exige propiedad o autorización expresa para los registros comerciales. La App aísla el caché persistido por cuenta y proyecto.\n• Portal Partner verifica el correo aprobado antes de mostrar la revisión y registra las líneas de la conformidad.\n• El proxy de IA admite modelos aprobados y texto técnico minimizado. Los adjuntos y tickets se mantienen en local y los históricos comerciales de ejemplo quedan fuera de los paquetes.",
-  "channel": "review",
-  "release_channel": "review",
-  "desktop_update_available": false,
-  "desktop_bundle_sha256": "e442ca5f3c6b41a82baa9327ca602dece04c0fec5b1308deb3a9a73cfc84f1a0"
+  "build_timestamp": "2026-12-25T23:47:37.054Z",
+  "release_notes": "• Cumplimiento Normativo Chile Integral (`chileCompliance.ts`, `PrivacyNoticeModal.tsx`, `GovernanceSettings.tsx`):\n• Aviso de Privacidad y Gobernanza visible desde `LoginScreen`, `SettingsView` y `PartnerQuotePortalView`, cubriendo Ley N° 19.628, transición Ley N° 21.719 (15 oct. 2027 según Ley N° 21.855), Ley N° 21.663 (ANCI), Ley N° 21.459 / 21.595 (MPD), Ley N° 19.799 (FES) y Código Tributario / Ley N° 21.713 (6 años).\n• Cálculo automático de plazos ARCOP+ (30/60 días corridos, Art. 11 Ley N° 21.719) y ANCI (3 h / 72 h / 15 días corridos, Ley N° 21.663), exportador JSON de portabilidad/acceso sin hashes y visor/exportador de `governance_audit_events`.\n• Validación de usuarios activos antes de otorgar accesos en `GovernanceSettings`, matriz de clasificación/retención y checklist de custodia Desktop/proveedores.\n• Evidencia Probatoria FES Ley N° 19.799 (`partner-quote.ts`, `PartnerQuotePortalView.tsx`): comprobantes `partner_quote_receipts` persisten `quoteContentHash` (SHA-256 de líneas, precios, moneda y tipo de cambio), `totalSaleUsd`, `otpProofHash`, `signerIp`, `signerUserAgent`, `legalBasis` y `retentionUntil` (+6 años).\n• Retención Legal de 6 Años (`cloud-db.ts`, `firestore.rules`): bloqueo de borrado físico cuando `legalHold === true` o `retentionUntil` está vigente en `estimates` (incl. `versions`/`detail_blocks`), `dsv_records`, `bo_order_tracking` y `cisco_forecast_records`; colecciones `governance_*` y `partner_quote_receipts` explícitamente denegadas al acceso directo de clientes y append-only en servidor.",
+  "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
+  "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/review/governance-v2.51.0/dist_exe/GravityDesktop/_internal/index.html",
+  "channel": "develop"
 }

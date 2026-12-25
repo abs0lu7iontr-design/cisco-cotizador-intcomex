@@ -9,6 +9,7 @@ import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edge
 import { validEstimateManifest } from '../../src/modules/cloud/estimateDetailBlocks';
 import { canReadCommercialRecord, commercialOwner, MANAGED_PORTFOLIO_COLLECTIONS, PRIVATE_COMMERCIAL_COLLECTIONS } from '../lib/commercialAccess';
 import { recordGovernanceEvent, type GovernanceEvent } from '../lib/governanceAudit';
+import { isUnderLegalHold } from '../../src/core/governance/chileCompliance';
 import {
   checkEdgeRateLimit,
   deriveScopedEdgeSecret,
@@ -48,6 +49,8 @@ const ALLOWED_TOP_COLLECTIONS = new Set([
   'users',
   'governance_partner_contacts',
   'governance_cases',
+  'governance_audit_events',
+  'partner_quote_receipts',
 ]);
 
 const ALLOWED_ESTIMATE_SUBCOLLECTIONS = new Set([
@@ -69,10 +72,26 @@ const ESTIMATE_GOVERNANCE_FIELDS = new Set([
   'creator', 'createdBy', 'ownerUsername', 'creatorUsername', 'userId', 'uid', 'author',
   'allowedUsers', 'accessRequests', 'isRestricted', 'isLocalOnly', 'storageScope', 'privacyLevel',
   'archivedAt', 'archivedBy', 'lifecycleState', 'baselineV0Amount',
+  'legalHold', 'legalHoldReason', 'retentionUntil',
 ]);
 const SELF_PROFILE_FIELDS = new Set(['full_name', 'last_login', 'updated_at']);
-const GOVERNANCE_EVENTS = new Set(['estimate-export', 'dsv-export', 'backup-export', 'backup-restore']);
-const ADMIN_GOVERNANCE_COLLECTIONS = new Set(['governance_partner_contacts', 'governance_cases']);
+const GOVERNANCE_EVENTS = new Set(['estimate-export', 'dsv-export', 'backup-export', 'backup-restore', 'arcop-export']);
+const ADMIN_GOVERNANCE_COLLECTIONS = new Set([
+  'governance_partner_contacts',
+  'governance_cases',
+  'governance_audit_events',
+  'partner_quote_receipts',
+]);
+const SERVER_APPEND_ONLY_COLLECTIONS = new Set([
+  'governance_audit_events',
+  'partner_quote_receipts',
+]);
+const RETENTION_PROTECTED_COLLECTIONS = new Set([
+  'estimates',
+  'dsv_records',
+  'bo_order_tracking',
+  'cisco_forecast_records',
+]);
 const denyWrite = (error: string) => ({ ok: false as const, status: 403, code: 'permission-denied', error });
 function touchedFields(op: SerializedWriteOp): string[] {
   return [...Object.keys(op.data || {}), ...(op.mergeFields || [])].map((field) => field.split('.')[0]);
@@ -237,6 +256,9 @@ async function authorizeWriteOp(
   delete op.createOnly;
 
   const top = segments[0];
+  if (SERVER_APPEND_ONLY_COLLECTIONS.has(top)) {
+    return denyWrite('Esta colección de evidencia legal y auditoría es inmutable (solo lectura administrativa).');
+  }
   if (actor.isAdmin && PRIVATE_COMMERCIAL_COLLECTIONS.has(top) && segments.length === 2 && op.type !== 'delete') {
     const grantsField = MANAGED_PORTFOLIO_COLLECTIONS.has(top) ? 'governanceReaders' : 'allowedUsers';
     if (Object.hasOwn(op.data || {}, grantsField)) {
@@ -253,7 +275,7 @@ async function authorizeWriteOp(
   }
   if (top === 'governance_cases') {
     if (!actor.isAdmin || op.type === 'delete') return denyWrite('Solo administración puede gestionar casos sin borrado físico.');
-    const { type, status, owner, dueAt } = op.data || {};
+    const { type, status, owner, dueAt, extended, earlyWarningAt, technicalUpdateAt, finalReportAt, summary } = op.data || {};
     if (typeof type !== 'string' || !['rights', 'incident'].includes(type) ||
         typeof status !== 'string' || !['open', 'investigating', 'closed'].includes(status) ||
         typeof owner !== 'string' || !/^[a-z0-9_.@-]{1,100}$/.test(owner) ||
@@ -265,8 +287,20 @@ async function authorizeWriteOp(
     if (saved.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo verificar el caso.' };
     if (saved.exists && saved.data?.type !== type) return denyWrite('Conserva la categoría del caso registrado.');
     const now = new Date().toISOString();
-    op.data = { type, status, owner, dueAt, updatedAt: now, updatedBy: actor.username,
-      openedAt: saved.data?.openedAt || now, openedBy: saved.data?.openedBy || actor.username };
+    const safeSummary = typeof summary === 'string' ? summary.trim().slice(0, 300) : saved.data?.summary || '';
+    const extraAnci = type === 'incident'
+      ? {
+          ...(typeof earlyWarningAt === 'string' ? { earlyWarningAt: earlyWarningAt.slice(0, 40) } : {}),
+          ...(typeof technicalUpdateAt === 'string' ? { technicalUpdateAt: technicalUpdateAt.slice(0, 40) } : {}),
+          ...(typeof finalReportAt === 'string' ? { finalReportAt: finalReportAt.slice(0, 40) } : {}),
+        }
+      : { extended: Boolean(extended) };
+    op.data = {
+      type, status, owner, dueAt, updatedAt: now, updatedBy: actor.username,
+      openedAt: saved.data?.openedAt || now, openedBy: saved.data?.openedBy || actor.username,
+      ...(safeSummary ? { summary: safeSummary } : {}),
+      ...extraAnci,
+    };
     op.mergeFields = undefined;
     if (op.type === 'set') op.merge = false;
     if (saved.updateTime) op.updateTime = saved.updateTime;
@@ -348,9 +382,17 @@ async function authorizeWriteOp(
   if (op.type === 'delete' && ADMIN_ONLY_DELETE_COLLECTIONS.has(top) && !actor.isAdmin) {
     return denyWrite('Solo administradores pueden eliminar estos registros.');
   }
+  // Retención legal y tributaria de 6 años (Código Tributario / Ley N° 21.713)
+  if (op.type === 'delete' && RETENTION_PROTECTED_COLLECTIONS.has(top) && top !== 'estimates' && segments.length === 2) {
+    const heldDoc = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    if (heldDoc.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo verificar la retención legal.' };
+    if (heldDoc.exists && isUnderLegalHold(heldDoc.data)) {
+      return denyWrite('Registro protegido por retención legal/tributaria vigente (6 años — Código Tributario / Ley N° 21.713).');
+    }
+  }
   if (MANAGED_PORTFOLIO_COLLECTIONS.has(top) && !actor.isAdmin) {
-    if (touchesProtectedField(op, new Set(['governanceOwner', 'governanceReaders']))) {
-      return denyWrite('La asignación de cartera requiere un administrador.');
+    if (touchesProtectedField(op, new Set(['governanceOwner', 'governanceReaders', 'legalHold', 'legalHoldReason', 'retentionUntil']))) {
+      return denyWrite('La asignación de cartera o retención legal requiere un administrador.');
     }
     if (op.type !== 'update' && (op.type !== 'set' || (!op.merge && !op.mergeFields?.length))) {
       return denyWrite('Usa una actualización parcial para los registros de cartera.');
@@ -373,10 +415,10 @@ async function authorizeWriteOp(
       return denyWrite('Solo el propietario puede modificar este registro DSV.');
     }
     if (op.type !== 'delete') {
-      if (touchesProtectedField(op, new Set(['allowedUsers'])) ||
+      if (touchesProtectedField(op, new Set(['allowedUsers', 'legalHold', 'legalHoldReason', 'retentionUntil'])) ||
           (op.mergeFields || []).some((field) => field.startsWith('creator.')) ||
           (dsv.exists && op.type === 'set' && !op.merge && !op.mergeFields?.length)) {
-        return denyWrite('La asignación de lectores DSV requiere un administrador.');
+        return denyWrite('La asignación de lectores DSV o retención legal requiere un administrador.');
       }
       const creator = { ...(dsv.data?.creator || op.data?.creator || {}), username: actor.username };
       op.data = { ...op.data, creator };
@@ -431,6 +473,9 @@ async function authorizeWriteOp(
       if (op.data?.detailManifest && !validEstimateManifest(op.data.detailManifest)) return denyWrite('Manifiesto inválido.');
       if (op.type === 'delete') {
         if (savedRoot.exists && !owner) return denyWrite('Solo el propietario o un administrador puede eliminar la cotización.');
+        if (savedRoot.exists && isUnderLegalHold(savedRoot.data)) {
+          return denyWrite('Cotización protegida por retención legal/tributaria vigente (6 años — Código Tributario / Ley N° 21.713).');
+        }
         const originals = await Promise.all(['v0_RAW', 'v0'].map((tag) =>
           fetchExistingFirestoreDoc(projectId, adminToken, `${parentPath}/versions/${tag}`, transaction)));
         if (originals.some((record) => record.error)) return denyWrite('No se pudo verificar la versión original.');
@@ -504,6 +549,9 @@ async function authorizeWriteOp(
       return denyWrite('La versión original y sus bloques son inmutables.');
     }
     if (op.type === 'delete' && !canManageChangelog) return denyWrite('Solo el propietario o un administrador puede eliminar el historial.');
+    if (op.type === 'delete' && savedRoot.exists && isUnderLegalHold(savedRoot.data)) {
+      return denyWrite('No se pueden eliminar revisiones ni bloques de una cotización bajo retención legal de 6 años.');
+    }
     if (segments[2] === 'detail_blocks' && op.type !== 'delete') {
       const data = op.data;
       const index = Number(data?.index);

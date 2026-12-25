@@ -3,7 +3,7 @@
 // Cross-modular demand aggregation & predictive inventory procurement
 // ============================================================================
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   Boxes,
   TrendingUp,
@@ -19,12 +19,19 @@ import {
   BarChart3,
   ShoppingCart,
   Percent,
+  FileText,
 } from 'lucide-react';
 import {
   SkuDemandItem,
   DemandIntelligenceSummary,
   StockPriority,
+  DemandTimeWindow,
+  DemandTrendDirection,
 } from './demandTypes';
+
+const DemandChartsPanel = lazy(() =>
+  import('./DemandChartsPanel').then((m) => ({ default: m.DemandChartsPanel }))
+);
 import {
   generateDemandIntelligenceReport,
   exportStockProposalToExcel,
@@ -40,7 +47,9 @@ export const DemandIntelligenceView: React.FC = () => {
   const currentUser = useCurrentUserSession();
   const [summary, setSummary] = useState<DemandIntelligenceSummary | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'hardware' | 'licenses' | 'comparison' | 'stockPlan'>('stockPlan');
+  const [activeTab, setActiveTab] = useState<'hardware' | 'quotesOnly' | 'licenses' | 'comparison' | 'stockPlan'>('stockPlan');
+  const [timeWindow, setTimeWindow] = useState<DemandTimeWindow>('all');
+  const [selectedSkuForTrend, setSelectedSkuForTrend] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedFamily, setSelectedFamily] = useState<string>('all');
 
@@ -63,14 +72,17 @@ export const DemandIntelligenceView: React.FC = () => {
   const loadData = useCallback(async (retryFailedDetails = false) => {
     setIsLoading(true);
     try {
-      const data = await generateDemandIntelligenceReport(currentUser, { retryFailedDetails });
+      const data = await generateDemandIntelligenceReport(currentUser, {
+        retryFailedDetails,
+        timeWindow,
+      });
       setSummary(data);
     } catch (err) {
       console.error('[DemandIntelligence] Error generating report:', err);
     } finally {
       setIsLoading(false);
     }
-  }, [currentUser]);
+  }, [currentUser, timeWindow]);
 
   useEffect(() => {
     loadData();
@@ -113,6 +125,8 @@ export const DemandIntelligenceView: React.FC = () => {
     const pool =
       activeTab === 'licenses'
         ? summary.topLicenseItems
+        : activeTab === 'quotesOnly'
+        ? summary.topQuotedOnlyItems || []
         : activeTab === 'stockPlan'
         ? summary.stockPlanItems
         : summary.topHardwareItems;
@@ -128,6 +142,7 @@ export const DemandIntelligenceView: React.FC = () => {
     let list: SkuDemandItem[];
 
     if (activeTab === 'hardware') list = summary.topHardwareItems;
+    else if (activeTab === 'quotesOnly') list = summary.topQuotedOnlyItems || [];
     else if (activeTab === 'licenses') list = summary.topLicenseItems;
     else if (activeTab === 'stockPlan') list = summary.stockPlanItems;
     else list = [...summary.topHardwareItems, ...summary.topLicenseItems];
@@ -147,6 +162,19 @@ export const DemandIntelligenceView: React.FC = () => {
 
   const fmtCurrency = (n: number) =>
     `$${(n || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} USD`;
+
+  const renderTrendBadge = (dir?: DemandTrendDirection) => {
+    switch (dir) {
+      case 'up':
+        return <span className="text-[10px] font-bold text-emerald-400" title="Tendencia al alza (últimos 90d vs 90d previos)">↗ Subiendo</span>;
+      case 'down':
+        return <span className="text-[10px] font-bold text-rose-400" title="Tendencia a la baja (últimos 90d vs 90d previos)">↘ Bajando</span>;
+      case 'new':
+        return <span className="text-[10px] font-bold text-cyan-400" title="Demanda nueva en últimos 90 días">★ Nuevo</span>;
+      default:
+        return <span className="text-[10px] font-bold text-slate-400" title="Tendencia estable">→ Estable</span>;
+    }
+  };
 
   const getPriorityBadge = (priority: StockPriority, isMegadeal?: boolean) => {
     switch (priority) {
@@ -198,7 +226,7 @@ export const DemandIntelligenceView: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              Cruce multimodular de Ventas Reales (BO, Forecast) vs Demanda Cotizada (Pipeline, Estimates, CCW-R) &bull; Solo Equipos Principales (sin accesorios ni componentes internos)
+              Doble medición anti-inflación: <strong>Solo Cotizaciones</strong> (pulso de mercado) y <strong>Cruce Real vs Cotizado</strong> (Plan E1 con Winsorización por familia + N_eff)
             </p>
             {summary && (
               <div className="flex flex-wrap items-center gap-2 mt-2 text-[10px] font-bold text-slate-400">
@@ -214,13 +242,43 @@ export const DemandIntelligenceView: React.FC = () => {
                 <span className="px-2 py-0.5 rounded-md bg-slate-800/90 border border-slate-700 text-purple-300">
                   CCW-R: {summary.sourcesStats.ccwrQuotesCount}
                 </span>
+                {(summary.totalInflatedQuotedUnits || 0) + (summary.totalInflatedSoldUnits || 0) > 0 && (
+                  <span
+                    className="px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-300"
+                    title="Unidades excedentes de mega-cotizaciones/proyectos recortadas para no inflar el ranking ni Bodega E1"
+                  >
+                    Inflación recortada: {(summary.totalInflatedQuotedUnits || 0) + (summary.totalInflatedSoldUnits || 0)} u.
+                  </span>
+                )}
               </div>
             )}
           </div>
         </div>
 
         {/* Global Actions */}
-        <div className="flex flex-wrap items-center gap-3 relative z-10">
+        <div className="flex flex-wrap items-center gap-2.5 relative z-10">
+          <div className="inline-flex items-center rounded-2xl bg-slate-950 border border-slate-800 p-1">
+            {([
+              { id: '90d', label: '90d' },
+              { id: '180d', label: '180d' },
+              { id: '12m', label: '12m' },
+              { id: 'all', label: 'Todo' },
+            ] as Array<{ id: DemandTimeWindow; label: string }>).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setTimeWindow(opt.id)}
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                  timeWindow === opt.id
+                    ? 'bg-indigo-600 text-white shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             disabled={isLoading}
@@ -344,6 +402,28 @@ export const DemandIntelligenceView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                setActiveTab('quotesOnly');
+                setSelectedFamily('all');
+              }}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center space-x-2 ${
+                activeTab === 'quotesOnly'
+                  ? 'bg-sky-600 text-white shadow-lg shadow-sky-600/25'
+                  : 'bg-slate-800/80 hover:bg-slate-800 text-slate-300'
+              }`}
+              title="Medición 1: Solo Estimates deduplicados (sin mezclar BO/Forecast) con mediana y N_eff anti-inflación"
+            >
+              <FileText className="w-4 h-4" />
+              <span>Solo Cotizaciones (Pulso)</span>
+              {summary?.topQuotedOnlyItems && summary.topQuotedOnlyItems.length > 0 && (
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-black/30 font-mono">
+                  {summary.topQuotedOnlyItems.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 setActiveTab('hardware');
                 setSelectedFamily('all');
               }}
@@ -354,7 +434,7 @@ export const DemandIntelligenceView: React.FC = () => {
               }`}
             >
               <PackageCheck className="w-4 h-4" />
-              <span>Top Hardware (Equipos Principales)</span>
+              <span>Top Hardware (Cruce)</span>
             </button>
 
             <button
@@ -383,7 +463,7 @@ export const DemandIntelligenceView: React.FC = () => {
               }`}
             >
               <BarChart3 className="w-4 h-4" />
-              <span>Comparativa Real vs Cotizado</span>
+              <span>Gráficos, Tendencias & Cuadrantes</span>
             </button>
           </div>
 
@@ -443,8 +523,81 @@ export const DemandIntelligenceView: React.FC = () => {
           </div>
         )}
 
-        {/* Tab 1, 2, 4 Table View */}
-        {activeTab !== 'comparison' && (
+        {/* Tab 1, 2, 4, 5 Table View */}
+        {activeTab === 'quotesOnly' && (
+          <div className="overflow-x-auto rounded-2xl border border-slate-800 custom-scrollbar transition-all duration-200" style={zoomStyle}>
+            <table className="w-full text-left text-xs text-slate-300">
+              <thead className="bg-slate-950/80 text-[11px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className={headPaddingClass}>Part Number (Equipo)</th>
+                  <th className={headPaddingClass}>Familia</th>
+                  <th className={`${headPaddingClass} text-center`}>Cotiz. (n)</th>
+                  <th className={`${headPaddingClass} text-center`}>Partners</th>
+                  <th className={`${headPaddingClass} text-center`} title="Número efectivo de cotizaciones independientes (1/HHI)">N_eff</th>
+                  <th className={`${headPaddingClass} text-center`}>Mediana / Cotiz.</th>
+                  <th className={`${headPaddingClass} text-center`}>Acotado vs Bruto</th>
+                  <th className={`${headPaddingClass} text-center`}>Recortado</th>
+                  <th className={`${headPaddingClass} text-center`}>Tendencia</th>
+                  <th className={`${headPaddingClass} text-center`}>Score Pulso</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60 font-sans">
+                {filteredItems.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="py-12 text-center text-slate-500">
+                      Sin cotizaciones de hardware en la ventana seleccionada.
+                    </td>
+                  </tr>
+                ) : (
+                  visibleItems.map((item, idx) => {
+                    const q = item.quotesOnly;
+                    return (
+                      <tr
+                        key={`qo-${item.partNumber}-${idx}`}
+                        onClick={() => {
+                          setSelectedSkuForTrend(item.partNumber);
+                          setActiveTab('comparison');
+                        }}
+                        className="hover:bg-slate-800/40 transition-colors cursor-pointer"
+                        title="Haz clic para ver la tendencia mensual de este equipo"
+                      >
+                        <td className={`${cellPaddingClass} font-mono font-bold text-white`}>
+                          <div className="flex items-center space-x-1.5">
+                            <span>{item.partNumber}</span>
+                            {item.isEolOrLegacy && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-500/10 text-rose-400 border border-rose-500/30">EOL</span>
+                            )}
+                          </div>
+                          <span className="block text-[10px] text-slate-500 font-sans font-normal truncate max-w-xs">{item.description}</span>
+                        </td>
+                        <td className={`${cellPaddingClass} text-slate-400 whitespace-nowrap`}>{item.family}</td>
+                        <td className={`${cellPaddingClass} text-center font-mono font-bold text-sky-300`}>{q?.distinctQuotes ?? 0}</td>
+                        <td className={`${cellPaddingClass} text-center font-mono text-white`}>{q?.distinctPartners ?? 0}</td>
+                        <td className={`${cellPaddingClass} text-center font-mono font-bold ${(q?.effectiveOrders ?? 0) >= 2 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                          {(q?.effectiveOrders ?? 0).toFixed(2)}
+                        </td>
+                        <td className={`${cellPaddingClass} text-center font-mono text-white`}>{q?.medianQtyPerQuote ?? 0} u.</td>
+                        <td className={`${cellPaddingClass} text-center font-mono`}>
+                          <span className="text-indigo-300 font-bold">{q?.winsorizedQuotedUnits ?? 0} u.</span>
+                          <span className="block text-[10px] text-slate-500">Bruto: {q?.rawQuotedUnits ?? 0} u.</span>
+                        </td>
+                        <td className={`${cellPaddingClass} text-center font-mono ${(q?.inflatedUnits ?? 0) > 0 ? 'text-amber-400 font-bold' : 'text-slate-600'}`}>
+                          {(q?.inflatedUnits ?? 0) > 0 ? `-${q?.inflatedUnits} u.` : '—'}
+                        </td>
+                        <td className={`${cellPaddingClass} text-center whitespace-nowrap`}>{renderTrendBadge(q?.trendDirection)}</td>
+                        <td className={`${cellPaddingClass} text-center font-mono font-black text-sky-400`}>
+                          {(q?.popularityScore ?? 0).toFixed(2)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {activeTab !== 'comparison' && activeTab !== 'quotesOnly' && (
           <div className="overflow-x-auto rounded-2xl border border-slate-800 custom-scrollbar transition-all duration-200" style={zoomStyle}>
             <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-slate-950/80 text-[11px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
@@ -455,6 +608,8 @@ export const DemandIntelligenceView: React.FC = () => {
                   <th className={`${headPaddingClass} text-center`}>Ventas Reales</th>
                   <th className={`${headPaddingClass} text-center`}>Demanda Cotizada</th>
                   <th className={`${headPaddingClass} text-center`}>Hit Rate %</th>
+                  <th className={`${headPaddingClass} text-center`} title="Diversidad real de operaciones (1/HHI) y Partners distintos">N_eff / Partners</th>
+                  <th className={`${headPaddingClass} text-center`}>Tendencia</th>
                   {activeTab === 'stockPlan' ? (
                     <>
                       <th className={`${headPaddingClass} text-center`}>Prioridad</th>
@@ -472,7 +627,7 @@ export const DemandIntelligenceView: React.FC = () => {
               <tbody className="divide-y divide-slate-800/60 font-sans">
                 {filteredItems.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-500">
+                    <td colSpan={11} className="py-12 text-center text-slate-500">
                       No se encontraron productos coincidentes con los criterios seleccionados.
                     </td>
                   </tr>
@@ -482,7 +637,14 @@ export const DemandIntelligenceView: React.FC = () => {
                     return (
                       <tr
                         key={`${item.partNumber}-${idx}`}
-                        className="hover:bg-slate-800/40 transition-colors"
+                        onClick={() => {
+                          if (item.category === 'hardware') {
+                            setSelectedSkuForTrend(item.partNumber);
+                            setActiveTab('comparison');
+                          }
+                        }}
+                        className={`hover:bg-slate-800/40 transition-colors ${item.category === 'hardware' ? 'cursor-pointer' : ''}`}
+                        title={item.category === 'hardware' ? 'Haz clic para ver la tendencia mensual de este equipo' : undefined}
                       >
                         <td className={`${cellPaddingClass} font-mono font-bold text-white`}>
                           <div className="flex items-center space-x-1.5">
@@ -498,7 +660,7 @@ export const DemandIntelligenceView: React.FC = () => {
                             {item.isMegadealOutlier && (
                               <span
                                 className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-500/10 text-amber-400 border border-amber-500/30 whitespace-nowrap"
-                                title="Cotización masiva o licitación amortiguada para proteger inventario E1"
+                                title="Demanda concentrada en 1–2 operaciones; protegida de inflar Bodega E1"
                               >
                                 ⚡ Mega-deal
                               </span>
@@ -518,6 +680,12 @@ export const DemandIntelligenceView: React.FC = () => {
                           <span className="block text-[10px] text-slate-500">
                             {fmtCurrency(item.realSoldUsd)}
                           </span>
+                          {item.winsorizedSoldUnits !== undefined &&
+                            item.winsorizedSoldUnits !== item.realSoldUnits && (
+                              <span className="block text-[9px] text-amber-400 font-mono" title="Unidades vendidas acotadas por operación">
+                                Acot: {item.winsorizedSoldUnits} und
+                              </span>
+                            )}
                         </td>
                         <td className={`${cellPaddingClass} text-center`}>
                           <span className="font-bold text-slate-300">
@@ -530,9 +698,9 @@ export const DemandIntelligenceView: React.FC = () => {
                             item.effectiveQuotedUnits !== item.quotedUnits && (
                               <span
                                 className="block text-[9px] text-indigo-400 font-mono"
-                                title="Demanda ponderada tras amortiguar megadisparos"
+                                title="Demanda acotada (Winsorizada) tras recortar mega-cotizaciones"
                               >
-                                Pond: {item.effectiveQuotedUnits} und
+                                Acot: {item.effectiveQuotedUnits} und
                               </span>
                             )}
                         </td>
@@ -548,6 +716,17 @@ export const DemandIntelligenceView: React.FC = () => {
                           >
                             {item.conversionRatePct}%
                           </span>
+                        </td>
+                        <td className={`${cellPaddingClass} text-center font-mono`}>
+                          <span className={`font-bold ${(item.effectiveOrders ?? 0) >= 2 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                            {(item.effectiveOrders ?? item.ordersCount).toFixed(2)}
+                          </span>
+                          <span className="block text-[10px] text-slate-500">
+                            {item.distinctPartners ?? 0} part. • med {item.medianQtyPerOrder ?? 0}
+                          </span>
+                        </td>
+                        <td className={`${cellPaddingClass} text-center whitespace-nowrap`}>
+                          {renderTrendBadge(item.trendDirection)}
                         </td>
 
                         {activeTab === 'stockPlan' ? (
@@ -576,7 +755,7 @@ export const DemandIntelligenceView: React.FC = () => {
                               {fmtCurrency(item.totalDemandUsd)}
                             </td>
                             <td className={`${cellPaddingClass} text-center text-slate-400`}>
-                              {item.ordersCount}
+                              {item.distinctDeals ?? item.ordersCount}
                             </td>
                           </>
                         )}
@@ -601,9 +780,23 @@ export const DemandIntelligenceView: React.FC = () => {
           </div>
         )}
 
-        {/* Tab 3: Comparativa Real vs Cotizado (Breakdown Visual) */}
+        {/* Tab 3: Gráficos, Tendencias & Cuadrantes (Apache ECharts Lazy + Breakdown) */}
         {activeTab === 'comparison' && summary && (
           <div className="space-y-6">
+            <Suspense
+              fallback={
+                <div className="h-64 rounded-2xl border border-slate-800 bg-slate-950/60 flex items-center justify-center text-xs text-slate-400">
+                  Cargando gráficos interactivos de tendencia y cuadrantes...
+                </div>
+              }
+            >
+              <DemandChartsPanel
+                summary={summary}
+                selectedSku={selectedSkuForTrend}
+                onSelectSku={setSelectedSkuForTrend}
+              />
+            </Suspense>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {summary.categoryBreakdown.map((cat) => (
                 <div

@@ -6,6 +6,21 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.51.1] - 2026-12-25
+
+### Añadido
+
+- **Cumplimiento Normativo Chile Integral (`chileCompliance.ts`, `PrivacyNoticeModal.tsx`, `GovernanceSettings.tsx`):**
+  - Aviso de Privacidad y Gobernanza visible desde `LoginScreen`, `SettingsView` y `PartnerQuotePortalView`, cubriendo Ley N° 19.628, transición Ley N° 21.719 (15 oct. 2027 según Ley N° 21.855), Ley N° 21.663 (ANCI), Ley N° 21.459 / 21.595 (MPD), Ley N° 19.799 (FES) y Código Tributario / Ley N° 21.713 (6 años).
+  - Cálculo automático de plazos ARCOP+ (30/60 días corridos, Art. 11 Ley N° 21.719) y ANCI (3 h / 72 h / 15 días corridos, Ley N° 21.663), exportador JSON de portabilidad/acceso sin hashes y visor/exportador de `governance_audit_events`.
+  - Validación de usuarios activos antes de otorgar accesos en `GovernanceSettings`, matriz de clasificación/retención y checklist de custodia Desktop/proveedores.
+
+### Seguridad
+
+- **Evidencia Probatoria FES Ley N° 19.799 (`partner-quote.ts`, `PartnerQuotePortalView.tsx`):** comprobantes `partner_quote_receipts` persisten `quoteContentHash` (SHA-256 de líneas, precios, moneda y tipo de cambio), `totalSaleUsd`, `otpProofHash`, `signerIp`, `signerUserAgent`, `legalBasis` y `retentionUntil` (+6 años).
+- **Retención Legal de 6 Años (`cloud-db.ts`, `firestore.rules`):** bloqueo de borrado físico cuando `legalHold === true` o `retentionUntil` está vigente en `estimates` (incl. `versions`/`detail_blocks`), `dsv_records`, `bo_order_tracking` y `cisco_forecast_records`; colecciones `governance_*` y `partner_quote_receipts` explícitamente denegadas al acceso directo de clientes y append-only en servidor.
+- **Defensa en Profundidad IA (`aiCommercialData.ts`):** `redactChileanPiiForAi` elimina RUT chileno, correos, teléfonos y etiquetas personales antes de `minimizeCommercialAiText`.
+
 ## [v2.51.0] - 2026-12-25
 
 ### Añadido
@@ -19,6 +34,25 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 - Cloud DB exige propiedad o autorización expresa para los registros comerciales. La App aísla el caché persistido por cuenta y proyecto.
 - Portal Partner verifica el correo aprobado antes de mostrar la revisión y registra las líneas de la conformidad.
 - El proxy de IA admite modelos aprobados y texto técnico minimizado. Los adjuntos y tickets se mantienen en local y los históricos comerciales de ejemplo quedan fuera de los paquetes.
+
+## [v2.50.7] - 2026-12-25
+
+### Añadido
+
+- **Doble Medición Anti-Inflación y Gráficos de Tendencia en Demanda & Stock E1 (`demandIntelligenceService.ts`, `demandTypes.ts`, `DemandChartsPanel.tsx`, `DemandIntelligenceView.tsx`, `DashboardView.tsx`):**
+  - **Medición 1 — Solo Cotizaciones (Pulso de Mercado):** pestaña independiente basada exclusivamente en Estimates deduplicados por `partner + dealId` (evitando doble conteo en re-cotizaciones), con mediana por cotización (`P50`), partners distintos, índice de diversidad `N_eff = 1/HHI`, recorte winsorizado por familia y score de popularidad `N_eff × ln(1 + mediana)`.
+  - **Medición 2 — Cruce Real vs Cotizado (Plan Stock E1):** aplica winsorización por familia (`APs: 12`, `Teléfonos: 10`, `Switches Acceso: 8`, `C9300: 6`, `Firewalls/Routers/Core: 4`) y `N_eff` tanto a cotizado como a vendido; exige `>= 3` deals, `>= 2` partners (cuando está disponible) y `N_eff >= 2.0` para sugerir stock en Bodega E1; elimina la meseta artificial de `20 u.` usando velocidad mensual por ventana temporal (`90d`, `180d`, `12m`, `Todo`).
+  - **Precios unitarios robustos:** prioriza la mediana de `precioVentaUnitario` desde Estimates sobre los montos divididos de BO/Forecast, manteniendo el bloqueo Back-to-Back en equipos `-CFG`/alto ticket aunque una orden externa no traiga USD completo.
+  - **Gráficos interactivos Apache ECharts (chunk diferido `DemandChartsPanel.tsx`):** tendencia mensual global o por SKU (al hacer clic en una fila), matriz de cuadrantes (`N_eff` vs `Hit Rate %`) y auditoría de inflación Top 10 (base acotada vs excedente recortado).
+  - **Exportación Excel y Widget Dashboard:** columnas adicionales de `Cotizado Acotado`, `Mediana/Orden`, `Partners`, `N_eff` y `Tendencia` (`↗` / `→` / `↘` / `★`).
+
+## [v2.50.6] - 2026-12-25
+
+### Corregido
+
+- **Desbloqueo 2FA y Contingencia Accesible ante Falla de Envío (`TwoFactorModal.tsx`, `LoginScreen.tsx`, `CloudSessionLinkModal.tsx`):**
+  - Al fallar el despacho inicial del código OTP por correo, `LoginScreen` (Web y Desktop) y `CloudSessionLinkModal` igualmente abren el modal 2FA mostrando el motivo real en pantalla y desplegando de forma inmediata la sección de **Desbloqueo por Administrador** (*Notificar a mskill*, *Reenviar* sin espera artificial y campo de *Código Maestro*).
+  - Normalización defensiva (`.trim()`) de credenciales en `send-2fa-otp.ts` y `deal-reminder-cron.ts`.
 
 ## [v2.50.5] - 2026-12-24
 

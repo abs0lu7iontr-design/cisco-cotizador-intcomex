@@ -25,6 +25,7 @@ import {
 } from '../core/calculations';
 import type { PartnerQuoteSharePayload } from '../../functions/api/partner-quote';
 import { resolveEdgeApiUrl } from '../utils/edgeCors';
+import { PrivacyNoticeModal } from './PrivacyNoticeModal';
 
 interface PartnerQuotePortalViewProps {
   token: string;
@@ -38,6 +39,8 @@ type ConfirmationResponse = {
   confirmationReceiptId?: string;
   receiptId?: string;
   confirmedAt?: string;
+  quoteContentHash?: string;
+  retentionUntil?: string;
   persistedInServer?: boolean;
   quote?: PartnerQuoteSharePayload;
   access?: { viewUntil: number; proof: string };
@@ -68,8 +71,10 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
   const [confirmationReceipt, setConfirmationReceipt] = useState<{
     receiptId?: string;
     confirmedAt?: string;
+    quoteContentHash?: string;
     persistedInServer?: boolean;
   } | null>(null);
+  const [showPrivacyNotice, setShowPrivacyNotice] = useState(false);
   const [confirming, setConfirming] = useState<boolean>(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [challenge, setChallenge] = useState<{ nonce: string; expiresAt: number; signature: string } | null>(null);
@@ -147,7 +152,11 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
         setVerificationRequired(false);
         if (data.quote.confirmedAt) {
           setConfirmed(true);
-          setConfirmationReceipt({ receiptId: data.quote.confirmationReceiptId, confirmedAt: data.quote.confirmedAt });
+          setConfirmationReceipt({
+            receiptId: data.quote.confirmationReceiptId,
+            confirmedAt: data.quote.confirmedAt,
+            quoteContentHash: data.quote.quoteContentHash,
+          });
         }
       }
     } catch {
@@ -181,6 +190,7 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
       setConfirmationReceipt({
         receiptId: data.confirmationReceiptId || data.receiptId,
         confirmedAt: data.confirmedAt,
+        quoteContentHash: data.quoteContentHash,
         persistedInServer: data.persistedInServer !== false,
       });
     } catch {
@@ -220,7 +230,14 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
           </button>
           {challenge && <button type="button" className="ml-3 text-sm underline" disabled={confirming}
             onClick={() => { setChallenge(null); setCode(''); setConfirmError(null); }}>Solicitar otro código</button>}
+          <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400">
+            Al validar tu correo aceptas el tratamiento de tus datos de verificación conforme al{' '}
+            <button type="button" onClick={() => setShowPrivacyNotice(true)} className="underline text-indigo-300 cursor-pointer">
+              Aviso de Privacidad y Gobernanza (Chile)
+            </button>.
+          </div>
         </form>
+        <PrivacyNoticeModal isOpen={showPrivacyNotice} onClose={() => setShowPrivacyNotice(false)} />
       </main>
     );
   }
@@ -409,6 +426,11 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
                   Recibo: {confirmationReceipt.receiptId}
                 </span>
               )}
+              {confirmationReceipt?.quoteContentHash && (
+                <span className="font-mono text-[10px] text-emerald-200/80" title="Huella SHA-256 de integridad (Ley N° 19.799 FES)">
+                  SHA-256: {confirmationReceipt.quoteContentHash.slice(0, 16)}…
+                </span>
+              )}
             </div>
           ) : (
             <div className="flex flex-col items-end gap-1.5">
@@ -427,7 +449,14 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
             </div>
           )}
         </div>
+        <div className="text-center text-[11px] text-slate-400 pb-4">
+          La confirmación por correo + OTP constituye Firma Electrónica Simple (Ley N° 19.799) con resguardo por 6 años.{' '}
+          <button type="button" onClick={() => setShowPrivacyNotice(true)} className="underline text-indigo-300 hover:text-indigo-200 cursor-pointer">
+            Ver Aviso de Privacidad y Gobernanza (Chile)
+          </button>
+        </div>
       </div>
+      <PrivacyNoticeModal isOpen={showPrivacyNotice} onClose={() => setShowPrivacyNotice(false)} />
     </div>
   );
 };

@@ -7,6 +7,40 @@ export type SkuCategory = 'hardware' | 'license' | 'service' | 'accessory';
 
 export type StockPriority = 'CRITICAL_STOCK' | 'GROWTH_OPPORTUNITY' | 'MADE_TO_ORDER' | 'NOT_APPLICABLE';
 
+export type DemandTimeWindow = '90d' | '180d' | '12m' | 'all';
+
+export type DemandTrendDirection = 'up' | 'flat' | 'down' | 'new';
+
+export type DemandQuadrant =
+  | 'HIGH_CONV_STOCK'
+  | 'HIGH_QUOTE_LOW_WIN'
+  | 'DIRECT_RECURRING_SALE'
+  | 'MEGA_OUTLIER'
+  | 'LOW_VOLUME';
+
+export interface MonthlyDemandPoint {
+  month: string; // YYYY-MM
+  quotedRaw: number;
+  quotedWinsorized: number;
+  soldRaw: number;
+  soldWinsorized: number;
+}
+
+export interface SkuQuoteOnlyMetrics {
+  rawQuotedUnits: number;
+  rawQuotedUsd: number;
+  winsorizedQuotedUnits: number;
+  inflatedUnits: number;
+  medianQtyPerQuote: number;
+  distinctQuotes: number;
+  distinctPartners: number;
+  hhi: number;
+  effectiveOrders: number; // N_eff = 1 / HHI
+  popularityScore: number; // N_eff * ln(1 + medianQtyPerQuote)
+  winsorCapPerOrder: number;
+  trendDirection: DemandTrendDirection;
+}
+
 export interface StockRecommendation {
   priority: StockPriority;
   priorityLabel: string;
@@ -37,11 +71,32 @@ export interface SkuDemandItem {
   totalDemandUsd: number;
   effectiveTotalUnits?: number;  // realSoldUnits + effectiveQuotedUnits
 
+  // Robust Anti-Inflation Metrics (Crossed Measurement 2)
+  winsorizedSoldUnits?: number;
+  winsorizedQuotedUnits?: number;
+  inflatedSoldUnits?: number;
+  inflatedQuotedUnits?: number;
+  hhi?: number;
+  effectiveOrders?: number; // N_eff = 1 / HHI
+  distinctPartners?: number;
+  distinctDeals?: number;
+  medianQtyPerOrder?: number;
+  medianUnitPriceUsd?: number;
+  winsorCapPerOrder?: number;
+  trendDirection?: DemandTrendDirection;
+  quadrant?: DemandQuadrant;
+
+  // Measurement 1 Snapshot (Quotes-Only Market Pulse)
+  quotesOnly?: SkuQuoteOnlyMetrics;
+
+  // Per-SKU monthly time series for interactive ECharts drill-down
+  monthlySeries?: MonthlyDemandPoint[];
+
   // Metrics
-  conversionRatePct: number; // Hit Rate calculado sobre effectiveTotalUnits
+  conversionRatePct: number; // Hit Rate calculado sobre demanda efectiva acotada
   ordersCount: number;       // Distinct transactions / estimates featuring this SKU
   avgUnitPriceUsd: number;
-  isMegadealOutlier?: boolean; // True si la demanda proviene de cotizaciones desproporcionadas sin SO real
+  isMegadealOutlier?: boolean; // True si la demanda proviene de cotizaciones desproporcionadas sin recurrencia real
   isEolOrLegacy?: boolean; // True si el modelo es End-of-Sale / Legacy (no recomendar compra de stock E1)
 
   // Procurement & Bodega E1 Advice
@@ -60,6 +115,15 @@ export interface CategoryDemandSummary {
   conversionRatePct: number;
 }
 
+export interface InflationAuditEntry {
+  partNumber: string;
+  family: string;
+  rawTotal: number;
+  winsorizedTotal: number;
+  inflatedTotal: number;
+  effectiveOrders: number;
+}
+
 export interface DemandIntelligenceSummary {
   totalHardwareSoldUsd: number;
   totalHardwareQuotedUsd: number;
@@ -69,7 +133,17 @@ export interface DemandIntelligenceSummary {
   totalSuggestedInvestmentUsd: number;
   totalSuggestedUnitsToStock: number;
 
+  // Dual-measurement & anti-inflation summary
+  timeWindow?: DemandTimeWindow;
+  elapsedMonths?: number;
+  totalInflatedQuotedUnits?: number;
+  totalInflatedSoldUnits?: number;
+  quadrantCounts?: Record<DemandQuadrant, number>;
+  monthlyTrend?: MonthlyDemandPoint[];
+  inflationSummaryTop?: InflationAuditEntry[];
+
   topHardwareItems: SkuDemandItem[];
+  topQuotedOnlyItems?: SkuDemandItem[];
   topLicenseItems: SkuDemandItem[];
   stockPlanItems: SkuDemandItem[];
   categoryBreakdown: CategoryDemandSummary[];

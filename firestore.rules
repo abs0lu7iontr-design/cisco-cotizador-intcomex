@@ -23,11 +23,16 @@ rules_version = '2';
 //   - isRestricted, isLocalOnly, syncedToCloud: bool (optional/nullable)
 //   - storageScope, privacyLevel, syncStatus, lastOperationId, v0Status, lifecycleState, archivedBy, activeVersionTag: string (optional/nullable)
 //   - allowedUsers, accessRequests, versionsSummary: list (<= 500, optional/nullable)
+//   - legalHold: bool (optional/nullable; retention/governance protected — immutable for non-admins)
+//   - legalHoldReason: string (optional/nullable, <= 500 chars; immutable for non-admins)
+//   - retentionUntil: string (ISO 8601 UTC) or timestamp (optional/nullable; immutable for non-admins)
 //   - Collaborator updates: non-viewer teammates may update shared public estimates (isRestricted != true)
 //     or restricted estimates where they are listed in allowedUsers, without mutating governance/ownership fields
 //     ('creator', 'isRestricted', 'allowedUsers', 'accessRequests', 'isLocalOnly', 'storageScope', 'privacyLevel',
-//      'archivedAt', 'archivedBy', 'lifecycleState') or existing baselineV0Amount.
-//   - Delete strictly restricted to isAdmin() || isDocOwner(resource.data) when neither v0_RAW nor v0 exists.
+//      'archivedAt', 'archivedBy', 'lifecycleState', 'legalHold', 'legalHoldReason', 'retentionUntil') or existing baselineV0Amount.
+//   - Non-admin owners also cannot set on create or mutate on update retention fields ('legalHold', 'legalHoldReason', 'retentionUntil').
+//   - Delete strictly restricted to isAdmin() || isDocOwner(resource.data) when neither v0_RAW nor v0 exists
+//     AND !isRetentionProtected(resource.data) (6-year tax retention under Código Tributario / Ley N° 21.713).
 //
 //   Subcollection 1.1: estimates/{estimateId}/versions/{versionId}
 //     - id, type, creatorUsername, creatorFullName, originalFileName, note: string (optional/nullable)
@@ -64,6 +69,8 @@ rules_version = '2';
 //   - creator (immutable on update; must match caller on create unless admin), financialSummary: map
 //   - items: list (<= 2500)
 //   - overrides: map (<= 2500)
+//   - legalHold (bool), legalHoldReason (string <= 500), retentionUntil (ISO 8601 UTC string or timestamp):
+//     optional/nullable; non-admins cannot set on create or mutate on update; delete blocked while retention-protected.
 //
 // Collection 3: users/{userId}
 //   - id: string (optional, <= 100, immutable once set)
@@ -111,6 +118,8 @@ rules_version = '2';
 //   - totalSaleUsd, grossProfitUsd, marginPct, internacionUsd, arancelUsd, itemsCount: number
 //   - notes: list (<= 1000)
 //   - archived: bool
+//   - legalHold (bool), legalHoldReason (string <= 500), retentionUntil (ISO 8601 UTC string or timestamp):
+//     optional/nullable; non-admins cannot set on create or mutate on update; delete blocked while retention-protected.
 //
 // Collection 9: cisco_fast_track_catalog/{docId}
 //   - Manifest / _metadata / chunk documents with bounded fields and list sizes (items <= 500)
@@ -139,7 +148,15 @@ rules_version = '2';
 //
 // Collection 13: cisco_forecast_records/{recordId}
 //   - id (matches recordId), and optional 36-column forecast fields
-//   - Delete restricted strictly to `isAdmin()`
+//   - legalHold (bool), legalHoldReason (string <= 500), retentionUntil (ISO 8601 UTC string or timestamp):
+//     optional/nullable; non-admins cannot set on create or mutate on update; delete blocked while retention-protected.
+//   - Delete restricted strictly to `isAdmin()` when !isRetentionProtected(resource.data)
+//
+// Collections 14-17: Server-Only Governance & Legal Evidence (Service Account only)
+//   - governance_audit_events/{eventId}: append-only audit ledger (`allow read, write: if false;`)
+//   - governance_cases/{caseId}: ARCOP+ / ANCI incident cases (`allow read, write: if false;`)
+//   - governance_partner_contacts/{contactId}: authorized partner recipients (`allow read, write: if false;`)
+//   - partner_quote_receipts/{receiptId}: FES OTP acceptance receipts (`allow read, write: if false;`)
 //
 // ===============================================================
 
@@ -304,8 +321,71 @@ service cloud.firestore {
       return [
         'creator', 'isRestricted', 'allowedUsers', 'accessRequests',
         'isLocalOnly', 'storageScope', 'privacyLevel',
-        'archivedAt', 'archivedBy', 'lifecycleState'
+        'archivedAt', 'archivedBy', 'lifecycleState',
+        'legalHold', 'legalHoldReason', 'retentionUntil'
       ];
+    }
+
+    function retentionProtectedFields() {
+      return ['legalHold', 'legalHoldReason', 'retentionUntil'];
+    }
+
+    function canSetRetentionOnCreate() {
+      return isAdmin() || !request.resource.data.keys().hasAny(retentionProtectedFields());
+    }
+
+    function pad2(n) {
+      return n < 10 ? '0' + string(n) : string(n);
+    }
+
+    // Current UTC time formatted as YYYY-MM-DDTHH:MM:SS (19 chars) for safe lexicographical
+    // comparison with ISO-8601 UTC strings (e.g. computeTaxRetentionUntilIso() output).
+    function currentUtcIsoPrefix() {
+      return string(request.time.year()) + '-' +
+        pad2(request.time.month()) + '-' +
+        pad2(request.time.day()) + 'T' +
+        pad2(request.time.hours()) + ':' +
+        pad2(request.time.minutes()) + ':' +
+        pad2(request.time.seconds());
+    }
+
+    function isValidRetentionUntilIso(value) {
+      return value is string &&
+        value.size() >= 20 &&
+        value.size() <= 40 &&
+        value.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]+)?Z$');
+    }
+
+    function isValidOptionalNullableRetentionUntil(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is timestamp ||
+        isValidRetentionUntilIso(data[field]);
+    }
+
+    function isValidRetentionFields(data) {
+      return isValidOptionalNullableBool(data, 'legalHold') &&
+        isValidOptionalNullableString(data, 'legalHoldReason', 0, 500) &&
+        isValidOptionalNullableRetentionUntil(data, 'retentionUntil');
+    }
+
+    function isValidRetentionFieldsUpdate(data, diffKeys) {
+      return (!diffKeys.hasAny(['legalHold']) || isValidOptionalNullableBool(data, 'legalHold')) &&
+        (!diffKeys.hasAny(['legalHoldReason']) || isValidOptionalNullableString(data, 'legalHoldReason', 0, 500)) &&
+        (!diffKeys.hasAny(['retentionUntil']) || isValidOptionalNullableRetentionUntil(data, 'retentionUntil'));
+    }
+
+    // Protects records under Chilean 6-year tax retention (Código Tributario / Ley N° 21.713)
+    // or explicit legal hold. Malformed/non-UTC retentionUntil strings fail closed.
+    function isRetentionProtected(data) {
+      return data is map && (
+        ('legalHold' in data && data.legalHold == true) ||
+        ('retentionUntil' in data && data.retentionUntil is timestamp && request.time < data.retentionUntil) ||
+        ('retentionUntil' in data && data.retentionUntil is string && data.retentionUntil.size() > 0 && (
+          !isValidRetentionUntilIso(data.retentionUntil) ||
+          data.retentionUntil[0:19] >= currentUtcIsoPrefix()
+        ))
+      );
     }
 
     function isBaselineV0AmountUnchangedIfSet() {
@@ -425,7 +505,8 @@ service cloud.firestore {
         'accessRequests', 'syncedToCloud', 'syncStatus', 'lastOperationId', 'v0Status',
         'lifecycleState', 'archivedAt', 'archivedBy', 'activeVersion', 'activeVersionTag',
         'baselineV0Amount', 'currentAmount', 'versionsCount', 'versionsSummary',
-        'detailManifest', 'detailStaging'
+        'detailManifest', 'detailStaging',
+        'legalHold', 'legalHoldReason', 'retentionUntil'
       ];
     }
 
@@ -470,7 +551,8 @@ service cloud.firestore {
         isValidOptionalNullableList(data, 'items', 2500) &&
         isValidOptionalNullableList(data, 'allowedUsers', 500) &&
         isValidOptionalNullableList(data, 'accessRequests', 500) &&
-        isValidOptionalNullableList(data, 'versionsSummary', 500);
+        isValidOptionalNullableList(data, 'versionsSummary', 500) &&
+        isValidRetentionFields(data);
     }
 
     function isValidEstimateUpdate(data, diffKeys) {
@@ -515,7 +597,8 @@ service cloud.firestore {
         (!diffKeys.hasAny(['items']) || isValidOptionalNullableList(data, 'items', 2500)) &&
         (!diffKeys.hasAny(['allowedUsers']) || isValidOptionalNullableList(data, 'allowedUsers', 500)) &&
         (!diffKeys.hasAny(['accessRequests']) || isValidOptionalNullableList(data, 'accessRequests', 500)) &&
-        (!diffKeys.hasAny(['versionsSummary']) || isValidOptionalNullableList(data, 'versionsSummary', 500));
+        (!diffKeys.hasAny(['versionsSummary']) || isValidOptionalNullableList(data, 'versionsSummary', 500)) &&
+        isValidRetentionFieldsUpdate(data, diffKeys);
     }
 
     function allowedEstimateVersionFields() {
@@ -640,7 +723,8 @@ service cloud.firestore {
       return [
         'id', 'dealId', 'soNumber', 'poNumber', 'partnerId', 'resellerName',
         'endCustomerName', 'endCustomerAddress', 'originalFileName', 'createdAt',
-        'creator', 'financialSummary', 'items', 'overrides', 'allowedUsers', 'updatedAt', 'purchaseScope'
+        'creator', 'financialSummary', 'items', 'overrides', 'allowedUsers', 'updatedAt', 'purchaseScope',
+        'legalHold', 'legalHoldReason', 'retentionUntil'
       ];
     }
 
@@ -663,7 +747,8 @@ service cloud.firestore {
         isValidOptionalMap(data, 'overrides', 2500) &&
         isValidOptionalString(data, 'updatedAt', 0, 100) &&
         isValidOptionalMap(data, 'purchaseScope', 3) &&
-        isValidOptionalList(data, 'allowedUsers', 100);
+        isValidOptionalList(data, 'allowedUsers', 100) &&
+        isValidRetentionFields(data);
     }
 
     function allowedUserFields() {
@@ -812,7 +897,8 @@ service cloud.firestore {
         'currentStage', 'estimatedShipDate', 'estimatedArrivalDate', 'actualDeliveryDate',
         'createdAt', 'updatedAt', 'lastDailyReviewAt', 'totalSaleUsd', 'grossProfitUsd',
         'marginPct', 'internacionUsd', 'arancelUsd', 'itemsCount', 'bodegaDestino',
-        'notes', 'archived', 'orderedLines', 'governanceOwner', 'governanceReaders'
+        'notes', 'archived', 'orderedLines', 'governanceOwner', 'governanceReaders',
+        'legalHold', 'legalHoldReason', 'retentionUntil'
       ];
     }
 
@@ -856,7 +942,8 @@ service cloud.firestore {
         isValidOptionalNumber(data, 'itemsCount', 0) &&
         isValidOptionalList(data, 'notes', 1000) &&
         isValidOptionalList(data, 'orderedLines', 2500) &&
-        isValidOptionalBool(data, 'archived');
+        isValidOptionalBool(data, 'archived') &&
+        isValidRetentionFields(data);
     }
 
     function allowedFastTrackFields() {
@@ -1023,7 +1110,8 @@ service cloud.firestore {
         'promotionAuthorizationNumber', 'endCustomerName', 'endCustomerAddress1',
         'numeroVenta', 'bodega', 'caso', 'priceProtectionExpiryDate', 'credit',
         'nuevoCaso', 'confirmacionCredito', 'createdAt', 'updatedAt', 'isSeed',
-        'sourceEstimateId', 'sourceBoTrackingId', 'sourceDsvId', 'sourcePipelineId', 'governanceOwner', 'governanceReaders'
+        'sourceEstimateId', 'sourceBoTrackingId', 'sourceDsvId', 'sourcePipelineId', 'governanceOwner', 'governanceReaders',
+        'legalHold', 'legalHoldReason', 'retentionUntil'
       ];
     }
 
@@ -1073,7 +1161,8 @@ service cloud.firestore {
         isValidOptionalString(data, 'sourceEstimateId', 0, 100) &&
         isValidOptionalString(data, 'sourceBoTrackingId', 0, 100) &&
         isValidOptionalString(data, 'sourceDsvId', 0, 100) &&
-        isValidOptionalString(data, 'sourcePipelineId', 0, 100);
+        isValidOptionalString(data, 'sourcePipelineId', 0, 100) &&
+        isValidRetentionFields(data);
     }
 
     // ------------------------------------------------------------------------
@@ -1122,6 +1211,7 @@ service cloud.firestore {
       allow create: if isAuthenticated() &&
         isNotViewer() &&
         (isAdmin() || isDocOwner(request.resource.data)) &&
+        canSetRetentionOnCreate() &&
         hasOnlyAllowedFields(allowedEstimateFields()) &&
         createsEstimateRoot(request.resource.data) && isValidEstimate(request.resource.data);
       allow update: if isAuthenticated() &&
@@ -1134,16 +1224,22 @@ service cloud.firestore {
         ) &&
         (
           isAdmin() ||
-          isDocOwner(resource.data) ||
           (
-            canCollaborateOnEstimate(resource.data) &&
-            areImmutableFieldsUnchanged(estimateGovernanceFields()) &&
-            isBaselineV0AmountUnchangedIfSet()
+            areImmutableFieldsUnchanged(retentionProtectedFields()) &&
+            (
+              isDocOwner(resource.data) ||
+              (
+                canCollaborateOnEstimate(resource.data) &&
+                areImmutableFieldsUnchanged(estimateGovernanceFields()) &&
+                isBaselineV0AmountUnchangedIfSet()
+              )
+            )
           )
         );
       allow delete: if isAuthenticated() &&
         isNotViewer() &&
         (isAdmin() || isDocOwner(resource.data)) &&
+        !isRetentionProtected(resource.data) &&
         !exists(/databases/$(database)/documents/estimates/$(estimateId)/versions/v0_RAW) &&
         !exists(/databases/$(database)/documents/estimates/$(estimateId)/versions/v0);
 
@@ -1220,6 +1316,10 @@ service cloud.firestore {
           versionId != 'v0_RAW' &&
           versionId != 'v0' &&
           isNotViewer() &&
+          (
+            !exists(/databases/$(database)/documents/estimates/$(estimateId)) ||
+            !isRetentionProtected(get(/databases/$(database)/documents/estimates/$(estimateId)).data)
+          ) &&
           (isAdmin() ||
             (exists(/databases/$(database)/documents/estimates/$(estimateId)) &&
               isDocOwner(get(/databases/$(database)/documents/estimates/$(estimateId)).data)));
@@ -1252,6 +1352,7 @@ service cloud.firestore {
           request.resource.data.payload is bytes && request.resource.data.payload.size() <= 614400 &&
           canStageDetailBlock(request.resource.data.versionTag);
         allow delete: if isAuthenticated() && isNotViewer() && estimateExists() &&
+          !isRetentionProtected(estimateRoot()) &&
           !exists(/databases/$(database)/documents/estimates/$(estimateId)/versions/$(resource.data.versionTag)) &&
           (!originalTag(resource.data.versionTag) ||
             (!exists(/databases/$(database)/documents/estimates/$(estimateId)/versions/v0_RAW) &&
@@ -1327,17 +1428,21 @@ service cloud.firestore {
       allow create: if isAuthenticated() &&
         isNotViewer() &&
         (isAdmin() || (isDocOwner(request.resource.data) && !('allowedUsers' in request.resource.data))) &&
+        canSetRetentionOnCreate() &&
         hasOnlyAllowedFields(allowedDsvFields()) &&
         isValidDsvRecord(request.resource.data);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
         affectedKeysOnlyAllowed(allowedDsvFields()) &&
         isValidDsvRecord(request.resource.data) &&
-        (isAdmin() || (isDocOwner(resource.data) && areImmutableFieldsUnchanged(['allowedUsers']))) &&
+        (isAdmin() || (isDocOwner(resource.data) &&
+          areImmutableFieldsUnchanged(['allowedUsers']) &&
+          areImmutableFieldsUnchanged(retentionProtectedFields()))) &&
         areImmutableFieldsUnchanged(['creator']);
       allow delete: if isAuthenticated() &&
         isNotViewer() &&
-        (isAdmin() || isDocOwner(resource.data));
+        (isAdmin() || isDocOwner(resource.data)) &&
+        !isRetentionProtected(resource.data);
     }
 
     // ------------------------------------------------------------------------
@@ -1438,14 +1543,16 @@ service cloud.firestore {
       allow create: if isAuthenticated() &&
         isNotViewer() &&
         canCreateCommercialPortfolio() &&
+        canSetRetentionOnCreate() &&
         hasOnlyAllowedFields(allowedBoTrackingFields()) &&
         isValidBoOrderTracking(request.resource.data);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
         canUpdateCommercialPortfolio() &&
+        (isAdmin() || areImmutableFieldsUnchanged(retentionProtectedFields())) &&
         affectedKeysOnlyAllowed(allowedBoTrackingFields()) &&
         isValidBoOrderTracking(request.resource.data);
-      allow delete: if isAdmin() && isNotViewer();
+      allow delete: if isAdmin() && isNotViewer() && !isRetentionProtected(resource.data);
     }
 
     // ------------------------------------------------------------------------
@@ -1535,14 +1642,37 @@ service cloud.firestore {
       allow create: if isAuthenticated() &&
         isNotViewer() &&
         canCreateCommercialPortfolio() &&
+        canSetRetentionOnCreate() &&
         hasOnlyAllowedFields(allowedForecastRecordFields()) &&
         isValidForecastRecord(request.resource.data, recordId);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
         canUpdateCommercialPortfolio() &&
+        (isAdmin() || areImmutableFieldsUnchanged(retentionProtectedFields())) &&
         affectedKeysOnlyAllowed(allowedForecastRecordFields()) &&
         isValidForecastRecord(request.resource.data, recordId);
-      allow delete: if isAdmin() && isNotViewer();
+      allow delete: if isAdmin() && isNotViewer() && !isRetentionProtected(resource.data);
+    }
+
+    // ------------------------------------------------------------------------
+    // 14. COLECCIONES DE GOBERNANZA Y EVIDENCIA LEGAL (Solo Service Account)
+    // Acceso directo de clientes web/desktop explícitamente denegado.
+    // Solo el servidor (/api/cloud-db y /api/partner-quote) opera vía Service Account.
+    // ------------------------------------------------------------------------
+    match /governance_audit_events/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /governance_cases/{caseId} {
+      allow read, write: if false;
+    }
+
+    match /governance_partner_contacts/{contactId} {
+      allow read, write: if false;
+    }
+
+    match /partner_quote_receipts/{receiptId} {
+      allow read, write: if false;
     }
 
     // ------------------------------------------------------------------------

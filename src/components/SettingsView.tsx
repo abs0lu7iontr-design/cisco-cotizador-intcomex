@@ -73,6 +73,7 @@ import { checkDesktopUpdate, applyDesktopUpdate, DesktopUpdateResult, isDesktopA
 import { APP_VERSION, getFormattedAppVersion } from '../core/appVersion';
 import type { VersionHistoryItem } from '../core/versionHistory';
 import { GovernanceSettings } from './GovernanceSettings';
+import { PrivacyNoticeModal } from './PrivacyNoticeModal';
 
 interface SettingsViewProps {
   onOpenThemes?: () => void;
@@ -347,14 +348,17 @@ export function SettingsView({
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       {/* Header */}
-      <div className="bg-slate-900/90 border border-slate-800 p-6 rounded-2xl">
-        <h1 className="text-xl font-black text-white tracking-tight flex items-center gap-2.5">
-          <Settings className="w-6 h-6 text-indigo-400" />
-          <span>Configuración del Sistema &bull; Cisco Automated {getFormattedAppVersion()}</span>
-        </h1>
-        <p className="text-xs text-slate-400 mt-1">
-          Reglas del negocio, base de datos de partners, reclasificación SKU, promociones Fast Track y personalización.
-        </p>
+      <div className="bg-slate-900/90 border border-slate-800 p-6 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-black text-white tracking-tight flex items-center gap-2.5">
+            <Settings className="w-6 h-6 text-indigo-400" />
+            <span>Configuración del Sistema &bull; Cisco Automated {getFormattedAppVersion()}</span>
+          </h1>
+          <p className="text-xs text-slate-400 mt-1">
+            Reglas del negocio, base de datos de partners, reclasificación SKU, promociones Fast Track y personalización.
+          </p>
+        </div>
+        <SettingsPrivacyButton />
       </div>
 
       {isAdmin && <GovernanceSettings />}
@@ -1456,5 +1460,21 @@ export function SettingsView({
         </div>
       </div>
     </div>
+  );
+}
+
+function SettingsPrivacyButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-indigo-300 cursor-pointer"
+      >
+        Aviso de Privacidad (Chile)
+      </button>
+      <PrivacyNoticeModal isOpen={open} onClose={() => setOpen(false)} />
+    </>
   );
 }

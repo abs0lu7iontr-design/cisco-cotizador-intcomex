@@ -49,6 +49,7 @@ import { requestEdgeSessionToken, clearEdgeSessionToken } from '../modules/secur
 import { isTauriRuntime } from '../utils/edgeCors';
 import { TurnstileWidget } from '../modules/security/TurnstileWidget';
 import { TwoFactorModal } from '../modules/security/TwoFactorModal';
+import { PrivacyNoticeModal } from './PrivacyNoticeModal';
 import {
   authenticateDeviceOffline,
   enrollDeviceOfflineVerifier,
@@ -167,8 +168,10 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   // Adaptive 2FA & Geolocation State
   const [geoInfo, setGeoInfo] = useState<GeoLocationInfo | null>(null);
   const [showTwoFactorModal, setShowTwoFactorModal] = useState(false);
+  const [showPrivacyNotice, setShowPrivacyNotice] = useState(false);
   const [pendingUserSession, setPendingUserSession] = useState<UserSession | null>(null);
   const [pendingOtpSession, setPendingOtpSession] = useState<OtpSessionState | undefined>(undefined);
+  const [pendingTwoFactorError, setPendingTwoFactorError] = useState<string | undefined>(undefined);
   const [pendingTwoFactorChallenge, setPendingTwoFactorChallenge] = useState<string | undefined>(undefined);
   const pendingPasswordRef = useRef<string>('');
   const [turnstileToken, setTurnstileToken] = useState<string>('');
@@ -320,6 +323,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     pendingPasswordRef.current = '';
     setShowTwoFactorModal(false);
     setPendingUserSession(null);
+    setPendingTwoFactorError(undefined);
     setPendingTwoFactorChallenge(undefined);
     clearEdgeSessionToken();
     try {
@@ -460,21 +464,15 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
           if (currentGeo.requires2FA && !isOffline && twoFactorChallenge) {
             const otpRes = await sendTwoFactorOtp(cleanUser, res.user.email || '', currentGeo, twoFactorChallenge);
-            if (!otpRes.success) {
-              try {
-                await (window as any).pywebview?.api?.logout_user?.();
-              } catch {}
-              setErrorMsg(
-                otpRes.error ||
-                  'No se pudo enviar el código de verificación 2FA. Revisa tu conexión o correo.'
-              );
-              setIsLoading(false);
-              return;
-            }
             pendingPasswordRef.current = cleanPass;
             setPendingTwoFactorChallenge(twoFactorChallenge);
             setPendingUserSession(res.user);
-            setPendingOtpSession(otpRes.otpSession);
+            setPendingOtpSession(otpRes.success ? otpRes.otpSession : undefined);
+            setPendingTwoFactorError(
+              otpRes.success
+                ? undefined
+                : otpRes.error || otpRes.message || 'No se pudo enviar el código 2FA por correo. Solicita desbloqueo o ingresa tu Código Maestro.'
+            );
             setShowTwoFactorModal(true);
             setIsLoading(false);
             return;
@@ -538,15 +536,6 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             resolvedGeo,
             edgeRes.twoFactorChallenge
           );
-          if (!otpRes.success) {
-            pendingPasswordRef.current = '';
-            setErrorMsg(
-              otpRes.error ||
-                'No se pudo enviar el código de verificación 2FA. Revisa tu conexión o correo.'
-            );
-            setIsLoading(false);
-            return;
-          }
           pendingPasswordRef.current = cleanPass;
           setPendingTwoFactorChallenge(edgeRes.twoFactorChallenge);
           setPendingUserSession({
@@ -555,7 +544,12 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             role: edgeRes.user.role as any,
             email: edgeRes.user.email,
           });
-          setPendingOtpSession(otpRes.otpSession);
+          setPendingOtpSession(otpRes.success ? otpRes.otpSession : undefined);
+          setPendingTwoFactorError(
+            otpRes.success
+              ? undefined
+              : otpRes.error || otpRes.message || 'No se pudo enviar el código 2FA por correo. Solicita desbloqueo o ingresa tu Código Maestro.'
+          );
           setShowTwoFactorModal(true);
           setIsLoading(false);
           return;
@@ -1176,14 +1170,22 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
         </form>
 
         {/* Footer */}
-        <div className="mt-5 pt-4 border-t border-slate-800/80 text-center">
+        <div className="mt-5 pt-4 border-t border-slate-800/80 text-center space-y-1.5">
           <div className="text-[11px] text-slate-300">
             © Cisco Automated &bull; Intcomex Chile SA
           </div>
+          <button
+            type="button"
+            onClick={() => setShowPrivacyNotice(true)}
+            className="text-[10px] text-slate-400 hover:text-indigo-300 underline cursor-pointer"
+          >
+            Aviso de Privacidad y Gobernanza de Datos (Chile)
+          </button>
         </div>
         </div>
         <div className="login-pride-laser-border" aria-hidden="true" />
       </div>
+      <PrivacyNoticeModal isOpen={showPrivacyNotice} onClose={() => setShowPrivacyNotice(false)} />
 
       {/* Adaptive 2FA Modal */}
       {showTwoFactorModal && pendingUserSession && (
@@ -1193,6 +1195,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           email={pendingUserSession.email || ''}
           geoInfo={geoInfo || { country: 'EXT', city: '', region: '', ip: '', isChile: false, requires2FA: true }}
           initialOtpSession={pendingOtpSession}
+          initialErrorMsg={pendingTwoFactorError}
           twoFactorChallenge={pendingTwoFactorChallenge}
           onVerified={handleTwoFactorVerified}
           onCancel={handleTwoFactorCancel}

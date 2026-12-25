@@ -41,6 +41,19 @@ Gerencia publica el canal oficial y designa responsable y suplente. Registrar el
 ## Incidentes y continuidad
 
 1. Registrar detección y conocimiento, categoría de datos, cuentas, servicios y alcance inicial. Convocar a Seguridad, Privacidad y Comercial. Proteger evidencias y revocar accesos o enlaces afectados.
-2. Evaluar avisos contractuales y notificaciones vigentes. En el nuevo régimen, evaluar riesgo para derechos y libertades y comunicar a la Agencia sin dilaciones indebidas cuando proceda, además de los titulares en los casos legales. Si aplica la obligación ANCI y el incidente es reportable, activar alerta temprana dentro de 3 horas desde que se conoce. Documentar toda decisión. [Art. 14 sexies de la Ley 19.628 modificada](https://www.bcn.cl/leychile/navegar?i=1209272) · [ANCI](https://anci.gob.cl/preguntas-frecuentes-portal-anci/)
+2. Evaluar avisos contractuales y notificaciones vigentes. En el nuevo régimen, evaluar riesgo para derechos y libertades y comunicar a la Agencia sin dilaciones indebidas cuando proceda, además de los titulares en los casos legales. Si aplica la obligación ANCI y el incidente es reportable, activar alerta temprana dentro de 3 horas desde que se conoce, reporte técnico en 72 horas e informe final en 15 días corridos. Documentar toda decisión. [Art. 14 sexies de la Ley 19.628 modificada](https://www.bcn.cl/leychile/navegar?i=1209272) · [ANCI](https://anci.gob.cl/preguntas-frecuentes-portal-anci/)
 3. Restaurar en entorno aislado. Comprobar faltantes, autorizaciones, retención, consistencia de revisiones y compras parciales. El medio probado, la duración y la pérdida de datos admisible deben quedar evidenciados. El respaldo de datos de la aplicación no reactiva cuentas.
 4. Revisar trimestralmente accesos vencidos, intentos entre carteras, fallas de auditoría, exportaciones privilegiadas y restauraciones. Realizar simulacros con datos sintéticos y registrar responsables y fechas de cierre.
+
+## Controles técnicos implementados (revisión v2.51.1) y pendientes de Legal/TI
+
+- **Aviso de Privacidad visible (`PrivacyNoticeModal.tsx`):** accesible desde Login, Configuración y Portal Partner (Ley 19.628, transición Ley 21.719 oct. 2027 vía Ley 21.855, Ley 21.663, 21.459, 21.595, 19.799 y Código Tributario).
+- **Evidencia FES completa (`partner_quote_receipts`):** guarda `quoteContentHash` (SHA-256 de precios, líneas, moneda y tipo de cambio), `totalSaleUsd`, `otpProofHash`, `signerIp`, `signerUserAgent`, `legalBasis: 'Ley-19799-FES-OTP'` y `retentionUntil` (+6 años).
+- **Retención legal/tributaria de 6 años (`legalHold` / `retentionUntil`):** bloquea borrados físicos en `/api/cloud-db` y `firestore.rules` para cotizaciones aceptadas, DSV, BO y Forecast protegidos (Código Tributario / Ley N° 21.713).
+- **ARCOP+ e Incidentes ANCI en `GovernanceSettings.tsx`:** cálculo automático de SLA (+30/+60 días corridos para derechos, 3 h / 72 h / 15 d para incidentes ANCI), validación contra usuarios activos antes de otorgar accesos, exportador JSON de portabilidad/acceso sin hashes y visor/exportador de `governance_audit_events` (append-only, evidencia MPD Ley N° 21.595).
+- **Defensa en profundidad IA:** `redactChileanPiiForAi` (elimina RUTs chilenos, correos y teléfonos) encadenado antes de `minimizeCommercialAiText`.
+- **Acciones externas obligatorias de Legal / TI antes de promover a producción:**
+  1. Verificar dominio corporativo en el proveedor de correo transaccional (reemplazar `onboarding@resend.dev` y cuentas personales).
+  2. Rotar claves expuestas en pruebas y formalizar DPA con proveedores cloud, correo, seguimiento logístico e IA.
+  3. Desplegar `firestore.rules` actualizado y asignar `governanceOwner` a históricos de BO, Pipeline y Forecast.
+  4. Confirmar cifrado de disco (BitLocker/FileVault) en equipos Desktop con copias SQLite locales y designar formalmente DPO/responsable de ciberseguridad.

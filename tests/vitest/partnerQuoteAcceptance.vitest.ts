@@ -4,7 +4,8 @@ import { onRequestGet, onRequestPost } from '../../functions/api/partner-quote';
 const fixtures = vi.hoisted(() => ({
   quote: { creator: { username: 'qa-pm' }, estimateId: 'QA-EST', dealId: 'QA-DEAL', partnerName: 'Partner QA' },
   version: { items: [{ partNumber: 'QA-SKU', qty: 2, precioVentaUnitario: 116, precioVentaExtendido: 232 }] },
-  receipts: new Map<string, unknown>(),
+  receipts: new Map<string, Record<string, unknown>>(),
+  patches: [] as Array<{ path: string; fields: Record<string, unknown> }>,
   email: { recipient: '', code: '' },
 }));
 
@@ -20,11 +21,15 @@ vi.mock('../../functions/lib/readServiceRecord', () => ({
     if (path === 'governance_partner_contacts/est_QA') return { active: true, emails: ['partner@example.test'] };
     return fixtures.receipts.get(path);
   },
-  createServiceRecord: async (_env: unknown, collection: string, id: string, receipt: unknown) => {
+  createServiceRecord: async (_env: unknown, collection: string, id: string, receipt: Record<string, unknown>) => {
     const path = `${collection}/${id}`;
     if (fixtures.receipts.has(path)) return 'exists';
     fixtures.receipts.set(path, receipt);
     return 'created';
+  },
+  patchServiceRecord: async (_env: unknown, path: string, fields: Record<string, unknown>) => {
+    fixtures.patches.push({ path, fields });
+    return true;
   },
 }));
 vi.mock('../../functions/api/send-2fa-otp', () => ({
@@ -68,9 +73,24 @@ it('publica el importe de la revisión y registra una sola conformidad del desti
   const acceptance = { action: 'confirm', token, access };
   const result = await send(acceptance);
   expect(result.status).toBe(200);
-  const receipt = await result.json() as { confirmationReceiptId: string };
+  const receipt = await result.json() as {
+    confirmationReceiptId: string;
+    quoteContentHash: string;
+    retentionUntil: string;
+    legalBasis: string;
+  };
+  expect(receipt.quoteContentHash).toMatch(/^[a-f0-9]{64}$/);
+  expect(receipt.legalBasis).toBe('Ley-19799-FES-OTP');
+  expect(Date.parse(receipt.retentionUntil)).toBeGreaterThan(Date.now() + 5 * 365 * 86_400_000);
+  expect(fixtures.patches.some((p) => p.path === 'estimates/est_QA' && p.fields.legalHold === true)).toBe(true);
+  const storedReceipt = Array.from(fixtures.receipts.entries()).find(([k]) => k.startsWith('partner_quote_receipts/'))?.[1];
+  expect(storedReceipt).toMatchObject({
+    totalSaleUsd: 232,
+    quoteContentHash: receipt.quoteContentHash,
+    legalBasis: 'Ley-19799-FES-OTP',
+  });
   expect(await (await send(acceptance)).json()).toMatchObject({ confirmationReceiptId: receipt.confirmationReceiptId, alreadyConfirmed: true });
-  expect(await (await send(verification)).json()).toMatchObject({ quote: { totalSaleUsd: 232, confirmationReceiptId: receipt.confirmationReceiptId } });
+  expect(await (await send(verification)).json()).toMatchObject({ quote: { totalSaleUsd: 232, confirmationReceiptId: receipt.confirmationReceiptId, quoteContentHash: receipt.quoteContentHash } });
   expect((await send({ action: 'revoke', token })).status).toBe(200);
   expect((await get()).status).toBe(403);
   await Promise.all(tasks);

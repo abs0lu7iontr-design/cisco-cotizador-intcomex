@@ -33,6 +33,7 @@ interface TwoFactorModalProps {
   email: string;
   geoInfo: GeoLocationInfo;
   initialOtpSession?: OtpSessionState;
+  initialErrorMsg?: string;
   twoFactorChallenge?: string;
   onVerified: (twoFactorProof?: string) => void;
   onCancel: () => void;
@@ -44,6 +45,7 @@ export function TwoFactorModal({
   email,
   geoInfo,
   initialOtpSession,
+  initialErrorMsg,
   twoFactorChallenge,
   onVerified,
   onCancel,
@@ -53,11 +55,11 @@ export function TwoFactorModal({
   const [isVerifying, setIsVerifying] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [isNotifyingAdmin, setIsNotifyingAdmin] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState(initialErrorMsg || '');
   const [infoMsg, setInfoMsg] = useState('');
   const [remainingSeconds, setRemainingSeconds] = useState(600); // 10 minutes
-  const [resendCooldown, setResendCooldown] = useState(30);
-  const [showAdminSection, setShowAdminSection] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(initialErrorMsg ? 0 : 30);
+  const [showAdminSection, setShowAdminSection] = useState(Boolean(initialErrorMsg));
   const [adminOverrideCode, setAdminOverrideCode] = useState('');
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -67,14 +69,22 @@ export function TwoFactorModal({
     initialFocusRef: inputRef,
   });
 
-  // Sync initial session
+  // Sync initial session & fallback error state
   useEffect(() => {
+    setOtpSession(initialOtpSession);
     if (initialOtpSession) {
-      setOtpSession(initialOtpSession);
       const diffSec = Math.max(0, Math.floor((initialOtpSession.expiresAt - Date.now()) / 1000));
       setRemainingSeconds(diffSec > 0 ? diffSec : 600);
     }
   }, [initialOtpSession]);
+
+  useEffect(() => {
+    if (initialErrorMsg) {
+      setErrorMsg(initialErrorMsg);
+      setShowAdminSection(true);
+      setResendCooldown(0);
+    }
+  }, [initialErrorMsg]);
 
   // Countdown timer for 10-min OTP
   useEffect(() => {
@@ -147,7 +157,7 @@ export function TwoFactorModal({
         setResendCooldown(45);
         setInfoMsg('¡Nuevo código enviado exitosamente a tu correo!');
       } else {
-        setErrorMsg(res.message);
+        setErrorMsg(res.error || res.message);
       }
     } catch {
       setErrorMsg('Error al reenviar el código.');
@@ -246,7 +256,11 @@ export function TwoFactorModal({
             <div className="flex items-center justify-between text-xs text-slate-300 mb-2">
               <span className="flex items-center gap-1.5 text-slate-300 font-medium">
                 <Mail className="w-3.5 h-3.5 text-indigo-400" />
-                Código enviado a <strong className="text-white">{maskedEmail}</strong>:
+                {otpSession ? (
+                  <>Código enviado a <strong className="text-white">{maskedEmail}</strong>:</>
+                ) : (
+                  <>Despacho a <strong className="text-white">{maskedEmail}</strong> pendiente — usa Desbloqueo Admin abajo o Reenviar:</>
+                )}
               </span>
               <span className="flex items-center gap-1 text-[11px] font-mono font-bold text-amber-400">
                 <Clock className="w-3 h-3" />

@@ -15,17 +15,60 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.51.1',
+    date: '2026-12-25',
+    commit: 'feat-v2.51.1-chile-governance-compliance',
+    title: 'Cumplimiento Normativo Chile (FES, Retención 6 Años, ARCOP+, ANCI y MPD)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Aviso de Privacidad visible en Login, Configuración y Portal Partner (Ley 19.628, 21.719/21.855, 21.663, 21.459, 21.595, 19.799 y Código Tributario).',
+      'Comprobante FES Ley N° 19.799 con huella SHA-256 de precios/líneas/moneda, IP, User-Agent, hash OTP y retención automática de 6 años.',
+      'Bloqueo de borrado legalHold/retentionUntil en Cloud DB y firestore.rules más colecciones de auditoría append-only.',
+      'Panel administrativo ampliado con SLA ARCOP+ (30/60d), hitos ANCI (3h/72h/15d), exportador JSON de portabilidad, validador de usuarios activos y visor de auditoría MPD.',
+      'Filtro explícito de RUT chileno, correos y teléfonos antes de enviar texto técnico a IA externa; integración completa de v2.50.5–v2.50.7.',
+    ],
+  },
+  {
     version: '2.51.0',
     date: '2026-12-25',
     commit: 'feat-v2.51.0-governance',
     title: 'Gobernanza de datos comerciales y privacidad',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Acceso Cloud por responsable y lectores autorizados con configuración administrativa por registro.',
       'Verificación de destinatarios y revocación de enlaces del Portal Partner.',
       'Texto técnico minimizado para los modelos aprobados, bitácora de operaciones y exportación de respaldos cifrados.',
       'Aislamiento de caché y evidencia del alcance de la compra parcial DSV.',
+    ],
+  },
+  {
+    version: '2.50.7',
+    date: '2026-12-25',
+    commit: 'feat-v2.50.7-demand-dual-metrics-echarts-trends',
+    title: 'Doble Medición Anti-Inflación y Tendencias ECharts en Demanda & Stock E1',
+    status: 'STABLE',
+    type: 'patch',
+    highlights: [
+      'Nueva pestaña Solo Cotizaciones (Pulso de Mercado) con deduplicación partner+deal, mediana P50, N_eff (1/HHI) y score sin sesgo por mega-cotizaciones.',
+      'Winsorización por familia tanto en ventas reales como en cotizaciones, compuerta >=3 deals / >=2 partners / N_eff >=2.0 para Bodega E1 y velocidad mensual con selector 90d/180d/12m/Todo.',
+      'Mediana de precio unitario priorizando Estimates sobre BO/Forecast para proteger filtros Back-to-Back (-CFG/Core).',
+      'Panel interactivo Apache ECharts (chunk diferido): Tendencia Mensual por SKU/Global, Matriz de Cuadrantes (N_eff vs Hit Rate) y Auditoría de Inflación Top 10.',
+      'Widget Dashboard y Excel de propuesta de stock enriquecidos con Acotado vs Bruto, Partners, N_eff y flecha de tendencia.',
+    ],
+  },
+  {
+    version: '2.50.6',
+    date: '2026-12-25',
+    commit: 'fix-v2.50.6-2fa-modal-admin-unlock-fallback',
+    title: 'Contingencia 2FA Accesible ante Falla de Despacho de Correo',
+    status: 'STABLE',
+    type: 'patch',
+    highlights: [
+      'Apertura garantizada del modal 2FA en Web, Desktop y Vinculación Cloud cuando falla el envío inicial del código OTP, evitando bloqueos sin salida.',
+      'Despliegue automático de la sección de Desbloqueo por Administrador (Notificar a mskill, Reenviar inmediato y Código Maestro) con detalle del error en pantalla.',
+      'Sanitización defensiva de credenciales de envío de correo en el servidor.',
     ],
   },
   {

@@ -9,9 +9,21 @@ import {
   StockRecommendation,
   DemandIntelligenceSummary,
   CategoryDemandSummary,
+  DemandTimeWindow,
+  DemandTrendDirection,
+  DemandQuadrant,
+  MonthlyDemandPoint,
+  SkuQuoteOnlyMetrics,
+  InflationAuditEntry,
 } from './demandTypes';
 import { getBoTrackings } from '../bo/boTrackingService';
-import { hasConfirmedBoSalesOrder, isInactiveCiscoOrderStatus, isRealSoNumber, type BoOrderTrackingRecord } from '../bo/boTrackingTypes';
+import {
+  hasConfirmedBoSalesOrder,
+  isInactiveCiscoOrderStatus,
+  isRealSoNumber,
+  getEffectiveSoAddedDate,
+  type BoOrderTrackingRecord,
+} from '../bo/boTrackingTypes';
 import { normalizeBasePartNumber } from '../bo/boTypes';
 import { getForecastRecords } from '../forecast/forecastStorage';
 import { getPipelineDeals } from '../pipeline/pipelineStorage';
@@ -33,6 +45,8 @@ import { isAppOffline } from '../../core/storage/offlineModeManager';
 import { getCcwrQuoteHistory } from '../ccwrQuote/ccwrStorage';
 import { getMotherLineKey, isMainLineItem, roundQuoteAmount } from '../../core/calculations';
 import { canUserAccessEstimate, type AccessUserLike } from '../../utils/accessControl';
+import { formatPartnerName } from '../../utils/partnerDbUtils';
+import { extractYearMonth, parseDateBySource } from '../../utils/dateUtils';
 import {
   isCiscoAccessorySku,
   isMainHardwareChassisSku,
@@ -265,6 +279,107 @@ export function dampQuotationQuantity(rawQty: number, maxLinearThreshold: number
 }
 
 /**
+ * Tope de Winsorización por operación según familia Cisco.
+ * Impide que una sola cotización o un solo proyecto masivo infle la rotación o el stock E1.
+ */
+export function getFamilyWinsorCap(family: string): number {
+  switch (family) {
+    case 'Wireless Wi-Fi 6 / 6E':
+    case 'Meraki Cloud Wireless':
+      return 12;
+    case 'Colaboración & Teléfonos IP':
+      return 10;
+    case 'Catalyst 9200 / 9200L':
+    case 'Catalyst 1000 / 1200 / 1300':
+    case 'Meraki Cloud Switching':
+      return 8;
+    case 'Catalyst 9300 / 9300X':
+      return 6;
+    case 'Cisco Secure Firewalls':
+    case 'Meraki Security & SD-WAN':
+    case 'Cisco Routing & SD-WAN':
+    case 'Catalyst 9400 / 9500 / 9600 (Core)':
+    case 'Nexus Data Center':
+      return 4;
+    default:
+      return 8;
+  }
+}
+
+/**
+ * Tope máximo de unidades en Bodega E1 según familia comercial (evita meseta artificial en 20 u.).
+ */
+export function getFamilyStockCap(family: string): number {
+  switch (family) {
+    case 'Wireless Wi-Fi 6 / 6E':
+    case 'Meraki Cloud Wireless':
+      return 24;
+    case 'Catalyst 9200 / 9200L':
+    case 'Catalyst 1000 / 1200 / 1300':
+    case 'Meraki Cloud Switching':
+      return 16;
+    case 'Colaboración & Teléfonos IP':
+    case 'Catalyst 9300 / 9300X':
+      return 12;
+    case 'Cisco Secure Firewalls':
+    case 'Meraki Security & SD-WAN':
+    case 'Cisco Routing & SD-WAN':
+      return 6;
+    default:
+      return 12;
+  }
+}
+
+/** Mediana estadística robusta (P50) inmune a valores extremos. */
+export function computeMedian(values: number[]): number {
+  const valid = values.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+  if (valid.length === 0) return 0;
+  const mid = valid.length >> 1;
+  return valid.length % 2 === 1 ? valid[mid] : (valid[mid - 1] + valid[mid]) / 2;
+}
+
+/**
+ * Índice Herfindahl-Hirschman (HHI) y número efectivo de operaciones/partners independientes (N_eff = 1/HHI).
+ * Si 1 sola operación concentra el 100%, HHI = 1.0 y N_eff = 1.0.
+ * Si 5 operaciones iguales reparten la demanda, HHI = 0.20 y N_eff = 5.0.
+ */
+export function computeHerfindahlAndEffectiveN(quantitiesByGroup: number[]): { hhi: number; effectiveN: number } {
+  const positives = quantitiesByGroup.filter((q) => Number.isFinite(q) && q > 0);
+  if (positives.length === 0) return { hhi: 0, effectiveN: 0 };
+  const total = positives.reduce((acc, q) => acc + q, 0);
+  if (total <= 0) return { hhi: 0, effectiveN: 0 };
+  const hhi = positives.reduce((acc, q) => {
+    const share = q / total;
+    return acc + share * share;
+  }, 0);
+  const roundedHhi = Math.min(1, Math.max(0, Math.round(hhi * 1000) / 1000));
+  const effectiveN = hhi > 0 ? Math.round((1 / hhi) * 100) / 100 : 0;
+  return { hhi: roundedHhi, effectiveN };
+}
+
+/** Momentum comparando volumen acotado de últimos 90 días vs 90 días previos. */
+export function computeTrendDirection(recent90d: number, prev90d: number): DemandTrendDirection {
+  if (recent90d <= 0 && prev90d <= 0) return 'flat';
+  if (prev90d <= 0 && recent90d > 0) return 'new';
+  const ratio = recent90d / prev90d;
+  if (ratio >= 1.2) return 'up';
+  if (ratio <= 0.8) return 'down';
+  return 'flat';
+}
+
+export interface RobustStockMetrics {
+  winsorizedSoldUnits?: number;
+  winsorizedQuotedUnits?: number;
+  effectiveOrders?: number;
+  distinctDeals?: number;
+  distinctPartners?: number;
+  hasAnyPartnerLabel?: boolean;
+  elapsedMonths?: number;
+  family?: string;
+  medianUnitPriceUsd?: number;
+}
+
+/**
  * Determina si un SKU pertenece a familias End-of-Sale / Legacy que NO deben sugerirse
  * para compra de nuevo inventario en Bodega E1 Santiago.
  */
@@ -393,9 +508,14 @@ export function computeStockRecommendation(
   avgUnitPriceUsd: number,
   ordersCount: number = 1,
   effectiveQuotedUnits?: number,
-  isMegadealOutlier?: boolean
+  isMegadealOutlier?: boolean,
+  robustMetrics?: RobustStockMetrics
 ): StockRecommendation {
-  const avgCostUsd = Math.round(avgUnitPriceUsd * 0.88); // Costo aproximado base
+  const effectiveUnitPrice =
+    robustMetrics?.medianUnitPriceUsd && robustMetrics.medianUnitPriceUsd > 0
+      ? robustMetrics.medianUnitPriceUsd
+      : avgUnitPriceUsd;
+  const avgCostUsd = Math.round(effectiveUnitPrice * 0.88); // Costo aproximado base
 
   // Exclusión estricta: Licencias, Servicios e Ítems clasificados como Accesorios
   // Las sugerencias para Bodega E1 Santiago se concentran exclusivamente en Equipos Principales (Switches, APs, Routers, Firewalls)
@@ -435,7 +555,7 @@ export function computeStockRecommendation(
     ? isMegadealOutlier
     : (ordersCount <= 2 && quotedUnits >= 20 && realSoldUnits === 0);
 
-  const isProjectOnly = isProjectOnlyBackToBackSku(partNumber, avgUnitPriceUsd);
+  const isProjectOnly = isProjectOnlyBackToBackSku(partNumber, effectiveUnitPrice);
 
   // 1. REGLA DE PROTECCIÓN DE MEGADISPAROS, DATA CENTER / CORE Y COTIZACIONES SIN VENTAS CONFIRMADAS:
   // En Cisco Intcomex Santiago NO se inmoviliza capital en Bodega E1 para equipos con 0 ventas reales
@@ -447,7 +567,7 @@ export function computeStockRecommendation(
       suggestedUnits: 0,
       rationale: isProjectOnly
         ? `Equipo Core / Data Center o alto ticket (${quotedUnits} cotizadas, ${realSoldUnits} vendidas). Gestionar Back-to-Back directo de fábrica (DSA) sin inmovilizar stock en Bodega E1.`
-        : `Demanda cotizada puntual (${quotedUnits} unds en ${ordersCount} transacción${ordersCount > 1 ? 'es' : ''}) sin confirmación de venta real. Gestionar Back-to-Back directo de fábrica.`,
+        : `Demanda concentrada o puntual (${totalDemandUnits} unds en ${ordersCount} transacción${ordersCount > 1 ? 'es' : ''}). Gestionar Back-to-Back directo de fábrica.`,
       estimatedUnitCostUsd: avgCostUsd,
       estimatedTotalInvestmentUsd: 0,
       targetBodega: 'E1',
@@ -466,8 +586,81 @@ export function computeStockRecommendation(
     };
   }
 
-  // 2. STOCK CRÍTICO (ALTA ROTACIÓN):
-  // Requiere venta real confirmada sostenida (>= 6 unidades vendidas o >= 3 vendidas en múltiples órdenes con demanda continua).
+  // Modo robusto anti-inflación (usado por generateDemandIntelligenceReport):
+  // Exige recurrencia real entre deals/partners (N_eff >= 2.0) y calcula velocidad mensual winsorizada
+  // con topes diferenciados por familia para eliminar la meseta artificial de "Pedir 20 u.".
+  if (robustMetrics) {
+    const family = robustMetrics.family || detectSkuFamily(partNumber).family;
+    const famWinsorCap = getFamilyWinsorCap(family);
+    const famStockCap = getFamilyStockCap(family);
+    const wSold = Math.max(0, robustMetrics.winsorizedSoldUnits ?? Math.min(realSoldUnits, famWinsorCap * Math.max(1, ordersCount)));
+    const wQuoted = Math.max(0, robustMetrics.winsorizedQuotedUnits ?? effectiveQuoted);
+    const effN = Math.max(0, robustMetrics.effectiveOrders ?? ordersCount);
+    const distinctDeals = robustMetrics.distinctDeals ?? ordersCount;
+    const distinctPartners = robustMetrics.distinctPartners ?? 0;
+    const partnerGateOk = !robustMetrics.hasAnyPartnerLabel || distinctPartners >= 2;
+    const elapsedMonths = Math.max(1, robustMetrics.elapsedMonths ?? 3);
+
+    if (distinctDeals < 3 || effN < 2.0 || !partnerGateOk) {
+      return {
+        priority: 'MADE_TO_ORDER',
+        priorityLabel: realSoldUnits >= 15 || quotedUnits >= 15 ? 'Proyecto Especial (Bajo Pedido)' : 'Bajo Pedido (Baja Recurrencia)',
+        suggestedUnits: 0,
+        rationale: `Demanda concentrada (${distinctDeals} deal${distinctDeals === 1 ? '' : 's'}, ${distinctPartners || 1} partner${distinctPartners === 1 ? '' : 's'}, N_eff=${effN.toFixed(2)}). Para stock E1 se exige >= 3 deals, >= 2 partners y N_eff >= 2.0. Gestionar Back-to-Back.`,
+        estimatedUnitCostUsd: avgCostUsd,
+        estimatedTotalInvestmentUsd: 0,
+        targetBodega: 'E1',
+      };
+    }
+
+    const diversityFactor = effN / (effN + 1);
+    const monthlyVelocity = (wSold + Math.min(wQuoted, wSold * 2 + famWinsorCap) * 0.25) / elapsedMonths;
+
+    if (wSold >= 6) {
+      const suggested = Math.min(
+        famStockCap,
+        Math.max(3, Math.round(monthlyVelocity * 1.5 * diversityFactor))
+      );
+      return {
+        priority: 'CRITICAL_STOCK',
+        priorityLabel: 'Alta Prioridad (Stock Crítico)',
+        suggestedUnits: suggested,
+        rationale: `Alta rotación recurrente (${distinctDeals} deals, ${distinctPartners || 'n/d'} partners, N_eff=${effN.toFixed(2)}, vel. ${monthlyVelocity.toFixed(1)} u/mes acotada). Mantener stock en Bodega E1 asegura entrega 24-48h sin riesgo de mega-proyectos aislados.`,
+        estimatedUnitCostUsd: avgCostUsd,
+        estimatedTotalInvestmentUsd: suggested * avgCostUsd,
+        targetBodega: 'E1',
+      };
+    }
+
+    if (wSold >= 2) {
+      const oppCap = Math.max(3, Math.round(famStockCap * 0.6));
+      const suggested = Math.min(
+        oppCap,
+        Math.max(2, Math.round(monthlyVelocity * 1.0 * diversityFactor))
+      );
+      return {
+        priority: 'GROWTH_OPPORTUNITY',
+        priorityLabel: 'Oportunidad de Stock',
+        suggestedUnits: suggested,
+        rationale: `Venta recurrente confirmada (${distinctDeals} deals, ${distinctPartners || 'n/d'} partners, N_eff=${effN.toFixed(2)}). Stock preventivo acotado en Bodega E1.`,
+        estimatedUnitCostUsd: avgCostUsd,
+        estimatedTotalInvestmentUsd: suggested * avgCostUsd,
+        targetBodega: 'E1',
+      };
+    }
+
+    return {
+      priority: 'MADE_TO_ORDER',
+      priorityLabel: 'Bajo Pedido (Back-to-Back)',
+      suggestedUnits: 0,
+      rationale: 'Volumen vendido acotado insuficiente para inmovilizar capital en Bodega E1. Adquirir bajo orden de compra confirmada.',
+      estimatedUnitCostUsd: avgCostUsd,
+      estimatedTotalInvestmentUsd: 0,
+      targetBodega: 'E1',
+    };
+  }
+
+  // 2. STOCK CRÍTICO (ALTA ROTACIÓN - Compatibilidad para llamadas directas sin métricas robustas):
   const isHighTurnover =
     realSoldUnits >= 6 ||
     (realSoldUnits >= 3 && ordersCount >= 2 && effectiveQuoted >= 6);
@@ -524,10 +717,56 @@ export function computeStockRecommendation(
 /**
  * Main Aggregator: Cross-examines all 5 modules and produces the complete Demand Intelligence summary.
  */
+function normalizePartnerCanonicalKey(raw?: string | null): string {
+  const formatted = formatPartnerName(raw || '');
+  return formatted ? formatted.toLowerCase() : '';
+}
+
+function parseRecordTimestampMs(rawDate: unknown): number | null {
+  if (!rawDate) return null;
+  const parsed = parseDateBySource(rawDate);
+  if (!parsed.isValid || !parsed.iso) return null;
+  const ms = Date.parse(parsed.iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function extractSafeMonthKey(rawDate: unknown): string {
+  if (!rawDate) return '';
+  return extractYearMonth(rawDate);
+}
+
+function isWithinTimeWindow(
+  tsMs: number | null,
+  timeWindow: DemandTimeWindow,
+  nowMs: number
+): boolean {
+  if (timeWindow === 'all') return true;
+  if (tsMs === null) return false;
+  const days = timeWindow === '90d' ? 90 : timeWindow === '180d' ? 180 : 365;
+  return tsMs >= nowMs - days * 86_400_000;
+}
+
+function isRealDealIdentifier(raw?: string): boolean {
+  const norm = (raw || '').trim().toUpperCase();
+  if (!norm) return false;
+  return !/^(?:NA|N\/A|-|API-CCW|DEAL-N\/A|SIN DEAL|PENDIENTE)$/.test(norm);
+}
+
+export interface DemandReportOptions {
+  retryFailedDetails?: boolean;
+  timeWindow?: DemandTimeWindow;
+  nowMs?: number;
+}
+
 export async function generateDemandIntelligenceReport(
   currentUser?: AccessUserLike | null,
-  options?: { retryFailedDetails?: boolean }
+  options?: DemandReportOptions
 ): Promise<DemandIntelligenceSummary> {
+  const timeWindow: DemandTimeWindow = options?.timeWindow || 'all';
+  const nowMs = options?.nowMs ?? Date.now();
+  const recent90CutoffMs = nowMs - 90 * 86_400_000;
+  const prev90CutoffMs = nowMs - 180 * 86_400_000;
+
   const [boOrders, forecastRecords, pipelineDeals, ccwrQuotes] = await Promise.all([
     getBoTrackings().catch(() => []),
     getForecastRecords().catch(() => []),
@@ -552,30 +791,80 @@ export async function generateDemandIntelligenceReport(
       isValidProcessedEstimateRecord(est)
   );
 
-  // Keyed map for SKU demand aggregation
-  const skuMap = new Map<
-    string,
-    {
-      partNumber: string;
-      description: string;
-      category: SkuCategory;
-      family: string;
-      realSoldUnits: number;
-      realSoldUsd: number;
-      quotedUnits: number;
-      quotedUsd: number;
-      dampedQuotedUnits: number;
-      hasOutlierQuantities: boolean;
-      ordersSet: Set<string>;
-      unitPrices: number[];
+  // Keyed map for dual-metric SKU demand aggregation (Crossed + Quotes-Only)
+  type MonthlyBucketAcc = {
+    quotedRaw: number;
+    quotedWinsorized: number;
+    soldRaw: number;
+    soldWinsorized: number;
+  };
+  type SkuAcc = {
+    partNumber: string;
+    description: string;
+    category: SkuCategory;
+    family: string;
+    winsorCap: number;
+    realSoldUnits: number;
+    realSoldUsd: number;
+    quotedUnits: number;
+    quotedUsd: number;
+    dampedQuotedUnits: number;
+    hasOutlierQuantities: boolean;
+    ordersSet: Set<string>;
+    dealsSet: Set<string>;
+    partnersSet: Set<string>;
+    estimateUnitPrices: number[];
+    fallbackUnitPrices: number[];
+    // Per-(partner+deal/order) group accumulators for exact HHI/N_eff & winsorization
+    groupQtyMap: Map<string, number>;
+    groupSoldQtyMap: Map<string, number>;
+    groupQuotedQtyMap: Map<string, number>;
+    // Measurement 1: Quotes-Only (Estimates exclusively; CCW-R only for non-hardware)
+    quoteOnlyRawUnits: number;
+    quoteOnlyRawUsd: number;
+    quoteOnlyGroupQtyMap: Map<string, number>;
+    quoteOnlyPartnersSet: Set<string>;
+    quoteOnlyRecent90: number;
+    quoteOnlyPrev90: number;
+    // Time series & momentum
+    recent90WinsorTotal: number;
+    prev90WinsorTotal: number;
+    monthlyBuckets: Map<string, MonthlyBucketAcc>;
+  };
+
+  const skuMap = new Map<string, SkuAcc>();
+  const globalMonthlyBuckets = new Map<string, MonthlyBucketAcc>();
+  let minObservedTsMs = Infinity;
+  let maxObservedTsMs = -Infinity;
+
+  const trackObservedTs = (tsMs: number | null) => {
+    if (tsMs === null || !Number.isFinite(tsMs)) return;
+    if (tsMs < minObservedTsMs) minObservedTsMs = tsMs;
+    if (tsMs > maxObservedTsMs) maxObservedTsMs = tsMs;
+  };
+
+  const addMonthlyPoint = (
+    target: Map<string, MonthlyBucketAcc>,
+    monthKey: string,
+    delta: Partial<MonthlyBucketAcc>
+  ) => {
+    if (!monthKey || !/^\d{4}-\d{2}$/.test(monthKey)) return;
+    let bucket = target.get(monthKey);
+    if (!bucket) {
+      bucket = { quotedRaw: 0, quotedWinsorized: 0, soldRaw: 0, soldWinsorized: 0 };
+      target.set(monthKey, bucket);
     }
-  >();
+    bucket.quotedRaw += delta.quotedRaw || 0;
+    bucket.quotedWinsorized += delta.quotedWinsorized || 0;
+    bucket.soldRaw += delta.soldRaw || 0;
+    bucket.soldWinsorized += delta.soldWinsorized || 0;
+  };
 
   const getOrCreateEntry = (
     pnRaw: string,
     descRaw: string = '',
     isIntangible: boolean = false
-  ) => {
+  ): SkuAcc | null => {
     const pn = pnRaw.trim().toUpperCase();
     if (!pn || pn === 'N/A' || pn === '-' || pn === 'PENDIENTE') return null;
 
@@ -587,6 +876,7 @@ export async function generateDemandIntelligenceReport(
         description: descRaw || pn,
         category,
         family,
+        winsorCap: getFamilyWinsorCap(family),
         realSoldUnits: 0,
         realSoldUsd: 0,
         quotedUnits: 0,
@@ -594,13 +884,77 @@ export async function generateDemandIntelligenceReport(
         dampedQuotedUnits: 0,
         hasOutlierQuantities: false,
         ordersSet: new Set<string>(),
-        unitPrices: [],
+        dealsSet: new Set<string>(),
+        partnersSet: new Set<string>(),
+        estimateUnitPrices: [],
+        fallbackUnitPrices: [],
+        groupQtyMap: new Map<string, number>(),
+        groupSoldQtyMap: new Map<string, number>(),
+        groupQuotedQtyMap: new Map<string, number>(),
+        quoteOnlyRawUnits: 0,
+        quoteOnlyRawUsd: 0,
+        quoteOnlyGroupQtyMap: new Map<string, number>(),
+        quoteOnlyPartnersSet: new Set<string>(),
+        quoteOnlyRecent90: 0,
+        quoteOnlyPrev90: 0,
+        recent90WinsorTotal: 0,
+        prev90WinsorTotal: 0,
+        monthlyBuckets: new Map<string, MonthlyBucketAcc>(),
       };
       skuMap.set(pn, entry);
     } else if (descRaw && (!entry.description || entry.description === entry.partNumber)) {
       entry.description = descRaw;
     }
     return entry;
+  };
+
+  const recordGroupContribution = (
+    entry: SkuAcc,
+    groupKey: string,
+    partnerKey: string,
+    soldQty: number,
+    quotedQty: number,
+    tsMs: number | null,
+    monthKey: string
+  ) => {
+    entry.dealsSet.add(groupKey);
+    if (partnerKey) entry.partnersSet.add(partnerKey);
+    if (soldQty > 0) {
+      entry.groupSoldQtyMap.set(groupKey, (entry.groupSoldQtyMap.get(groupKey) || 0) + soldQty);
+    }
+    if (quotedQty > 0) {
+      entry.groupQuotedQtyMap.set(groupKey, (entry.groupQuotedQtyMap.get(groupKey) || 0) + quotedQty);
+    }
+    const totalDelta = soldQty + quotedQty;
+    if (totalDelta > 0) {
+      entry.groupQtyMap.set(groupKey, (entry.groupQtyMap.get(groupKey) || 0) + totalDelta);
+    }
+    const cap = entry.winsorCap;
+    const wSold = soldQty > 0 ? Math.min(soldQty, cap) : 0;
+    const wQuoted = quotedQty > 0 ? Math.min(quotedQty, cap) : 0;
+    if (tsMs !== null) {
+      if (tsMs >= recent90CutoffMs) {
+        entry.recent90WinsorTotal += wSold + wQuoted;
+      } else if (tsMs >= prev90CutoffMs) {
+        entry.prev90WinsorTotal += wSold + wQuoted;
+      }
+    }
+    if (monthKey) {
+      addMonthlyPoint(entry.monthlyBuckets, monthKey, {
+        quotedRaw: quotedQty,
+        quotedWinsorized: wQuoted,
+        soldRaw: soldQty,
+        soldWinsorized: wSold,
+      });
+      if (entry.category === 'hardware') {
+        addMonthlyPoint(globalMonthlyBuckets, monthKey, {
+          quotedRaw: quotedQty,
+          quotedWinsorized: wQuoted,
+          soldRaw: soldQty,
+          soldWinsorized: wSold,
+        });
+      }
+    }
   };
 
   // 1. Process Estimates History (Detailed BOM Line Items)
@@ -614,6 +968,10 @@ export async function generateDemandIntelligenceReport(
   // Deduplicar estimates por commercialId conservando la revisión más reciente
   const latestEstimatesMap = new Map<string, (typeof estimatesList)[number]>();
   for (const est of estimatesList) {
+    const rawEstDate = est.headerInfo?.date || est.createdAt || est.updatedAt;
+    const estTs = parseRecordTimestampMs(rawEstDate);
+    if (!isWithinTimeWindow(estTs, timeWindow, nowMs)) continue;
+
     const cId = normalizeEstimateId(est.estimateId || '');
     const key = cId || est.id || '';
     const prev = latestEstimatesMap.get(key);
@@ -629,6 +987,24 @@ export async function generateDemandIntelligenceReport(
       }
     }
   }
+
+  // Deduplicación adicional para Medición 1 (Solo Cotizaciones):
+  // Si el mismo partner+dealId tiene múltiples Estimates distintos (re-cotizaciones),
+  // conservar el más reciente para no inflar frecuencia ni volumen de cotizaciones.
+  const latestQuoteOnlyEstKeys = new Set<string>();
+  const bestQuoteByPartnerDeal = new Map<string, { mapKey: string; ver: number; ts: string }>();
+  for (const [mapKey, est] of latestEstimatesMap.entries()) {
+    const partnerKey = normalizePartnerCanonicalKey(est.partnerName || est.headerInfo?.companyName);
+    const dealNorm = isRealDealIdentifier(est.dealId) ? normalizeEstimateId(est.dealId) : '';
+    const groupKey = dealNorm ? `PD:${partnerKey || 'anon'}:${dealNorm}` : `EST:${mapKey}`;
+    const ver = est.activeVersion ?? 0;
+    const ts = String(est.updatedAt || est.createdAt || '');
+    const existing = bestQuoteByPartnerDeal.get(groupKey);
+    if (!existing || ts > existing.ts || (ts === existing.ts && ver > existing.ver)) {
+      bestQuoteByPartnerDeal.set(groupKey, { mapKey, ver, ts });
+    }
+  }
+  for (const v of bestQuoteByPartnerDeal.values()) latestQuoteOnlyEstKeys.add(v.mapKey);
 
   const estimateKeysByDeal = new Map<string, string[]>();
   for (const [key, estimate] of latestEstimatesMap) {
@@ -732,6 +1108,13 @@ export async function generateDemandIntelligenceReport(
   for (const [mapKey, est] of latestEstimatesMap.entries()) {
     const commercialId = normalizeEstimateId(est.estimateId || '');
     const estId = commercialId || est.id || '';
+    const estPartnerKey = normalizePartnerCanonicalKey(est.partnerName || est.headerInfo?.companyName);
+    const estDealNorm = isRealDealIdentifier(est.dealId) ? normalizeEstimateId(est.dealId) : '';
+    const estGroupKey = estDealNorm ? `PD:${estPartnerKey || 'anon'}:${estDealNorm}` : `EST:${estId}`;
+    const estRawDate = est.headerInfo?.date || est.createdAt || est.updatedAt;
+    const estTsMs = parseRecordTimestampMs(estRawDate);
+    const estMonthKey = extractSafeMonthKey(estRawDate);
+    const isLatestForQuoteOnly = latestQuoteOnlyEstKeys.has(mapKey);
     const confirmedOrders = ordersByEstimate.get(mapKey) ?? [];
     const estItems = resolvedItemsByEstimateKey.get(mapKey) || [];
 
@@ -742,6 +1125,7 @@ export async function generateDemandIntelligenceReport(
       continue;
     }
 
+    trackObservedTs(estTsMs);
     let contributedAnyItem = false;
     for (const item of estItems) {
       if (!item.partNumber || item.isInfoRow) continue;
@@ -770,7 +1154,22 @@ export async function generateDemandIntelligenceReport(
       if (commercialId) estimatesWithDetails.add(commercialId);
 
       entry.ordersSet.add(`EST:${estId}`);
-      if (unitPrice > 0) entry.unitPrices.push(unitPrice);
+      if (unitPrice > 0) entry.estimateUnitPrices.push(unitPrice);
+
+      // Medición 1: Solo Cotizaciones (incluye también las que se vendieron, sin duplicar re-cotizaciones del mismo partner+deal)
+      if (isLatestForQuoteOnly) {
+        entry.quoteOnlyRawUnits += qty;
+        entry.quoteOnlyRawUsd += extPrice;
+        entry.quoteOnlyGroupQtyMap.set(
+          estGroupKey,
+          (entry.quoteOnlyGroupQtyMap.get(estGroupKey) || 0) + qty
+        );
+        if (estPartnerKey) entry.quoteOnlyPartnersSet.add(estPartnerKey);
+        if (estTsMs !== null) {
+          if (estTsMs >= recent90CutoffMs) entry.quoteOnlyRecent90 += Math.min(qty, entry.winsorCap);
+          else if (estTsMs >= prev90CutoffMs) entry.quoteOnlyPrev90 += Math.min(qty, entry.winsorCap);
+        }
+      }
 
       const lineKey = normalizeEstimateId(item.lineNumber).replace(/^(\d+)$/, '$1.0');
       const partNumber = normalizeBasePartNumber(item.partNumber).toUpperCase();
@@ -805,6 +1204,7 @@ export async function generateDemandIntelligenceReport(
           entry.hasOutlierQuantities = true;
         }
       }
+      recordGroupContribution(entry, estGroupKey, estPartnerKey, soldQty, remainingQty, estTsMs, estMonthKey);
     }
     if (contributedAnyItem) {
       estimatesAnalyzedCount += 1;
@@ -824,7 +1224,16 @@ export async function generateDemandIntelligenceReport(
       continue;
     }
     if (consumedBoIds.has(bo.id) || estimatesWithDetails.has(normalizeEstimateId(bo.estimateId))) continue;
+    const boRawDate = getEffectiveSoAddedDate(bo) || bo.createdAt || bo.updatedAt;
+    const boTsMs = parseRecordTimestampMs(boRawDate);
+    if (!isWithinTimeWindow(boTsMs, timeWindow, nowMs)) continue;
+    const boMonthKey = extractSafeMonthKey(boRawDate);
     const boId = bo.id || bo.clientPoNumber || 'BO';
+    const boPartnerKey = normalizePartnerCanonicalKey(bo.partnerName);
+    const boDealNorm = isRealDealIdentifier(bo.dealId) ? normalizeEstimateId(bo.dealId) : '';
+    const boGroupKey = boDealNorm
+      ? `PD:${boPartnerKey || 'anon'}:${boDealNorm}`
+      : `BO:${bo.ciscoSoNumber || boId}`;
     const isConfirmedSo = hasConfirmedBoSalesOrder(bo);
 
     // Extraer únicamente SKUs Cisco/Meraki reales mencionados en notas BO (sin listas fijas ni C1000 inventados)
@@ -834,6 +1243,7 @@ export async function generateDemandIntelligenceReport(
       : extractSkusAndQuantitiesFromText(boNotesText);
     if (extractedBoSkus.length === 0) continue;
 
+    trackObservedTs(boTsMs);
     const totalUnitsBo = extractedBoSkus.reduce((acc, s) => acc + s.qty, 0) || 1;
     for (const { partNumber: pn, qty } of extractedBoSkus) {
       const entry = getOrCreateEntry(pn, '', false);
@@ -841,14 +1251,16 @@ export async function generateDemandIntelligenceReport(
 
       const usdAlloc = bo.totalSaleUsd ? Math.round((bo.totalSaleUsd * qty) / totalUnitsBo) : 0;
       entry.ordersSet.add(`BO:${boId}`);
-      if (usdAlloc > 0) entry.unitPrices.push(Math.round(usdAlloc / qty));
+      if (usdAlloc > 0) entry.fallbackUnitPrices.push(Math.round(usdAlloc / qty));
       if (isConfirmedSo) {
         entry.realSoldUnits += qty;
         entry.realSoldUsd += usdAlloc;
+        recordGroupContribution(entry, boGroupKey, boPartnerKey, qty, 0, boTsMs, boMonthKey);
       } else {
         entry.quotedUnits += qty;
         entry.quotedUsd += usdAlloc;
         entry.dampedQuotedUnits += dampQuotationQuantity(qty, 8);
+        recordGroupContribution(entry, boGroupKey, boPartnerKey, 0, qty, boTsMs, boMonthKey);
       }
     }
   }
@@ -858,7 +1270,14 @@ export async function generateDemandIntelligenceReport(
     if (inactiveBoIds.has(fc.sourceBoTrackingId || '') || inactiveSoNumbers.has(normalizeEstimateId(fc.so))) continue;
     const fcEstId = normalizeEstimateId(fc.sourceEstimateId);
     if (fcEstId && (estimatesWithDetails.has(fcEstId) || ordersByEstimate.has(fcEstId))) continue;
+    const fcRawDate = fc.fechaCotizacion || fc.submittedDate || fc.fechaLevantamiento || fc.createdAt || fc.updatedAt;
+    const fcTsMs = parseRecordTimestampMs(fcRawDate);
+    if (!isWithinTimeWindow(fcTsMs, timeWindow, nowMs)) continue;
+    const fcMonthKey = extractSafeMonthKey(fcRawDate);
     const fcId = fc.id || fc.deal || 'FC';
+    const fcPartnerKey = normalizePartnerCanonicalKey(fc.partner);
+    const fcDealNorm = isRealDealIdentifier(fc.deal) ? normalizeEstimateId(fc.deal) : '';
+    const fcGroupKey = fcDealNorm ? `PD:${fcPartnerKey || 'anon'}:${fcDealNorm}` : `FC:${fcId}`;
     const hasSo = isRealSoNumber(fc.so) && normalizeEstimateId(fc.so) !== normalizeEstimateId(fc.deal);
     const isWon =
       hasSo ||
@@ -873,20 +1292,22 @@ export async function generateDemandIntelligenceReport(
         const entry = getOrCreateEntry(item.partNumber, '', false);
         return entry && entry.category !== 'accessory' ? { entry, qty: item.qty } : null;
       })
-      .filter((x): x is { entry: NonNullable<ReturnType<typeof getOrCreateEntry>>; qty: number } => Boolean(x));
+      .filter((x): x is { entry: SkuAcc; qty: number } => Boolean(x));
 
     if (validEntries.length === 0) continue;
+    trackObservedTs(fcTsMs);
     const totalFcUnits = validEntries.reduce((acc, cur) => acc + cur.qty, 0) || 1;
 
     for (const { entry, qty } of validEntries) {
       const usdShare = fc.usdIntcomex ? Math.round((fc.usdIntcomex * qty) / totalFcUnits) : 0;
       entry.ordersSet.add(`FC:${fcId}`);
       if (usdShare > 0 && entry.category === 'hardware') {
-        entry.unitPrices.push(Math.round(usdShare / qty));
+        entry.fallbackUnitPrices.push(Math.round(usdShare / qty));
       }
       if (isWon) {
         entry.realSoldUnits += qty;
         entry.realSoldUsd += usdShare;
+        recordGroupContribution(entry, fcGroupKey, fcPartnerKey, qty, 0, fcTsMs, fcMonthKey);
       } else {
         entry.quotedUnits += qty;
         entry.quotedUsd += usdShare;
@@ -894,13 +1315,20 @@ export async function generateDemandIntelligenceReport(
         if (qty >= 15) {
           entry.hasOutlierQuantities = true;
         }
+        recordGroupContribution(entry, fcGroupKey, fcPartnerKey, 0, qty, fcTsMs, fcMonthKey);
       }
     }
   }
 
   // 4. Process CCW-R Quotes (SmartNet & Subscription lines)
   for (const q of ccwrQuotes) {
+    const qRawDate = (q as { createdAt?: string; updatedAt?: string }).createdAt || q.headerInfo?.quoteDate;
+    const qTsMs = parseRecordTimestampMs(qRawDate);
+    if (!isWithinTimeWindow(qTsMs, timeWindow, nowMs)) continue;
+    const qMonthKey = extractSafeMonthKey(qRawDate);
     const qId = q.headerInfo?.quoteNumber || 'CCWR';
+    const qPartnerKey = normalizePartnerCanonicalKey(q.headerInfo?.shipToName || q.headerInfo?.endCustomerName);
+    const qGroupKey = `CCWR:${qId}`;
     if (Array.isArray(q.items)) {
       for (const item of q.items) {
         if (!item.serviceSku) continue;
@@ -910,18 +1338,47 @@ export async function generateDemandIntelligenceReport(
         if (!entry) continue;
 
         const price = item.precioVentaExtendido ?? item.extendedNetPrice ?? 0;
-        entry.ordersSet.add(`CCWR:${qId}`);
+        entry.ordersSet.add(qGroupKey);
         entry.quotedUnits += qty;
         entry.quotedUsd += price;
         entry.dampedQuotedUnits += dampQuotationQuantity(qty, 8);
         if (qty >= 15) entry.hasOutlierQuantities = true;
-        if (price > 0) entry.unitPrices.push(Math.round(price / qty));
+        if (price > 0) entry.estimateUnitPrices.push(Math.round(price / qty));
+        // Medición 1 para licencias/servicios CCW-R
+        if (entry.category !== 'hardware') {
+          entry.quoteOnlyRawUnits += qty;
+          entry.quoteOnlyRawUsd += price;
+          entry.quoteOnlyGroupQtyMap.set(qGroupKey, (entry.quoteOnlyGroupQtyMap.get(qGroupKey) || 0) + qty);
+          if (qPartnerKey) entry.quoteOnlyPartnersSet.add(qPartnerKey);
+        }
+        recordGroupContribution(entry, qGroupKey, qPartnerKey, 0, qty, qTsMs, qMonthKey);
       }
     }
   }
 
-  // Compile final array of SkuDemandItem
+  // Horizonte temporal efectivo (en meses) para velocidad mensual realista de Bodega E1
+  const elapsedMonths =
+    timeWindow === '90d'
+      ? 3
+      : timeWindow === '180d'
+      ? 6
+      : timeWindow === '12m'
+      ? 12
+      : Number.isFinite(minObservedTsMs) && Number.isFinite(maxObservedTsMs) && maxObservedTsMs > minObservedTsMs
+      ? Math.min(12, Math.max(3, Math.round((maxObservedTsMs - minObservedTsMs) / (30.4375 * 86_400_000))))
+      : 6;
+
+  // Compile final array of SkuDemandItem (Dual Measurement: Quotes-Only + Crossed Stock E1)
   const allItems: SkuDemandItem[] = [];
+  const quadrantCounts: Record<DemandQuadrant, number> = {
+    HIGH_CONV_STOCK: 0,
+    HIGH_QUOTE_LOW_WIN: 0,
+    DIRECT_RECURRING_SALE: 0,
+    MEGA_OUTLIER: 0,
+    LOW_VOLUME: 0,
+  };
+  let totalInflatedQuotedUnits = 0;
+  let totalInflatedSoldUnits = 0;
 
   for (const entry of Array.from(skuMap.values())) {
     const totalDemandUnits = entry.realSoldUnits + entry.quotedUnits;
@@ -929,29 +1386,78 @@ export async function generateDemandIntelligenceReport(
 
     const totalDemandUsd = entry.realSoldUsd + entry.quotedUsd;
     const ordersCount = entry.ordersSet.size;
+    const cap = entry.winsorCap;
 
-    // Demanda cotizada efectiva amortiguada (outlier damping)
-    const effectiveQuotedUnits = Math.round(entry.dampedQuotedUnits) || entry.quotedUnits;
-    const effectiveTotalUnits = entry.realSoldUnits + effectiveQuotedUnits;
+    // Winsorización por operación/deal tanto en vendido como en cotizado
+    const soldGroupValues = Array.from(entry.groupSoldQtyMap.values());
+    const quotedGroupValues = Array.from(entry.groupQuotedQtyMap.values());
+    const combinedGroupValues = Array.from(entry.groupQtyMap.values());
 
-    // Detección de megadisparos aislados sin confirmación
+    const winsorizedSoldUnits = soldGroupValues.reduce((acc, q) => acc + Math.min(q, cap), 0);
+    const winsorizedQuotedUnits = quotedGroupValues.reduce((acc, q) => acc + Math.min(q, cap), 0);
+    const inflatedSoldUnits = Math.max(0, entry.realSoldUnits - winsorizedSoldUnits);
+    const inflatedQuotedUnits = Math.max(0, entry.quotedUnits - winsorizedQuotedUnits);
+
+    if (entry.category === 'hardware') {
+      totalInflatedQuotedUnits += inflatedQuotedUnits;
+      totalInflatedSoldUnits += inflatedSoldUnits;
+    }
+
+    const { hhi, effectiveN } = computeHerfindahlAndEffectiveN(combinedGroupValues);
+    const medianQtyPerOrder = Math.round(computeMedian(combinedGroupValues) * 10) / 10;
+    const distinctDeals = entry.dealsSet.size || ordersCount;
+    const distinctPartners = entry.partnersSet.size;
+
+    // Demanda cotizada efectiva amortiguada (winsorizada por deal/partner)
+    const effectiveQuotedUnits = winsorizedQuotedUnits || Math.round(entry.dampedQuotedUnits) || entry.quotedUnits;
+    const effectiveTotalUnits = winsorizedSoldUnits + effectiveQuotedUnits;
+
+    // Detección de megadisparos aislados (tanto cotizados como vendidos sin recurrencia!)
     const isMegadealOutlier =
-      (ordersCount <= 2 && entry.quotedUnits >= 20 && entry.realSoldUnits === 0) ||
+      (effectiveN < 2.0 && totalDemandUnits >= 15) ||
+      (distinctDeals <= 2 && totalDemandUnits >= 20 && effectiveN < 1.8) ||
       (entry.hasOutlierQuantities && entry.realSoldUnits === 0);
 
-    // Hit Rate (Tasa de Conversión): calculado con base en demanda efectiva para que
-    // licitaciones especulativas masivas no pulvericen el porcentaje de conversión de equipos de alta rotación
+    // Hit Rate (Tasa de Conversión) sobre base winsorizada para evitar que una mega-cotización o mega-venta distorsione el %
     const conversionRatePct =
       effectiveTotalUnits > 0
-        ? Math.min(100, Math.round((entry.realSoldUnits / effectiveTotalUnits) * 100))
+        ? Math.min(100, Math.round((winsorizedSoldUnits / effectiveTotalUnits) * 100))
         : 0;
 
-    const avgPrice =
-      entry.unitPrices.length > 0
-        ? Math.round(entry.unitPrices.reduce((a, b) => a + b, 0) / entry.unitPrices.length)
+    // Mediana de precio unitario priorizando Estimates sobre montos divididos de BO/Forecast
+    // (evita que líneas incompletas como CW9171I-CFG=$11.65/u salten el filtro Back-to-Back!)
+    const pricePool = entry.estimateUnitPrices.length > 0 ? entry.estimateUnitPrices : entry.fallbackUnitPrices;
+    const medianUnitPriceUsd =
+      pricePool.length > 0
+        ? Math.round(computeMedian(pricePool))
         : totalDemandUnits > 0
         ? Math.round(totalDemandUsd / totalDemandUnits)
         : 500;
+    const avgPrice = medianUnitPriceUsd;
+
+    const trendDirection = computeTrendDirection(entry.recent90WinsorTotal, entry.prev90WinsorTotal);
+
+    // Medición 1: Solo Cotizaciones (Pulso de Mercado independiente de BO/Forecast)
+    const quoteGroupValues = Array.from(entry.quoteOnlyGroupQtyMap.values());
+    const qWinsor = quoteGroupValues.reduce((acc, q) => acc + Math.min(q, cap), 0);
+    const qInflated = Math.max(0, entry.quoteOnlyRawUnits - qWinsor);
+    const qMedian = Math.round(computeMedian(quoteGroupValues) * 10) / 10;
+    const { hhi: qHhi, effectiveN: qEffN } = computeHerfindahlAndEffectiveN(quoteGroupValues);
+    const qPopularityScore = Math.round(qEffN * Math.log1p(qMedian) * 100) / 100;
+    const quotesOnly: SkuQuoteOnlyMetrics = {
+      rawQuotedUnits: entry.quoteOnlyRawUnits,
+      rawQuotedUsd: entry.quoteOnlyRawUsd,
+      winsorizedQuotedUnits: qWinsor,
+      inflatedUnits: qInflated,
+      medianQtyPerQuote: qMedian,
+      distinctQuotes: quoteGroupValues.length,
+      distinctPartners: entry.quoteOnlyPartnersSet.size,
+      hhi: qHhi,
+      effectiveOrders: qEffN,
+      popularityScore: qPopularityScore,
+      winsorCapPerOrder: cap,
+      trendDirection: computeTrendDirection(entry.quoteOnlyRecent90, entry.quoteOnlyPrev90),
+    };
 
     const stockRec = computeStockRecommendation(
       entry.partNumber,
@@ -962,8 +1468,50 @@ export async function generateDemandIntelligenceReport(
       avgPrice,
       ordersCount,
       effectiveQuotedUnits,
-      isMegadealOutlier
+      isMegadealOutlier,
+      {
+        winsorizedSoldUnits,
+        winsorizedQuotedUnits,
+        effectiveOrders: effectiveN,
+        distinctDeals,
+        distinctPartners,
+        hasAnyPartnerLabel: distinctPartners > 0,
+        elapsedMonths,
+        family: entry.family,
+        medianUnitPriceUsd,
+      }
     );
+
+    let quadrant: DemandQuadrant = 'LOW_VOLUME';
+    if (entry.category === 'hardware') {
+      if (isMegadealOutlier) {
+        quadrant = 'MEGA_OUTLIER';
+      } else if (
+        stockRec.priority === 'CRITICAL_STOCK' ||
+        (effectiveN >= 2.0 && winsorizedSoldUnits >= 3 && conversionRatePct >= 30)
+      ) {
+        quadrant = 'HIGH_CONV_STOCK';
+      } else if (
+        quotesOnly.distinctQuotes >= 3 &&
+        (quotesOnly.effectiveOrders >= 2.0 || quotesOnly.winsorizedQuotedUnits >= 10) &&
+        conversionRatePct < 25
+      ) {
+        quadrant = 'HIGH_QUOTE_LOW_WIN';
+      } else if (winsorizedSoldUnits >= 3 && effectiveN >= 2.0 && quotesOnly.distinctQuotes <= 1) {
+        quadrant = 'DIRECT_RECURRING_SALE';
+      }
+      quadrantCounts[quadrant] += 1;
+    }
+
+    const monthlySeries: MonthlyDemandPoint[] = Array.from(entry.monthlyBuckets.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, b]) => ({
+        month,
+        quotedRaw: b.quotedRaw,
+        quotedWinsorized: b.quotedWinsorized,
+        soldRaw: b.soldRaw,
+        soldWinsorized: b.soldWinsorized,
+      }));
 
     allItems.push({
       partNumber: entry.partNumber,
@@ -978,6 +1526,21 @@ export async function generateDemandIntelligenceReport(
       totalDemandUnits,
       totalDemandUsd,
       effectiveTotalUnits,
+      winsorizedSoldUnits,
+      winsorizedQuotedUnits,
+      inflatedSoldUnits,
+      inflatedQuotedUnits,
+      hhi,
+      effectiveOrders: effectiveN,
+      distinctPartners,
+      distinctDeals,
+      medianQtyPerOrder,
+      medianUnitPriceUsd,
+      winsorCapPerOrder: cap,
+      trendDirection,
+      quadrant,
+      quotesOnly,
+      monthlySeries,
       conversionRatePct,
       ordersCount,
       avgUnitPriceUsd: avgPrice,
@@ -987,23 +1550,88 @@ export async function generateDemandIntelligenceReport(
     });
   }
 
-  // Sort and Partition: Solo equipos de hardware reales (Switches, APs, Routers, Firewalls) - SIN accesorios ni componentes hijos
+  // Ranking Anti-Inflación (Medición 2 - Cruce Hardware):
+  // Ordena por rotación recurrente acotada (priorizando SKUs con venta real recurrente sobre 1 solo mega-deal).
+  const robustRotationScore = (item: SkuDemandItem) => {
+    const effN = item.effectiveOrders ?? 1;
+    const med = item.medianQtyPerOrder ?? 1;
+    return effN * Math.log1p(med);
+  };
+
   const topHardwareItems = allItems
     .filter((x) => x.category === 'hardware')
+    .sort((a, b) => {
+      const aEligible = a.stockRecommendation.suggestedUnits > 0 ? 1 : 0;
+      const bEligible = b.stockRecommendation.suggestedUnits > 0 ? 1 : 0;
+      if (bEligible !== aEligible) return bEligible - aEligible;
+      const aHasSale = a.realSoldUnits > 0 ? 1 : 0;
+      const bHasSale = b.realSoldUnits > 0 ? 1 : 0;
+      if (bHasSale !== aHasSale) return bHasSale - aHasSale;
+      const scoreDiff = robustRotationScore(b) - robustRotationScore(a);
+      if (Math.abs(scoreDiff) > 0.01) return scoreDiff;
+      return (b.effectiveTotalUnits || b.totalDemandUnits) - (a.effectiveTotalUnits || a.totalDemandUnits) ||
+        b.totalDemandUsd - a.totalDemandUsd;
+    });
+
+  // Ranking Medición 1 (Solo Cotizaciones - Pulso de Mercado puro)
+  const topQuotedOnlyItems = allItems
+    .filter((x) => x.category === 'hardware' && (x.quotesOnly?.distinctQuotes || 0) > 0)
     .sort(
       (a, b) =>
-        b.realSoldUnits - a.realSoldUnits ||
+        (b.quotesOnly?.popularityScore || 0) - (a.quotesOnly?.popularityScore || 0) ||
+        (b.quotesOnly?.distinctPartners || 0) - (a.quotesOnly?.distinctPartners || 0) ||
+        (b.quotesOnly?.winsorizedQuotedUnits || 0) - (a.quotesOnly?.winsorizedQuotedUnits || 0)
+    );
+
+  // Licencias & Servicios también ordenadas por demanda efectiva acotada (sin inflación cruda)
+  const topLicenseItems = allItems
+    .filter((x) => x.category === 'license' || x.category === 'service')
+    .sort(
+      (a, b) =>
         (b.effectiveTotalUnits || b.totalDemandUnits) - (a.effectiveTotalUnits || a.totalDemandUnits) ||
+        (b.effectiveOrders || 0) - (a.effectiveOrders || 0) ||
         b.totalDemandUsd - a.totalDemandUsd
     );
 
-  const topLicenseItems = allItems
-    .filter((x) => x.category === 'license' || x.category === 'service')
-    .sort((a, b) => b.totalDemandUnits - a.totalDemandUnits || b.totalDemandUsd - a.totalDemandUsd);
-
   const stockPlanItems = topHardwareItems
     .filter((x) => x.stockRecommendation.suggestedUnits > 0)
-    .sort((a, b) => b.stockRecommendation.suggestedUnits - a.stockRecommendation.suggestedUnits);
+    .sort((a, b) => {
+      const aCrit = a.stockRecommendation.priority === 'CRITICAL_STOCK' ? 1 : 0;
+      const bCrit = b.stockRecommendation.priority === 'CRITICAL_STOCK' ? 1 : 0;
+      if (bCrit !== aCrit) return bCrit - aCrit;
+      return (
+        b.stockRecommendation.suggestedUnits - a.stockRecommendation.suggestedUnits ||
+        (b.effectiveOrders || 0) - (a.effectiveOrders || 0)
+      );
+    });
+
+  const monthlyTrend: MonthlyDemandPoint[] = Array.from(globalMonthlyBuckets.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, b]) => ({
+      month,
+      quotedRaw: b.quotedRaw,
+      quotedWinsorized: b.quotedWinsorized,
+      soldRaw: b.soldRaw,
+      soldWinsorized: b.soldWinsorized,
+    }));
+
+  const inflationSummaryTop: InflationAuditEntry[] = topHardwareItems
+    .map((item) => {
+      const rawTotal = item.totalDemandUnits;
+      const winsorizedTotal = (item.winsorizedSoldUnits ?? item.realSoldUnits) + (item.winsorizedQuotedUnits ?? item.quotedUnits);
+      const inflatedTotal = Math.max(0, rawTotal - winsorizedTotal);
+      return {
+        partNumber: item.partNumber,
+        family: item.family,
+        rawTotal,
+        winsorizedTotal,
+        inflatedTotal,
+        effectiveOrders: item.effectiveOrders ?? item.ordersCount,
+      };
+    })
+    .filter((row) => row.inflatedTotal > 0)
+    .sort((a, b) => b.inflatedTotal - a.inflatedTotal)
+    .slice(0, 10);
 
   // Category Breakdown
   const categories: SkuCategory[] = ['hardware', 'accessory', 'license', 'service'];
@@ -1062,7 +1690,15 @@ export async function generateDemandIntelligenceReport(
     overallConversionPct,
     totalSuggestedInvestmentUsd,
     totalSuggestedUnitsToStock,
+    timeWindow,
+    elapsedMonths,
+    totalInflatedQuotedUnits,
+    totalInflatedSoldUnits,
+    quadrantCounts,
+    monthlyTrend,
+    inflationSummaryTop,
     topHardwareItems,
+    topQuotedOnlyItems,
     topLicenseItems,
     stockPlanItems,
     categoryBreakdown,
@@ -1093,7 +1729,7 @@ export async function exportStockProposalToExcel(items: SkuDemandItem[]): Promis
   });
 
   // Header Title
-  worksheet.mergeCells('A1:I1');
+  worksheet.mergeCells('A1:N1');
   const titleCell = worksheet.getCell('A1');
   titleCell.value = 'INTCOMEX CHILE - PROPUESTA DE COMPRA Y REPOSICIÓN DE STOCK CISCO (BODEGA E1)';
   titleCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -1102,9 +1738,9 @@ export async function exportStockProposalToExcel(items: SkuDemandItem[]): Promis
   worksheet.getRow(1).height = 30;
 
   // Metadata
-  worksheet.mergeCells('A2:I2');
+  worksheet.mergeCells('A2:N2');
   const subCell = worksheet.getCell('A2');
-  subCell.value = `Generado el ${new Date().toLocaleDateString('es-CL')} | Basado en análisis de ventas reales y pipeline consolidado`;
+  subCell.value = `Generado el ${new Date().toLocaleDateString('es-CL')} | Modelo Anti-Inflación: Winsorización por Familia + Diversidad N_eff (1/HHI)`;
   subCell.font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF64748B' } };
   subCell.alignment = { vertical: 'middle', horizontal: 'center' };
   worksheet.getRow(2).height = 18;
@@ -1115,7 +1751,12 @@ export async function exportStockProposalToExcel(items: SkuDemandItem[]): Promis
     'Descripción del Equipo',
     'Familia Comercial',
     'Ventas Reales (Und)',
-    'Demanda Cotizada (Und)',
+    'Demanda Cotizada Bruta (Und)',
+    'Cotizado Acotado (Und)',
+    'Mediana / Orden',
+    'Partners',
+    'N_eff (Diversidad)',
+    'Tendencia',
     'Hit Rate (%)',
     'Prioridad de Stock',
     'Stock Sugerido (Und)',
@@ -1137,6 +1778,15 @@ export async function exportStockProposalToExcel(items: SkuDemandItem[]): Promis
     };
   }
 
+  const trendLabel = (dir?: DemandTrendDirection) => {
+    switch (dir) {
+      case 'up': return 'Subiendo';
+      case 'down': return 'Bajando';
+      case 'new': return 'Nuevo';
+      default: return 'Estable';
+    }
+  };
+
   // Populate Rows
   let rIndex = 5;
   for (const item of items) {
@@ -1147,6 +1797,11 @@ export async function exportStockProposalToExcel(items: SkuDemandItem[]): Promis
       item.family,
       item.realSoldUnits,
       item.quotedUnits,
+      item.winsorizedQuotedUnits ?? item.effectiveQuotedUnits ?? item.quotedUnits,
+      item.medianQtyPerOrder ?? 0,
+      item.distinctPartners ?? 0,
+      item.effectiveOrders ?? item.ordersCount,
+      trendLabel(item.trendDirection),
       `${item.conversionRatePct}%`,
       item.stockRecommendation.priorityLabel,
       item.stockRecommendation.suggestedUnits,
@@ -1160,15 +1815,13 @@ export async function exportStockProposalToExcel(items: SkuDemandItem[]): Promis
     row.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
     row.getCell(2).alignment = { horizontal: 'left', vertical: 'middle' };
     row.getCell(3).alignment = { horizontal: 'left', vertical: 'middle' };
-    row.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
-    row.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
-    row.getCell(6).alignment = { horizontal: 'center', vertical: 'middle' };
-    row.getCell(7).alignment = { horizontal: 'center', vertical: 'middle' };
-    row.getCell(8).alignment = { horizontal: 'center', vertical: 'middle' };
-    row.getCell(9).alignment = { horizontal: 'right', vertical: 'middle' };
+    for (let c = 4; c <= 13; c++) {
+      row.getCell(c).alignment = { horizontal: 'center', vertical: 'middle' };
+    }
+    row.getCell(14).alignment = { horizontal: 'right', vertical: 'middle' };
 
     // Format currency
-    row.getCell(9).numFmt = '"$"#,##0.00';
+    row.getCell(14).numFmt = '"$"#,##0.00';
 
     // Zebra striping
     const isEven = rIndex % 2 === 0;
@@ -1183,8 +1836,8 @@ export async function exportStockProposalToExcel(items: SkuDemandItem[]): Promis
 
     // Highlight critical stock
     if (item.stockRecommendation.priority === 'CRITICAL_STOCK') {
-      row.getCell(7).font = { bold: true, color: { argb: 'FF059669' } };
-      row.getCell(8).font = { bold: true, color: { argb: 'FF059669' } };
+      row.getCell(12).font = { bold: true, color: { argb: 'FF059669' } };
+      row.getCell(13).font = { bold: true, color: { argb: 'FF059669' } };
     }
 
     rIndex++;
@@ -1195,11 +1848,16 @@ export async function exportStockProposalToExcel(items: SkuDemandItem[]): Promis
     { width: 24 }, // Part Number
     { width: 38 }, // Descripción
     { width: 28 }, // Familia
-    { width: 18 }, // Ventas Reales
-    { width: 22 }, // Demanda Cotizada
-    { width: 14 }, // Hit Rate
+    { width: 16 }, // Ventas Reales
+    { width: 20 }, // Demanda Cotizada Bruta
+    { width: 18 }, // Cotizado Acotado
+    { width: 14 }, // Mediana / Orden
+    { width: 10 }, // Partners
+    { width: 16 }, // N_eff
+    { width: 12 }, // Tendencia
+    { width: 12 }, // Hit Rate
     { width: 28 }, // Prioridad
-    { width: 20 }, // Stock Sugerido
+    { width: 18 }, // Stock Sugerido
     { width: 22 }, // Inversión Total
   ];
 

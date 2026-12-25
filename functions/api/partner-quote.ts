@@ -19,11 +19,12 @@ import {
   timingSafeEqualStr,
   verifyEdgeSessionToken,
 } from '../lib/edgeAuth';
-import { createServiceRecord, readServiceRecord } from '../lib/readServiceRecord';
+import { createServiceRecord, patchServiceRecord, readServiceRecord } from '../lib/readServiceRecord';
 import { dispatchEmail } from './send-2fa-otp';
 import { unpackEstimateDetail, validEstimateManifest } from '../../src/modules/cloud/estimateDetailBlocks';
 import { canReadCommercialRecord, commercialOwner } from '../lib/commercialAccess';
 import { recordGovernanceEvent } from '../lib/governanceAudit';
+import { computeTaxRetentionUntilIso } from '../../src/core/governance/chileCompliance';
 
 export interface PartnerPortalLineItem {
   lineNumber: string;
@@ -52,6 +53,8 @@ export interface PartnerQuoteSharePayload {
   truncatedFromCount?: number;
   confirmedAt?: string;
   confirmationReceiptId?: string;
+  quoteContentHash?: string;
+  retentionUntil?: string;
   confirmedByEmail?: string;
   recipientEmail?: string;
   estimateVersionTag?: string;
@@ -330,10 +333,13 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         const receipt = await prior();
         context.waitUntil(recordGovernanceEvent(env, { actor: 'partner-verified', action: 'partner-link-viewed',
           resource: `estimates/${verified.payload.sourceId || 'legacy'}/versions/${verified.payload.estimateVersionTag || 'legacy'}`,
-          result: 'allowed' }));
+          result: 'allowed', category: 'fes' }));
         const { recipientEmail: _recipient, confirmedByEmail: _email, sourceId: _source, ...quote } = verified.payload;
         return Response.json({ success: true, access: { viewUntil, proof }, quote: { ...quote, ...(receipt ? {
-          confirmedAt: receipt.confirmedAt, confirmationReceiptId: receipt.confirmationReceiptId,
+          confirmedAt: receipt.confirmedAt,
+          confirmationReceiptId: receipt.confirmationReceiptId,
+          ...(receipt.quoteContentHash ? { quoteContentHash: receipt.quoteContentHash } : {}),
+          ...(receipt.retentionUntil ? { retentionUntil: receipt.retentionUntil } : {}),
         } : {}) } }, { headers: { ...corsHeaders, 'Cache-Control': 'no-store' } });
       }
 
@@ -345,30 +351,93 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
       const existingReceipt = await prior();
       if (existingReceipt) return Response.json({ success: true, alreadyConfirmed: true, persistedInServer: true,
-        confirmedAt: existingReceipt.confirmedAt, confirmationReceiptId: existingReceipt.confirmationReceiptId }, { headers: corsHeaders });
+        confirmedAt: existingReceipt.confirmedAt,
+        confirmationReceiptId: existingReceipt.confirmationReceiptId,
+        ...(existingReceipt.quoteContentHash ? { quoteContentHash: existingReceipt.quoteContentHash } : {}),
+        ...(existingReceipt.retentionUntil ? { retentionUntil: existingReceipt.retentionUntil } : {}),
+      }, { headers: corsHeaders });
 
       const confirmedAt = new Date().toISOString();
-      const receiptPayload = `${verified.payload.estimateId}:${confirmedAt}:${confirmedByEmail}`;
+      const retentionUntil = computeTaxRetentionUntilIso(confirmedAt);
+      const canonicalQuoteSnapshot = {
+        sourceId: verified.payload.sourceId || '',
+        estimateId: verified.payload.estimateId,
+        estimateVersionTag: verified.payload.estimateVersionTag || '',
+        currency: verified.payload.currency,
+        usdToClp: verified.payload.usdToClp,
+        ufToClp: verified.payload.ufToClp,
+        totalSaleUsd: verified.payload.totalSaleUsd,
+        lines: verified.payload.items.map(({ lineNumber, partNumber, qty, unitSalePriceUsd, extendedSalePriceUsd }) => ({
+          lineNumber,
+          partNumber,
+          qty,
+          unitSalePriceUsd,
+          extendedSalePriceUsd,
+        })),
+      };
+      const quoteContentHash = await sha256Hex(JSON.stringify(canonicalQuoteSnapshot));
+      const otpProofHash = await sha256Hex(`${viewUntil}:${String(body.access?.proof || '')}`);
+      const signerUserAgent = String(context.request.headers.get('User-Agent') || '').slice(0, 200);
+      const receiptPayload = `${verified.payload.estimateId}:${confirmedAt}:${confirmedByEmail}:${quoteContentHash}`;
       const receiptSig = (await createHmacSignature(receiptPayload, secret)).slice(0, 16).toUpperCase();
       const confirmationReceiptId = `OC-CONF-${receiptSig}`;
 
-      const durable = await createServiceRecord(env, 'partner_quote_receipts', key,
-        { confirmedAt, confirmationReceiptId, confirmedByEmail, sourceId: verified.payload.sourceId || '',
-          estimateVersionTag: verified.payload.estimateVersionTag || '',
-          lines: verified.payload.items.map(({ lineNumber, partNumber, qty }) => ({ lineNumber, partNumber, qty })) });
+      const durable = await createServiceRecord(env, 'partner_quote_receipts', key, {
+        confirmedAt,
+        confirmationReceiptId,
+        confirmedByEmail,
+        sourceId: verified.payload.sourceId || '',
+        estimateId: verified.payload.estimateId,
+        estimateVersionTag: verified.payload.estimateVersionTag || '',
+        currency: verified.payload.currency,
+        totalSaleUsd: verified.payload.totalSaleUsd,
+        quoteContentHash,
+        otpProofHash,
+        signerIp: ip,
+        signerUserAgent,
+        legalBasis: 'Ley-19799-FES-OTP',
+        retentionUntil,
+        lines: canonicalQuoteSnapshot.lines,
+      });
       if (durable === 'exists') {
         const receipt = await readServiceRecord(env, receiptPath);
         return Response.json(receipt ? { success: true, alreadyConfirmed: true, persistedInServer: true,
-          confirmedAt: receipt.confirmedAt, confirmationReceiptId: receipt.confirmationReceiptId } : { success: false },
+          confirmedAt: receipt.confirmedAt,
+          confirmationReceiptId: receipt.confirmationReceiptId,
+          ...(receipt.quoteContentHash ? { quoteContentHash: receipt.quoteContentHash } : {}),
+          ...(receipt.retentionUntil ? { retentionUntil: receipt.retentionUntil } : {}),
+        } : { success: false },
           { status: receipt ? 200 : 503, headers: corsHeaders });
       }
       if (durable !== 'created') return Response.json({ success: false, error: 'No se pudo registrar la conformidad.' },
         { status: 503, headers: corsHeaders });
+
+      // Activa retención tributaria de 6 años (Código Tributario / Ley N° 21.713) sobre la cotización aceptada
+      if (verified.payload.sourceId) {
+        const lockTask = patchServiceRecord(env, `estimates/${verified.payload.sourceId}`, {
+          legalHold: true,
+          legalHoldReason: 'Ley-21713-CodigoTributario-FES',
+          retentionUntil,
+        }).catch(() => false);
+        context.waitUntil?.(lockTask);
+      }
+      context.waitUntil?.(recordGovernanceEvent(env, {
+        actor: 'partner-verified',
+        action: 'partner-quote-accepted',
+        resource: `estimates/${verified.payload.sourceId || 'legacy'}/versions/${verified.payload.estimateVersionTag || 'legacy'}`,
+        result: 'completed',
+        category: 'fes',
+        severity: 'info',
+        detail: `receipt=${confirmationReceiptId};sha256=${quoteContentHash.slice(0, 16)}`,
+      }));
       return Response.json(
         {
           success: true,
           confirmedAt,
           confirmationReceiptId,
+          quoteContentHash,
+          retentionUntil,
+          legalBasis: 'Ley-19799-FES-OTP',
           persistedInServer: true,
         },
         { status: 200, headers: corsHeaders }
