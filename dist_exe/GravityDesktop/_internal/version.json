@@ -1,13 +1,12 @@
 {
   "name": "cisco-automated",
-  "version": "2.50.5",
-  "git_commit": "921d0dd",
-  "git_branch": "develop",
-  "build_timestamp": "2026-12-24T16:15:34.712Z",
-  "release_notes": "• Soporte de Remitente Configurable y Manejo de Error 2FA en Login Web (`edgeAuth.ts`, `send-2fa-otp.ts`, `deal-reminder-cron.ts`, `LoginScreen.tsx`):\n• Centralizada la resolución de dirección de envío mediante `resolveEmailFromAddress` con soporte opcional de remitente personalizado (`RESEND_FROM_EMAIL`) y dominio principal configurado.\n• Propagación clara de rechazos de verificación de dominio o credenciales en el servicio de correo 2FA y actualización del destinatario de contingencia por defecto a `mauricio.skill@mayor.cl`.\n• Validación de respuesta `!otpRes.success` en el flujo Web de `LoginScreen` antes de abrir `TwoFactorModal`, mostrando el error real en pantalla en lugar de simular un envío exitoso.",
-  "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
-  "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
-  "channel": "develop",
-  "desktop_bundle_sha256": "09e2dd93c355045b27d103634533b39d597440204991a920162d6b85646f154b",
-  "release_channel": "develop"
+  "version": "2.51.0",
+  "git_commit": "409690a",
+  "git_branch": "review/governance-v2.51.0",
+  "build_timestamp": "2026-12-25T16:06:55.535Z",
+  "release_notes": "• Configuración administrativa de carteras, destinatarios autorizados, revocación de enlaces y copias cifradas.\n• Bitácora de operaciones comerciales y evidencia de líneas incluidas y excluidas en compras parciales DSV.\n• Procedimiento de gobernanza de datos personales y comerciales para Chile.\n• Cloud DB exige propiedad o autorización expresa para los registros comerciales. La App aísla el caché persistido por cuenta y proyecto.\n• Portal Partner verifica el correo aprobado antes de mostrar la revisión y registra las líneas de la conformidad.\n• El proxy de IA admite modelos aprobados y texto técnico minimizado. Los adjuntos y tickets se mantienen en local y los históricos comerciales de ejemplo quedan fuera de los paquetes.",
+  "channel": "review",
+  "desktop_bundle_sha256": "e442ca5f3c6b41a82baa9327ca602dece04c0fec5b1308deb3a9a73cfc84f1a0",
+  "release_channel": "review",
+  "desktop_update_available": false
 }
