@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.53.0",
-  "git_commit": "8ff11f0",
+  "version": "2.53.1",
+  "git_commit": "7ec2bed",
   "git_branch": "review/governance-v2.51.0",
-  "build_timestamp": "2026-12-26T03:57:02.175Z",
-  "release_notes": "• Panel Administrativo de Seguridad de Acceso en 1 Clic (`SecurityPolicySettings.tsx`, `functions/lib/securityPolicy.ts`):\n• Permite al Administrador habilitar o deshabilitar con 1 clic en servidor (persistido en `system_security_policy/default` + caché KV de 60 s y auditado en `governance_audit_events`):\n• 2FA Global (incluyendo al propio administrador).\n• 2FA para Administradores dentro de Chile.\n• 2FA fuera de Chile.\n• Verificación anti-bot en Inicio de Sesión (widget y validación en servidor).",
+  "build_timestamp": "2026-12-26T04:03:56.776Z",
+  "release_notes": "• Login más rápido con verificación anti-bot en modo Invisible y carga diferida (`TurnstileWidget.tsx`, `LoginScreen.tsx`):\n• Widget remoto actualizado en Cloudflare de `non-interactive` a `invisible` (sin caja visual ni rotación de secretos).\n• Eliminada la precarga automática del script en el arranque (`shouldPreloadTurnstileOnBoot`) para que el login abra con 0 KB de script anti-bot.\n• Carga dinámica bajo demanda (`?render=explicit` + `appearance: 'interaction-only'`) al hacer foco o tocar el formulario (`onFocusCapture` / `onPointerDown`), o al enviar directamente con credenciales autocompletadas.\n• Mantenidos `<link rel=\"dns-prefetch\">` y `<link rel=\"preconnect\">` hacia `https://challenges.cloudflare.com` (el host real que entrega `api.js`).",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/review/governance-v2.51.0/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "3ab4647de6b34b46b0a482a0c1915296ee3a70973d2bea9712414cad5cf17e6c",
+  "desktop_bundle_sha256": "2d94aafad64888361f47fe1e2127cc3a21e4f5a1375f7d1e12800c33ee881219",
   "release_channel": "develop"
 }

@@ -179,10 +179,16 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const [turnstileToken, setTurnstileToken] = useState<string>('');
   const [turnstileUnavailable, setTurnstileUnavailable] = useState<boolean>(false);
   const [isWaitingTurnstile, setIsWaitingTurnstile] = useState<boolean>(false);
+  const [shouldLoadTurnstile, setShouldLoadTurnstile] = useState<boolean>(false);
   const turnstileTokenRef = useRef<string>('');
   const turnstileUnavailableRef = useRef<boolean>(false);
   const turnstileWaitersRef = useRef<Array<(result: { token: string; unavailable: boolean; error?: string }) => void>>([]);
   const showTurnstileWidget = !isOffline && !isLocalOrDesktopLogin() && serverTurnstileEnabled;
+  const triggerTurnstileLoad = () => {
+    if (showTurnstileWidget && !shouldLoadTurnstile) {
+      setShouldLoadTurnstile(true);
+    }
+  };
 
   const resolveTurnstileWaiters = (result: { token: string; unavailable: boolean; error?: string }) => {
     const waiters = turnstileWaitersRef.current.splice(0);
@@ -381,6 +387,9 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     let effectiveUnavailable = turnstileUnavailableRef.current || turnstileUnavailable;
 
     if (showTurnstileWidget && !effectiveTurnstileToken && !effectiveUnavailable) {
+      if (!shouldLoadTurnstile) {
+        setShouldLoadTurnstile(true);
+      }
       setIsWaitingTurnstile(true);
       setIsLoading(true);
       setErrorMsg(null);
@@ -969,7 +978,13 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
         </div>
 
         {/* Formulario de Login (Integrado con el Gestor de Contraseñas del Navegador) */}
-        <form onSubmit={handleLogin} autoComplete="on" className="space-y-3.5 relative z-10">
+        <form
+          onSubmit={handleLogin}
+          onFocusCapture={triggerTurnstileLoad}
+          onPointerDown={triggerTurnstileLoad}
+          autoComplete="on"
+          className="space-y-3.5 relative z-10"
+        >
           <div>
             <label htmlFor="username" className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
               Usuario de Sistema
@@ -1071,7 +1086,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             </label>
           </div>
 
-          {showTurnstileWidget && (
+          {showTurnstileWidget && shouldLoadTurnstile && (
             <TurnstileWidget
               theme="dark"
               onSuccess={(tok) => {

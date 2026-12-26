@@ -1,10 +1,11 @@
 // ============================================================================
-// CISCO AUTOMATED - CLOUDFLARE TURNSTILE CAPTCHA WIDGET (ISOLATED COMPONENT)
-// Renders the interactive Cloudflare Turnstile challenge and controls access gating
+// CISCO AUTOMATED - ANTI-BOT SECURITY WIDGET (INVISIBLE + LAZY RENDER)
+// Carga bajo demanda al interactuar con el formulario usando ?render=explicit
+// y appearance: 'interaction-only' para impacto de 0 KB en la carga inicial.
 // ============================================================================
 
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { ShieldCheck, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
+import { ShieldCheck, AlertCircle, RefreshCw } from 'lucide-react';
 import { TURNSTILE_SITE_KEY } from './turnstileService';
 
 interface TurnstileWidgetProps {
@@ -23,6 +24,7 @@ declare global {
         options: {
           sitekey: string;
           theme?: 'dark' | 'light' | 'auto';
+          appearance?: 'always' | 'execute' | 'interaction-only';
           callback?: (token: string) => void;
           'error-callback'?: (errorCode: string) => void;
           'expired-callback'?: () => void;
@@ -38,19 +40,9 @@ declare global {
 const TURNSTILE_SCRIPT_ID = 'cf-turnstile-script';
 const TURNSTILE_SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
-function shouldPreloadTurnstileOnBoot(): boolean {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
-  if (window.turnstile || Boolean((window as any).pywebview?.api)) return false;
-  const host = (window.location?.hostname || '').toLowerCase();
-  if (!window.location?.protocol?.startsWith('http')) return false;
-  if (host === 'localhost' || host === '127.0.0.1') return false;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
-  return true;
-}
-
 /**
- * Inyecta de forma asíncrona (no bloqueante) el script de Turnstile antes del primer render
- * para solapar descarga/handshake TLS con el montaje de React en web productiva.
+ * Inyecta de forma asíncrona (no bloqueante) el script bajo demanda
+ * solo cuando el usuario interactúa con el formulario de inicio de sesión.
  */
 export function ensureTurnstileScriptLoaded(): HTMLScriptElement | null {
   if (typeof document === 'undefined') return null;
@@ -66,10 +58,6 @@ export function ensureTurnstileScriptLoaded(): HTMLScriptElement | null {
   return script;
 }
 
-if (shouldPreloadTurnstileOnBoot()) {
-  ensureTurnstileScriptLoaded();
-}
-
 export function TurnstileWidget({
   onSuccess,
   onError,
@@ -83,7 +71,6 @@ export function TurnstileWidget({
   const emitError = useEffectEvent((errorCode: string) => onError?.(errorCode));
   const emitExpire = useEffectEvent(() => onExpire?.());
 
-  const [isLoaded, setIsLoaded] = useState(false);
   const [isVerified, setIsVerified] = useState(false);
   const [widgetError, setWidgetError] = useState<string | null>(null);
   const [lastErrorCode, setLastErrorCode] = useState<string | null>(null);
@@ -97,12 +84,12 @@ export function TurnstileWidget({
       if (!isSubscribed || !containerRef.current || !window.turnstile || widgetIdRef.current) return;
 
       try {
-        // Clean container before rendering to avoid duplicate iframes on React re-renders
         containerRef.current.replaceChildren();
 
         const id = window.turnstile.render(containerRef.current, {
           sitekey: TURNSTILE_SITE_KEY,
           theme,
+          appearance: 'interaction-only',
           size: 'normal',
           callback: (token: string) => {
             if (!isSubscribed) return;
@@ -113,11 +100,10 @@ export function TurnstileWidget({
           },
           'error-callback': (errorCode: string) => {
             if (!isSubscribed) return;
-            console.warn('[Turnstile Widget Error Callback - Code]:', errorCode);
+            console.warn('[Security Widget Error Callback - Code]:', errorCode);
             setIsVerified(false);
             setLastErrorCode(errorCode || 'unknown');
 
-            // Format message with exact errorCode
             let explanation = 'Desafío de seguridad no superado.';
             if (errorCode === '110600' || errorCode === '600000') {
               explanation = 'Dominio no autorizado para la verificación de seguridad (Error 110600).';
@@ -139,7 +125,6 @@ export function TurnstileWidget({
         });
 
         widgetIdRef.current = id;
-        setIsLoaded(true);
       } catch (err: any) {
         console.warn('[Security Widget Render Error]:', err);
         if (isSubscribed) {
@@ -158,7 +143,6 @@ export function TurnstileWidget({
       }
     };
 
-    // Render inmediato si ya se precargó o descarga asíncrona bajo demanda con evento load + polling fino
     if (window.turnstile) {
       renderWidget();
     } else {
@@ -196,7 +180,6 @@ export function TurnstileWidget({
       try {
         window.turnstile.reset(widgetIdRef.current);
       } catch {
-        // If reset fails, re-render
         if (containerRef.current) {
           containerRef.current.replaceChildren();
           widgetIdRef.current = null;
@@ -205,6 +188,7 @@ export function TurnstileWidget({
               const id = window.turnstile.render(containerRef.current, {
                 sitekey: TURNSTILE_SITE_KEY,
                 theme,
+                appearance: 'interaction-only',
                 size: 'normal',
                 callback: (token: string) => {
                   setIsVerified(true);
@@ -228,25 +212,16 @@ export function TurnstileWidget({
   };
 
   return (
-    <div className={`flex flex-col items-center justify-center space-y-2 py-1 ${className}`}>
-      {/* Widget Container (Hidden dynamically once verified) */}
+    <div className={`flex flex-col items-center justify-center ${className}`}>
+      {/* Contenedor silencioso (0px en modo Invisible / interaction-only salvo error o reto) */}
       <div
         ref={containerRef}
-        className={isVerified ? 'hidden' : 'min-h-[65px] flex items-center justify-center overflow-hidden rounded-xl'}
+        className={isVerified ? 'hidden' : 'flex items-center justify-center overflow-hidden rounded-xl'}
         style={isVerified ? { display: 'none' } : undefined}
       />
 
-      {/* Loading state before Turnstile iframe renders */}
-      {!isLoaded && !widgetError && !isVerified && (
-        <div className="flex items-center justify-center space-x-2 text-xs text-slate-400 py-3 font-mono">
-          <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
-          <span>Cargando verificación de seguridad...</span>
-        </div>
-      )}
-
-      {/* Error state with exact error code & retry button */}
       {widgetError && (
-        <div className="flex items-start justify-between w-full p-2.5 bg-rose-950/50 border border-rose-500/50 rounded-xl text-rose-200 text-xs gap-2">
+        <div className="mt-1 flex items-start justify-between w-full p-2.5 bg-rose-950/50 border border-rose-500/50 rounded-xl text-rose-200 text-xs gap-2">
           <div className="flex items-start space-x-2">
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
             <div className="leading-snug">
@@ -261,7 +236,7 @@ export function TurnstileWidget({
           <button
             type="button"
             onClick={handleManualRetry}
-            className="p-1 text-rose-300 hover:text-white hover:bg-rose-900/60 rounded-lg transition-colors cursor-pointer shrink-0"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center text-rose-300 hover:text-white hover:bg-rose-900/60 rounded-lg transition-colors cursor-pointer shrink-0"
             title="Reintentar verificación"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -269,10 +244,9 @@ export function TurnstileWidget({
         </div>
       )}
 
-      {/* Verified indicator badge */}
       {isVerified && (
-        <div className="inline-flex items-center gap-1.5 text-xs text-emerald-300 font-bold bg-emerald-950/60 border border-emerald-500/40 px-3.5 py-1.5 rounded-xl shadow-md animate-fadeIn">
-          <ShieldCheck className="w-4 h-4 text-emerald-400" />
+        <div className="inline-flex items-center gap-1.5 text-[11px] text-emerald-300 font-bold bg-emerald-950/60 border border-emerald-500/40 px-3 py-1 rounded-xl shadow-md animate-fadeIn">
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
           <span>Desafío de seguridad verificado</span>
         </div>
       )}

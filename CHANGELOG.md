@@ -6,6 +6,16 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.53.1] - 2026-12-26
+
+### Mejorado
+
+- **Login más rápido con verificación anti-bot en modo Invisible y carga diferida (`TurnstileWidget.tsx`, `LoginScreen.tsx`):**
+  - Widget remoto actualizado en Cloudflare de `non-interactive` a **`invisible`** (sin caja visual ni rotación de secretos).
+  - Eliminada la precarga automática del script en el arranque (`shouldPreloadTurnstileOnBoot`) para que el login abra con **0 KB** de script anti-bot.
+  - Carga dinámica bajo demanda (`?render=explicit` + `appearance: 'interaction-only'`) al hacer foco o tocar el formulario (`onFocusCapture` / `onPointerDown`), o al enviar directamente con credenciales autocompletadas.
+  - Mantenidos `<link rel="dns-prefetch">` y `<link rel="preconnect">` hacia `https://challenges.cloudflare.com` (el host real que entrega `api.js`).
+
 ## [v2.53.0] - 2026-12-26
 
 ### Añadido

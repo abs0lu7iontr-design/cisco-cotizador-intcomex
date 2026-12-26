@@ -81,7 +81,14 @@ describe('Política de Seguridad 1-Clic y Corrección 2FA Santiago CL (v2.53.0)'
 
     expect(login).toContain('fetchLoginSecurityConfig');
     expect(login).toContain('serverTurnstileEnabled');
+    expect(login).toContain('onFocusCapture={triggerTurnstileLoad}');
+    expect(login).toContain('showTurnstileWidget && shouldLoadTurnstile');
     expect(login).toContain('reason={pendingTwoFactorReason}');
     expect(settings).toContain('<SecurityPolicySettings />');
+
+    const widget = readSrc('src/modules/security/TurnstileWidget.tsx');
+    expect(widget).toContain('?render=explicit');
+    expect(widget).toContain("appearance: 'interaction-only'");
+    expect(widget).not.toContain('shouldPreloadTurnstileOnBoot');
   });
 });

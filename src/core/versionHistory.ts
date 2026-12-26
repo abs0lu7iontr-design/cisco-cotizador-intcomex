@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.53.1',
+    date: '2026-12-26',
+    commit: 'perf-v2.53.1-lazy-invisible-turnstile',
+    title: 'Login más rápido: Anti-bot Invisible y Carga Bajo Demanda (0 KB al abrir)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Widget remoto cambiado en vivo a modo invisible (sin rotación de secretos ni caja visual).',
+      'Eliminada la descarga eager al abrir Login: 0 KB de scripts anti-bot hasta que el usuario toca el formulario.',
+      'Carga diferida con ?render=explicit y appearance: interaction-only en onFocusCapture/onPointerDown (compatible con autocompletado y Passkeys).',
+    ],
+  },
+  {
     version: '2.53.0',
     date: '2026-12-26',
     commit: 'feat-v2.53.0-security-policy-1click-2fa-cl',
     title: 'Control 1-Clic de 2FA Global / Anti-bot y Fix 2FA Admin en Chile',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Corrige el bloqueo 2FA para cuentas administradoras dentro de Chile (CL • Santiago) y elimina el mensaje erróneo de conexión fuera de Chile.',
