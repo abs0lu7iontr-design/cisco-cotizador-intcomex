@@ -89,6 +89,8 @@ describe('Política de Seguridad 1-Clic y Corrección 2FA Santiago CL (v2.53.0)'
     const widget = readSrc('src/modules/security/TurnstileWidget.tsx');
     expect(widget).toContain('?render=explicit');
     expect(widget).toContain("appearance: 'interaction-only'");
+    expect(widget).toContain('Cargando verificación de seguridad...');
+    expect(widget).toContain('Loader2');
     expect(widget).not.toContain('shouldPreloadTurnstileOnBoot');
   });
 });

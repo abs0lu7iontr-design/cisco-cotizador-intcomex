@@ -5,7 +5,7 @@
 // ============================================================================
 
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { ShieldCheck, AlertCircle, RefreshCw } from 'lucide-react';
+import { ShieldCheck, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { TURNSTILE_SITE_KEY } from './turnstileService';
 
 interface TurnstileWidgetProps {
@@ -212,13 +212,21 @@ export function TurnstileWidget({
   };
 
   return (
-    <div className={`flex flex-col items-center justify-center ${className}`}>
+    <div className={`flex flex-col items-center justify-center space-y-2 py-1 ${className}`}>
       {/* Contenedor silencioso (0px en modo Invisible / interaction-only salvo error o reto) */}
       <div
         ref={containerRef}
         className={isVerified ? 'hidden' : 'flex items-center justify-center overflow-hidden rounded-xl'}
         style={isVerified ? { display: 'none' } : undefined}
       />
+
+      {/* Icono de carga restaurado en la misma ubicación hasta verificar o fallar */}
+      {!isVerified && !widgetError && (
+        <div className="flex items-center justify-center space-x-2 text-xs text-slate-400 py-2 font-mono">
+          <Loader2 className="w-4 h-4 animate-spin text-cyan-400" aria-hidden="true" />
+          <span>Cargando verificación de seguridad...</span>
+        </div>
+      )}
 
       {widgetError && (
         <div className="mt-1 flex items-start justify-between w-full p-2.5 bg-rose-950/50 border border-rose-500/50 rounded-xl text-rose-200 text-xs gap-2">

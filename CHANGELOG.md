@@ -6,6 +6,14 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.53.2] - 2026-12-26
+
+### Mejorado
+
+- **Indicador de carga restaurado en verificación anti-bot (`TurnstileWidget.tsx`):**
+  - Se restableció el icono giratorio (`Loader2`) y el texto *"Cargando verificación de seguridad..."* en su ubicación original sobre el botón *Iniciar Sesión* mientras el widget invisible carga y verifica en segundo plano (sin recuperar la precarga inicial de 0 KB).
+  - Promoción de la rama `review/governance-v2.51.0` (`v2.51.0`–`v2.53.2`) a `develop`, `main` y Cloudflare Pages por solicitud expresa del usuario.
+
 ## [v2.53.1] - 2026-12-26
 
 ### Mejorado
