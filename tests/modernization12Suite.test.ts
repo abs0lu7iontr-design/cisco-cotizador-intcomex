@@ -239,7 +239,8 @@ test('Improvement #11: Partner Quote Portal HMAC signing & strict zero-cost-leak
   assert.equal(ok.valid, true);
   assert.equal(ok.payload?.estimateId, 'AB12345678CD');
 
-  const tampered = `${token.slice(0, -2)}00`;
+  const lastChar = token.slice(-1);
+  const tampered = `${token.slice(0, -1)}${lastChar === '0' ? '1' : '0'}`;
   const bad = await verifyPartnerQuoteToken(tampered, secret);
   assert.equal(bad.valid, false);
 });
