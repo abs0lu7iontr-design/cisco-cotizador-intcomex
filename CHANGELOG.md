@@ -6,6 +6,24 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.53.0] - 2026-12-26
+
+### Añadido
+
+- **Panel Administrativo de Seguridad de Acceso en 1 Clic (`SecurityPolicySettings.tsx`, `functions/lib/securityPolicy.ts`):**
+  - Permite al Administrador habilitar o deshabilitar con 1 clic en servidor (persistido en `system_security_policy/default` + caché KV de 60 s y auditado en `governance_audit_events`):
+    - **2FA Global** (incluyendo al propio administrador).
+    - **2FA para Administradores dentro de Chile**.
+    - **2FA fuera de Chile**.
+    - **Verificación anti-bot en Inicio de Sesión** (widget y validación en servidor).
+  - Pre-autenticación expone únicamente `{ turnstileEnabled }` (`action: 'get_login_config'`) sin filtrar estado de 2FA a usuarios no autenticados; alerta de protección reducida al desactivar 2FA global o anti-bot.
+
+### Corregido
+
+- **Falso mensaje "Conexión fuera de Chile detectada: CL • Santiago" y bloqueo 2FA para admin en Chile (`session-auth.ts`, `geo-auth.ts`, `TwoFactorModal.tsx`):**
+  - El valor por defecto de `require2FAForAdminsInChile` pasa a `false` (mantiene 2FA activo fuera de Chile y configurable en 1 clic).
+  - Cuando se activa 2FA para un administrador dentro de Chile, `TwoFactorModal` muestra la insignia **Admin** y el texto **"Verificación de cuenta administradora:"** en lugar de indicar erróneamente conexión fuera de Chile.
+
 ## [v2.52.0] - 2026-12-25
 
 ### Añadido

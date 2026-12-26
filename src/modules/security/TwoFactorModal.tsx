@@ -34,6 +34,7 @@ interface TwoFactorModalProps {
   username: string;
   email: string;
   geoInfo: GeoLocationInfo;
+  reason?: 'international' | 'admin_policy';
   initialOtpSession?: OtpSessionState;
   initialErrorMsg?: string;
   twoFactorChallenge?: string;
@@ -46,6 +47,7 @@ export function TwoFactorModal({
   username,
   email,
   geoInfo,
+  reason,
   initialOtpSession,
   initialErrorMsg,
   twoFactorChallenge,
@@ -114,6 +116,10 @@ export function TwoFactorModal({
   const maskedEmail = email
     ? email.replace(/(.{2})(.*)(@.*)/, '$1***$3')
     : 'tu correo corporativo';
+  const isDomesticAdminChallenge =
+    reason === 'admin_policy' ||
+    geoInfo.isChile === true ||
+    String(geoInfo.country || '').toUpperCase() === 'CL';
 
   const formatTimer = (sec: number) => {
     const mins = Math.floor(sec / 60);
@@ -224,7 +230,7 @@ export function TwoFactorModal({
               <h3 id={titleId} className="text-lg font-bold text-white tracking-tight flex flex-wrap items-center gap-2">
                 Verificación 2FA
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-950 text-indigo-300 border border-indigo-700/50">
-                  Internacional
+                  {isDomesticAdminChallenge ? 'Admin' : 'Internacional'}
                 </span>
               </h3>
               <p className="text-xs text-slate-400">Autenticación en Dos Pasos</p>
@@ -246,14 +252,18 @@ export function TwoFactorModal({
           <div className="flex flex-wrap items-center justify-between gap-1.5 text-slate-300 font-semibold">
             <span className="flex items-center gap-1.5 text-amber-400">
               <ShieldAlert className="w-4 h-4 shrink-0" />
-              Conexión fuera de Chile detectada:
+              {isDomesticAdminChallenge
+                ? 'Verificación de cuenta administradora:'
+                : 'Conexión fuera de Chile detectada:'}
             </span>
             <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-200 font-mono text-[11px]">
               {geoInfo.country} • {geoInfo.city || 'Desconocida'}
             </span>
           </div>
           <p className="text-[11px] text-slate-400 leading-relaxed">
-            Por directivas de seguridad corporativas, todo inicio de sesión fuera de territorio nacional requiere validar el código temporal enviado a tu correo.
+            {isDomesticAdminChallenge
+              ? 'Por directiva de seguridad administrativa activa, debes validar el código temporal enviado a tu correo. El administrador puede ajustar esta regla en Configuración → Seguridad de Acceso.'
+              : 'Por directivas de seguridad corporativas, todo inicio de sesión fuera de territorio nacional requiere validar el código temporal enviado a tu correo.'}
           </p>
         </div>
 

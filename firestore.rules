@@ -152,11 +152,12 @@ rules_version = '2';
 //     optional/nullable; non-admins cannot set on create or mutate on update; delete blocked while retention-protected.
 //   - Delete restricted strictly to `isAdmin()` when !isRetentionProtected(resource.data)
 //
-// Collections 14-17: Server-Only Governance & Legal Evidence (Service Account only)
+// Collections 14-18: Server-Only Governance, Legal Evidence & Security Policy (Service Account only)
 //   - governance_audit_events/{eventId}: append-only audit ledger (`allow read, write: if false;`)
 //   - governance_cases/{caseId}: ARCOP+ / ANCI incident cases (`allow read, write: if false;`)
 //   - governance_partner_contacts/{contactId}: authorized partner recipients (`allow read, write: if false;`)
 //   - partner_quote_receipts/{receiptId}: FES OTP acceptance receipts (`allow read, write: if false;`)
+//   - system_security_policy/{policyId}: runtime auth controls (2FA & anti-bot policy; `allow read, write: if false;`)
 //
 // ===============================================================
 
@@ -1672,6 +1673,15 @@ service cloud.firestore {
     }
 
     match /partner_quote_receipts/{receiptId} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // 15. POLÍTICA DE SEGURIDAD DEL SISTEMA (Solo Service Account)
+    // Acceso directo de clientes web/desktop explícitamente denegado.
+    // Solo el servidor (functions/lib/securityPolicy.ts) opera vía Service Account.
+    // ------------------------------------------------------------------------
+    match /system_security_policy/{policyId} {
       allow read, write: if false;
     }
 

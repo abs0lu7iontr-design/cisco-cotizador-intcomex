@@ -73,6 +73,7 @@ import { checkDesktopUpdate, applyDesktopUpdate, DesktopUpdateResult, isDesktopA
 import { APP_VERSION, getFormattedAppVersion } from '../core/appVersion';
 import type { VersionHistoryItem } from '../core/versionHistory';
 import { GovernanceSettings } from './GovernanceSettings';
+import { SecurityPolicySettings } from './SecurityPolicySettings';
 import { PrivacyNoticeModal } from './PrivacyNoticeModal';
 
 interface SettingsViewProps {
@@ -361,7 +362,12 @@ export function SettingsView({
         <SettingsPrivacyButton />
       </div>
 
-      {isAdmin && <GovernanceSettings />}
+      {isAdmin && (
+        <>
+          <SecurityPolicySettings />
+          <GovernanceSettings />
+        </>
+      )}
 
       {/* Configuración y Perfil Local de este Equipo (Local-First) */}
       <div className="bg-slate-900/90 border border-slate-800 p-6 rounded-2xl space-y-4">

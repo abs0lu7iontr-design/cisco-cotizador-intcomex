@@ -5,6 +5,7 @@
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { checkEdgeRateLimit } from '../lib/edgeAuth';
+import { readSecurityPolicy } from '../lib/securityPolicy';
 
 export const onRequestOptions: PagesFunction = async (context) => {
   return new Response(null, {
@@ -64,9 +65,10 @@ async function handleGeoDetection(context: EventContext<any, any, any>): Promise
     const region = String(cf.region || (localDev ? 'RM' : 'N/A')).trim();
     const ip = context.request.headers.get('CF-Connecting-IP') || (localDev ? '127.0.0.1' : '0.0.0.0');
 
-    // Chile (CL) is the home domestic territory
+    // Chile (CL) is the home domestic territory; respect Admin 2FA policy
     const isChile = rawCountry === 'CL';
-    const requires2FA = !isChile;
+    const policy = await readSecurityPolicy(context.env);
+    const requires2FA = !isChile && policy.global2FAEnabled && policy.require2FAOutsideChile;
 
     return new Response(
       JSON.stringify({

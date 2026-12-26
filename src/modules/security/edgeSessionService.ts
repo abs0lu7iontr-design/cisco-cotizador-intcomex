@@ -230,6 +230,7 @@ export async function revokeAllEdgeSessions(): Promise<{ success: boolean; error
 export interface EdgeSessionAuthResult {
   success: boolean;
   requires2FA?: boolean;
+  twoFactorReason?: 'international' | 'admin_policy';
   twoFactorChallenge?: string;
   geo?: {
     country: string;
@@ -333,6 +334,7 @@ export async function requestEdgeSessionToken(
       return {
         success: false,
         requires2FA: true,
+        twoFactorReason: data.twoFactorReason === 'admin_policy' ? 'admin_policy' : 'international',
         twoFactorChallenge: data.twoFactorChallenge,
         geo: data.geo,
         user: data.user,
@@ -359,5 +361,78 @@ export async function requestEdgeSessionToken(
     };
   } catch {
     return { success: false, isEdgeUnavailable: true };
+  }
+}
+
+export interface AdminSecurityPolicy {
+  global2FAEnabled: boolean;
+  require2FAForAdminsInChile: boolean;
+  require2FAOutsideChile: boolean;
+  turnstileEnabled: boolean;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+/** Obtiene únicamente si el desafío anti-bot de login está activo (no expone reglas 2FA pre-auth). */
+export async function fetchLoginSecurityConfig(): Promise<{ turnstileEnabled: boolean }> {
+  if (typeof window === 'undefined' || !window.location?.protocol?.startsWith('http')) {
+    return { turnstileEnabled: false };
+  }
+  try {
+    const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'get_login_config' }),
+      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(2500) : undefined,
+    });
+    if (!res.ok) return { turnstileEnabled: true };
+    const data: any = await res.json().catch(() => null);
+    if (data?.success === true && typeof data.turnstileEnabled === 'boolean') {
+      return { turnstileEnabled: data.turnstileEnabled };
+    }
+  } catch {}
+  return { turnstileEnabled: true };
+}
+
+export async function getAdminSecurityPolicy(): Promise<{
+  success: boolean;
+  policy?: AdminSecurityPolicy;
+  error?: string;
+}> {
+  try {
+    const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
+      body: JSON.stringify({ action: 'get_security_policy' }),
+    });
+    const data: any = await res.json().catch(() => null);
+    if (!res.ok || !data?.success || !data.policy) {
+      return { success: false, error: data?.error || 'No se pudo consultar la política de seguridad.' };
+    }
+    return { success: true, policy: data.policy as AdminSecurityPolicy };
+  } catch {
+    return { success: false, error: 'Error de red al consultar la política de seguridad.' };
+  }
+}
+
+export async function updateAdminSecurityPolicy(
+  patch: Partial<Pick<AdminSecurityPolicy, 'global2FAEnabled' | 'require2FAForAdminsInChile' | 'require2FAOutsideChile' | 'turnstileEnabled'>>
+): Promise<{ success: boolean; policy?: AdminSecurityPolicy; error?: string }> {
+  try {
+    const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
+      body: JSON.stringify({ action: 'set_security_policy', ...patch }),
+    });
+    const data: any = await res.json().catch(() => null);
+    if (!res.ok || !data?.success || !data.policy) {
+      return { success: false, error: data?.error || 'No se pudo actualizar la política de seguridad.' };
+    }
+    return { success: true, policy: data.policy as AdminSecurityPolicy };
+  } catch {
+    return { success: false, error: 'Error de red al actualizar la política de seguridad.' };
   }
 }

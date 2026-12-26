@@ -26,7 +26,7 @@ import {
   isCorporateSsoEnabled,
   loginWithPasskey,
 } from '../modules/security/passkeyService';
-import { setEdgeSessionToken } from '../modules/security/edgeSessionService';
+import { fetchLoginSecurityConfig, setEdgeSessionToken } from '../modules/security/edgeSessionService';
 // Lazy Firebase Auth import inside passkey flow keeps Login bundle minimal
 import {
   CISCO_AUTOMATED_SEAL_DATA_URI,
@@ -173,6 +173,8 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const [pendingOtpSession, setPendingOtpSession] = useState<OtpSessionState | undefined>(undefined);
   const [pendingTwoFactorError, setPendingTwoFactorError] = useState<string | undefined>(undefined);
   const [pendingTwoFactorChallenge, setPendingTwoFactorChallenge] = useState<string | undefined>(undefined);
+  const [pendingTwoFactorReason, setPendingTwoFactorReason] = useState<'international' | 'admin_policy' | undefined>(undefined);
+  const [serverTurnstileEnabled, setServerTurnstileEnabled] = useState<boolean>(true);
   const pendingPasswordRef = useRef<string>('');
   const [turnstileToken, setTurnstileToken] = useState<string>('');
   const [turnstileUnavailable, setTurnstileUnavailable] = useState<boolean>(false);
@@ -180,7 +182,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const turnstileTokenRef = useRef<string>('');
   const turnstileUnavailableRef = useRef<boolean>(false);
   const turnstileWaitersRef = useRef<Array<(result: { token: string; unavailable: boolean; error?: string }) => void>>([]);
-  const showTurnstileWidget = !isOffline && !isLocalOrDesktopLogin();
+  const showTurnstileWidget = !isOffline && !isLocalOrDesktopLogin() && serverTurnstileEnabled;
 
   const resolveTurnstileWaiters = (result: { token: string; unavailable: boolean; error?: string }) => {
     const waiters = turnstileWaitersRef.current.splice(0);
@@ -227,7 +229,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
         requires2FA: false,
       });
     } else {
-      // Detect Geolocation origin for adaptive 2FA (sin consultar colección privada users antes de autenticar)
+      // Detect Geolocation origin and server anti-bot login toggle
       checkGeoLocation()
         .then((info) => setGeoInfo(info))
         .catch(() => {
@@ -240,6 +242,11 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             requires2FA: false,
           });
         });
+      if (!isLocalOrDesktopLogin()) {
+        fetchLoginSecurityConfig()
+          .then((cfg) => setServerTurnstileEnabled(cfg.turnstileEnabled))
+          .catch(() => setServerTurnstileEnabled(true));
+      }
     }
 
     // 2. Clear any stale lock
@@ -538,6 +545,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           );
           pendingPasswordRef.current = cleanPass;
           setPendingTwoFactorChallenge(edgeRes.twoFactorChallenge);
+          setPendingTwoFactorReason(edgeRes.twoFactorReason);
           setPendingUserSession({
             username: cleanUser,
             full_name: edgeRes.user.full_name,
@@ -1198,6 +1206,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           geoInfo={geoInfo || { country: 'EXT', city: '', region: '', ip: '', isChile: false, requires2FA: true }}
           initialOtpSession={pendingOtpSession}
           initialErrorMsg={pendingTwoFactorError}
+          reason={pendingTwoFactorReason}
           twoFactorChallenge={pendingTwoFactorChallenge}
           onVerified={handleTwoFactorVerified}
           onCancel={handleTwoFactorCancel}

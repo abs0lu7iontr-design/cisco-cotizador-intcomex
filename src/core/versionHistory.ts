@@ -15,11 +15,25 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.53.0',
+    date: '2026-12-26',
+    commit: 'feat-v2.53.0-security-policy-1click-2fa-cl',
+    title: 'Control 1-Clic de 2FA Global / Anti-bot y Fix 2FA Admin en Chile',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Corrige el bloqueo 2FA para cuentas administradoras dentro de Chile (CL • Santiago) y elimina el mensaje erróneo de conexión fuera de Chile.',
+      'Nuevo panel Seguridad de Acceso (1 Clic) exclusivo para Admin: switches inmediatos de 2FA Global, 2FA Admin en Chile, 2FA fuera de Chile y verificación anti-bot.',
+      'Política persistida en servidor (system_security_policy/default + caché KV) y cada cambio queda registrado en la bitácora inmutable MPD.',
+      'LoginScreen oculta y omite el desafío anti-bot automáticamente cuando el Admin lo desactiva, sin exponer el estado de 2FA antes de iniciar sesión.',
+    ],
+  },
+  {
     version: '2.52.0',
     date: '2026-12-25',
     commit: 'feat-v2.52.0-mobile-security-anci',
     title: 'Mejoras Móviles, PWA Segura y Cumplimiento ANCI / Ley N° 21.719',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Reporte temprano de incidentes ANCI (extravío de móvil, phishing, acceso indebido) para todo usuario autenticado con plazos 3h/72h/15d.',

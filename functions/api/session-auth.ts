@@ -7,6 +7,7 @@
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { recordGovernanceEvent } from '../lib/governanceAudit';
 import { patchServiceRecord } from '../lib/readServiceRecord';
+import { readSecurityPolicy, writeSecurityPolicy } from '../lib/securityPolicy';
 import {
   buildEdgeSessionCookie,
   checkEdgeRateLimit,
@@ -80,6 +81,84 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
     const body: any = parsedBody.data || {};
     const action = String(body?.action || 'login').trim().toLowerCase();
+
+    if (action === 'get_login_config') {
+      const policy = await readSecurityPolicy(context.env);
+      return new Response(
+        JSON.stringify({ success: true, turnstileEnabled: policy.turnstileEnabled }),
+        { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+      );
+    }
+
+    if (action === 'get_security_policy') {
+      const current = await verifyEdgeSessionToken(context.request, context.env);
+      if (!current.valid || !current.username) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Sesión autenticada requerida.' }),
+          { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      if (normalizeRoleName(current.role) !== 'admin') {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Solo administradores pueden consultar esta política.' }),
+          { status: 403, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const policy = await readSecurityPolicy(context.env);
+      return new Response(
+        JSON.stringify({ success: true, policy }),
+        { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+      );
+    }
+
+    if (action === 'set_security_policy') {
+      const current = await verifyEdgeSessionToken(context.request, context.env);
+      if (!current.valid || !current.username) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Sesión autenticada requerida.' }),
+          { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      if (normalizeRoleName(current.role) !== 'admin') {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Solo administradores pueden modificar esta política.' }),
+          { status: 403, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const patch: Record<string, boolean> = {};
+      for (const k of ['global2FAEnabled', 'require2FAForAdminsInChile', 'require2FAOutsideChile', 'turnstileEnabled'] as const) {
+        if (typeof body?.[k] === 'boolean') patch[k] = body[k];
+      }
+      if (Object.keys(patch).length === 0) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'No se recibieron parámetros válidos.' }),
+          { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const result = await writeSecurityPolicy(context.env, patch, current.username);
+      const reduced = Boolean(result.policy && (!result.policy.global2FAEnabled || !result.policy.turnstileEnabled));
+      context.waitUntil?.(
+        recordGovernanceEvent(context.env, {
+          actor: current.username,
+          action: 'security-policy-updated',
+          resource: 'system_security_policy/default',
+          result: result.ok ? 'completed' : 'denied',
+          category: 'access',
+          severity: reduced ? 'warning' : 'info',
+          detail: Object.entries(patch).map(([k, v]) => `${k}=${v}`).join(';'),
+        })
+      );
+      if (!result.ok || !result.policy) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'No se pudo persistir la política de seguridad en el servidor.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ success: true, policy: result.policy }),
+        { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+      );
+    }
 
     if (action === 'logout') {
       const current = await verifyEdgeSessionToken(context.request, context.env);
@@ -294,8 +373,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     // Verificar Turnstile cuando el cliente aporta token o en dominios productivos oficiales
     // (exime Turnstile solo si el proof 2FA ya fue verificado o es el puente nativo Desktop con rate limit estricto)
+    const securityPolicy = await readSecurityPolicy(context.env);
     const mustVerifyTurnstile = Boolean(
-      secretKey &&
+      securityPolicy.turnstileEnabled &&
+        secretKey &&
         !hasVerifiedTwoFactorProof &&
         !isNativeDesktopBridge &&
         (turnstileToken || isStrictTurnstileHost(context.request))
@@ -363,12 +444,18 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
     const verifiedUser = credCheck.user;
 
-    // Control geográfico en servidor: fuera de Chile (o país ausente fuera de localhost) exigir 2FA antes de emitir tokens
+    // Control adaptativo y política configurable por Admin en servidor
     const cf = (context.request as any).cf || {};
     const hasCfCountry = Boolean(cf && cf.country && String(cf.country).trim().length > 0);
     const localDev = !hasCfCountry && isLocalOrigin(context.request);
     const country = hasCfCountry ? String(cf.country).toUpperCase().trim() : localDev ? 'CL' : 'UNKNOWN';
-    const requires2FA = country !== 'CL' || normalizeRoleName(verifiedUser.role) === 'admin';
+    const isOutsideChile = country !== 'CL';
+    const isVerifiedAdminRole = normalizeRoleName(verifiedUser.role) === 'admin';
+    const requires2FA =
+      securityPolicy.global2FAEnabled &&
+      ((securityPolicy.require2FAOutsideChile && isOutsideChile) ||
+        (securityPolicy.require2FAForAdminsInChile && isVerifiedAdminRole && !isOutsideChile));
+    const twoFactorReason: 'international' | 'admin_policy' = isOutsideChile ? 'international' : 'admin_policy';
 
     if (requires2FA) {
       // Reuse single-use proof verified above (avoid double-consumption lockout!)
@@ -384,13 +471,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           JSON.stringify({
             success: false,
             requires2FA: true,
+            twoFactorReason,
             twoFactorChallenge,
             geo: {
               country,
               city: String(cf.city || (localDev ? 'Santiago' : 'Desconocida')).trim(),
               region: String(cf.region || (localDev ? 'RM' : 'N/A')).trim(),
               ip,
-              isChile: country === 'CL',
+              isChile: !isOutsideChile,
               requires2FA: true,
             },
             user: {
