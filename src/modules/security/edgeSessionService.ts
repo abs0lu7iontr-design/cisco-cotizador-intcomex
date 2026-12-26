@@ -87,13 +87,13 @@ export function getActiveEdgeSessionUser(): { username: string; role: string } |
   return verifiedCookieUser;
 }
 
-export async function verifyActiveEdgeSessionOnServer(): Promise<{
+export async function verifyActiveEdgeSessionOnServer(forceServerCheck = false): Promise<{
   authenticated: boolean;
   username?: string;
   role?: string;
 }> {
   const current = getActiveEdgeSessionUser();
-  if (current && getEdgeSessionToken()) {
+  if (!forceServerCheck && current && getEdgeSessionToken()) {
     return { authenticated: true, username: current.username, role: current.role };
   }
   const hasPyWebViewBridge = typeof window !== 'undefined' && Boolean((window as any).pywebview?.api);
@@ -198,6 +198,19 @@ export async function revokeAllEdgeSessions(): Promise<{ success: boolean; error
   const headers = getEdgeSessionHeaders();
   if (typeof window === 'undefined') {
     return { success: false, error: 'Entorno no disponible.' };
+  }
+  const pyApi = (window as any).pywebview?.api;
+  if (!window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_session_action === 'function') {
+    try {
+      const data: any = await pyApi.edge_session_action('revoke_all', '{}', getEdgeSessionToken() || '');
+      if (!data?.success) {
+        return { success: false, error: data?.error || 'No se pudo cerrar sesión en todos los dispositivos.' };
+      }
+      clearEdgeSessionToken();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Error de red al revocar sesiones activas.' };
+    }
   }
   try {
     const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
@@ -400,6 +413,18 @@ export async function getAdminSecurityPolicy(): Promise<{
   policy?: AdminSecurityPolicy;
   error?: string;
 }> {
+  const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+  if (typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_session_action === 'function') {
+    try {
+      const data: any = await pyApi.edge_session_action('get_security_policy', '{}', getEdgeSessionToken() || '');
+      if (!data?.success || !data.policy) {
+        return { success: false, error: data?.error || 'No se pudo consultar la política de seguridad.' };
+      }
+      return { success: true, policy: data.policy as AdminSecurityPolicy };
+    } catch {
+      return { success: false, error: 'Error de red al consultar la política de seguridad.' };
+    }
+  }
   try {
     const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
       method: 'POST',
@@ -420,6 +445,18 @@ export async function getAdminSecurityPolicy(): Promise<{
 export async function updateAdminSecurityPolicy(
   patch: Partial<Pick<AdminSecurityPolicy, 'global2FAEnabled' | 'require2FAForAdminsInChile' | 'require2FAOutsideChile' | 'turnstileEnabled'>>
 ): Promise<{ success: boolean; policy?: AdminSecurityPolicy; error?: string }> {
+  const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+  if (typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_session_action === 'function') {
+    try {
+      const data: any = await pyApi.edge_session_action('set_security_policy', JSON.stringify(patch), getEdgeSessionToken() || '');
+      if (!data?.success || !data.policy) {
+        return { success: false, error: data?.error || 'No se pudo actualizar la política de seguridad.' };
+      }
+      return { success: true, policy: data.policy as AdminSecurityPolicy };
+    } catch {
+      return { success: false, error: 'Error de red al actualizar la política de seguridad.' };
+    }
+  }
   try {
     const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
       method: 'POST',

@@ -181,12 +181,12 @@ export function categorizeEstimateItems(
     );
 
     const hasHw = groupItems.some(
-      (it) => !it.isInfoRow && !checkIsIntangible(it.partNumber, it.description)
+      (it) => !it.isInfoRow && !(it.isIntangible ?? checkIsIntangible(it.partNumber, it.description))
     );
     const hasSw = groupItems.some(
       (it) =>
         !it.isInfoRow &&
-        (checkIsIntangible(it.partNumber, it.description) || isCloudSubscriptionSku(it.partNumber))
+        ((it.isIntangible ?? checkIsIntangible(it.partNumber, it.description)) || isCloudSubscriptionSku(it.partNumber))
     );
 
     const typeBadge =

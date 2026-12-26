@@ -353,7 +353,7 @@ export function DownloadModal({
 
   const groupingOptions: EstimateExportGroupingOptions = {
     groupByLine: exportFormat === 'by_line',
-    selectedLine,
+    selectedLine: exportFormat === 'by_line' ? selectedLine : 'ALL',
     showExecutiveSummary,
     enableClp,
     clpExchangeRate: enableClp ? clpExchangeRate : 0,
@@ -1183,8 +1183,11 @@ export function DownloadModal({
                     <span>Guardarraíl de Seguridad Financiera (Umbral Mínimo 4.0%)</span>
                   </div>
                   <p className="text-[11px] text-amber-200/90 leading-relaxed">
-                    {params.margenPct < 4.0 && `• Margen (${params.margenPct.toFixed(1)}%) inferior al 4.0% mínimo corporativo. `}
-                    {!isOnlyLicensing && params.internacionPct < 4.0 && `• Internación (${params.internacionPct.toFixed(1)}%) inferior al 4.0% mínimo para hardware.`}
+                    {(params.margenPct < 4.0 || effectiveRates.marginPct < 4.0 || hasCustomLowMargin) &&
+                      `• Margen (${Math.min(params.margenPct, effectiveRates.marginPct).toFixed(1)}%${hasCustomLowMargin ? ' / líneas personalizadas' : ''}) inferior al 4.0% mínimo corporativo. `}
+                    {!isOnlyLicensing &&
+                      (params.internacionPct < 4.0 || effectiveRates.internacionPct < 4.0 || hasCustomLowInternacion) &&
+                      `• Internación (${Math.min(params.internacionPct, effectiveRates.internacionPct).toFixed(1)}%${hasCustomLowInternacion ? ' / líneas personalizadas' : ''}) inferior al 4.0% mínimo para hardware.`}
                   </p>
                   <label className="flex items-center space-x-2 pt-1 border-t border-amber-500/30 cursor-pointer">
                     <input

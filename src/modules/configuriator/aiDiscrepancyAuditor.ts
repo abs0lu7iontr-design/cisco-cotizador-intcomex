@@ -69,7 +69,7 @@ export function auditCustomerIntentDiscrepancies(
   for (let idx = 0; idx < extractionResult.items.length; idx++) {
     const item = extractionResult.items[idx];
     const parentRow = assembledRows.find((r) => r.parentIndex === idx && r.isParent);
-    const activeSku = (parentRow?.partNumber || item.suggestedActiveSku || '').toUpperCase();
+    const activeSku = (parentRow?.resolvedChildModel || parentRow?.partNumber || item.suggestedActiveSku || '').toUpperCase();
 
     // Contexto por ítem: si hay múltiples ítems en el BOM, evitar cruzar especificaciones de otros ítems
     const isMultiItemPrompt = extractionResult.items.length > 1;
@@ -387,8 +387,11 @@ export function auditCustomerIntentDiscrepancies(
 
     // 9. AUDITORÍA DE PLATAFORMA (MERAKI CLOUD VS CATALYST ON-PREMISE)
     const wantsMeraki = /\bmeraki\b/i.test(itemContext);
-    const isCatalyst = activeSku.startsWith('C9') || activeSku.startsWith('C1');
-    if (wantsMeraki && isCatalyst) {
+    const isCatalystSwitch =
+      (activeSku.startsWith('C9') || activeSku.startsWith('C1')) &&
+      !activeSku.startsWith('C91') &&
+      !activeSku.startsWith('C98');
+    if (wantsMeraki && isCatalystSwitch) {
       const ports = activeSku.includes('48') ? 48 : 24;
       discrepancies.push({
         id: `platform-meraki-mismatch-${idx}`,

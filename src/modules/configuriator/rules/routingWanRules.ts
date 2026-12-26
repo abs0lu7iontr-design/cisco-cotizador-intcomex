@@ -225,21 +225,24 @@ export const routingWanChassisRules: Record<string, ChassisConfigRule> = {
     family: 'meraki_mx',
     description: 'Cisco Meraki MX68 Cloud Managed Security & SD-WAN Appliance with PoE',
     estimatedListUsd: 1195,
-    defaultSubItems: (opts) => [
-      {
-        partNumber: 'LIC-MX68-ENT-3Y',
-        qtyMultiplier: 1,
-        durationMonths: 36,
-        description: 'Cisco Meraki MX68 Enterprise License and Support, 3 Years',
-        category: 'dna_license',
-      },
-      {
-        partNumber: opts.explicitPowerCordSku || (opts.powerCordStandard === 'italy_chile' ? 'MA-PWR-CORD-IT' : 'CAB-ACE'),
-        qtyMultiplier: 1,
-        description: 'Meraki AC Power Cord Standard',
-        category: 'power_cord',
-      },
-    ],
+    defaultSubItems: (opts) => {
+      const years = [1, 3, 5, 7, 10].includes(Number(opts.termYears)) ? Number(opts.termYears) : 3;
+      return [
+        {
+          partNumber: `LIC-MX68-ENT-${years}Y`,
+          qtyMultiplier: 1,
+          durationMonths: years * 12,
+          description: `Cisco Meraki MX68 Enterprise License and Support, ${years} Year(s)`,
+          category: 'dna_license',
+        },
+        {
+          partNumber: opts.explicitPowerCordSku || resolvePowerCord(opts.powerCordStandard),
+          qtyMultiplier: 1,
+          description: 'Meraki AC Power Cord Standard',
+          category: 'power_cord',
+        },
+      ];
+    },
   },
 
   // Meraki MX85 SD-WAN Appliance 1Gbps / 10G SFP+
@@ -248,21 +251,24 @@ export const routingWanChassisRules: Record<string, ChassisConfigRule> = {
     family: 'meraki_mx',
     description: 'Cisco Meraki MX85 Cloud Managed Security & SD-WAN Appliance 1Gbps',
     estimatedListUsd: 2795,
-    defaultSubItems: (opts) => [
-      {
-        partNumber: 'LIC-MX85-SEC-3Y',
-        qtyMultiplier: 1,
-        durationMonths: 36,
-        description: 'Cisco Meraki MX85 Advanced Security License and Support, 3 Years',
-        category: 'dna_license',
-      },
-      {
-        partNumber: opts.explicitPowerCordSku || (opts.powerCordStandard === 'italy_chile' ? 'MA-PWR-CORD-IT' : 'CAB-ACE'),
-        qtyMultiplier: 1,
-        description: 'Meraki Power Cord',
-        category: 'power_cord',
-      },
-    ],
+    defaultSubItems: (opts) => {
+      const years = [1, 3, 5, 7, 10].includes(Number(opts.termYears)) ? Number(opts.termYears) : 3;
+      return [
+        {
+          partNumber: `LIC-MX85-SEC-${years}Y`,
+          qtyMultiplier: 1,
+          durationMonths: years * 12,
+          description: `Cisco Meraki MX85 Advanced Security License and Support, ${years} Year(s)`,
+          category: 'dna_license',
+        },
+        {
+          partNumber: opts.explicitPowerCordSku || resolvePowerCord(opts.powerCordStandard),
+          qtyMultiplier: 1,
+          description: 'Meraki Power Cord',
+          category: 'power_cord',
+        },
+      ];
+    },
   },
 };
 

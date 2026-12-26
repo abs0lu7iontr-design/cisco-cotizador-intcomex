@@ -20,6 +20,7 @@ type GovernanceCase = {
   dueAt: string;
   extended?: boolean;
   summary?: string;
+  detectedAt?: string;
   earlyWarningAt?: string;
   technicalUpdateAt?: string;
   finalReportAt?: string;
@@ -149,10 +150,15 @@ export function GovernanceSettings() {
     const { db } = getFirestoreInstance();
     if (!db) throw new Error('Conecta Cloud DB para registrar el caso.');
     const id = caseId || crypto.randomUUID();
+    const existingCase = caseId ? cases.find((entry) => entry.id === caseId) : undefined;
     const detectedIso = caseDetectedAt && Number.isFinite(Date.parse(caseDetectedAt))
       ? new Date(Date.parse(caseDetectedAt)).toISOString()
-      : new Date().toISOString();
-    const anci = caseType === 'incident' ? computeAnciDeadlines(detectedIso) : null;
+      : existingCase?.detectedAt || new Date().toISOString();
+    const shouldRecomputeAnci =
+      caseType === 'incident' &&
+      (!existingCase || !existingCase.earlyWarningAt || !existingCase.technicalUpdateAt || !existingCase.finalReportAt ||
+        (Boolean(caseDetectedAt) && existingCase.detectedAt?.slice(0, 16) !== detectedIso.slice(0, 16)));
+    const anci = shouldRecomputeAnci ? computeAnciDeadlines(detectedIso) : null;
     const record: Record<string, unknown> = {
       type: caseType,
       status: caseState,
@@ -160,23 +166,28 @@ export function GovernanceSettings() {
       dueAt: caseDueDate,
       ...(caseSummary.trim() ? { summary: caseSummary.trim().slice(0, 300) } : {}),
       ...(caseType === 'rights' ? { extended: caseExtended } : {}),
-      ...(anci ? {
-        earlyWarningAt: anci.earlyWarningAt,
-        technicalUpdateAt: anci.technicalUpdateAt,
-        finalReportAt: anci.finalReportAt,
-      } : {}),
+      ...(caseType === 'incident'
+        ? {
+            detectedAt: anci ? anci.detectedAt : existingCase?.detectedAt || detectedIso,
+            earlyWarningAt: anci ? anci.earlyWarningAt : existingCase?.earlyWarningAt,
+            technicalUpdateAt: anci ? anci.technicalUpdateAt : existingCase?.technicalUpdateAt,
+            finalReportAt: anci ? anci.finalReportAt : existingCase?.finalReportAt,
+          }
+        : {}),
     };
     if (caseId) await updateDoc(doc(db, 'governance_cases', id), record);
     else await setDoc(doc(db, 'governance_cases', id), record);
     setCases((previous) => [
-      { id, ...(record as Omit<GovernanceCase, 'id'>) },
+      { ...existingCase, id, ...(record as Omit<GovernanceCase, 'id'>) },
       ...previous.filter((entry) => entry.id !== id),
     ]);
     setCaseId('');
     setCaseSummary('');
     return anci
       ? `Incidente ${id} guardado. Plazos ANCI (Ley N° 21.663): 3h ${anci.earlyWarningAt.slice(0, 16).replace('T', ' ')}Z · 72h ${anci.technicalUpdateAt.slice(0, 10)} · 15d ${anci.finalReportAt.slice(0, 10)}.`
-      : `Caso ARCOP+ ${id} guardado (SLA ${caseDueDate}).`;
+      : caseType === 'incident'
+        ? `Incidente ${id} actualizado conservando los plazos ANCI originales.`
+        : `Caso ARCOP+ ${id} guardado (SLA ${caseDueDate}).`;
   }
 
   async function loadAuditEvents() {
@@ -196,14 +207,44 @@ export function GovernanceSettings() {
     if (!query || query.length < 3) throw new Error('Ingresa un correo o usuario válido (mín. 3 caracteres).');
     const { db } = getFirestoreInstance();
     if (!db) throw new Error('Conecta Cloud DB para generar el paquete ARCOP+.');
-    const collections = ['users', 'estimates', 'dsv_records', 'bo_order_tracking', 'cisco_forecast_records'] as const;
+    const collections = [
+      'users',
+      'estimates',
+      'dsv_records',
+      'bo_order_tracking',
+      'cisco_forecast_records',
+      'cisco_pipeline_deals',
+      'deal_reminders',
+      'app_feedback_tickets',
+      'governance_cases',
+    ] as const;
+    const matchesSubject = (id: string, data: Record<string, unknown>): boolean => {
+      if (id.toLowerCase() === query) return true;
+      const scalarValues = [
+        data.username,
+        data.email,
+        data.ownerUsername,
+        data.creatorUsername,
+        data.createdBy,
+        data.userId,
+        data.uid,
+        data.governanceOwner,
+        data.reporter,
+        data.owner,
+        (data.creator as Record<string, unknown> | undefined)?.username,
+        (data.creator as Record<string, unknown> | undefined)?.email,
+        (data.author as Record<string, unknown> | undefined)?.username,
+        (data.author as Record<string, unknown> | undefined)?.email,
+      ];
+      return scalarValues.some((val) => typeof val === 'string' && val.trim().toLowerCase() === query);
+    };
     const matches: Record<string, Array<{ id: string; data: Record<string, unknown> }>> = {};
     let total = 0;
     for (const col of collections) {
       const snap = await getDocs(documents(db, col));
       const matched = snap.docs
         .map((entry) => ({ id: entry.id, data: entry.data() as Record<string, unknown> }))
-        .filter(({ id, data }) => id.toLowerCase() === query || JSON.stringify(data).toLowerCase().includes(query))
+        .filter(({ id, data }) => matchesSubject(id, data))
         .map(({ id, data }) => {
           const safe = { ...data };
           delete safe.password_hash;
@@ -399,6 +440,11 @@ export function GovernanceSettings() {
           setCaseDueDate(entry.dueAt);
           setCaseExtended(Boolean(entry.extended));
           setCaseSummary(entry.summary || '');
+          if (entry.detectedAt && Number.isFinite(Date.parse(entry.detectedAt))) {
+            const dt = new Date(entry.detectedAt);
+            const pad = (n: number) => String(n).padStart(2, '0');
+            setCaseDetectedAt(`${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`);
+          }
         }}>
           {entry.id} · {entry.type === 'rights' ? 'ARCOP+' : 'Incidente ANCI'} · {entry.status} · Vence {entry.dueAt}
         </button>

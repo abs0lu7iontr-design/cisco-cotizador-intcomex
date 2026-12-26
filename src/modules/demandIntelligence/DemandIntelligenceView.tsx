@@ -92,9 +92,13 @@ export const DemandIntelligenceView: React.FC = () => {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
     const directUrl = `${origin}${pathname}?view=stock_intelligence`;
-    navigator.clipboard.writeText(directUrl);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2500);
+    navigator.clipboard
+      ?.writeText(directUrl)
+      .then(() => {
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 2500);
+      })
+      .catch(() => {});
   };
 
   const handleExportExcel = async () => {

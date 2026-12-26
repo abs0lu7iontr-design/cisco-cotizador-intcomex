@@ -842,7 +842,7 @@ export function parseCiscoEoXApiRecords(
     const hasParseableDate = Number.isFinite(eosMs) || Number.isFinite(ldosMs);
     const hasPastOrActiveEolDate = hasParseableDate
       ? (Number.isFinite(eosMs) && eosMs <= nowMs) || (Number.isFinite(ldosMs) && ldosMs <= nowMs)
-      : Boolean(eos || ldos);
+      : false;
     results.push({
       sku,
       isEol: !errId && hasPastOrActiveEolDate,
@@ -922,30 +922,28 @@ export async function fetchCiscoEoXByProductIds(
       const url = `https://apix.cisco.com/supporttools/eox/rest/5/EOXByProductID/1/${joined}`;
       const res = await callCiscoGateway(url, 'GET');
       if (res.success && Array.isArray(res.data?.EOXRecord)) {
-        const hasFatalBatchError = res.data.EOXRecord.some((r: any) => {
-          const eid = String(r?.EOXError?.ErrorID || '').trim().toUpperCase();
-          return Boolean(eid && eid !== 'SSA_ERR_026' && eid !== 'LSA_ID_012');
-        });
         const parsed = parseCiscoEoXApiRecords(res.data, nowIso);
         for (const rec of parsed) {
           records[rec.sku] = rec;
           cachedMap[rec.sku] = rec;
           liveSucceededAny = true;
         }
-        // Solo marcar como activo (isEol: false) los SKUs del lote que no tuvieron error fatal de API
-        if (!hasFatalBatchError) {
-          for (const sku of batch) {
-            if (!records[sku]) {
-              const activeRec: CiscoEoXStatusRecord = {
-                sku,
-                isEol: false,
-                source: 'cisco_eox_v5_live',
-                checkedAt: nowIso,
-              };
-              records[sku] = activeRec;
-              cachedMap[sku] = activeRec;
-              liveSucceededAny = true;
-            }
+        // Solo cachear como activo (isEol: false) los SKUs que recibieron respuesta explícita SSA_ERR_026/LSA_ID_012 sin error fatal
+        for (const rawRec of res.data.EOXRecord) {
+          const eid = String(rawRec?.EOXError?.ErrorID || '').trim().toUpperCase();
+          const errSku = String(
+            rawRec?.EOLProductID || rawRec?.EOXInputValue || rawRec?.ProductID || ''
+          ).trim().toUpperCase();
+          if (errSku && (eid === 'SSA_ERR_026' || eid === 'LSA_ID_012') && !records[errSku]) {
+            const activeRec: CiscoEoXStatusRecord = {
+              sku: errSku,
+              isEol: false,
+              source: 'cisco_eox_v5_live',
+              checkedAt: nowIso,
+            };
+            records[errSku] = activeRec;
+            cachedMap[errSku] = activeRec;
+            liveSucceededAny = true;
           }
         }
       }
@@ -968,7 +966,7 @@ export async function fetchCiscoEoXByProductIds(
     const eolMatch = lookupLocalEolEntry(sku);
     records[sku] = {
       sku,
-      isEol: Boolean(eolMatch),
+      isEol: eolMatch?.status === 'eos_eol_active',
       migrationProductId: eolMatch?.replacementSku || undefined,
       source: 'local_catalog_2026',
       checkedAt: nowIso,

@@ -142,10 +142,11 @@ export async function auditEstimateWithFastTrack(
         ? Number(item.discPct.toFixed(2))
         : Math.max(0, calculatedDiscountPct);
 
-    const ftDiscountPct = Number(ftProduct.distributorDiscount) || 0;
+    const rawFtDiscountPct = Number(ftProduct.distributorDiscount) || 0;
+    const ftDiscountPct = rawFtDiscountPct > 0 && rawFtDiscountPct < 100 ? rawFtDiscountPct : 0;
 
-    // Regla de Oportunidad: Descuento Fast Track MAYOR al del archivo
-    if (ftDiscountPct > currentDiscountPct + 0.1) {
+    // Regla de Oportunidad: Descuento Fast Track válido y MAYOR al del archivo
+    if (ftDiscountPct > 0 && ftDiscountPct > currentDiscountPct + 0.1) {
       // Precio neto unitario mensual o base para inyectar en promoNetPrices
       const promoUnitNetPrice = Number((item.unitListPrice * (1 - ftDiscountPct / 100)).toFixed(2));
 

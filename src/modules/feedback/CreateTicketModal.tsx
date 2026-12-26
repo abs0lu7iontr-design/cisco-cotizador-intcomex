@@ -345,7 +345,7 @@ export function CreateTicketModal({
           .then(({ analyzeTicketWithAi }) => analyzeTicketWithAi(res.ticket!))
           .then((diagnosis) => {
             if (res.ticket) {
-              return saveTicketAiDiagnosis(res.ticket.id, diagnosis);
+              return saveTicketAiDiagnosis(res.ticket.id, diagnosis, currentUser);
             }
           })
           .catch(() => {});

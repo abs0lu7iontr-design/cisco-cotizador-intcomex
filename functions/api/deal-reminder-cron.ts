@@ -6,7 +6,7 @@
 // ============================================================================
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
-import { checkEdgeRateLimit, EdgeEnv, escapeHtml, readBoundedJson, resolveEmailFromAddress, timingSafeEqualStr, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { checkEdgeRateLimit, EdgeEnv, escapeHtml, normalizeRoleName, readBoundedJson, resolveEmailFromAddress, timingSafeEqualStr, verifyEdgeSessionToken } from '../lib/edgeAuth';
 import { readServiceRecord } from '../lib/readServiceRecord';
 
 function isAllowedReminderRecipient(email: string, env: EdgeEnv): boolean {
@@ -30,7 +30,7 @@ async function isAuthorizedCronOrSession(request: Request, env: EdgeEnv, allowSe
   }
   if (!allowSession) return false;
   const session = await verifyEdgeSessionToken(request, env);
-  return session.valid && (session.role === 'admin' || session.role === 'administrador' || session.role === 'pm');
+  return session.valid && normalizeRoleName(session.role) !== 'viewer';
 }
 
 export const onRequestOptions: PagesFunction<EdgeEnv> = async (context) => {

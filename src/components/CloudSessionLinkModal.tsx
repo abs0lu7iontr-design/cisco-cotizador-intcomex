@@ -16,7 +16,13 @@ import {
   Cloud,
 } from 'lucide-react';
 import { useCurrentUserSession } from '../core/stores/quoterActiveStore';
-import { requestEdgeSessionToken, clearEdgeSessionToken, setEdgeSessionToken } from '../modules/security/edgeSessionService';
+import {
+  fetchLoginSecurityConfig,
+  requestEdgeSessionToken,
+  clearEdgeSessionToken,
+  setEdgeSessionToken,
+} from '../modules/security/edgeSessionService';
+import { isTauriRuntime } from '../utils/edgeCors';
 import { isWebAuthnSupported, loginWithPasskey } from '../modules/security/passkeyService';
 import { enrollDeviceOfflineVerifier } from '../modules/security/offlineDeviceAuth';
 import { sendTwoFactorOtp, type GeoLocationInfo, type OtpSessionState } from '../modules/security/twoFactorService';
@@ -34,7 +40,7 @@ interface CloudSessionLinkModalProps {
 
 function isLocalOrNativeHost(): boolean {
   if (typeof window === 'undefined') return true;
-  if ((window as any).pywebview?.api) return true;
+  if ((window as any).pywebview?.api || isTauriRuntime()) return true;
   const host = (window.location?.hostname || '').toLowerCase();
   return host === 'localhost' || host === '127.0.0.1' || window.location?.protocol === 'file:';
 }
@@ -52,6 +58,8 @@ export const CloudSessionLinkModal: React.FC<CloudSessionLinkModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileUnavailable, setTurnstileUnavailable] = useState(false);
+  const [serverTurnstileEnabled, setServerTurnstileEnabled] = useState(true);
+  const [turnstileResetSeq, setTurnstileResetSeq] = useState(0);
 
   const [showTwoFactorModal, setShowTwoFactorModal] = useState(false);
   const [pendingChallenge, setPendingChallenge] = useState<string | undefined>(undefined);
@@ -77,12 +85,24 @@ export const CloudSessionLinkModal: React.FC<CloudSessionLinkModalProps> = ({
       setShowTwoFactorModal(false);
       setPendingChallenge(undefined);
       pendingPasswordRef.current = '';
+      return;
+    }
+    if (!isLocalOrNativeHost()) {
+      let active = true;
+      fetchLoginSecurityConfig()
+        .then((cfg) => {
+          if (active) setServerTurnstileEnabled(cfg.turnstileEnabled);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
     }
   }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const showTurnstile = !isLocalOrNativeHost();
+  const showTurnstile = !isLocalOrNativeHost() && serverTurnstileEnabled;
 
   const finalizeLinkedSession = async (plainPassword?: string) => {
     if (plainPassword && currentUser) {
@@ -142,6 +162,10 @@ export const CloudSessionLinkModal: React.FC<CloudSessionLinkModalProps> = ({
       }
 
       if (!edgeRes.success) {
+        if (showTurnstile && (edgeRes.status === 401 || edgeRes.status === 403)) {
+          setTurnstileToken('');
+          setTurnstileResetSeq((n) => n + 1);
+        }
         setErrorMsg(
           edgeRes.error ||
             'No se pudo validar tu sesión con el servidor Cloud. Verifica tu contraseña o conexión.'
@@ -287,6 +311,7 @@ export const CloudSessionLinkModal: React.FC<CloudSessionLinkModalProps> = ({
           {showTurnstile && (
             <TurnstileWidget
               theme="dark"
+              resetSignal={turnstileResetSeq}
               onSuccess={(tok) => {
                 setTurnstileToken(tok);
                 setTurnstileUnavailable(false);

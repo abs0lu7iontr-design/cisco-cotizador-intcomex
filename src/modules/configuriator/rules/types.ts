@@ -126,6 +126,7 @@ export interface ChassisConfigOptions {
   powerCordStandard?: PowerCordStandard;
   explicitPowerCordSku?: string;
   merakiLicenseMode?: 'coterm' | 'subscription';
+  termYears?: number;
 }
 
 export interface ChassisConfigRule {

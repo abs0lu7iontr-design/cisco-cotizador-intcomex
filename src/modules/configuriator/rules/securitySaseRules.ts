@@ -147,27 +147,30 @@ export const securitySaseChassisRules: Record<string, ChassisConfigRule> = {
     family: 'firewall_fpr',
     description: 'Cisco Secure Firewall 3105 Appliance, 1RU, 16x 10M/100M/1G, 8x 1G/10G/25G',
     estimatedListUsd: 14500,
-    defaultSubItems: (opts) => [
-      {
-        partNumber: 'FPR3K-PWR-AC-650',
-        qtyMultiplier: 2,
-        description: '650W AC Redundant Power Supply for Firepower 3100',
-        category: 'power_supply',
-      },
-      {
-        partNumber: opts.explicitPowerCordSku || (opts.powerCordStandard === 'rack_pdu' ? 'CAB-C13-C14-2M' : 'CAB-ACE'),
-        qtyMultiplier: 2,
-        description: 'AC Power Cord for FPR 3100',
-        category: 'power_cord',
-      },
-      {
-        partNumber: 'L-FPR3105T-TMC-3Y',
-        qtyMultiplier: 1,
-        durationMonths: 36,
-        description: 'Cisco FPR 3105 Threat, Malware and URL Filtering 3Y Subscription',
-        category: 'dna_license',
-      },
-    ],
+    defaultSubItems: (opts) => {
+      const years = [1, 3, 5].includes(Number(opts.termYears)) ? Number(opts.termYears) : 3;
+      return [
+        {
+          partNumber: 'FPR3K-PWR-AC-650',
+          qtyMultiplier: 2,
+          description: '650W AC Redundant Power Supply for Firepower 3100',
+          category: 'power_supply',
+        },
+        {
+          partNumber: opts.explicitPowerCordSku || resolvePowerCord(opts.powerCordStandard),
+          qtyMultiplier: 2,
+          description: 'AC Power Cord for FPR 3100',
+          category: 'power_cord',
+        },
+        {
+          partNumber: `L-FPR3105T-TMC-${years}Y`,
+          qtyMultiplier: 1,
+          durationMonths: years * 12,
+          description: `Cisco FPR 3105 Threat, Malware and URL Filtering ${years}Y Subscription`,
+          category: 'dna_license',
+        },
+      ];
+    },
   },
 
   // Meraki Z4 Teleworker Gateway

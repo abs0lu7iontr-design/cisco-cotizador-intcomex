@@ -394,9 +394,7 @@ export function saveEstimatesMirrorSnapshot(
 ): void {
   try {
     const scopeKey = estimateMirrorScope();
-    const actor = getStorageActor();
-    const cleanList = accountEstimateRecords(mergeAndDeduplicateEstimates(list)).filter((record) =>
-      typeof window === 'undefined' && !actor || record.creator?.username?.trim().toLowerCase() === actor);
+    const cleanList = accountEstimateRecords(mergeAndDeduplicateEstimates(list));
 
     // 1. Persist individual records into IndexedDB collection store (handles large line item payloads)
     const idbEntries = cleanList.map((rec, idx) => ({

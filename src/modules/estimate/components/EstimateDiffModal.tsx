@@ -81,10 +81,22 @@ export const EstimateDiffModal: React.FC<EstimateDiffModalProps> = ({
         const deltaExt = roundFinancial(currentExt - baseExt);
         const deltaPct = baseExt > 0 ? roundFinancial(((currentExt - baseExt) / baseExt) * 100) : 0;
 
+        const normRuleLabel = (val?: string) => {
+          const upper = String(val || '').trim().toUpperCase();
+          if (upper === 'ARANCEL' || upper === 'INTANGIBLE' || upper === 'EQUIPO') return upper;
+          return '';
+        };
         const baseRule = snap
-          ? snap.appliedRule || (snap.isIntangible ? 'INTANGIBLE' : 'EQUIPO')
-          : it.isIntangible ? 'INTANGIBLE' : 'EQUIPO';
-        const currentRule = it.appliedRule || overrides[it.partNumber] || (it.isIntangible ? 'INTANGIBLE' : 'EQUIPO');
+          ? normRuleLabel(snap.appliedRule) || (snap.isIntangible ? 'INTANGIBLE' : 'EQUIPO')
+          : it.isIntangible
+            ? 'INTANGIBLE'
+            : 'EQUIPO';
+        const rowOverride =
+          overrides[it.rowIdx as any] ?? overrides[it.partNumber];
+        const currentRule =
+          normRuleLabel(it.appliedRule) ||
+          normRuleLabel(rowOverride) ||
+          (it.llevaArancel ? 'ARANCEL' : it.isIntangible ? 'INTANGIBLE' : 'EQUIPO');
 
         const hasChanged = Math.abs(deltaExt) > 0.01 || baseRule !== currentRule;
 

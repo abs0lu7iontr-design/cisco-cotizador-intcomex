@@ -402,9 +402,11 @@ async function postFedExEndpoint(payload: Record<string, unknown>): Promise<{ ok
   const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
   if (typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_fedex_track === 'function') {
     const res = await pyApi.edge_fedex_track(JSON.stringify(payload), getEdgeSessionToken() || '');
+    const httpStatus = Number(res?._httpStatus ?? res?.status ?? (res?.success ? 200 : 400));
+    const isNeedsCredsPayload = res?.needsCredentials === true || res?.configured === false;
     return {
-      ok: Boolean(res?.success),
-      status: res?.success ? 200 : Number(res?.status || 400),
+      ok: Boolean(res?.success) || (httpStatus >= 200 && httpStatus < 300 && isNeedsCredsPayload),
+      status: httpStatus,
       data: res || {},
     };
   }
@@ -526,19 +528,6 @@ export async function syncFedExTrackingsForOrders(
       ...(cfg.apiKey && cfg.secretKey ? { apiKey: cfg.apiKey, secretKey: cfg.secretKey } : {}),
     });
 
-    if (!ok) {
-      return {
-        success: false,
-        configured: false,
-        checkedCount: targetOrders.length,
-        updatedCount: 0,
-        stageAdvancedCount: 0,
-        updatedOrders: [],
-        liveStatuses: liveCache,
-        error: payload?.error || `HTTP ${status} al consultar /api/fedex-track`,
-      };
-    }
-
     if (payload?.needsCredentials || payload?.configured === false) {
       return {
         success: false,
@@ -550,6 +539,19 @@ export async function syncFedExTrackingsForOrders(
         updatedOrders: [],
         liveStatuses: liveCache,
         error: payload?.error,
+      };
+    }
+
+    if (!ok) {
+      return {
+        success: false,
+        configured: false,
+        checkedCount: targetOrders.length,
+        updatedCount: 0,
+        stageAdvancedCount: 0,
+        updatedOrders: [],
+        liveStatuses: liveCache,
+        error: payload?.error || `HTTP ${status} al consultar /api/fedex-track`,
       };
     }
 

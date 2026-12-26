@@ -2585,7 +2585,7 @@ export async function extractBOMRequirementsFromInput(
     localRes.rotatedKeysLog = [
       ...rotatedKeysLog,
       missingEdgeConfig
-        ? 'Aviso: Activado motor determinístico local Cisco CCW 2026 porque no hay clave IA configurada (usa "IA Keys" arriba para conectar Gemini Cloud).'
+        ? 'Aviso: Activado motor determinístico local Cisco CCW 2026 porque no hay un modelo corporativo aprobado configurado en el servidor.'
         : 'Aviso: Activado motor determinístico local Cisco CCW 2026 ante saturación temporal de APIs remotas.',
     ];
     localRes.providerUsed = 'Motor Local Determinístico Cisco CCW 2026 (Resiliencia Activa)';

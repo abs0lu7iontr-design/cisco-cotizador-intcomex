@@ -77,7 +77,10 @@ for (const vPath of [
       const publicManifest = vPath === path.join(rootDir, 'public', 'version.json');
       if (!publicManifest || desktopBundleSigEd25519) meta.desktop_bundle_sha256 = desktopBundleSha256;
       if (publicManifest) meta.desktop_update_available = Boolean(desktopBundleSigEd25519);
-      meta.release_channel = process.env.RELEASE_CHANNEL || 'develop';
+      meta.release_channel =
+        process.env.RELEASE_CHANNEL ||
+        meta.channel ||
+        (meta.git_branch === 'main' ? 'production' : 'develop');
       if (desktopBundleSigEd25519) {
         meta.desktop_bundle_sig_ed25519 = desktopBundleSigEd25519;
         const signedMetadata = JSON.stringify([meta.version, meta.release_channel, desktopBundleSha256, meta.git_commit]);

@@ -1836,26 +1836,17 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
             )}
           </div>
 
-          {/* Aviso Proactivo si ni Cloudflare Edge ni IA Keys locales tienen clave Gemini configurada */}
-          {aiSettings.keys.filter((k) => k.enabled && k.apiKey.trim()).length === 0 &&
-            edgeAiStatus.checked &&
+          {/* Aviso Proactivo si no hay modelo IA corporativo habilitado en servidor */}
+          {edgeAiStatus.checked &&
             !edgeAiStatus.hasAnyConfigured && (
               <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-500/40 text-amber-100 text-[11px] flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex items-start gap-2 min-w-0 flex-1">
                   <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <div className="leading-relaxed">
-                    <span className="font-bold text-amber-200">Gemini Cloud sin API Key activa:</span>{' '}
-                    el servidor no tiene una clave corporativa configurada y tu sesión no tiene claves locales. Operará el motor determinístico local salvo que agregues tu clave.
+                    <span className="font-bold text-amber-200">Modo corporativo local activo:</span>{' '}
+                    no hay un modelo externo aprobado habilitado en el servidor en este momento. El análisis continuará mediante el motor determinístico local sin enviar datos fuera del equipo.
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setIsApiModalOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>Configurar IA Key</span>
-                </button>
               </div>
             )}
 

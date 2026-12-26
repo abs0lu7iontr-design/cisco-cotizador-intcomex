@@ -7,7 +7,7 @@
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { recordGovernanceEvent } from '../lib/governanceAudit';
 import { patchServiceRecord } from '../lib/readServiceRecord';
-import { readSecurityPolicy, writeSecurityPolicy } from '../lib/securityPolicy';
+import { readSecurityPolicy, readSecurityPolicyStrict, writeSecurityPolicy } from '../lib/securityPolicy';
 import {
   buildEdgeSessionCookie,
   checkEdgeRateLimit,
@@ -65,6 +65,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     const ip = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
     const ipRate = await checkEdgeRateLimit(`session-auth:ip:${ip}`, 35, 300, context.env);
+    if (ipRate.unavailable) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Servicio de control temporalmente no disponible.' }),
+        { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
     if (!ipRate.allowed) {
       return new Response(
         JSON.stringify({ success: false, error: 'Demasiados intentos desde esta IP. Intenta nuevamente en unos minutos.' }),
@@ -327,6 +333,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     const userRate = await checkEdgeRateLimit(`session-auth:user:${username}:${ip}`, 10, 900, context.env, { useKv: true });
+    if (userRate.unavailable) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Servicio de control de acceso temporalmente no disponible.' }),
+        { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
     if (!userRate.allowed) {
       return new Response(
         JSON.stringify({ success: false, error: 'Demasiados intentos para esta cuenta desde tu IP. Espera unos minutos.' }),
@@ -337,8 +349,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const secretKey = context.env.TURNSTILE_SECRET_KEY
       ? String(context.env.TURNSTILE_SECRET_KEY).trim().replace(/^["']|["']$/g, '').trim()
       : '';
-    const hasVerifiedTwoFactorProof = twoFactorProof
-      ? await verifyTwoFactorProofToken(twoFactorProof, username, ip, context.env)
+    // Peek proof without consuming so invalid password attempts do not burn a valid 2FA proof
+    const hasVerifiedTwoFactorProofPeek = twoFactorProof
+      ? await verifyTwoFactorProofToken(twoFactorProof, username, ip, context.env, false)
       : false;
 
     // Desktop PyWebView (.exe running on file://) cannot render Cloudflare Turnstile widget.
@@ -363,6 +376,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       desktopSecretOk;
     if (isNativeDesktopBridge) {
       const desktopRate = await checkEdgeRateLimit(`session-auth:desktop-ip:${ip}`, 4, 900, context.env, { useKv: true });
+      if (desktopRate.unavailable) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Servicio de control temporalmente no disponible.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+        );
+      }
       if (!desktopRate.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Demasiados intentos desde la App Desktop. Reintenta en unos minutos.' }),
@@ -373,13 +392,21 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     // Verificar Turnstile cuando el cliente aporta token o en dominios productivos oficiales
     // (exime Turnstile solo si el proof 2FA ya fue verificado o es el puente nativo Desktop con rate limit estricto)
-    const securityPolicy = await readSecurityPolicy(context.env);
+    const securityPolicyRes = await readSecurityPolicyStrict(context.env);
+    if (!securityPolicyRes.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'No se pudo consultar la política de seguridad del servidor.' }),
+        { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+      );
+    }
+    const securityPolicy = securityPolicyRes.policy;
+    const strictHost = isStrictTurnstileHost(context.request);
     const mustVerifyTurnstile = Boolean(
       securityPolicy.turnstileEnabled &&
         secretKey &&
-        !hasVerifiedTwoFactorProof &&
+        !hasVerifiedTwoFactorProofPeek &&
         !isNativeDesktopBridge &&
-        (turnstileToken || isStrictTurnstileHost(context.request))
+        (turnstileToken || strictHost)
     );
     if (mustVerifyTurnstile) {
       if (!turnstileToken) {
@@ -411,7 +438,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         body: fd,
       });
       const tsData: any = await tsRes.json().catch(() => ({}));
-      if (!tsData?.success) {
+      const tsHostname = String(tsData?.hostname || '').trim().toLowerCase();
+      const tsHostnameOk = !strictHost || (Boolean(tsHostname) && (tsHostname === 'cisco-automated.pages.dev' || tsHostname.endsWith('.cisco-automated.pages.dev')));
+      if (!tsData?.success || !tsHostnameOk) {
         return new Response(
           JSON.stringify({ success: false, error: 'Desafío de seguridad inválido o expirado.' }),
           { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
@@ -443,6 +472,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
     const verifiedUser = credCheck.user;
+    // Consume single-use 2FA proof only after credentials succeed
+    const hasVerifiedTwoFactorProof = twoFactorProof
+      ? await verifyTwoFactorProofToken(twoFactorProof, verifiedUser.username, ip, context.env, true)
+      : false;
 
     // Control adaptativo y política configurable por Admin en servidor
     const cf = (context.request as any).cf || {};
@@ -458,13 +491,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const twoFactorReason: 'international' | 'admin_policy' = isOutsideChile ? 'international' : 'admin_policy';
 
     if (requires2FA) {
-      // Reuse single-use proof verified above (avoid double-consumption lockout!)
-      const proofValid =
-        hasVerifiedTwoFactorProof && verifiedUser.username === username
-          ? true
-          : !hasVerifiedTwoFactorProof && twoFactorProof && verifiedUser.username !== username
-            ? await verifyTwoFactorProofToken(twoFactorProof, verifiedUser.username, ip, context.env)
-            : false;
+      const proofValid = hasVerifiedTwoFactorProof;
       if (!proofValid) {
         const twoFactorChallenge = await mintTwoFactorChallengeToken(verifiedUser.username, ip, context.env);
         return new Response(

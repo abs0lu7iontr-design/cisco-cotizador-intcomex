@@ -9,6 +9,7 @@
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import {
   checkEdgeRateLimit,
+  consumeEdgeAuthorization,
   createHmacSignature,
   deriveScopedEdgeSecret,
   EdgeEnv,
@@ -328,6 +329,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
               await createHmacSignature(JSON.stringify([key, challenge.nonce, expiresAt, code]), secret))) {
           return Response.json({ success: false, error: 'Código inválido o vencido.' }, { status: 403, headers: corsHeaders });
         }
+        const consumedOtp = await consumeEdgeAuthorization(`pq-otp:${key}:${challenge.nonce}`, expiresAt, env);
+        if (!consumedOtp) {
+          return Response.json({ success: false, error: 'Este código de verificación ya fue utilizado. Solicita uno nuevo.' }, { status: 403, headers: corsHeaders });
+        }
         const viewUntil = Math.floor(Date.now() / 1000) + 900;
         const proof = await createHmacSignature(JSON.stringify(['partner-view', key, viewUntil]), secret);
         const receipt = await prior();
@@ -414,12 +419,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
       // Activa retención tributaria de 6 años (Código Tributario / Ley N° 21.713) sobre la cotización aceptada
       if (verified.payload.sourceId) {
-        const lockTask = patchServiceRecord(env, `estimates/${verified.payload.sourceId}`, {
+        const locked = await patchServiceRecord(env, `estimates/${verified.payload.sourceId}`, {
           legalHold: true,
           legalHoldReason: 'Ley-21713-CodigoTributario-FES',
           retentionUntil,
         }).catch(() => false);
-        context.waitUntil?.(lockTask);
+        if (!locked) {
+          console.warn('[partner-quote] No se pudo marcar retención legal en estimates/', verified.payload.sourceId);
+        }
       }
       context.waitUntil?.(recordGovernanceEvent(env, {
         actor: 'partner-verified',

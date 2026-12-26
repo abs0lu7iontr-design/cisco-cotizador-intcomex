@@ -117,14 +117,14 @@ export function isPeriodicSubscriptionLine(row: DsvBomRowRaw): boolean {
     return false;
   }
 
-  // BARRERA DE SEGURIDAD 1: Servicios Cisco (CON-*, SmartNet) tienen su propia lógica financiera
-  if (isCiscoServiceSku(sku, row.description || '')) {
+  // BARRERA DE SEGURIDAD 1: Si el usuario forzó manualmente Hardware o Servicio en la UI, se respeta
+  const cat = String(row.manualCategory || '').toLowerCase().trim();
+  if (cat === 'hardware' || cat === 'servicio' || cat === 'service') {
     return false;
   }
 
-  // BARRERA DE SEGURIDAD 2: Si el usuario forzó manualmente Hardware o Servicio en la UI, se respeta
-  const cat = String(row.manualCategory || '').toLowerCase().trim();
-  if (cat === 'hardware' || cat === 'servicio' || cat === 'service') {
+  // BARRERA DE SEGURIDAD 2: Servicios Cisco (CON-*, SmartNet) tienen su propia lógica financiera
+  if (isCiscoServiceSku(sku, row.description || '')) {
     return false;
   }
 

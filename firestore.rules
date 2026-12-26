@@ -105,6 +105,7 @@ rules_version = '2';
 //   - resellerName: string (required, 1..500)
 //   - xclCode: string (required, 1..200)
 //   - updatedAt: number or string (optional)
+//   - Create/update/delete restricted strictly to isAdmin()
 //
 // Collection 7: cisco_bo_sku_catalog/{skuKey}
 //   - partNumber: string (required, 1..500)
@@ -123,16 +124,17 @@ rules_version = '2';
 //
 // Collection 9: cisco_fast_track_catalog/{docId}
 //   - Manifest / _metadata / chunk documents with bounded fields and list sizes (items <= 500)
-//   - Create/update restricted to Admin or PM; delete restricted strictly to isAdmin()
+//   - Create/update/delete restricted strictly to isAdmin()
 //
 // Collection 10: deal_reminders/{reminderId}
 //   - id, dealId, partnerName, endCustomerName, escalationChannel, amContactName, amContactEmail,
 //     vfTicketNumber, estimateId, notes, status, escalatedAt, lastReminderCopiedAt, lastReminderSentAt,
 //     lastSentConfirmationSource, snoozedUntil, lastPopupDismissedAt, notificationEmail, discountsApprovedAt,
-//     createdAt, updatedAt, createdBy
+//     createdAt, updatedAt, createdBy (must match caller on create for non-admins; immutable on update)
 //   - targetDiscountPct, estimatedTotalUsd, reminderCopyCount, reminderCount: number
 //   - history: list (<= 1000)
 //   - archived: bool
+//   - Delete restricted strictly to isAdmin()
 //
 // Collection 11: app_feedback_tickets/{ticketId}
 //   - id, title, description, type, priority, status, module, dueAt, resolvedAt, createdAt, updatedAt
@@ -188,15 +190,6 @@ service cloud.firestore {
         request.auth.token.role.lower() in ['admin', 'administrador', 'pm', 'user', 'preventa', 'standard'];
     }
 
-    function isAdminOrPm() {
-      return isAdmin() || (
-        isAuthenticated() &&
-        'role' in request.auth.token &&
-        request.auth.token.role is string &&
-        request.auth.token.role.lower() == 'pm'
-      );
-    }
-
     function isFeedbackTicketAuthor(ticketData) {
       return isAuthenticated() &&
         ticketData is map &&
@@ -208,7 +201,7 @@ service cloud.firestore {
 
     function isGlobalPartnerParam(paramId, data) {
       return paramId == '__GLOBAL_PARAMS__' ||
-        (data is map && 'scope' in data && data.scope == 'global');
+        (data is map && 'scope' in data && data.scope is string && data.scope.trim().lower() == 'global');
     }
 
     function isOwner(userId) {
@@ -1510,10 +1503,12 @@ service cloud.firestore {
     match /partners_xcl/{partnerId} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() &&
+        isAdmin() &&
         isNotViewer() &&
         hasOnlyAllowedFields(allowedPartnerXclFields()) &&
         isValidPartnerXcl(request.resource.data);
       allow update: if isAuthenticated() &&
+        isAdmin() &&
         isNotViewer() &&
         affectedKeysOnlyAllowed(allowedPartnerXclFields()) &&
         isValidPartnerXcl(request.resource.data);
@@ -1562,11 +1557,13 @@ service cloud.firestore {
     match /cisco_fast_track_catalog/{docId} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() &&
-        isAdminOrPm() &&
+        isAdmin() &&
+        isNotViewer() &&
         hasOnlyAllowedFields(allowedFastTrackFields()) &&
         isValidFastTrackCatalog(request.resource.data);
       allow update: if isAuthenticated() &&
-        isAdminOrPm() &&
+        isAdmin() &&
+        isNotViewer() &&
         affectedKeysOnlyAllowed(allowedFastTrackFields()) &&
         isValidFastTrackCatalog(request.resource.data);
       allow delete: if isAdmin() && isNotViewer();
@@ -1579,10 +1576,21 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() &&
         isNotViewer() &&
+        (isAdmin() || ('createdBy' in request.resource.data && isCallerUsername(request.resource.data.createdBy))) &&
         hasOnlyAllowedFields(allowedDealReminderFields()) &&
         isValidDealReminder(request.resource.data);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
+        (
+          isAdmin() ||
+          (
+            'createdBy' in resource.data &&
+            isCallerUsername(resource.data.createdBy) &&
+            'createdBy' in request.resource.data &&
+            request.resource.data.createdBy == resource.data.createdBy &&
+            areImmutableFieldsUnchanged(['createdBy'])
+          )
+        ) &&
         affectedKeysOnlyAllowed(allowedDealReminderFields()) &&
         isValidDealReminder(request.resource.data);
       allow delete: if isAdmin() && isNotViewer();

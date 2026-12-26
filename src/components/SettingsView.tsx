@@ -41,7 +41,7 @@ import {
 } from '../modules/security/passkeyService';
 import { APP_THEMES, getSavedThemeId, useUiExperience } from '../core/themeEngine';
 import { useAppTheme } from '../context/ThemeContext';
-import { isAdminRole } from '../utils/accessControl';
+import { canWrite, isAdminRole } from '../utils/accessControl';
 import {
   useLocalPlatformConfig,
   resetLocalPlatformConfig,
@@ -282,6 +282,7 @@ export function SettingsView({
   }, []);
 
   const handleAddAiKey = () => {
+    if (!canWrite(currentUser)) return;
     if (!aiKeyValue.trim()) return;
     const next = addApiKeyToPool({
       provider: aiProvider,
@@ -915,7 +916,7 @@ export function SettingsView({
                       {k.provider} &bull; {k.model}
                     </span>
                     <span className="ml-2 font-mono text-[11px] text-slate-500">
-                      ({k.apiKey.slice(0, 5)}••••{k.apiKey.slice(-4)})
+                      ({(k.apiKey || '').slice(0, 5)}••••{(k.apiKey || '').slice(-4)})
                     </span>
                   </div>
                 </div>

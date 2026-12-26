@@ -24,7 +24,14 @@ export function parseCcwrCalendarDate(value: unknown, date1904 = false): Date | 
     const isoDate = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T ]\d)/.exec(text);
     if (isoDate) input = `${isoDate[1]}-${isoDate[2].padStart(2, '0')}-${isoDate[3].padStart(2, '0')}`;
   }
-  const parsed = parseDateBySource(input, { source: typeof value === 'number' ? 'excel_serial' : 'auto', date1904 });
+  const isSlashDate = typeof input === 'string' && /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(input.trim());
+  const source =
+    typeof value === 'number'
+      ? 'excel_serial'
+      : isSlashDate
+        ? 'us_mdy'
+        : 'auto';
+  const parsed = parseDateBySource(input, { source, date1904 });
   return parsed.iso ? new Date(parsed.iso) : null;
 }
 

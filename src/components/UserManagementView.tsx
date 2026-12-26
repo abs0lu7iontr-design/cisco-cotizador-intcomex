@@ -126,10 +126,16 @@ export function UserManagementView() {
 
   const handleCopyUnlockCode = () => {
     if (!adminGeneratedCode) return;
-    navigator.clipboard.writeText(adminGeneratedCode);
-    setCodeCopied(true);
-    showToast('Código copiado al portapapeles', 'success');
-    setTimeout(() => setCodeCopied(false), 2500);
+    navigator.clipboard
+      ?.writeText(adminGeneratedCode)
+      .then(() => {
+        setCodeCopied(true);
+        showToast('Código copiado al portapapeles', 'success');
+        setTimeout(() => setCodeCopied(false), 2500);
+      })
+      .catch(() => {
+        showToast('No se pudo copiar automáticamente al portapapeles.', 'error');
+      });
   };
 
 
@@ -222,6 +228,7 @@ export function UserManagementView() {
         setNewUsername('');
         setNewFullName('');
         setNewEmail('');
+        setNewPassword('');
         fetchUsers();
       } else {
         showToast(`Aviso: ${res.error || 'Guardado local'}`, 'error');
@@ -517,11 +524,18 @@ export function UserManagementView() {
   };
 
   const getRoleBadge = (role: Role) => {
-    if (role === 'admin') {
+    const r = String(role || '').toLowerCase();
+    if (r === 'admin' || r === 'administrador') {
       return 'bg-rose-950/70 text-rose-300 border-rose-700/40';
     }
-    if (role === 'pm') {
+    if (r === 'pm') {
       return 'bg-emerald-950/70 text-emerald-300 border-emerald-700/40';
+    }
+    if (r === 'viewer') {
+      return 'bg-amber-950/70 text-amber-300 border-amber-700/40';
+    }
+    if (r === 'user' || r === 'standard') {
+      return 'bg-slate-800/80 text-slate-300 border-slate-600/40';
     }
     return 'bg-indigo-950/70 text-indigo-300 border-indigo-700/40';
   };
@@ -954,6 +968,7 @@ export function UserManagementView() {
                 >
                   <option value="pm">Product Manager (PM)</option>
                   <option value="preventa">Preventa</option>
+                  <option value="viewer">Solo Lectura (Viewer)</option>
                   <option value="admin">Administrador</option>
                 </select>
               </div>
@@ -1078,6 +1093,7 @@ export function UserManagementView() {
                 >
                   <option value="pm">Product Manager (PM)</option>
                   <option value="preventa">Preventa</option>
+                  <option value="viewer">Solo Lectura (Viewer)</option>
                   <option value="admin">Administrador</option>
                 </select>
               </div>
@@ -1138,7 +1154,7 @@ export function UserManagementView() {
                   Nueva Contraseña para {selectedUserForAction.full_name}
                 </label>
                 <input
-                  type="text"
+                  type="password"
                   required
                   value={resetPasswordVal}
                   onChange={(e) => setResetPasswordVal(e.target.value)}
@@ -1195,6 +1211,7 @@ export function UserManagementView() {
                 >
                   <option value="pm">Product Manager (PM)</option>
                   <option value="preventa">Preventa</option>
+                  <option value="viewer">Solo Lectura (Viewer)</option>
                   <option value="admin">Administrador</option>
                 </select>
               </div>

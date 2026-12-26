@@ -1043,6 +1043,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
   const applyApprovedSkuOverrides = useCallback(
     async (approved: SharedSkuOverrideRecord[], persistPermanently: boolean) => {
+      if (!canWrite(currentUser)) return;
       const updatedSkuMap: Record<string, OverrideRuleType> = { ...skuOverridesMap };
       approved.forEach((r) => {
         updatedSkuMap[r.sku.toUpperCase()] = normalizeOverrideRule(r.rule);
@@ -1830,6 +1831,8 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     try {
       localStorage.removeItem('cisco_auth_last_activity_ts');
       localStorage.removeItem('cisco_fedex_track_client_vault_v1');
+      localStorage.removeItem('cisco_fedex_live_cache_v1');
+      localStorage.removeItem('cisco_automated_eox_v5_cache_v1');
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i);
         if (key && key.startsWith('cisco_fedex_track_client_vault_v1::')) {
@@ -1863,7 +1866,10 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     // 1. Cerrar sesión Edge primero (evita abortar POST /api/session-auth en móvil/web al recargar)
     if (revokeAllSessions) {
       const { revokeAllEdgeSessions } = await import('../modules/security/edgeSessionService');
-      await revokeAllEdgeSessions().catch(() => {});
+      const revRes = await revokeAllEdgeSessions().catch(() => ({ success: false, error: 'Error de red' }));
+      if (!revRes.success) {
+        console.warn('[Auth] No se pudo confirmar la revocación global de sesiones:', revRes.error);
+      }
     } else {
       await logoutEdgeSession().catch(() => {});
     }

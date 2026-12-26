@@ -1,10 +1,10 @@
 {
   "name": "cisco-automated",
-  "version": "2.53.3",
-  "git_commit": "b1aa77d",
+  "version": "2.54.0",
+  "git_commit": "f41a898",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-26T04:30:05.723Z",
-  "release_notes": "• Inicio automático de verificación anti-bot al estar lista la página (`LoginScreen.tsx`):\n• El widget invisible y su spinner ahora comienzan a cargar automáticamente apenas se confirma `turnstileEnabled: true` tras montar la página (sin bloquear el primer render ni exigir clic previo en un campo, resolviendo el caso de usuarios con credenciales autocompletadas).\n• Si el Administrador desactiva la verificación anti-bot (`turnstileEnabled: false`), se descargan 0 KB.\n• CI GitHub Actions 100% en verde (`package.json`, `security-audit.yml`):\n• Agregados `overrides` seguros para dependencias transitivas de producción: `image-size@^2.4.0`, `unzipper@^0.12.5` y `uuid@^11.1.1` → `npm audit --omit=dev --audit-level=high` reporta `0 vulnerabilities` sin degradar `exceljs` ni `pptxgenjs`.\n• Actualizadas las acciones `actions/checkout@v7` y `actions/setup-node@v7` para eliminar el warning de deprecación de Node.js 20 en GitHub Actions.",
+  "build_timestamp": "2026-12-26T23:32:57.190Z",
+  "release_notes": "• Autorización y retención legal en Edge/Cloud DB (`cloud-db.ts`, `firestore.rules`, `fedex-track.ts`, `cisco-proxy.ts`, `partner-quote.ts`):\n• `estimates`: solo Administradores pueden establecer o modificar `legalHold`, `legalHoldReason` y `retentionUntil` (en `create` y `update`) o ejecutar reemplazo completo (`set` sin merge). Añadidos `detailManifest` y `detailStaging` a campos de gobernanza.\n• `app_feedback_tickets`: bloqueo de suplantación de autor en `create` y restricción de campos modificables por el autor en `update` (`responses`, `readByAuthor`, `readBySupport`, `updatedAt`, más `aiDiagnosis` inicial).\n• `partner_custom_params`: protección de documentos con `scope: 'global'` (entrante o existente) además de `__GLOBAL_PARAMS__`.\n• `firestore.rules`: alineado con `cloud-db.ts` en `cisco_fast_track_catalog` (`isAdmin()`), `partners_xcl` (`isAdmin()`), `partner_custom_params` (`trim().lower() == 'global'`) y `deal_reminders` (`createdBy` del autor e inmutable).\n• `fedex-track.ts`: control `canReadCommercialRecord`, normalización `.toUpperCase()` de guías y aislamiento de caché KV al usar credenciales de cliente en reintentos 401.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop"

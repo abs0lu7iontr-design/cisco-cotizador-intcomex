@@ -2609,6 +2609,7 @@ export function estimateReferencePriceUsd(partNumber: string, isParent: boolean)
     // Catalyst 1200 / 1300 SMB & Core 9500 & Adicionales
     'C1200-24T-4G': 695,
     'C1200-24P-4G': 1150,
+    'C1200-24FP-4G': 1390,
     'C1200-48T-4G': 1290,
     'C1200-48P-4G': 2190,
     'C1300-24T-4G': 990,

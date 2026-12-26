@@ -6,6 +6,51 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.0] - 2026-12-26
+
+### Seguridad
+
+- **Autorización y retención legal en Edge/Cloud DB (`cloud-db.ts`, `firestore.rules`, `fedex-track.ts`, `cisco-proxy.ts`, `partner-quote.ts`):**
+  - `estimates`: solo Administradores pueden establecer o modificar `legalHold`, `legalHoldReason` y `retentionUntil` (en `create` y `update`) o ejecutar reemplazo completo (`set` sin merge). Añadidos `detailManifest` y `detailStaging` a campos de gobernanza.
+  - `app_feedback_tickets`: bloqueo de suplantación de autor en `create` y restricción de campos modificables por el autor en `update` (`responses`, `readByAuthor`, `readBySupport`, `updatedAt`, más `aiDiagnosis` inicial).
+  - `partner_custom_params`: protección de documentos con `scope: 'global'` (entrante o existente) además de `__GLOBAL_PARAMS__`.
+  - `firestore.rules`: alineado con `cloud-db.ts` en `cisco_fast_track_catalog` (`isAdmin()`), `partners_xcl` (`isAdmin()`), `partner_custom_params` (`trim().lower() == 'global'`) y `deal_reminders` (`createdBy` del autor e inmutable).
+  - `fedex-track.ts`: control `canReadCommercialRecord`, normalización `.toUpperCase()` de guías y aislamiento de caché KV al usar credenciales de cliente en reintentos 401.
+  - `cisco-proxy.ts`: bloqueo de `%` y `..` en rutas `EOXByProductID`.
+  - `partner-quote.ts`: consumo de un solo uso para OTP `verify-view` y `await` explícito al marcar `legalHold`.
+  - `record_governance_event`: restringido `arcop-export` a Administradores; `report_security_incident` respaldado con `{ useKv: true }`; regex estricta para PBKDF2 y error genérico en `cloud-db.ts`.
+- **Política de seguridad, 2FA, Passkeys y Turnstile (`readServiceRecord.ts`, `securityPolicy.ts`, `edgeAuth.ts`, `session-auth.ts`, `passkey-auth.ts`, `TurnstileWidget.tsx`, `LoginScreen.tsx`, `CloudSessionLinkModal.tsx`):**
+  - `readServiceRecordDetailed` + `readSecurityPolicyStrict`: diferencian `404` de indisponibilidad de backend (fail-closed HTTP `503` en login y sin sobrescribir claves intactas desde caché KV obsoleta).
+  - `checkEdgeRateLimit`: reporta `unavailable: true` ante errores de backend para emitir `503` en lugar de `429`.
+  - `session-auth.ts`: validación de `hostname` Turnstile en dominios estrictos y consumo del proof `pf1` únicamente tras validar credenciales.
+  - `passkey-auth.ts`: step-up con `currentPassword` (con rate-limit) para registrar Passkeys desde sesiones nacionales en Chile sin MFA reciente.
+  - `TurnstileWidget.tsx`, `LoginScreen.tsx`, `CloudSessionLinkModal.tsx`: timeout de carga + `onerror`, reinicio de token de un solo uso tras `401`/`403`, respeto de `turnstileEnabled` e `isTauriRuntime()`, y eliminación de fallback inseguro a `geo-auth` en Desktop.
+- **Privacidad y minimización IA (`chileCompliance.ts`, `aiCommercialData.ts`, `ai-proxy.ts`, `aiBomExtractor.ts`, `ConfiguriatorView.tsx`):**
+  - `isUnderLegalHold`: comportamiento fail-closed ante fechas `retentionUntil` malformadas.
+  - `redactChileanPiiForAi` ampliado (RUT sin guion/con espacios, teléfonos fijos regionales, `(+56) 9`, contactos multitoken).
+  - `minimizeCommercialAiText`: preserva `sin`, `no`, `datos`/`data`, plazos y prefijos SKU Cisco faltantes evitando fragmentos numéricos adyacentes.
+  - `ai-proxy.ts`: instrucción de sistema enriquecida con reglas técnicas Cisco/CL y mensajes alineados a modo corporativo local.
+
+### Corregido
+
+- **Almacenamiento, Espejo Admin, Gobernanza y BO (`useEstimatesMirror.ts`, `firestoreService.ts`, `firestoreEstimateBlocks.ts`, `boTrackingService.ts`, `GovernanceSettings.tsx`):**
+  - Revertido filtro que excluía cotizaciones de otros usuarios en el espejo Admin (`useEstimatesMirror.ts`).
+  - `boTrackingService.ts`: emparejamiento de prefijos `bo:` y `bo_order:` en cola offline y borrado confirmado en servidor antes de eliminar caché local (igual en `deleteCloudDsv` y no marcar `PENDING_DELETE` ante rechazos del servidor en `deleteCloudEstimate`).
+  - `firestoreEstimateBlocks.ts`: usa `stagingStartedAt` para detectar stagings obsoletos.
+  - `GovernanceSettings.tsx`: preserva `detectedAt` y plazos ANCI al editar incidentes y amplía exportación ARCOP+ a 9 colecciones con coincidencia estructurada.
+- **Fast Track, Preventa IA, Cisco APIs, FedEx & Demanda (`fastTrack*.ts`, `ccwExcelGenerator.ts`, `catalogRules.ts`, `rules/*.ts`, `eolCatalog.ts`, `ciscoApiService.ts`, `fedexTrackingService.ts`, `aiDiscrepancyAuditor.ts`, `demandIntelligenceService.ts`):**
+  - Eliminado auto-seeding de descuentos Fast Track hardcodeados al vaciar la BD; parser estricto `(0, 100)` sin fallback posicional inseguro.
+  - `ccwExcelGenerator.ts`: respeta `discountPct: 0` explícito, aplica cap `22.65%` a `CON-*` hijos e infiere plazos `-1Y/-3Y/-5Y/-7Y/-10Y`.
+  - `rules/*.ts`, `eolCatalog.ts` y `catalogRules.ts`: cables de poder según estándar Chile (`resolvePowerCord`), plazos dinámicos Meraki/FPR/C9500, `AIR-DNA-A` por AP (`qtyMultiplier: 1`), `C1200-24FP-4G` en `refPrices` y prioridad de entradas canónicas en `EOL_CATALOG_2026`.
+  - `ciscoApiService.ts`, `fedexTrackingService.ts` y `aiDiscrepancyAuditor.ts`: cache EoX v5 solo ante códigos explícitos, `isEol` solo si `eos_eol_active`, manejo de `needsCredentials` en Desktop FedEx, auditoría por `resolvedChildModel` excluyendo `C91/C98` de reemplazo de switches.
+  - `demandIntelligenceService.ts`: winsorización uniforme combinada `(sold + quoted)`, `elapsedMonths` sin tope en `'all'`, exigencia estricta de `distinctPartners >= 2`, deduplicación Forecast vs BO activo, IDs fallback únicos y tasas de conversión sobre base winsorizada.
+- **Finanzas, Excel, DSV, CCW-R, UI y Desktop (`calculations.ts`, `excelEngine.ts`, `DownloadModal.tsx`, `dsv*.ts`, `ccwr*.ts`, `EstimateDiffModal.tsx`, `estimateExportHelper.ts`, `edgeSessionService.ts`, `desktop_window.py`, `prepare_deploy.js`, `store.tsx`, `BoTrackingView.tsx`, `UserManagementView.tsx`, `SettingsView.tsx`):**
+  - `DownloadModal`: `selectedLine: 'ALL'` fuera de exportación por línea y detalle real en alerta de guardarraíl.
+  - `dsvBomParser`, `DsvModal`, `dsvSubscriptionResolver`: prioridad `DISTI DISCOUNT`, escalado de `%`, multiplicación por `qty` en `estimatedDsvTotalUsd`, regex estrictas PO/Deal, `manualCategory` prioritario.
+  - `ccwrParser` y `ccwrPricingEngine`: fechas slash como `us_mdy`, eliminación de chequeo duplicado y diferencia unificada.
+  - `calculations.ts`, `excelEngine.ts`, `EstimateDiffModal.tsx`, `estimateExportHelper.ts`: precisión 4 decimales en `discPct`, preferencia de `fallbackNetCiscoUnit` exacto, `appliedRule` en recálculo, `roundQuoteAmount` en subtotales, snapshot de `priorParameters`, `isIntangible` manual respetado y validación de números no finitos en Goal Seek.
+  - Desktop/Frontend: puentes Python `edge_session_action` / `edge_cloud_db_action` / `edge_partner_quote` (`send-confirmation-code`, `verify-view`), `forceServerCheck` en bfcache `pageshow`, `canWrite`/`isAdminRole` y Modo Cliente en `BoTrackingView`, `store.tsx` y `SettingsView`, `type="password"` y rol `viewer` en `UserManagementView`, `release_channel` dinámico en `prepare_deploy.js` y `sw.js` `v2.54.0`.
+
 ## [v2.53.3] - 2026-12-26
 
 ### Corregido

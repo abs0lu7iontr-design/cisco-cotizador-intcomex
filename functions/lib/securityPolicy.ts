@@ -7,7 +7,7 @@
 // ============================================================================
 
 import type { EdgeEnv } from './edgeAuth';
-import { createServiceRecord, patchServiceRecord, readServiceRecord } from './readServiceRecord';
+import { createServiceRecord, patchServiceRecord, readServiceRecordDetailed } from './readServiceRecord';
 
 export const SECURITY_POLICY_COLLECTION = 'system_security_policy';
 export const SECURITY_POLICY_DOC_ID = 'default';
@@ -52,60 +52,89 @@ function normalizePolicy(raw: Record<string, unknown> | null | undefined): Secur
   };
 }
 
-/** Reads the active security policy (KV cache -> Firestore -> safe defaults). */
-export async function readSecurityPolicy(env: EdgeEnv): Promise<SecurityPolicy> {
-  if (env?.EDGE_SECURITY_KV) {
+/** Reads the active security policy strictly, distinguishing unavailable backend from missing doc. */
+export async function readSecurityPolicyStrict(
+  env: EdgeEnv,
+  options?: { bypassCache?: boolean }
+): Promise<{ ok: true; policy: SecurityPolicy; found: boolean } | { ok: false; policy: SecurityPolicy }> {
+  if (!options?.bypassCache && env?.EDGE_SECURITY_KV) {
     try {
       const cached = await env.EDGE_SECURITY_KV.get(SECURITY_POLICY_KV_KEY);
       if (cached) {
-        return normalizePolicy(JSON.parse(cached) as Record<string, unknown>);
+        return { ok: true, policy: normalizePolicy(JSON.parse(cached) as Record<string, unknown>), found: true };
       }
     } catch {}
   }
 
   try {
-    const doc = await readServiceRecord(env, `${SECURITY_POLICY_COLLECTION}/${SECURITY_POLICY_DOC_ID}`);
-    if (doc) {
-      const normalized = normalizePolicy(doc);
-      if (env?.EDGE_SECURITY_KV) {
-        try {
-          await env.EDGE_SECURITY_KV.put(SECURITY_POLICY_KV_KEY, JSON.stringify(normalized), {
-            expirationTtl: SECURITY_POLICY_KV_TTL_SECONDS,
-          });
-        } catch {}
-      }
-      return normalized;
+    const result = await readServiceRecordDetailed(env, `${SECURITY_POLICY_COLLECTION}/${SECURITY_POLICY_DOC_ID}`);
+    if (result.status === 'unavailable') {
+      return { ok: false, policy: { ...DEFAULT_SECURITY_POLICY } };
     }
-  } catch {}
-
-  return { ...DEFAULT_SECURITY_POLICY };
+    if (result.status === 'not_found') {
+      return { ok: true, policy: { ...DEFAULT_SECURITY_POLICY }, found: false };
+    }
+    const normalized = normalizePolicy(result.data);
+    if (env?.EDGE_SECURITY_KV) {
+      try {
+        await env.EDGE_SECURITY_KV.put(SECURITY_POLICY_KV_KEY, JSON.stringify(normalized), {
+          expirationTtl: SECURITY_POLICY_KV_TTL_SECONDS,
+        });
+      } catch {}
+    }
+    return { ok: true, policy: normalized, found: true };
+  } catch {
+    return { ok: false, policy: { ...DEFAULT_SECURITY_POLICY } };
+  }
 }
 
-/** Saves an updated security policy to Firestore (Service Account) and updates KV cache immediately. */
+/** Reads the active security policy (KV cache -> Firestore -> safe defaults). */
+export async function readSecurityPolicy(env: EdgeEnv): Promise<SecurityPolicy> {
+  const result = await readSecurityPolicyStrict(env);
+  return result.policy;
+}
+
+/** Saves an updated security policy to Firestore (Service Account) without overwriting untouched keys from stale cache. */
 export async function writeSecurityPolicy(
   env: EdgeEnv,
   patch: Partial<Pick<SecurityPolicy, 'global2FAEnabled' | 'require2FAForAdminsInChile' | 'require2FAOutsideChile' | 'turnstileEnabled'>>,
   actorUsername: string
-): Promise<{ ok: boolean; policy?: SecurityPolicy }> {
-  const current = await readSecurityPolicy(env);
-  const next: SecurityPolicy = {
-    global2FAEnabled: typeof patch.global2FAEnabled === 'boolean' ? patch.global2FAEnabled : current.global2FAEnabled,
-    require2FAForAdminsInChile:
-      typeof patch.require2FAForAdminsInChile === 'boolean'
-        ? patch.require2FAForAdminsInChile
-        : current.require2FAForAdminsInChile,
-    require2FAOutsideChile:
-      typeof patch.require2FAOutsideChile === 'boolean'
-        ? patch.require2FAOutsideChile
-        : current.require2FAOutsideChile,
-    turnstileEnabled: typeof patch.turnstileEnabled === 'boolean' ? patch.turnstileEnabled : current.turnstileEnabled,
+): Promise<{ ok: boolean; unavailable?: boolean; policy?: SecurityPolicy }> {
+  const currentRes = await readSecurityPolicyStrict(env, { bypassCache: true });
+  if (!currentRes.ok) {
+    return { ok: false, unavailable: true };
+  }
+
+  const patchKeys: Record<string, unknown> = {
     updatedAt: new Date().toISOString(),
     updatedBy: String(actorUsername || 'admin').trim().toLowerCase(),
   };
+  for (const key of ['global2FAEnabled', 'require2FAForAdminsInChile', 'require2FAOutsideChile', 'turnstileEnabled'] as const) {
+    if (typeof patch[key] === 'boolean') {
+      patchKeys[key] = patch[key];
+    }
+  }
+
+  const next: SecurityPolicy = {
+    global2FAEnabled: typeof patch.global2FAEnabled === 'boolean' ? patch.global2FAEnabled : currentRes.policy.global2FAEnabled,
+    require2FAForAdminsInChile:
+      typeof patch.require2FAForAdminsInChile === 'boolean'
+        ? patch.require2FAForAdminsInChile
+        : currentRes.policy.require2FAForAdminsInChile,
+    require2FAOutsideChile:
+      typeof patch.require2FAOutsideChile === 'boolean'
+        ? patch.require2FAOutsideChile
+        : currentRes.policy.require2FAOutsideChile,
+    turnstileEnabled: typeof patch.turnstileEnabled === 'boolean' ? patch.turnstileEnabled : currentRes.policy.turnstileEnabled,
+    updatedAt: patchKeys.updatedAt as string,
+    updatedBy: patchKeys.updatedBy as string,
+  };
 
   const docPath = `${SECURITY_POLICY_COLLECTION}/${SECURITY_POLICY_DOC_ID}`;
-  let saved = await patchServiceRecord(env, docPath, next as unknown as Record<string, unknown>);
-  if (!saved) {
+  let saved = false;
+  if (currentRes.found) {
+    saved = await patchServiceRecord(env, docPath, patchKeys);
+  } else {
     const created = await createServiceRecord(
       env,
       SECURITY_POLICY_COLLECTION,
@@ -115,7 +144,7 @@ export async function writeSecurityPolicy(
     if (created === 'created') {
       saved = true;
     } else if (created === 'exists') {
-      saved = await patchServiceRecord(env, docPath, next as unknown as Record<string, unknown>);
+      saved = await patchServiceRecord(env, docPath, patchKeys);
     }
   }
 

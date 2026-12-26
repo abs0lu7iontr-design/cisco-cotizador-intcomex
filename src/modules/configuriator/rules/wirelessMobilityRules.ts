@@ -111,27 +111,41 @@ export const wirelessMobilityChassisRules: Record<string, ChassisConfigRule> = {
     family: 'catalyst_wireless',
     description: 'Cisco Catalyst 9800-L Wireless Controller (Fiber Uplink, up to 250 APs)',
     estimatedListUsd: 4995,
-    defaultSubItems: (_opts) => [
-      {
-        partNumber: 'C9800-AC-110W',
-        qtyMultiplier: 1,
-        description: '110W AC Power Supply for Catalyst 9800-L',
-        category: 'power_supply',
-      },
-      {
-        partNumber: 'CAB-ACE',
-        qtyMultiplier: 1,
-        description: 'Power Cord AC',
-        category: 'power_cord',
-      },
-      {
-        partNumber: 'AIR-DNA-A',
-        qtyMultiplier: 10,
-        durationMonths: 36,
-        description: 'Cisco DNA Advantage Term Wireless Subscription (10 AP Pack)',
-        category: 'dna_license',
-      },
-    ],
+    defaultSubItems: (opts) => {
+      const years = [3, 5, 7].includes(Number(opts.termYears)) ? Number(opts.termYears) : 3;
+      const cord =
+        opts.explicitPowerCordSku ||
+        (opts.powerCordStandard === 'rack_pdu'
+          ? 'CAB-C13-C14-2M'
+          : opts.powerCordStandard === 'schuko_eu'
+            ? 'CAB-ACE'
+            : opts.powerCordStandard === 'nema_us'
+              ? 'CAB-AC'
+              : opts.powerCordStandard === 'argentina_iram'
+                ? 'CAB-ACR'
+                : 'CAB-ACA');
+      return [
+        {
+          partNumber: 'C9800-AC-110W',
+          qtyMultiplier: 1,
+          description: '110W AC Power Supply for Catalyst 9800-L',
+          category: 'power_supply',
+        },
+        {
+          partNumber: cord,
+          qtyMultiplier: 1,
+          description: 'Power Cord AC',
+          category: 'power_cord',
+        },
+        {
+          partNumber: 'AIR-DNA-A',
+          qtyMultiplier: 1,
+          durationMonths: years * 12,
+          description: `Cisco DNA Advantage Term Wireless Subscription (${years}Y, por AP a ajustar según cantidad real)`,
+          category: 'dna_license',
+        },
+      ];
+    },
   },
 
   // Catalyst 9120AXI Access Point Wi-Fi 6

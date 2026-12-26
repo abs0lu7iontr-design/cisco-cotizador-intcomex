@@ -2,7 +2,7 @@
 // CISCO AUTOMATED - DSV MODAL (STRICT REAL-TIME VALIDATION & 48 COLS EXPORT)
 // ============================================================================
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   FileCheck,
   X,
@@ -123,8 +123,10 @@ export const DsvModal: React.FC<DsvModalProps> = ({
   // 2. Ejecutar búsqueda difusa matemática para códigos XCL (Levenshtein >90% con persistencia Local-First)
   const { suggestedXcl, matchScore, matchedNameDb, learnNewPartner } = usePartnerDatabase(originalBomName);
 
+  const autoFilledPartnerIdRef = useRef<string>('');
   useEffect(() => {
-    if (suggestedXcl && !formData.partnerId) {
+    if (suggestedXcl && !formData.partnerId && autoFilledPartnerIdRef.current !== suggestedXcl) {
+      autoFilledPartnerIdRef.current = suggestedXcl;
       setFormData((prev) => ({
         ...prev,
         partnerId: suggestedXcl,
@@ -173,20 +175,21 @@ export const DsvModal: React.FC<DsvModalProps> = ({
     return rawBom.items.reduce((sum, item) => {
       if (manualExcludedRows?.has(item.rowIdx)) return sum;
       if (isDefaultExcludedFromDsv(item) && !forceSet.has(item.lineNumber)) return sum;
+      const qty = Math.max(1, Number(item.qty || 1));
       const net =
         Number(item.durationNetPrice) > 0
-          ? Number(item.durationNetPrice)
+          ? Number(item.durationNetPrice) * qty
           : Number(item.extendedNetPrice) > 0
             ? Number(item.extendedNetPrice)
-            : Number(item.unitNetPrice || 0) * Math.max(1, Number(item.qty || 1));
+            : Number(item.unitNetPrice || 0) * qty;
       return sum + (Number.isFinite(net) ? net : 0);
     }, 0);
   }, [rawBom, forceIncludedLines, manualExcludedRows]);
 
   // Validation checks according to Section 7
   const isSoValid = /^\d{9}$/.test(formData.so);
-  const isPoValid = formData.po.length === 6;
-  const isDealIdValid = formData.dealId.length === 8;
+  const isPoValid = /^\d{6}$/.test(formData.po);
+  const isDealIdValid = /^\d{8}$/.test(formData.dealId);
   const isPartnerIdValid = formData.partnerId.trim().length > 0;
   const isAddressValid = formData.endCustomerAddress.trim().length > 0;
 

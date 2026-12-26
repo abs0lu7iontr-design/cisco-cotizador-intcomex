@@ -28,8 +28,9 @@ function cleanStr(val: any): string {
 function parseDiscountNumber(val: any): number {
   if (val === null || val === undefined) return 0;
   if (typeof val === 'number') {
-    if (val > 0 && val <= 1) return Number((val * 100).toFixed(2));
-    return isNaN(val) ? 0 : Number(val.toFixed(2));
+    if (!Number.isFinite(val) || val <= 0) return 0;
+    const scaled = val < 1 ? val * 100 : val;
+    return scaled > 0 && scaled < 100 ? Number(scaled.toFixed(2)) : 0;
   }
   const rawStr = String(val).trim();
   const hadPercentSign = rawStr.includes('%');
@@ -47,10 +48,10 @@ function parseDiscountNumber(val: any): number {
   }
 
   const num = parseFloat(str);
-  if (isNaN(num)) return 0;
-  // Si el string original contenía '%' (ej. "0.5%"), ya está en escala porcentual 0-100
-  if (!hadPercentSign && num > 0 && num <= 1) return Number((num * 100).toFixed(2));
-  return Number(num.toFixed(2));
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  // Si el string original contenía '%' (ej. "0.5%"), ya está en escala porcentual 0-100; si es literal "1", no escalar a 100%
+  const scaled = !hadPercentSign && num < 1 ? num * 100 : num;
+  return scaled > 0 && scaled < 100 ? Number(scaled.toFixed(2)) : 0;
 }
 
 function parsePriceNumber(val: any): number {
@@ -351,11 +352,7 @@ export async function parseFastTrackExcel(
       colSku = c;
     } else if (
       colDiscount === -1 &&
-      (val.includes('DISTRIBUTOR DISCOUNT') ||
-        val.includes('DISCOUNT') ||
-        val.includes('DESCUENTO') ||
-        val.includes('DCTO') ||
-        val.includes('% DISC'))
+      val.includes('DISTRIBUTOR DISCOUNT')
     ) {
       colDiscount = c;
     } else if (
@@ -389,15 +386,29 @@ export async function parseFastTrackExcel(
     }
   }
 
-  // Fallback si no hubo coincidencia por cabecera
-  if (colSku === -1) colSku = 0;
+  // Segunda pasada para descuento si no hubo coincidencia exacta "DISTRIBUTOR DISCOUNT"
   if (colDiscount === -1) {
     for (let c = 0; c < headerRow.length; c++) {
-      if (c !== colSku && c !== colDesc) {
+      if (c === colSku || c === colDesc || c === colListPrice || c === colPromoPrice || c === colCategory) continue;
+      const val = cleanStr(headerRow[c]).toUpperCase();
+      if (
+        val.includes('DISTI DISCOUNT') ||
+        val.includes('DISCOUNT') ||
+        val.includes('DESCUENTO') ||
+        val.includes('DCTO') ||
+        val.includes('% DISC')
+      ) {
         colDiscount = c;
         break;
       }
     }
+  }
+
+  // No usar fallback posicional inseguro si no existe columna de descuento identificable
+  if (colSku === -1 || colDiscount === -1) {
+    throw new Error(
+      'No se identificaron las columnas obligatorias (Part Number / SKU y Distributor Discount %) en el archivo Fast Track.'
+    );
   }
 
   // 4. Extraer Filas de Productos
@@ -422,7 +433,7 @@ export async function parseFastTrackExcel(
     const promoPrice = colPromoPrice >= 0 ? parsePriceNumber(row[colPromoPrice]) : 0;
     const category = colCategory >= 0 ? cleanStr(row[colCategory]) : undefined;
 
-    if (discountVal > 0) {
+    if (discountVal > 0 && discountVal < 100) {
       parsedItems.push({
         partNumber: cleanSku,
         distributorDiscount: discountVal,

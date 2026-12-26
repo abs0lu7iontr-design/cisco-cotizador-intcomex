@@ -59,7 +59,7 @@ import { downloadContentSafe } from '../../utils/downloadHelper';
 import { useTableDensityAndZoom } from '../../hooks/useTableDensityAndZoom';
 import { TableDensityZoomControls } from '../../components/TableDensityZoomControls';
 import { formatShortUserFirstName } from '../../utils/userNameUtils';
-import { canWrite } from '../../utils/accessControl';
+import { canWrite, isAdminRole } from '../../utils/accessControl';
 const CiscoOrderTrackingSyncModal = lazy(() =>
   import('./CiscoOrderTrackingSyncModal').then((m) => ({ default: m.CiscoOrderTrackingSyncModal }))
 );
@@ -76,7 +76,7 @@ import {
 } from './fedexTrackingService';
 
 export function BoTrackingView() {
-  const { currentUser, processedResult, detectedPartner } = useCiscoAutomatedStore();
+  const { currentUser, processedResult, detectedPartner, isClientMode } = useCiscoAutomatedStore();
 
   const [activeTab, setActiveTab] = useState<'orders' | 'history' | 'deal_reminders'>('orders');
   const [orders, setOrders] = useState<BoOrderTrackingRecord[]>([]);
@@ -393,11 +393,15 @@ export function BoTrackingView() {
     setSelectedOrderForCiscoTracking(null);
   };
 
-  // Handler para eliminar orden
+  // Handler para eliminar orden (alineado con RBAC de servidor: solo Administrador)
   const handleDeleteOrder = async (orderId: string) => {
-    if (!canWrite(currentUser)) return;
+    if (!isAdminRole(currentUser)) return;
     if (!window.confirm('¿Estás seguro de eliminar este seguimiento de orden BO?')) return;
-    await deleteBoTracking(orderId);
+    const res = await deleteBoTracking(orderId);
+    if (!res.success) {
+      alert(res.error || 'No se pudo eliminar la orden BO.');
+      return;
+    }
     await loadData();
   };
 
@@ -456,13 +460,29 @@ export function BoTrackingView() {
     };
 
     await saveBoTracking(newRecord);
+    setNewOrderForm({
+      estimateId: '',
+      versionTag: 'v1',
+      dealId: '',
+      partnerName: '',
+      endCustomerName: '',
+      clientPoNumber: '',
+      ciscoSoNumber: '',
+      courier: 'FedEx',
+      courierTrackingNumber: '',
+      estimatedShipDate: '',
+      estimatedArrivalDate: '',
+      totalSaleUsd: 0,
+      grossProfitUsd: 0,
+      bodegaDestino: 'E1',
+    });
     setIsNewOrderModalOpen(false);
     await loadData();
   };
 
-  // Exportar a CSV con BOM UTF-8
+  // Exportar a CSV con BOM UTF-8 (exporta vista filtrada y oculta Margen USD en Modo Cliente)
   const handleExportCsv = () => {
-    if (orders.length === 0) return;
+    if (filteredOrders.length === 0) return;
 
     const headers = [
       'ID Seguimiento',
@@ -480,14 +500,14 @@ export function BoTrackingView() {
       'Guía Tracking',
       'Link Tracking',
       'Total Venta USD',
-      'Margen USD',
+      ...(!isClientMode ? ['Margen USD'] : []),
       'Bodega Destino',
       'ESD Cisco',
       'ETA Chile',
       'Última Actualización',
     ];
 
-    const rows = orders.map((o) => [
+    const rows = filteredOrders.map((o) => [
       sanitizeCsvCell(o.id),
       sanitizeCsvCell(o.estimateId),
       sanitizeCsvCell(o.estimateVersionTag),
@@ -503,7 +523,7 @@ export function BoTrackingView() {
       sanitizeCsvCell(o.courierTrackingNumber || ''),
       sanitizeCsvCell(o.courierTrackingUrl || ''),
       (Number(o.totalSaleUsd) || 0).toFixed(2),
-      (Number(o.grossProfitUsd) || 0).toFixed(2),
+      ...(!isClientMode ? [(Number(o.grossProfitUsd) || 0).toFixed(2)] : []),
       sanitizeCsvCell(o.bodegaDestino || 'E1'),
       sanitizeCsvCell(o.estimatedShipDate || ''),
       sanitizeCsvCell(o.estimatedArrivalDate || ''),

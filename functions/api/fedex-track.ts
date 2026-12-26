@@ -9,6 +9,7 @@
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { checkEdgeRateLimit, EdgeEnv, readBoundedJson, sha256Hex, verifyEdgeSessionToken } from '../lib/edgeAuth';
 import { readServiceRecord } from '../lib/readServiceRecord';
+import { canReadCommercialRecord } from '../lib/commercialAccess';
 
 const FEDEX_BASE_URLS = {
   PROD: 'https://apis.fedex.com',
@@ -446,18 +447,25 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     let cleanNumbers = Array.from(
       new Set(
         (Array.isArray(body.trackingNumbers) ? body.trackingNumbers : [])
-          .map((n) => String(n || '').replace(/[^a-zA-Z0-9]/g, '').trim())
+          .map((n) => String(n || '').replace(/[^a-zA-Z0-9]/g, '').trim().toUpperCase())
           .filter((n) => n.length >= 8 && n.length <= 34)
       )
     ).slice(0, 30);
     if (usingServerCreds && cleanNumbers.length > 0) {
       const orderIds = Array.isArray(body.orderIds) ? body.orderIds.slice(0, 30) : [];
       const trustedOrders = await Promise.all(orderIds.map((id: unknown) =>
-        typeof id === 'string' && /^[A-Za-z0-9_%.-]{1,140}$/.test(id) ? readServiceRecord(env, `bo_order_tracking/${id}`) : null));
+        typeof id === 'string' && /^[A-Za-z0-9_%.:-]{1,180}$/.test(id) ? readServiceRecord(env, `bo_order_tracking/${id}`) : null));
+      const actor = {
+        username: String(session.username || '').trim().toLowerCase(),
+        role: String(session.role || ''),
+        isAdmin: session.role === 'admin',
+      };
       const allowed = new Set(trustedOrders.flatMap((order) =>
-        order?.courierTrackingNumber && !order?.archived ? [String(order.courierTrackingNumber).replace(/[^a-zA-Z0-9]/g, '')] : []));
+        order?.courierTrackingNumber && !order?.archived && canReadCommercialRecord('bo_order_tracking', order, actor)
+          ? [String(order.courierTrackingNumber).replace(/[^a-zA-Z0-9]/g, '').toUpperCase()]
+          : []));
       if (cleanNumbers.some((number) => !allowed.has(number))) {
-        return Response.json({ success: false, error: 'La guía no está vinculada a una orden BO activa.' }, { status: 403, headers: jsonHeaders });
+        return Response.json({ success: false, error: 'La guía no está vinculada a una orden BO activa autorizada.' }, { status: 403, headers: jsonHeaders });
       }
       cleanNumbers = cleanNumbers.filter((number) => allowed.has(number));
     }
@@ -495,7 +503,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     let trackRes = await requestFedExTrack(authResult.token);
     if (trackRes.status === 401) {
-      const refreshedAuth = await mintFedExOAuthToken(baseUrl, apiKey, secretKey, true, env.EDGE_SECURITY_KV);
+      const refreshedAuth = await mintFedExOAuthToken(baseUrl, apiKey, secretKey, true, usingServerCreds ? env.EDGE_SECURITY_KV : undefined);
       if (refreshedAuth.ok) {
         trackRes = await requestFedExTrack(refreshedAuth.token);
       }

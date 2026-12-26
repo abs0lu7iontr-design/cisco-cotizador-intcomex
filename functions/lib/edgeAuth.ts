@@ -674,13 +674,13 @@ export async function checkEdgeRateLimit(
   windowSeconds: number,
   env?: EdgeEnv,
   options?: { useKv?: boolean }
-): Promise<{ allowed: boolean; remaining: number; resetAt: number }> {
+): Promise<{ allowed: boolean; remaining: number; resetAt: number; unavailable?: boolean }> {
   const now = Date.now();
   if (options?.useKv === true && env?.FIREBASE_SERVICE_ACCOUNT_JSON) {
     const window = Math.floor(now / (windowSeconds * 1000));
     const resetAt = (window + 1) * windowSeconds * 1000;
     const token = await getFirebaseAdminAccessToken(env.FIREBASE_SERVICE_ACCOUNT_JSON);
-    if (!token) return { allowed: false, remaining: 0, resetAt };
+    if (!token) return { allowed: false, remaining: 0, resetAt, unavailable: true };
     const project = encodeURIComponent(resolveFirebaseProjectId(env));
     const id = await sha256Hex(`rate:${bucket}:${maxRequests}:${windowSeconds}:${window}`);
     const base = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
@@ -689,11 +689,11 @@ export async function checkEdgeRateLimit(
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const existing = await fetch(`${base}/${path}`, { headers, signal: AbortSignal.timeout(3500) });
-        if (!existing.ok && existing.status !== 404) break;
+        if (!existing.ok && existing.status !== 404) return { allowed: false, remaining: 0, resetAt, unavailable: true };
         const doc = existing.ok ? await existing.json() as { updateTime?: string; fields?: { count?: { integerValue?: string } } } : null;
         const count = Number(doc?.fields?.count?.integerValue || 0);
-        if (count >= maxRequests) break;
-        if (doc && !doc.updateTime) break;
+        if (count >= maxRequests) return { allowed: false, remaining: 0, resetAt };
+        if (doc && !doc.updateTime) return { allowed: false, remaining: 0, resetAt, unavailable: true };
         const saved = await fetch(`${base}:commit`, {
           method: 'POST', headers, signal: AbortSignal.timeout(3500),
           body: JSON.stringify({ writes: [{
@@ -706,10 +706,14 @@ export async function checkEdgeRateLimit(
         });
         if (saved.ok) return { allowed: true, remaining: maxRequests - count - 1, resetAt };
         const error = await saved.json().catch(() => ({})) as { error?: { status?: string } };
-        if (!['FAILED_PRECONDITION', 'ALREADY_EXISTS', 'ABORTED'].includes(error.error?.status || '')) break;
+        if (!['FAILED_PRECONDITION', 'ALREADY_EXISTS', 'ABORTED'].includes(error.error?.status || '')) {
+          return { allowed: false, remaining: 0, resetAt, unavailable: true };
+        }
       }
-    } catch {}
-    return { allowed: false, remaining: 0, resetAt };
+    } catch {
+      return { allowed: false, remaining: 0, resetAt, unavailable: true };
+    }
+    return { allowed: false, remaining: 0, resetAt, unavailable: true };
   }
   // Prefer native Cloudflare Workers Rate Limiting binding when attached in production
   if (env?.EDGE_RATE_LIMITER && typeof env.EDGE_RATE_LIMITER.limit === 'function') {
@@ -1033,7 +1037,8 @@ export async function verifyTwoFactorProofToken(
   token: string,
   username: string,
   ip: string,
-  env: EdgeEnv
+  env: EdgeEnv,
+  consume = true
 ): Promise<boolean> {
   if (!token) return false;
   const signingKey = await deriveScopedEdgeSecret(env, '2fa-verified-proof-v1', 'EDGE_SESSION_SECRET');
@@ -1056,6 +1061,7 @@ export async function verifyTwoFactorProofToken(
 
     const nonce = String(parsed?.n || '').trim();
     if (!nonce) return false;
+    if (!consume) return true;
     const consumeKey = `pf1:${nonce}:${parsed.u}`;
     return consumeEdgeAuthorization(consumeKey, Number(parsed.exp), env);
   } catch {

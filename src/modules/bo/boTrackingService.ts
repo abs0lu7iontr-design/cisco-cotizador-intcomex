@@ -551,8 +551,17 @@ export async function getBoTrackings(forceRefresh = false): Promise<BoOrderTrack
           const queued = await getPendingOfflineActions();
           pendingBoIds = new Set(
             queued
-              .filter((q) => typeof q.entityKey === 'string' && q.entityKey.startsWith('bo_order:'))
-              .map((q) => String(q.entityKey).slice('bo_order:'.length))
+              .filter(
+                (q) =>
+                  typeof q.entityKey === 'string' &&
+                  (q.entityKey.startsWith('bo:') || q.entityKey.startsWith('bo_order:'))
+              )
+              .map((q) => {
+                const key = String(q.entityKey);
+                return key.startsWith('bo_order:')
+                  ? key.slice('bo_order:'.length)
+                  : key.slice('bo:'.length);
+              })
           );
         } catch {}
         for (const lr of localRecords) {
@@ -950,17 +959,12 @@ export async function addBoDailyNote(
 export async function deleteBoTracking(orderId: string): Promise<{ success: boolean; error?: string }> {
   lastBoCloudSyncAt = 0;
   try {
-    // 1. Registrar en lista negra de tumbstones para evitar resurrección
-    addDeletedBoTrackingId(orderId);
-    await deleteCollectionRecord('bo_trackings', orderId);
-
-    // 2. Eliminar de caché local redundante
-    const current = getLocalBoTrackingCache();
-    const nextList = current.filter((r) => r.id !== orderId);
-    saveLocalBoTrackingCache(nextList);
-
-    // 3. Eliminar de Cloud Firestore (o encolar si estamos offline)
+    // 1. Si estamos online, confirmar primero eliminación en servidor para no borrar caché local ante rechazo 403/retención
     if (isAppOffline()) {
+      addDeletedBoTrackingId(orderId);
+      await deleteCollectionRecord('bo_trackings', orderId);
+      const current = getLocalBoTrackingCache();
+      saveLocalBoTrackingCache(current.filter((r) => r.id !== orderId));
       await enqueueOfflineAction('delete_bo_tracking', { id: orderId }, {
         entityKey: `bo:${orderId}`,
       });
@@ -968,9 +972,22 @@ export async function deleteBoTracking(orderId: string): Promise<{ success: bool
     }
 
     const cloudRes = await pushBoTrackingDeleteToCloud(orderId);
+    const errText = String(cloudRes.error || '');
+    const isRejectedByServer =
+      !cloudRes.success &&
+      /permission-denied|insufficient permissions|permisos insuficientes|retención legal|administrador/i.test(errText);
+    if (isRejectedByServer) {
+      return { success: false, error: errText || 'No tienes permisos para eliminar esta orden BO.' };
+    }
+
+    addDeletedBoTrackingId(orderId);
+    await deleteCollectionRecord('bo_trackings', orderId);
+    const current = getLocalBoTrackingCache();
+    saveLocalBoTrackingCache(current.filter((r) => r.id !== orderId));
+
     if (cloudRes.success) {
       await removeQueuedOfflineActionsByEntity([`bo:${orderId}`]).catch(() => {});
-    } else if (!/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(cloudRes.error || ''))) {
+    } else {
       console.warn('[BoTrackingService] Eliminación en nube pendiente, encolando para reintento:', cloudRes.error);
       await enqueueOfflineAction('delete_bo_tracking', { id: orderId }, {
         entityKey: `bo:${orderId}`,

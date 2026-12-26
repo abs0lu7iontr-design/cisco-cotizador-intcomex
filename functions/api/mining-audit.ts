@@ -90,10 +90,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     const customerInput: CustomerMatchInput = {
-      customerName: body.customerName || '',
-      companyName: body.companyName || '',
-      fileName: body.fileName || '',
-      dealName: body.dealName || '',
+      customerName: typeof body.customerName === 'string' ? body.customerName : '',
+      companyName: typeof body.companyName === 'string' ? body.companyName : '',
+      fileName: typeof body.fileName === 'string' ? body.fileName : '',
+      dealName: typeof body.dealName === 'string' ? body.dealName : '',
     };
 
     const bomTotalUsd = typeof body.bomTotalUsd === 'number' ? body.bomTotalUsd : (body.totalUsd || 0);

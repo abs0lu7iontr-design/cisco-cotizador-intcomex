@@ -246,11 +246,8 @@ export async function parseRawDealBom(
         colExtNet = colIdx;
         matched.add('extNet');
       } else if (
-        !matched.has('discount') && (
-        text === 'DISTI DISCOUNT' ||
-        text === 'DISTI DISCOUNT (%)' ||
-        text === 'DISCOUNT (%)' ||
-        (text.includes('DISCOUNT') && !text.includes('SPARE')))
+        !matched.has('discount') &&
+        (text === 'DISTI DISCOUNT' || text === 'DISTI DISCOUNT (%)' || text === 'DISTRIBUTOR DISCOUNT')
       ) {
         colDiscount = colIdx;
         matched.add('discount');
@@ -274,6 +271,16 @@ export async function parseRawDealBom(
         matched.add('desc');
       }
     });
+    if (!matched.has('discount')) {
+      headerRow.forEach((cellVal, colIdx) => {
+        if (matched.has('discount')) return;
+        const text = sanitizeTrim(cellVal).toUpperCase();
+        if (text === 'DISCOUNT (%)' || (text.includes('DISCOUNT') && !text.includes('SPARE'))) {
+          colDiscount = colIdx;
+          matched.add('discount');
+        }
+      });
+    }
   } else {
     // Fallback posicional estándar cuando no se encontró fila de cabecera reconocible
     colExtList = 15;
@@ -338,7 +345,21 @@ export async function parseRawDealBom(
     const extListVal = colExtList !== -1 ? safeParseFloat(row[colExtList]) : 0;
     const unitNetVal = colUnitNet !== -1 ? safeParseFloat(row[colUnitNet]) : 0;
     const extNetVal = colExtNet !== -1 ? safeParseFloat(row[colExtNet]) : 0;
-    const discountVal = colDiscount !== -1 ? safeParseFloat(row[colDiscount]) : 0;
+    let discountVal = 0;
+    if (colDiscount !== -1) {
+      const rawDiscVal = row[colDiscount];
+      const discStr = sanitizeTrim(rawDiscVal);
+      const cellAddr = XLSX.utils.encode_cell({ r, c: colDiscount });
+      const cellMeta = worksheet[cellAddr];
+      const fmtStr = String(cellMeta?.z || '');
+      const hasPctFormat = discStr.includes('%') || fmtStr.includes('%') || String(cellMeta?.w || '').includes('%');
+      discountVal = safeParseFloat(rawDiscVal);
+      if (hasPctFormat && discountVal > 0 && discountVal <= 1 && !discStr.includes('%')) {
+        discountVal = Number((discountVal * 100).toFixed(4));
+      } else if (!hasPctFormat && typeof cellMeta?.v === 'number' && cellMeta.v > 0 && cellMeta.v < 1 && discountVal === cellMeta.v) {
+        discountVal = Number((cellMeta.v * 100).toFixed(4));
+      }
+    }
     const billingModelVal = colBillingModel !== -1 ? sanitizeTrim(row[colBillingModel]) : '';
     const skuIdentifierVal = colSkuIdentifier !== -1 ? sanitizeTrim(row[colSkuIdentifier]) : '';
 

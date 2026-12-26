@@ -21,6 +21,7 @@ import {
   sha256Hex,
   timingSafeEqualStr,
   verifyEdgeSessionToken,
+  verifyFirestoreUserCredentialsDetailed,
 } from '../lib/edgeAuth';
 
 function toBase64UrlBytes(bytes: Uint8Array): string {
@@ -287,8 +288,45 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
       if (!session.reauthenticated) {
-        return Response.json({ success: false, error: 'Verifica un factor existente antes de registrar una Passkey.' },
-          { status: 403, headers: corsHeaders });
+        const currentPassword = String(body?.currentPassword || '');
+        if (!currentPassword) {
+          return Response.json(
+            { success: false, error: 'Confirma tu contraseña actual (o verificación reciente) antes de registrar una Passkey.' },
+            { status: 403, headers: corsHeaders }
+          );
+        }
+        const stepUpRate = await checkEdgeRateLimit(`passkey-stepup:${session.username}`, 5, 900, env, { useKv: true });
+        if (stepUpRate.unavailable) {
+          return Response.json(
+            { success: false, error: 'Control de seguridad temporalmente no disponible. Reintenta en unos segundos.' },
+            { status: 503, headers: corsHeaders }
+          );
+        }
+        if (!stepUpRate.allowed) {
+          return Response.json(
+            { success: false, error: 'Demasiados intentos de verificación. Espera unos minutos.' },
+            { status: 429, headers: corsHeaders }
+          );
+        }
+        const reauth = await verifyFirestoreUserCredentialsDetailed(
+          resolveFirebaseProjectId(env),
+          session.username,
+          currentPassword,
+          undefined,
+          env.FIREBASE_SERVICE_ACCOUNT_JSON
+        );
+        if (reauth.status === 'backend_error') {
+          return Response.json(
+            { success: false, error: 'No se pudo validar tu contraseña en este momento.' },
+            { status: 503, headers: corsHeaders }
+          );
+        }
+        if (reauth.status !== 'ok') {
+          return Response.json(
+            { success: false, error: 'Contraseña actual incorrecta.' },
+            { status: 403, headers: corsHeaders }
+          );
+        }
       }
       const credentialId = String(body?.credentialId || '').trim();
       const publicKeySpkiB64 = String(body?.publicKeySpki || '').trim();

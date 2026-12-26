@@ -217,33 +217,36 @@ export const switchingCampusChassisRules: Record<string, ChassisConfigRule> = {
     family: 'catalyst9500',
     description: 'Cisco Catalyst 9500 40-Port 10G SFP+ Aggregation Switch',
     estimatedListUsd: 22000,
-    defaultSubItems: (opts) => [
-      {
-        partNumber: 'C9K-PWR-950WAC-R',
-        qtyMultiplier: 2,
-        description: '950W AC Redundant Power Supply Port-Side Exhaust',
-        category: 'power_supply',
-      },
-      {
-        partNumber: 'C9K-T1-F-A',
-        qtyMultiplier: 5,
-        description: 'Catalyst 9500 Fan Tray, Port-Side Exhaust',
-        category: 'server_component',
-      },
-      {
-        partNumber: opts.explicitPowerCordSku || (opts.powerCordStandard === 'rack_pdu' ? 'CAB-C13-C14-2M' : 'CAB-ACE'),
-        qtyMultiplier: 2,
-        description: 'Power Cord for Catalyst 9500',
-        category: 'power_cord',
-      },
-      {
-        partNumber: 'C9500-DNA-A',
-        qtyMultiplier: 1,
-        durationMonths: 36,
-        description: 'Cisco Catalyst 9500 Cisco DNA Advantage Term 3Y',
-        category: 'dna_license',
-      },
-    ],
+    defaultSubItems: (opts) => {
+      const years = [3, 5, 7].includes(Number(opts.termYears)) ? Number(opts.termYears) : 3;
+      return [
+        {
+          partNumber: 'C9K-PWR-950WAC-R',
+          qtyMultiplier: 2,
+          description: '950W AC Redundant Power Supply Port-Side Exhaust',
+          category: 'power_supply',
+        },
+        {
+          partNumber: 'C9K-T1-F-A',
+          qtyMultiplier: 5,
+          description: 'Catalyst 9500 Fan Tray, Port-Side Exhaust',
+          category: 'server_component',
+        },
+        {
+          partNumber: opts.explicitPowerCordSku || resolvePowerCord(opts.powerCordStandard),
+          qtyMultiplier: 2,
+          description: 'Power Cord for Catalyst 9500',
+          category: 'power_cord',
+        },
+        {
+          partNumber: 'C9500-DNA-A',
+          qtyMultiplier: 1,
+          durationMonths: years * 12,
+          description: `Cisco Catalyst 9500 Cisco DNA Advantage Term ${years}Y`,
+          category: 'dna_license',
+        },
+      ];
+    },
   },
 
   // Catalyst 1200 Series Smart Managed Switch 24P PoE+

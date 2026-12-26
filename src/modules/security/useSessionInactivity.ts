@@ -130,7 +130,7 @@ export function useSessionInactivity({
       if (!expired && event.persisted && !isAppOffline()) {
         const hasDesktopBridge = Boolean((window as any).pywebview?.api);
         if (!hasDesktopBridge && window.location?.protocol?.startsWith('http')) {
-          void verifyActiveEdgeSessionOnServer().then((res) => {
+          void verifyActiveEdgeSessionOnServer(true).then((res) => {
             if (!res.authenticated) {
               clearInactivityTimestamp();
               handleTimeoutEvent();

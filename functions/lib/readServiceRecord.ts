@@ -14,20 +14,33 @@ export async function createServiceRecord(env: EdgeEnv, collection: string, id: 
   return response?.ok ? 'created' : response?.status === 409 ? 'exists' : 'unavailable';
 }
 
-export async function readServiceRecord(env: EdgeEnv, path: string): Promise<Record<string, any> | null> {
+export type ServiceRecordReadResult =
+  | { status: 'ok'; data: Record<string, any> }
+  | { status: 'not_found' }
+  | { status: 'unavailable' };
+
+export async function readServiceRecordDetailed(env: EdgeEnv, path: string): Promise<ServiceRecordReadResult> {
   const normalized = normalizeSafeFirestorePath(path, 'document');
-  if (!normalized.ok) return null;
+  if (!normalized.ok) return { status: 'not_found' };
   const token = await getFirebaseAdminAccessToken(env.FIREBASE_SERVICE_ACCOUNT_JSON);
-  if (!token) return null;
+  if (!token) return { status: 'unavailable' };
   const project = encodeURIComponent(resolveFirebaseProjectId(env));
   const encoded = normalized.segments.map(encodeURIComponent).join('/');
   const response = await fetch(`https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/${encoded}`, {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) return null;
-  const data = await response.json() as { fields?: Record<string, any> };
-  return data.fields ? decodeFirestoreFields(data.fields) : null;
+  }).catch(() => null);
+  if (!response) return { status: 'unavailable' };
+  if (response.status === 404) return { status: 'not_found' };
+  if (!response.ok) return { status: 'unavailable' };
+  const data = await response.json().catch(() => null) as { fields?: Record<string, any> } | null;
+  if (!data?.fields) return { status: 'not_found' };
+  return { status: 'ok', data: decodeFirestoreFields(data.fields) };
+}
+
+export async function readServiceRecord(env: EdgeEnv, path: string): Promise<Record<string, any> | null> {
+  const result = await readServiceRecordDetailed(env, path);
+  return result.status === 'ok' ? result.data : null;
 }
 
 /** Updates only the specified fields of a Firestore document using Server Service Account credentials. */

@@ -10,7 +10,7 @@ import webview
 from datetime import datetime
 from typing import Dict, Any, Optional
 
-APP_VERSION = "2.53.3"
+APP_VERSION = "2.54.0"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -183,6 +183,46 @@ class DesktopBridge:
             timeout=8,
         )
 
+    def edge_session_action(self, action: str, payload_json: str = "{}", session_token: str = ""):
+        """Proxies allow-listed /api/session-auth actions (revoke_all, security policy, login config) from native Desktop."""
+        act = str(action or "").strip().lower()
+        if act not in ("revoke_all", "get_login_config", "get_security_policy", "set_security_policy"):
+            return {"success": False, "status": 403, "_httpStatus": 403, "error": "Acción de sesión no permitida."}
+        try:
+            body = json.loads(payload_json) if isinstance(payload_json, str) and payload_json.strip() else {}
+            if not isinstance(body, dict):
+                body = {}
+        except Exception:
+            body = {}
+        body["action"] = act
+        return self._forward_edge_request(
+            "POST",
+            "/api/session-auth",
+            json.dumps(body),
+            session_token=session_token,
+            timeout=10,
+            omit_origin=True,
+        )
+
+    def edge_cloud_db_action(self, payload_json: str = "{}", session_token: str = ""):
+        """Proxies allow-listed /api/cloud-db actions (e.g. report_security_incident) from native Desktop."""
+        try:
+            body = json.loads(payload_json) if isinstance(payload_json, str) and payload_json.strip() else {}
+            if not isinstance(body, dict):
+                return {"success": False, "status": 400, "_httpStatus": 400, "error": "Payload inválido."}
+        except Exception:
+            return {"success": False, "status": 400, "_httpStatus": 400, "error": "Payload inválido."}
+        if str(body.get("action") or "").strip() not in ("report_security_incident",):
+            return {"success": False, "status": 403, "_httpStatus": 403, "error": "Acción Cloud DB no permitida por este puente."}
+        return self._forward_edge_request(
+            "POST",
+            "/api/cloud-db",
+            json.dumps(body),
+            session_token=session_token,
+            timeout=15,
+            omit_origin=True,
+        )
+
     def edge_send_2fa_otp(self, payload_json: str, session_token: str = ""):
         """Proxies /api/send-2fa-otp from native Desktop (avoids Origin: null / file:// fetch failures)."""
         return self._forward_edge_request(
@@ -347,13 +387,17 @@ class DesktopBridge:
         if m not in ("GET", "POST"):
             return {"success": False, "status": 405, "_httpStatus": 405, "error": "Método no permitido."}
         if m == "POST":
-            is_confirm = False
+            is_public_partner_action = False
             try:
                 parsed_req = json.loads(payload_json) if isinstance(payload_json, str) and payload_json.strip() else payload_json
-                is_confirm = isinstance(parsed_req, dict) and parsed_req.get("action") == "confirm"
+                is_public_partner_action = isinstance(parsed_req, dict) and parsed_req.get("action") in (
+                    "confirm",
+                    "send-confirmation-code",
+                    "verify-view",
+                )
             except Exception:
-                is_confirm = False
-            if not is_confirm and not self._require_non_viewer_user():
+                is_public_partner_action = False
+            if not is_public_partner_action and not self._require_non_viewer_user():
                 return {"success": False, "status": 403, "_httpStatus": 403, "error": "Permisos insuficientes o sesión requerida."}
         qs = str(query_string or "").lstrip("?").strip()
         path = f"/api/partner-quote?{qs}" if qs else "/api/partner-quote"
@@ -800,7 +844,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.53.3",
+            "version": "2.54.0",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -816,7 +860,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.53.3")
+        current_version = local_meta.get("version", "2.54.0")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 

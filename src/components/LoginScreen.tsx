@@ -181,12 +181,18 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const [turnstileUnavailable, setTurnstileUnavailable] = useState<boolean>(false);
   const [isWaitingTurnstile, setIsWaitingTurnstile] = useState<boolean>(false);
   const [shouldLoadTurnstile, setShouldLoadTurnstile] = useState<boolean>(false);
+  const [turnstileResetSeq, setTurnstileResetSeq] = useState<number>(0);
   const turnstileTokenRef = useRef<string>('');
   const turnstileUnavailableRef = useRef<boolean>(false);
   const turnstileWaitersRef = useRef<Array<(result: { token: string; unavailable: boolean; error?: string }) => void>>([]);
   const showTurnstileWidget = !isOffline && !isLocalOrDesktopLogin() && serverTurnstileEnabled;
+  const resetTurnstileToken = () => {
+    turnstileTokenRef.current = '';
+    setTurnstileToken('');
+    setTurnstileResetSeq((n) => n + 1);
+  };
   const triggerTurnstileLoad = () => {
-    if (showTurnstileWidget && !shouldLoadTurnstile) {
+    if (loginSecurityChecked && showTurnstileWidget && !shouldLoadTurnstile) {
       setShouldLoadTurnstile(true);
     }
   };
@@ -406,7 +412,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     let effectiveTurnstileToken = turnstileTokenRef.current || turnstileToken;
     let effectiveUnavailable = turnstileUnavailableRef.current || turnstileUnavailable;
 
-    if (showTurnstileWidget && !effectiveTurnstileToken && !effectiveUnavailable) {
+    if (showTurnstileWidget && loginSecurityChecked && !effectiveTurnstileToken && !effectiveUnavailable) {
       if (!shouldLoadTurnstile) {
         setShouldLoadTurnstile(true);
       }
@@ -465,21 +471,16 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             const edgeRes = await requestEdgeSessionToken(cleanUser, cleanPass, {
               ...(effectiveTurnstileToken ? { turnstileToken: effectiveTurnstileToken } : {}),
             });
-            if (!edgeRes.success && !edgeRes.requires2FA && !edgeRes.isEdgeUnavailable) {
-              const isDesktopBridgeUnprovisioned =
-                edgeRes.status === 403 &&
-                (edgeRes.code === 'DESKTOP_SECRET_REQUIRED' || edgeRes.code === 'TURNSTILE_REQUIRED');
-              if (!isDesktopBridgeUnprovisioned) {
-                try {
-                  await (window as any).pywebview?.api?.logout_user?.();
-                } catch {}
-                setErrorMsg(
-                  edgeRes.error ||
-                    'No se pudo validar tu sesión con el servidor de seguridad Edge. Intenta nuevamente.'
-                );
-                setIsLoading(false);
-                return;
-              }
+            if (!edgeRes.success && !edgeRes.requires2FA) {
+              try {
+                await (window as any).pywebview?.api?.logout_user?.();
+              } catch {}
+              setErrorMsg(
+                edgeRes.error ||
+                  'No se pudo validar tu sesión con el servidor de seguridad Edge. Verifica tu conexión o activa Modo Offline.'
+              );
+              setIsLoading(false);
+              return;
             }
             if (edgeRes.requires2FA) {
               twoFactorChallenge = edgeRes.twoFactorChallenge;
@@ -623,6 +624,9 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
               setErrorMsg('⛔ Acceso restringido temporalmente por motivos de seguridad.');
               return;
             }
+          }
+          if (showTurnstileWidget && (edgeRes.status === 401 || edgeRes.status === 403)) {
+            resetTurnstileToken();
           }
           setErrorMsg(edgeRes.error || 'Usuario o contraseña incorrectos.');
           return;
@@ -1109,6 +1113,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           {showTurnstileWidget && shouldLoadTurnstile && (
             <TurnstileWidget
               theme="dark"
+              resetSignal={turnstileResetSeq}
               onSuccess={(tok) => {
                 turnstileTokenRef.current = tok;
                 turnstileUnavailableRef.current = false;

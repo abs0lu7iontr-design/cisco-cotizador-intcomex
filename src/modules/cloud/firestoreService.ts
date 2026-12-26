@@ -2178,7 +2178,7 @@ export async function saveEstimateToCloud(
         await enqueueOfflineAction('save_estimate', {
           record: { ...record, activeVersion: versionNumber, activeVersionTag: versionTag },
           options: { operationId, expectedCloudRevision, preservePreviousVersions: options?.preservePreviousVersions,
-            autoIncrementIfExisting: false, rawV0Snapshot: options?.rawV0Snapshot },
+            autoIncrementIfExisting: false, rawV0Snapshot: options?.rawV0Snapshot, note: options?.note },
         }, { entityKey: estimateQueueKey, summary: `Estimate ${record.estimateId || docId} (${versionTag})` });
       } catch (error) {
         queued = false;
@@ -3653,12 +3653,19 @@ export interface PendingEstimateDeletionEntry {
   lastError?: string;
 }
 
+function getPendingDeleteStorageKey(): string {
+  const actor = getStorageActor();
+  return actor ? `${LOCAL_ESTIMATES_PENDING_DELETE_KEY}::${actor}` : LOCAL_ESTIMATES_PENDING_DELETE_KEY;
+}
+
 export function getPendingEstimateDeletions(
   projectId?: string
 ): Record<string, PendingEstimateDeletionEntry> {
   try {
     if (typeof localStorage === 'undefined') return {};
-    const raw = readProjectScopedStorage(LOCAL_ESTIMATES_PENDING_DELETE_KEY, projectId);
+    const raw =
+      readProjectScopedStorage(getPendingDeleteStorageKey(), projectId) ||
+      readProjectScopedStorage(LOCAL_ESTIMATES_PENDING_DELETE_KEY, projectId);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -3673,7 +3680,7 @@ function savePendingEstimateDeletions(
 ): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    writeProjectScopedStorage(LOCAL_ESTIMATES_PENDING_DELETE_KEY, JSON.stringify(map), projectId);
+    writeProjectScopedStorage(getPendingDeleteStorageKey(), JSON.stringify(map), projectId);
   } catch {}
 }
 
@@ -3955,20 +3962,29 @@ export async function deleteCloudEstimate(
     };
   } catch (err: any) {
     const errMsg = err?.message || 'Error eliminando cotización y sus versiones';
-    pendingDeletes[docId] = {
-      ...pendingDeletes[docId],
-      lastError: errMsg,
-    };
-    savePendingEstimateDeletions(pendingDeletes, capturedCtx.projectId);
+    const isRejectedByServer =
+      /permission-denied|insufficient permissions|permisos insuficientes|retención legal|administrador|inmutable|solo el propietario/i.test(
+        String(errMsg)
+      );
+    if (!isRejectedByServer) {
+      pendingDeletes[docId] = {
+        ...pendingDeletes[docId],
+        lastError: errMsg,
+      };
+      savePendingEstimateDeletions(pendingDeletes, capturedCtx.projectId);
 
-    // Mark record in local cache as PENDING_DELETE so UI/Sync knows deletion is incomplete
-    const markedLocal = getLocalEstimatesCache().map((x) => {
-      if (x.id === docId || (estimateId && estimateId !== 'NA' && x.estimateId === estimateId)) {
-        return { ...x, lifecycleState: 'PENDING_DELETE' as const };
-      }
-      return x;
-    });
-    saveLocalEstimatesCache(markedLocal);
+      // Mark record in local cache as PENDING_DELETE so UI/Sync knows deletion is incomplete
+      const markedLocal = getLocalEstimatesCache().map((x) => {
+        if (x.id === docId || (estimateId && estimateId !== 'NA' && x.estimateId === estimateId)) {
+          return { ...x, lifecycleState: 'PENDING_DELETE' as const };
+        }
+        return x;
+      });
+      saveLocalEstimatesCache(markedLocal);
+    } else {
+      delete pendingDeletes[docId];
+      savePendingEstimateDeletions(pendingDeletes, capturedCtx.projectId);
+    }
 
     console.warn('[Firestore Cloud Warning - deleteEstimate]:', err);
     return {
@@ -4229,23 +4245,27 @@ export async function deleteCloudDsv(
   if (getDsvMemory().length === 0) await hydrateDsvCacheFromIndexedDb();
   if (!isProjectContextCurrent(ctx)) return { success: false, error: 'Cambió el proyecto durante la eliminación DSV.' };
   const existing = getLocalDsvCache().find((entry) => entry.id === docId);
-  addDeletedDsvId(docId);
   const legacyOperation = existing && legacyDsvOperation(existing);
-  if (legacyOperation) addDeletedDsvId(legacyOperation);
-  saveLocalDsvCache(getLocalDsvCache().filter((entry) => entry.id !== docId));
+  const removeLocally = async () => {
+    addDeletedDsvId(docId);
+    if (legacyOperation) addDeletedDsvId(legacyOperation);
+    saveLocalDsvCache(getLocalDsvCache().filter((entry) => entry.id !== docId));
+    await idbSet(STORES.KEYVAL, `${LOCAL_DSV_DELETED_KEY}::${dsvCacheScope()}`, [...getDeletedDsvIds()]);
+    await removePendingDsvWrites(docId, existing);
+  };
   const enqueueDelete = async (message: string) => {
     if (options.replay || !isProjectContextCurrent(ctx)) return { success: false, error: message };
+    await removeLocally();
     await enqueueOfflineAction('delete_dsv_record', { id: docId }, { entityKey: `dsv:${docId}`, summary: `Eliminar DSV ${docId}` });
     return { success: true };
   };
 
   try {
-    await idbSet(STORES.KEYVAL, `${LOCAL_DSV_DELETED_KEY}::${dsvCacheScope()}`, [...getDeletedDsvIds()]);
-    await removePendingDsvWrites(docId, existing);
     const { db, isReady } = getFirestoreInstance();
     if (!isProjectContextCurrent(ctx)) return { success: false, error: 'Cambió el proyecto durante la eliminación DSV.' };
     if (isAppOffline() || !isReady || !db) return await enqueueDelete('Eliminación DSV pendiente de sincronización.');
     await withTimeout(deleteDoc(doc(db, DSV_COLLECTION, docId)), 5000);
+    await removeLocally();
     return { success: true };
   } catch (err) {
     const message = String((err as Error)?.message || 'Error eliminando registro DSV');

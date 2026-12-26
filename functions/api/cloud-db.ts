@@ -73,8 +73,11 @@ const ESTIMATE_GOVERNANCE_FIELDS = new Set([
   'creator', 'createdBy', 'ownerUsername', 'creatorUsername', 'userId', 'uid', 'author',
   'allowedUsers', 'accessRequests', 'isRestricted', 'isLocalOnly', 'storageScope', 'privacyLevel',
   'archivedAt', 'archivedBy', 'lifecycleState', 'baselineV0Amount',
+  'detailManifest', 'detailStaging',
   'legalHold', 'legalHoldReason', 'retentionUntil',
 ]);
+const RETENTION_FIELDS = new Set(['legalHold', 'legalHoldReason', 'retentionUntil']);
+const TICKET_AUTHOR_UPDATE_FIELDS = new Set(['responses', 'readByAuthor', 'readBySupport', 'updatedAt']);
 const SELF_PROFILE_FIELDS = new Set(['full_name', 'last_login', 'updated_at']);
 const GOVERNANCE_EVENTS = new Set(['estimate-export', 'dsv-export', 'backup-export', 'backup-restore', 'arcop-export']);
 const ADMIN_GOVERNANCE_COLLECTIONS = new Set([
@@ -268,10 +271,16 @@ async function authorizeWriteOp(
           grants.some((value) => typeof value !== 'string' || !value.trim() || value.length > 100))) {
         return denyWrite('La lista de lectores autorizados no es válida.');
       }
+      if (Array.isArray(grants)) {
+        op.data = { ...op.data, [grantsField]: [...new Set(grants.map((value: string) => value.trim().toLowerCase()))] };
+      }
     }
     if (MANAGED_PORTFOLIO_COLLECTIONS.has(top) && Object.hasOwn(op.data || {}, 'governanceOwner') &&
         (typeof op.data!.governanceOwner !== 'string' || !op.data!.governanceOwner.trim() || op.data!.governanceOwner.length > 100)) {
       return denyWrite('El responsable de cartera no es válido.');
+    }
+    if (MANAGED_PORTFOLIO_COLLECTIONS.has(top) && typeof op.data?.governanceOwner === 'string') {
+      op.data = { ...op.data, governanceOwner: op.data.governanceOwner.trim().toLowerCase() };
     }
   }
   if (top === 'governance_cases') {
@@ -291,11 +300,27 @@ async function authorizeWriteOp(
     const safeSummary = typeof summary === 'string' ? summary.trim().slice(0, 300) : saved.data?.summary || '';
     const extraAnci = type === 'incident'
       ? {
-          ...(typeof earlyWarningAt === 'string' ? { earlyWarningAt: earlyWarningAt.slice(0, 40) } : {}),
-          ...(typeof technicalUpdateAt === 'string' ? { technicalUpdateAt: technicalUpdateAt.slice(0, 40) } : {}),
-          ...(typeof finalReportAt === 'string' ? { finalReportAt: finalReportAt.slice(0, 40) } : {}),
+          ...(saved.data?.reporter ? { reporter: saved.data.reporter } : {}),
+          ...(saved.data?.category ? { category: saved.data.category } : {}),
+          ...(saved.data?.source ? { source: saved.data.source } : {}),
+          ...(saved.data?.detectedAt ? { detectedAt: saved.data.detectedAt } : {}),
+          ...(typeof earlyWarningAt === 'string'
+            ? { earlyWarningAt: earlyWarningAt.slice(0, 40) }
+            : saved.data?.earlyWarningAt
+              ? { earlyWarningAt: saved.data.earlyWarningAt }
+              : {}),
+          ...(typeof technicalUpdateAt === 'string'
+            ? { technicalUpdateAt: technicalUpdateAt.slice(0, 40) }
+            : saved.data?.technicalUpdateAt
+              ? { technicalUpdateAt: saved.data.technicalUpdateAt }
+              : {}),
+          ...(typeof finalReportAt === 'string'
+            ? { finalReportAt: finalReportAt.slice(0, 40) }
+            : saved.data?.finalReportAt
+              ? { finalReportAt: saved.data.finalReportAt }
+              : {}),
         }
-      : { extended: Boolean(extended) };
+      : { extended: typeof extended === 'boolean' ? extended : Boolean(saved.data?.extended) };
     op.data = {
       type, status, owner, dueAt, updatedAt: now, updatedBy: actor.username,
       openedAt: saved.data?.openedAt || now, openedBy: saved.data?.openedBy || actor.username,
@@ -449,14 +474,26 @@ async function authorizeWriteOp(
     };
   }
 
-  // Global partner params restricted to admin
-  if (top === 'partner_custom_params' && segments[1] === '__GLOBAL_PARAMS__' && !actor.isAdmin) {
-    return {
-      ok: false,
-      status: 403,
-      code: 'permission-denied',
-      error: 'Solo administradores pueden modificar parámetros globales.',
-    };
+  // Global partner params restricted to admin (by doc ID or scope: 'global')
+  if (top === 'partner_custom_params' && !actor.isAdmin) {
+    if (segments[1] === '__GLOBAL_PARAMS__' || String(op.data?.scope || '').trim().toLowerCase() === 'global') {
+      return {
+        ok: false,
+        status: 403,
+        code: 'permission-denied',
+        error: 'Solo administradores pueden modificar parámetros globales.',
+      };
+    }
+    const existingParam = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    if (existingParam.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo verificar el parámetro.' };
+    if (existingParam.exists && String(existingParam.data?.scope || '').trim().toLowerCase() === 'global') {
+      return {
+        ok: false,
+        status: 403,
+        code: 'permission-denied',
+        error: 'Solo administradores pueden modificar parámetros globales.',
+      };
+    }
   }
 
   // Authorization is evaluated here because the Firestore credential belongs to the service.
@@ -483,6 +520,9 @@ async function authorizeWriteOp(
         if (originals.some((record) => record.exists)) return denyWrite('La cotización tiene una versión original inmutable.');
       } else if (!savedRoot.exists) {
         if (op.type !== 'set') return denyWrite('La cotización de origen no existe.');
+        if (!actor.isAdmin && touchesProtectedField(op, RETENTION_FIELDS)) {
+          return denyWrite('Solo un administrador puede establecer retención legal o tributaria.');
+        }
         if (!actor.isAdmin) {
           const currentCreator = op.data?.creator;
           op.data = { ...op.data, creator: {
@@ -497,8 +537,13 @@ async function authorizeWriteOp(
         newEstimateRoots.add(parentPath);
       } else {
         if (!canReadEstimateHeader(savedRoot.data || {}, actor)) return denyWrite('Cotización restringida.');
-        if (!owner && ((op.type === 'set' && !op.merge && !op.mergeFields?.length) ||
-            touchesProtectedField(op, ESTIMATE_GOVERNANCE_FIELDS))) {
+        if (!actor.isAdmin && touchesProtectedField(op, RETENTION_FIELDS)) {
+          return denyWrite('Solo un administrador puede modificar la retención legal o tributaria.');
+        }
+        if (!actor.isAdmin && op.type === 'set' && !op.merge && !op.mergeFields?.length) {
+          return denyWrite('Usa una actualización parcial para modificar la cotización.');
+        }
+        if (!owner && touchesProtectedField(op, ESTIMATE_GOVERNANCE_FIELDS)) {
           return denyWrite('Solo el propietario o un administrador puede cambiar la gobernanza de la cotización.');
         }
       }
@@ -523,8 +568,8 @@ async function authorizeWriteOp(
     if (segments[2] === 'presence') {
       const presence = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
       if (presence.error || (!actor.isAdmin &&
-          ((presence.exists && presence.data?.username !== actor.username) ||
-           (op.type !== 'delete' && op.data?.username !== actor.username)))) {
+          ((presence.exists && String(presence.data?.username || '').trim().toLowerCase() !== actor.username) ||
+           (op.type !== 'delete' && String(op.data?.username || '').trim().toLowerCase() !== actor.username)))) {
         return denyWrite('Presencia reservada a la sesión.');
       }
       if (presence.updateTime) op.updateTime = presence.updateTime;
@@ -570,20 +615,51 @@ async function authorizeWriteOp(
     return { ok: true, normalizedPath: pathRes.path };
   }
 
-  // Feedback tickets delete/update authorization
+  // Feedback tickets create/update/delete authorization
   if (top === 'app_feedback_tickets' && (op.type === 'delete' || op.type === 'update' || op.type === 'set')) {
     const existing = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
     if (existing.error) return denyWrite('No se pudo verificar el propietario del ticket.');
-    if (existing.exists && existing.data) {
-      const owners = extractOwnerUsernames(existing.data);
-      const isAuthor = owners.includes(actor.username);
-      if (!actor.isAdmin && !isAuthor) {
-        return {
-          ok: false,
-          status: 403,
-          code: 'permission-denied',
-          error: 'Solo el autor o un Administrador puede modificar o eliminar este ticket.',
+    if (!actor.isAdmin) {
+      if (!existing.exists) {
+        if (op.type === 'delete') return denyWrite('Ticket no encontrado.');
+        const claimedOwners = extractOwnerUsernames(op.data);
+        if (claimedOwners.some((name) => name !== actor.username)) {
+          return denyWrite('No puedes registrar un ticket a nombre de otro usuario.');
+        }
+        const currentAuthor = op.data?.author;
+        op.data = {
+          ...op.data,
+          author: {
+            ...(currentAuthor && typeof currentAuthor === 'object' ? currentAuthor : {}),
+            username: actor.username,
+          },
         };
+        if (op.mergeFields && !op.mergeFields.includes('author')) op.mergeFields.push('author');
+        if (op.type === 'set') op.createOnly = true;
+      } else if (existing.data) {
+        const owners = extractOwnerUsernames(existing.data);
+        const isAuthor = owners.includes(actor.username);
+        if (!isAuthor) {
+          return {
+            ok: false,
+            status: 403,
+            code: 'permission-denied',
+            error: 'Solo el autor o un Administrador puede modificar o eliminar este ticket.',
+          };
+        }
+        if (op.type !== 'delete') {
+          if (op.type === 'set' && !op.merge && !op.mergeFields?.length) {
+            return denyWrite('Usa una actualización parcial para modificar tu ticket.');
+          }
+          const fields = touchedFields(op);
+          const allowInitialAi = existing.data.aiDiagnosis == null;
+          const unauthorizedField = fields.find(
+            (field) => !TICKET_AUTHOR_UPDATE_FIELDS.has(field) && !(allowInitialAi && field === 'aiDiagnosis')
+          );
+          if (unauthorizedField) {
+            return denyWrite('Solo un Administrador puede modificar el estado o metadatos protegidos del ticket.');
+          }
+        }
       }
     }
   }
@@ -682,7 +758,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const action = String(body.action || '').trim();
     if (action === 'record_governance_event') {
       const event = String(body.event || '');
-      if (!GOVERNANCE_EVENTS.has(event) || actor.isViewer || (event.startsWith('backup-') && !actor.isAdmin)) {
+      if (!GOVERNANCE_EVENTS.has(event) || actor.isViewer || ((event.startsWith('backup-') || event === 'arcop-export') && !actor.isAdmin)) {
         return jsonResponse({ success: false, error: 'Operación de auditoría no autorizada.' }, 403, corsHeaders);
       }
       const resource = event.startsWith('backup-') ? 'database-backups' : event === 'dsv-export' ? 'dsv_records' : 'estimates';
@@ -694,7 +770,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     if (action === 'report_security_incident') {
       // Habilitado para todo usuario autenticado (incl. viewer) según deber de reporte temprano Ley N° 21.663 (ANCI)
-      const incidentRate = await checkEdgeRateLimit(`incident-report:${actor.username}`, 10, 3600, context.env);
+      const incidentRate = await checkEdgeRateLimit(`incident-report:${actor.username}`, 10, 3600, context.env, { useKv: true });
+      if (incidentRate.unavailable) {
+        return jsonResponse({ success: false, error: 'Servicio de control temporalmente no disponible. Reintenta en unos segundos.' }, 503, corsHeaders);
+      }
       if (!incidentRate.allowed) {
         return jsonResponse({ success: false, error: 'Demasiados reportes enviados en la última hora.' }, 429, corsHeaders);
       }
@@ -1157,7 +1236,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           if (op.mergeFields && !op.mergeFields.includes('sessionEpoch')) op.mergeFields.push('sessionEpoch');
         }
         if (hash === undefined) continue;
-        if (typeof hash !== 'string' || !/^(?:[a-f0-9]{64}|pbkdf2\$(?:[0-9]+\$)?[a-f0-9]+\$[a-f0-9]+)$/i.test(hash)) {
+        if (typeof hash !== 'string' || !/^(?:[a-f0-9]{64}|pbkdf2\$(?:[1-9][0-9]{3,6}\$)?[a-f0-9]{32,128}\$[a-f0-9]{64,128})$/i.test(hash)) {
           return jsonResponse({ success: false, error: 'Verificador de cuenta inválido.' }, 400, corsHeaders);
         }
         const userId = op.path.split('/')[1];
@@ -1212,7 +1291,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       {
         success: false,
         code: 'internal',
-        error: err?.message || 'Error interno en Cloud DB BFF.',
+        error: 'Error interno al procesar la operación de datos.',
       },
       500,
       corsHeaders

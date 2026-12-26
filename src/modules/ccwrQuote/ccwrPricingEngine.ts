@@ -161,15 +161,15 @@ export function calculateCcwrGoalSeekMargin(
     return { targetMarginPct: baseParams.margenPct, achievedTotal: 0, difference: 0, success: false };
   }
 
-  // 1. Validar piso mínimo (Margen 0%) y precomputar tuplas [costoTotalUnitario, qty] una sola vez
+  // 1. Verificar límites alcanzables [piso 0%, techo 99%] y precomputar tuplas [costoTotalUnitario, qty]
   const minResult = recalculateCcwrQuote(items, { ...baseParams, margenPct: 0.0 }, onlyServicesWithCost);
-  const floorCost = minResult.summary.totalPrecioVenta;
+  const floorTotal = minResult.summary.totalPrecioVenta;
 
-  if (targetTotalSalePrice < floorCost - 0.01) {
+  if (targetTotalSalePrice < floorTotal - 0.01) {
     return {
       targetMarginPct: 0.0,
-      achievedTotal: floorCost,
-      difference: roundFinancial(targetTotalSalePrice - floorCost),
+      achievedTotal: floorTotal,
+      difference: roundFinancial(floorTotal - targetTotalSalePrice),
       success: false,
     };
   }
@@ -194,18 +194,9 @@ export function calculateCcwrGoalSeekMargin(
     return roundFinancial(total);
   };
 
-  // 2. Verificar límites alcanzables [piso 0%, techo 99%] antes de búsqueda binaria
-  const floorTotal = minResult.summary.totalPrecioVenta;
+  // 2. Verificar techo máximo alcanzable (99%) antes de búsqueda binaria
   const maxResult = recalculateCcwrQuote(items, { ...baseParams, margenPct: 99.0 }, onlyServicesWithCost);
   const ceilTotal = maxResult.summary.totalPrecioVenta;
-  if (targetTotalSalePrice < floorTotal - 0.01) {
-    return {
-      targetMarginPct: 0.0,
-      achievedTotal: floorTotal,
-      difference: roundFinancial(floorTotal - targetTotalSalePrice),
-      success: false,
-    };
-  }
   if (targetTotalSalePrice > ceilTotal + 0.01) {
     return {
       targetMarginPct: 99.0,

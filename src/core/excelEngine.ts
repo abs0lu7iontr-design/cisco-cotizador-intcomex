@@ -1303,7 +1303,7 @@ export async function parseEstimateWorkbook(
     let netCiscoUnit = hasPromo ? promoNetPrices![r] : rawNetCiscoUnit;
 
     let discPct = unitListPrice > 0
-      ? Number((((unitListPrice - netCiscoUnit) / unitListPrice) * 100).toFixed(2))
+      ? Number((((unitListPrice - netCiscoUnit) / unitListPrice) * 100).toFixed(4))
       : getDistinctColumnNumeric(worksheet, r, colMap.colDisc);
 
     // Calcular effectiveLineNumber ANTES de buscar en hierMap y shadowSnapshot
@@ -2015,10 +2015,9 @@ function renderEstimateTableAndFooters(
       // 3. Fila de Subtotal de Línea Madre
       const subtotalRow = worksheet.getRow(currentRow);
       subtotalRow.height = 22;
-      const groupSubtotal =
-        Math.round(
-          groupItems.reduce((acc, it) => acc + (Number(it.precioVentaExtendido) || 0), 0) * 100
-        ) / 100;
+      const groupSubtotal = roundQuoteAmount(
+        groupItems.reduce((acc, it) => acc + (Number(it.precioVentaExtendido) || 0), 0)
+      );
       calculatedGrandTotal += groupSubtotal;
 
       for (let c = 1; c <= 7; c++) {
@@ -2314,10 +2313,11 @@ async function writeQuoteSnapshot(
           ? (item.months && item.months > 1
               ? roundFinancial((item.netCiscoUnit ?? 0) / item.months)
               : (item.netCiscoUnit ?? 0))
-          : (item.unitNetPriceCcw ??
-              (item.months && item.months > 1
-                ? roundFinancial((item.netCiscoUnit ?? 0) / item.months)
-                : (item.netCiscoUnit ?? 0))))
+          : ((item.unitNetPriceCcw ?? 0) > 0
+              ? item.unitNetPriceCcw
+              : (item.months && item.months > 1
+                  ? roundFinancial((item.netCiscoUnit ?? 0) / item.months)
+                  : (item.netCiscoUnit ?? 0))))
       : (item.isFastTrackPromo
           ? (item.netCiscoUnit ?? item.realUnitCost ?? 0)
           : (item.realUnitCost ?? item.originalUnitCost ?? item.originalNetCiscoUnit ?? item.netCiscoUnit ?? 0)),
@@ -2624,7 +2624,17 @@ export async function generateOptimizedWorkbook(
     parsedResult.preserveSavedPrices
   );
 
-  await writeQuoteSnapshot(workbook, renderedItems, params, overrides);
+  const snapshotParams =
+    parsedResult.preserveSavedPrices && parsedResult.priorParameters
+      ? {
+          ...params,
+          targetMargin: parsedResult.priorParameters.margin ?? params.targetMargin,
+          margenPct: parsedResult.priorParameters.margin ?? params.margenPct,
+          internacionPct: parsedResult.priorParameters.internacion ?? params.internacionPct,
+          arancelPct: parsedResult.priorParameters.arancel ?? params.arancelPct,
+        }
+      : params;
+  await writeQuoteSnapshot(workbook, renderedItems, snapshotParams, overrides);
 
   sanitizeWorkbookForExport(workbook);
 
@@ -3065,7 +3075,17 @@ export async function synthesizeOfficialEstimateWorkbook(
     EXPORT_HEADER_ROW,
     result.preserveSavedPrices
   );
-  await writeQuoteSnapshot(workbook, renderedItems, params, overrides);
+  const snapshotParams =
+    result.preserveSavedPrices && result.priorParameters
+      ? {
+          ...params,
+          targetMargin: result.priorParameters.margin ?? params.targetMargin,
+          margenPct: result.priorParameters.margin ?? params.margenPct,
+          internacionPct: result.priorParameters.internacion ?? params.internacionPct,
+          arancelPct: result.priorParameters.arancel ?? params.arancelPct,
+        }
+      : params;
+  await writeQuoteSnapshot(workbook, renderedItems, snapshotParams, overrides);
 
   sanitizeWorkbookForExport(workbook);
 

@@ -598,7 +598,7 @@ export function computeStockRecommendation(
     const effN = Math.max(0, robustMetrics.effectiveOrders ?? ordersCount);
     const distinctDeals = robustMetrics.distinctDeals ?? ordersCount;
     const distinctPartners = robustMetrics.distinctPartners ?? 0;
-    const partnerGateOk = !robustMetrics.hasAnyPartnerLabel || distinctPartners >= 2;
+    const partnerGateOk = distinctPartners >= 2;
     const elapsedMonths = Math.max(1, robustMetrics.elapsedMonths ?? 3);
 
     if (distinctDeals < 3 || effN < 2.0 || !partnerGateOk) {
@@ -931,7 +931,7 @@ export async function generateDemandIntelligenceReport(
     }
     const cap = entry.winsorCap;
     const wSold = soldQty > 0 ? Math.min(soldQty, cap) : 0;
-    const wQuoted = quotedQty > 0 ? Math.min(quotedQty, cap) : 0;
+    const wQuoted = quotedQty > 0 ? Math.min(quotedQty, Math.max(0, cap - wSold)) : 0;
     if (tsMs !== null) {
       if (tsMs >= recent90CutoffMs) {
         entry.recent90WinsorTotal += wSold + wQuoted;
@@ -1214,21 +1214,28 @@ export async function generateDemandIntelligenceReport(
 
   const inactiveBoIds = new Set<string>();
   const inactiveSoNumbers = new Set<string>();
+  const activeBoIds = new Set<string>();
+  const activeBoSoNumbers = new Set<string>();
+  const activeBoDealIds = new Set<string>();
 
   // 2. Process Tracking BO Orders (Real confirmed hardware & software)
-  for (const bo of boOrders) {
+  for (let boIdx = 0; boIdx < boOrders.length; boIdx++) {
+    const bo = boOrders[boIdx];
     if (bo.id && SEED_BO_ORDER_IDS.has(bo.id)) continue;
     if (isInactiveCiscoOrderStatus(bo.ciscoOrderStatus)) {
       inactiveBoIds.add(bo.id);
       if (isRealSoNumber(bo.ciscoSoNumber)) inactiveSoNumbers.add(normalizeEstimateId(bo.ciscoSoNumber));
       continue;
     }
+    if (bo.id) activeBoIds.add(bo.id);
+    if (isRealSoNumber(bo.ciscoSoNumber)) activeBoSoNumbers.add(normalizeEstimateId(bo.ciscoSoNumber));
+    if (isRealDealIdentifier(bo.dealId)) activeBoDealIds.add(normalizeEstimateId(bo.dealId));
     if (consumedBoIds.has(bo.id) || estimatesWithDetails.has(normalizeEstimateId(bo.estimateId))) continue;
     const boRawDate = getEffectiveSoAddedDate(bo) || bo.createdAt || bo.updatedAt;
     const boTsMs = parseRecordTimestampMs(boRawDate);
     if (!isWithinTimeWindow(boTsMs, timeWindow, nowMs)) continue;
     const boMonthKey = extractSafeMonthKey(boRawDate);
-    const boId = bo.id || bo.clientPoNumber || 'BO';
+    const boId = bo.id || `${bo.clientPoNumber || bo.ciscoSoNumber || 'BO'}-${boIdx}`;
     const boPartnerKey = normalizePartnerCanonicalKey(bo.partnerName);
     const boDealNorm = isRealDealIdentifier(bo.dealId) ? normalizeEstimateId(bo.dealId) : '';
     const boGroupKey = boDealNorm
@@ -1266,17 +1273,27 @@ export async function generateDemandIntelligenceReport(
   }
 
   // 3. Process Forecast Records (extrae SKUs reales y cantidades explícitas de detalleProductos)
-  for (const fc of forecastRecords) {
-    if (inactiveBoIds.has(fc.sourceBoTrackingId || '') || inactiveSoNumbers.has(normalizeEstimateId(fc.so))) continue;
+  for (let fcIdx = 0; fcIdx < forecastRecords.length; fcIdx++) {
+    const fc = forecastRecords[fcIdx];
+    const fcSoNorm = normalizeEstimateId(fc.so);
+    const fcDealNorm = isRealDealIdentifier(fc.deal) ? normalizeEstimateId(fc.deal) : '';
+    if (
+      inactiveBoIds.has(fc.sourceBoTrackingId || '') ||
+      inactiveSoNumbers.has(fcSoNorm) ||
+      (fc.sourceBoTrackingId && activeBoIds.has(fc.sourceBoTrackingId)) ||
+      (isRealSoNumber(fc.so) && activeBoSoNumbers.has(fcSoNorm)) ||
+      (fcDealNorm && activeBoDealIds.has(fcDealNorm))
+    ) {
+      continue;
+    }
     const fcEstId = normalizeEstimateId(fc.sourceEstimateId);
     if (fcEstId && (estimatesWithDetails.has(fcEstId) || ordersByEstimate.has(fcEstId))) continue;
     const fcRawDate = fc.fechaCotizacion || fc.submittedDate || fc.fechaLevantamiento || fc.createdAt || fc.updatedAt;
     const fcTsMs = parseRecordTimestampMs(fcRawDate);
     if (!isWithinTimeWindow(fcTsMs, timeWindow, nowMs)) continue;
     const fcMonthKey = extractSafeMonthKey(fcRawDate);
-    const fcId = fc.id || fc.deal || 'FC';
+    const fcId = fc.id || `${fc.deal || 'FC'}-${fcIdx}`;
     const fcPartnerKey = normalizePartnerCanonicalKey(fc.partner);
-    const fcDealNorm = isRealDealIdentifier(fc.deal) ? normalizeEstimateId(fc.deal) : '';
     const fcGroupKey = fcDealNorm ? `PD:${fcPartnerKey || 'anon'}:${fcDealNorm}` : `FC:${fcId}`;
     const hasSo = isRealSoNumber(fc.so) && normalizeEstimateId(fc.so) !== normalizeEstimateId(fc.deal);
     const isWon =
@@ -1321,12 +1338,13 @@ export async function generateDemandIntelligenceReport(
   }
 
   // 4. Process CCW-R Quotes (SmartNet & Subscription lines)
-  for (const q of ccwrQuotes) {
+  for (let qIdx = 0; qIdx < ccwrQuotes.length; qIdx++) {
+    const q = ccwrQuotes[qIdx];
     const qRawDate = (q as { createdAt?: string; updatedAt?: string }).createdAt || q.headerInfo?.quoteDate;
     const qTsMs = parseRecordTimestampMs(qRawDate);
     if (!isWithinTimeWindow(qTsMs, timeWindow, nowMs)) continue;
     const qMonthKey = extractSafeMonthKey(qRawDate);
-    const qId = q.headerInfo?.quoteNumber || 'CCWR';
+    const qId = q.headerInfo?.quoteNumber || `CCWR-${qIdx}`;
     const qPartnerKey = normalizePartnerCanonicalKey(q.headerInfo?.shipToName || q.headerInfo?.endCustomerName);
     const qGroupKey = `CCWR:${qId}`;
     if (Array.isArray(q.items)) {
@@ -1365,7 +1383,7 @@ export async function generateDemandIntelligenceReport(
       : timeWindow === '12m'
       ? 12
       : Number.isFinite(minObservedTsMs) && Number.isFinite(maxObservedTsMs) && maxObservedTsMs > minObservedTsMs
-      ? Math.min(12, Math.max(3, Math.round((maxObservedTsMs - minObservedTsMs) / (30.4375 * 86_400_000))))
+      ? Math.max(3, Math.round((maxObservedTsMs - minObservedTsMs) / (30.4375 * 86_400_000)))
       : 6;
 
   // Compile final array of SkuDemandItem (Dual Measurement: Quotes-Only + Crossed Stock E1)
@@ -1388,13 +1406,19 @@ export async function generateDemandIntelligenceReport(
     const ordersCount = entry.ordersSet.size;
     const cap = entry.winsorCap;
 
-    // Winsorización por operación/deal tanto en vendido como en cotizado
-    const soldGroupValues = Array.from(entry.groupSoldQtyMap.values());
-    const quotedGroupValues = Array.from(entry.groupQuotedQtyMap.values());
+    // Winsorización uniforme por grupo (partner + deal): sold + quoted comparten el mismo tope `cap`
     const combinedGroupValues = Array.from(entry.groupQtyMap.values());
-
-    const winsorizedSoldUnits = soldGroupValues.reduce((acc, q) => acc + Math.min(q, cap), 0);
-    const winsorizedQuotedUnits = quotedGroupValues.reduce((acc, q) => acc + Math.min(q, cap), 0);
+    let winsorizedSoldUnits = 0;
+    let winsorizedQuotedUnits = 0;
+    for (const [gKey, gTotal] of entry.groupQtyMap.entries()) {
+      const gSold = entry.groupSoldQtyMap.get(gKey) || 0;
+      const gQuoted = entry.groupQuotedQtyMap.get(gKey) || 0;
+      const cappedSold = Math.min(gSold, cap);
+      const remainingCap = Math.max(0, cap - cappedSold);
+      const cappedQuoted = Math.min(gQuoted, remainingCap);
+      winsorizedSoldUnits += cappedSold;
+      winsorizedQuotedUnits += Math.min(cappedQuoted, Math.max(0, gTotal - cappedSold));
+    }
     const inflatedSoldUnits = Math.max(0, entry.realSoldUnits - winsorizedSoldUnits);
     const inflatedQuotedUnits = Math.max(0, entry.quotedUnits - winsorizedQuotedUnits);
 
@@ -1650,6 +1674,14 @@ export async function generateDemandIntelligenceReport(
     const quotedUsd = catItems.reduce((acc, cur) => acc + cur.quotedUsd, 0);
     const totalUnits = realSoldUnits + quotedUnits;
     const totalUsd = realSoldUsd + quotedUsd;
+    const wSoldCat = catItems.reduce((acc, cur) => acc + (cur.winsorizedSoldUnits ?? cur.realSoldUnits), 0);
+    const wTotalCat = catItems.reduce(
+      (acc, cur) =>
+        acc +
+        (cur.winsorizedSoldUnits ?? cur.realSoldUnits) +
+        (cur.winsorizedQuotedUnits ?? cur.effectiveQuotedUnits ?? cur.quotedUnits),
+      0
+    );
 
     return {
       category: cat,
@@ -1660,7 +1692,7 @@ export async function generateDemandIntelligenceReport(
       quotedUsd,
       totalDemandUnits: totalUnits,
       totalDemandUsd: totalUsd,
-      conversionRatePct: totalUnits > 0 ? Math.round((realSoldUnits / totalUnits) * 100) : 0,
+      conversionRatePct: wTotalCat > 0 ? Math.min(100, Math.round((wSoldCat / wTotalCat) * 100)) : 0,
     };
   });
 
@@ -1669,9 +1701,16 @@ export async function generateDemandIntelligenceReport(
   const totalLicensesSoldUsd = topLicenseItems.reduce((acc, cur) => acc + cur.realSoldUsd, 0);
   const totalLicensesQuotedUsd = topLicenseItems.reduce((acc, cur) => acc + cur.quotedUsd, 0);
 
-  const totalAllSoldUnits = allItems.reduce((acc, cur) => acc + cur.realSoldUnits, 0);
-  const totalAllUnits = allItems.reduce((acc, cur) => acc + cur.totalDemandUnits, 0);
-  const overallConversionPct = totalAllUnits > 0 ? Math.round((totalAllSoldUnits / totalAllUnits) * 100) : 0;
+  const totalAllWinsorSoldUnits = allItems.reduce((acc, cur) => acc + (cur.winsorizedSoldUnits ?? cur.realSoldUnits), 0);
+  const totalAllWinsorUnits = allItems.reduce(
+    (acc, cur) =>
+      acc +
+      (cur.winsorizedSoldUnits ?? cur.realSoldUnits) +
+      (cur.winsorizedQuotedUnits ?? cur.effectiveQuotedUnits ?? cur.quotedUnits),
+    0
+  );
+  const overallConversionPct =
+    totalAllWinsorUnits > 0 ? Math.min(100, Math.round((totalAllWinsorSoldUnits / totalAllWinsorUnits) * 100)) : 0;
 
   const totalSuggestedUnitsToStock = stockPlanItems.reduce(
     (acc, cur) => acc + cur.stockRecommendation.suggestedUnits,

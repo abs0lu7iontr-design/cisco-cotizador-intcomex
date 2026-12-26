@@ -622,7 +622,7 @@ export async function publishFastTrackGenerationToCloud(params: {
     if (
       currentActiveMeta &&
       typeof currentActiveMeta.updatedAt === 'number' &&
-      currentActiveMeta.updatedAt > now
+      currentActiveMeta.updatedAt >= now
     ) {
       return {
         success: true,
@@ -1057,7 +1057,7 @@ export async function syncFastTrackFromCloud(
 ): Promise<{
   success: boolean;
   count: number;
-  source: 'firestore' | 'master_seed' | 'local' | 'error';
+  source: 'firestore' | 'master_seed' | 'local' | 'empty' | 'error';
   generationId?: string;
   validationError?: string;
 }> {
@@ -1177,22 +1177,31 @@ export async function syncFastTrackFromCloud(
     return { success: true, count: localCount, source: 'local' };
   }
 
-  // 3. BLINDAJE CERO-ESTADO: Hidratar localmente sin forzar escritura en Firestore desde roles no-admin/no-PM
-  const masterResult = await saveFastTrackCatalog(
-    FAST_TRACK_MASTER_SEEDS,
-    FAST_TRACK_MASTER_METADATA.fileName,
-    FAST_TRACK_MASTER_METADATA.validUntil,
-    FAST_TRACK_MASTER_METADATA.validFrom,
-    FAST_TRACK_MASTER_METADATA.promotionCode,
-    FAST_TRACK_MASTER_METADATA.promotionTitle,
-    false
-  );
+  // 3. P0-7: No auto-hidratar seeds hardcodeados en base vacía/purgada.
+  // Los seeds maestros solo pueden cargarse explícitamente por un Administrador desde el panel Fast Track.
+  if (forceSeedFallback) {
+    const masterResult = await saveFastTrackCatalog(
+      FAST_TRACK_MASTER_SEEDS,
+      FAST_TRACK_MASTER_METADATA.fileName,
+      FAST_TRACK_MASTER_METADATA.validUntil,
+      FAST_TRACK_MASTER_METADATA.validFrom,
+      FAST_TRACK_MASTER_METADATA.promotionCode,
+      FAST_TRACK_MASTER_METADATA.promotionTitle,
+      false
+    );
+
+    return {
+      success: true,
+      count: masterResult.count,
+      source: 'master_seed',
+      generationId: masterResult.generationId,
+    };
+  }
 
   return {
     success: true,
-    count: masterResult.count,
-    source: 'master_seed',
-    generationId: masterResult.generationId,
+    count: 0,
+    source: 'empty',
   };
 }
 

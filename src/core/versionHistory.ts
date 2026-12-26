@@ -15,11 +15,25 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.0',
+    date: '2026-12-26',
+    commit: 'fix-v2.54.0-audit-remediation-all-streams',
+    title: 'Remediación integral de auditoría v2.53.3 (Seguridad, Cloud DB, Finanzas, IA, Demanda y Desktop)',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Seguridad Edge & Cloud DB: retención legal/tributaria exclusiva de Admin en create/update de Estimates, anti-spoofing y restricción de campos en app_feedback_tickets, alcance global estricto en partner_custom_params, conservación de plazos ANCI al editar incidentes, OTP de uso único en partner-quote, step-up de contraseña para Passkeys en Chile y endurecimiento de firestore.rules.',
+      'Política de seguridad & Auth resiliente: readServiceRecordDetailed/readSecurityPolicyStrict fail-closed (503), rate-limit unavailable diferenciado de 429, validación de hostname Turnstile y reinicio automático del token tras 401/403, consumo diferido de proof 2FA tras validar credenciales y puentes nativos Desktop para revoke_all, política de seguridad e incidentes ANCI.',
+      'Fast Track, Preventa IA & Demanda: eliminado auto-seeding de descuentos hardcodeados en BD vacía, parser Fast Track estricto (<100%), cap 22.65% a CON-SNT-* y respeto a descuento explícito 0%, redacción PII chilena ampliada y minimización IA preservando "sin/no" y plazos, reglas de cables de energía CL y deduplicación/winsorización uniforme en Demanda & Stock E1.',
+      'Finanzas, Excel, DSV, CCW-R & Storage: corregida regresión v2.51.0 de useEstimatesMirror (no descarta cotizaciones ajenas del espejo Admin), prefijos bo:/bo_order: en Tracking BO, borrados cloud confirmados antes de eliminar caché local, cantidad multiplicada en estimado DSV, fechas US MDY en CCW-R, precisión de descuento y snapshot de parámetros previos.',
+    ],
+  },
+  {
     version: '2.53.3',
     date: '2026-12-26',
     commit: 'fix-v2.53.3-turnstile-autostart-and-ci-green',
     title: 'Auto-arranque anti-bot tras carga y CI de seguridad 100% verde',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'LoginScreen inicia la verificación invisible y su spinner apenas termina de cargar y validar que está activa, evitando esperas con credenciales autocompletadas.',

@@ -155,9 +155,13 @@ export function TicketDetailModal({
       `\nAnalizado por: ${d.analyzedByModel} (${new Date(d.analyzedAt).toLocaleString('es-CL')})`,
     ].join('\n');
 
-    navigator.clipboard.writeText(text);
-    setCopiedAiAnalysis(true);
-    setTimeout(() => setCopiedAiAnalysis(false), 3000);
+    navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        setCopiedAiAnalysis(true);
+        setTimeout(() => setCopiedAiAnalysis(false), 3000);
+      })
+      .catch(() => {});
   };
 
   if (!isOpen || !ticket) return null;

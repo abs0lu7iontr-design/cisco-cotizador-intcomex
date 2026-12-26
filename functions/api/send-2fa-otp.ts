@@ -65,6 +65,12 @@ async function writeOtpGuardState(
 ): Promise<void> {
   const expMs = Math.max(Date.now() + 60_000, expiresAt || Date.now() + 600_000);
   const ttl = Math.max(60, Math.ceil((expMs - Date.now()) / 1000));
+  if (otpAttemptMemoryMap.size > 200) {
+    const nowMs = Date.now();
+    for (const [k, v] of otpAttemptMemoryMap.entries()) {
+      if (nowMs > v.exp) otpAttemptMemoryMap.delete(k);
+    }
+  }
   otpAttemptMemoryMap.set(signature, { ...state, exp: expMs });
   if (env?.EDGE_SECURITY_KV) {
     try {

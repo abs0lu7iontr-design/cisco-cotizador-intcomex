@@ -838,8 +838,8 @@ const BASE_EOL_CATALOG_2026: Record<string, EolMappingEntry> = {
  * Catálogo consolidado de transiciones EOL/EOS 2026 (Base histórica + 8 Dominios Modulares)
  */
 export const EOL_CATALOG_2026: Record<string, EolMappingEntry> = {
-  ...BASE_EOL_CATALOG_2026,
   ...MODULAR_EOL_CATALOG_2026,
+  ...BASE_EOL_CATALOG_2026,
 };
 
 // Compatibilidad directa clave-valor requerida por código externo

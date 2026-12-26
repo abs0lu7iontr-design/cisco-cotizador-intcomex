@@ -120,7 +120,8 @@ export function isUnderLegalHold(
   if (record.legalHold === true) return true;
   if (typeof record.retentionUntil === 'string' && record.retentionUntil.trim()) {
     const untilMs = Date.parse(record.retentionUntil);
-    if (Number.isFinite(untilMs) && untilMs > nowMs) {
+    // Fail-closed: si retentionUntil existe pero no es una fecha ISO válida, se protege el registro
+    if (!Number.isFinite(untilMs) || untilMs >= nowMs) {
       return true;
     }
   }
@@ -135,14 +136,14 @@ export function isUnderLegalHold(
 export function redactChileanPiiForAi(rawText: string): string {
   if (!rawText) return '';
   return rawText
-    // RUT chileno con o sin puntos (ej. 12.345.678-9, 12345678-K)
-    .replace(/\b\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]\b/g, ' ')
+    // RUT chileno con o sin puntos, con guion o espacio opcional (ej. 12.345.678-9, 12345678-K, 12 345 678 K)
+    .replace(/\b\d{1,2}(?:[.\s]?\d{3}){2}[\s-]*[\dkK]\b/g, ' ')
     // Correos electrónicos
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, ' ')
-    // Teléfonos internacionales o chilenos (+56 9 xxxx xxxx, 9xxxxxxxx)
-    .replace(/(?:\+?56[\s.-]*)?(?:9|2)[\s.-]*\d{4}[\s.-]*\d{4}\b/g, ' ')
-    // Etiquetas explícitas de identificador/contacto (solo el valor contiguo para no truncar SKUs en la misma línea)
-    .replace(/\b(?:rut|correo|email|e-mail|telefono|teléfono|fono|celular)\s*[:=-]\s*\S+/gi, ' ')
+    // Teléfonos internacionales o chilenos (+56 9 xxxx xxxx, (+56) 9..., +56 32/41/2..., 9xxxxxxxx)
+    .replace(/(?:\(\s*\+?56\s*\)|\+?56)?[\s.-]*(?:9|2|[3-7]\d)[\s.-]*\d{3,4}[\s.-]*\d{4}\b/g, ' ')
+    // Etiquetas explícitas de identificador/contacto (valores de múltiples tokens hasta fin de línea/separador)
+    .replace(/\b(?:rut|correo|email|e-mail|telefono|teléfono|fono|celular|contacto|atencion|atención)\s*[:=-]\s*[^\n,;]+/gi, ' ')
     .replace(/\b(?:direccion|dirección|domicilio)\s*[:=-]\s*[^\n,;]+/gi, ' ')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();

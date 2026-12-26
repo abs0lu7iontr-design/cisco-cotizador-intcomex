@@ -12,6 +12,7 @@ interface TurnstileWidgetProps {
   onSuccess: (token: string) => void;
   onError?: (error: string) => void;
   onExpire?: () => void;
+  resetSignal?: number;
   theme?: 'dark' | 'light' | 'auto';
   className?: string;
 }
@@ -62,11 +63,13 @@ export function TurnstileWidget({
   onSuccess,
   onError,
   onExpire,
+  resetSignal = 0,
   theme = 'dark',
   className = '',
 }: TurnstileWidgetProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
+  const renderWidgetRef = useRef<(() => void) | null>(null);
   const emitSuccess = useEffectEvent((token: string) => onSuccess(token));
   const emitError = useEffectEvent((errorCode: string) => onError?.(errorCode));
   const emitExpire = useEffectEvent(() => onExpire?.());
@@ -78,7 +81,19 @@ export function TurnstileWidget({
   useEffect(() => {
     let isSubscribed = true;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let loadTimeout: ReturnType<typeof setTimeout> | null = null;
     let loadScriptEl: HTMLScriptElement | null = null;
+
+    const clearLoadTimers = () => {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (loadTimeout) {
+        clearTimeout(loadTimeout);
+        loadTimeout = null;
+      }
+    };
 
     const renderWidget = () => {
       if (!isSubscribed || !containerRef.current || !window.turnstile || widgetIdRef.current) return;
@@ -132,15 +147,22 @@ export function TurnstileWidget({
         }
       }
     };
+    renderWidgetRef.current = renderWidget;
 
     const handleScriptLoad = () => {
       if (window.turnstile) {
-        if (pollTimer) {
-          clearInterval(pollTimer);
-          pollTimer = null;
-        }
+        clearLoadTimers();
         renderWidget();
       }
+    };
+
+    const handleScriptError = () => {
+      if (!isSubscribed) return;
+      clearLoadTimers();
+      setIsVerified(false);
+      setLastErrorCode('300030');
+      setWidgetError('[Verificación 300030] No se pudo cargar el módulo de verificación de seguridad.');
+      emitError('300030');
     };
 
     if (window.turnstile) {
@@ -148,21 +170,26 @@ export function TurnstileWidget({
     } else {
       loadScriptEl = ensureTurnstileScriptLoaded();
       loadScriptEl?.addEventListener('load', handleScriptLoad);
+      loadScriptEl?.addEventListener('error', handleScriptError);
       pollTimer = setInterval(() => {
         if (window.turnstile) {
-          if (pollTimer) {
-            clearInterval(pollTimer);
-            pollTimer = null;
-          }
+          clearLoadTimers();
           renderWidget();
         }
       }, 25);
+      loadTimeout = setTimeout(() => {
+        if (!window.turnstile && isSubscribed) {
+          handleScriptError();
+        }
+      }, 10_000);
     }
 
     return () => {
       isSubscribed = false;
-      if (pollTimer) clearInterval(pollTimer);
+      renderWidgetRef.current = null;
+      clearLoadTimers();
       loadScriptEl?.removeEventListener('load', handleScriptLoad);
+      loadScriptEl?.removeEventListener('error', handleScriptError);
       if (widgetIdRef.current && window.turnstile) {
         try {
           window.turnstile.remove(widgetIdRef.current);
@@ -171,6 +198,21 @@ export function TurnstileWidget({
       }
     };
   }, [theme]);
+
+  useEffect(() => {
+    if (!resetSignal) return;
+    setIsVerified(false);
+    setWidgetError(null);
+    setLastErrorCode(null);
+    if (widgetIdRef.current && window.turnstile) {
+      try {
+        window.turnstile.reset(widgetIdRef.current);
+      } catch {
+        widgetIdRef.current = null;
+        renderWidgetRef.current?.();
+      }
+    }
+  }, [resetSignal]);
 
   const handleManualRetry = () => {
     setWidgetError(null);
@@ -183,31 +225,11 @@ export function TurnstileWidget({
         if (containerRef.current) {
           containerRef.current.replaceChildren();
           widgetIdRef.current = null;
-          if (window.turnstile) {
-            try {
-              const id = window.turnstile.render(containerRef.current, {
-                sitekey: TURNSTILE_SITE_KEY,
-                theme,
-                appearance: 'interaction-only',
-                size: 'normal',
-                callback: (token: string) => {
-                  setIsVerified(true);
-                  setWidgetError(null);
-                  onSuccess(token);
-                },
-                'error-callback': (code: string) => {
-                  setLastErrorCode(code);
-                  setWidgetError(`[Verificación ${code}] Desafío no superado.`);
-                  onError?.(code);
-                },
-              });
-              widgetIdRef.current = id;
-            } catch {
-              // ignore reset race
-            }
-          }
+          renderWidgetRef.current?.();
         }
       }
+    } else if (window.turnstile) {
+      renderWidgetRef.current?.();
     }
   };
 

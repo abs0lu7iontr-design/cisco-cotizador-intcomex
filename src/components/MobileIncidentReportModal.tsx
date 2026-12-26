@@ -69,22 +69,40 @@ export const MobileIncidentReportModal: React.FC<MobileIncidentReportModalProps>
     try {
       const parsedMs = detectedAt ? Date.parse(detectedAt) : Date.now();
       const detectedIso = Number.isFinite(parsedMs) ? new Date(parsedMs).toISOString() : new Date().toISOString();
-      const res = await fetch(resolveEdgeApiUrl('/api/cloud-db'), {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getEdgeSessionHeaders(),
-        },
-        body: JSON.stringify({
-          action: 'report_security_incident',
-          category,
-          detectedAt: detectedIso,
-          summary: clean,
-        }),
-      });
-      const data: any = await res.json().catch(() => null);
-      if (!res.ok || !data?.success) {
+      const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+      let ok = false;
+      let data: any = null;
+      if (typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_cloud_db_action === 'function') {
+        const { getEdgeSessionToken } = await import('../modules/security/edgeSessionService');
+        data = await pyApi.edge_cloud_db_action(
+          JSON.stringify({
+            action: 'report_security_incident',
+            category,
+            detectedAt: detectedIso,
+            summary: clean,
+          }),
+          getEdgeSessionToken() || ''
+        );
+        ok = Boolean(data?.success);
+      } else {
+        const res = await fetch(resolveEdgeApiUrl('/api/cloud-db'), {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            ...getEdgeSessionHeaders(),
+          },
+          body: JSON.stringify({
+            action: 'report_security_incident',
+            category,
+            detectedAt: detectedIso,
+            summary: clean,
+          }),
+        });
+        data = await res.json().catch(() => null);
+        ok = res.ok && Boolean(data?.success);
+      }
+      if (!ok || !data?.success) {
         setErrorMsg(data?.error || 'No se pudo registrar el incidente en el servidor. Avisa directamente a Seguridad TI.');
         return;
       }

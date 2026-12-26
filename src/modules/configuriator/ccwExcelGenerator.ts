@@ -491,12 +491,16 @@ export async function buildAssembledCcwRows(
     const rule = resolveChassisRule(targetSku);
     const effectiveCordStd = item.powerCordStandard || defaultPowerCordStandard || 'italy_chile';
     const effectiveMerakiMode = item.merakiLicenseMode || merakiLicenseMode;
+    const explicitItemDiscount =
+      typeof item.discountPct === 'number' && item.discountPct >= 0 && item.discountPct <= 99;
     const itemDiscountPct =
-      typeof item.discountPct === 'number' && item.discountPct >= 0 && item.discountPct <= 99
-        ? item.discountPct
+      explicitItemDiscount
+        ? item.discountPct!
         : item.unitListPriceUsd && item.unitNetPriceUsd && item.unitListPriceUsd > 0
           ? Number(((1 - item.unitNetPriceUsd / item.unitListPriceUsd) * 100).toFixed(2))
           : 0;
+    const hasExplicitItemDiscount =
+      explicitItemDiscount || Boolean(item.unitListPriceUsd && item.unitNetPriceUsd && item.unitListPriceUsd > 0);
 
     if (rule) {
       const subItems = rule.defaultSubItems({
@@ -523,7 +527,7 @@ export async function buildAssembledCcwRows(
 
       const parentUnitUsd = isVirtualContainer ? 0 : rawChassisGpl;
       const effectiveParentDisc =
-        itemDiscountPct > 0 ? itemDiscountPct : ftMatch?.distributorDiscount || 0;
+        hasExplicitItemDiscount ? itemDiscountPct : ftMatch?.distributorDiscount || 0;
       const parentUnitNet = Number((parentUnitUsd * (1 - effectiveParentDisc / 100)).toFixed(2));
 
       let childrenUnitGplSum = 0;
@@ -551,11 +555,14 @@ export async function buildAssembledCcwRows(
             ? sub.unitListPriceUsd
             : undefined) ??
           estimateReferencePriceUsd(sub.partNumber, false);
+        const isServiceSub = sub.partNumber.trim().toUpperCase().startsWith('CON-');
         const childDiscPct =
           aiMatchingSub?.discountPct !== undefined
             ? aiMatchingSub.discountPct
-            : itemDiscountPct > 0
-              ? itemDiscountPct
+            : hasExplicitItemDiscount
+              ? isServiceSub
+                ? Math.min(itemDiscountPct, 22.65)
+                : itemDiscountPct
               : isPhysicalContainerChild && ftMatch
                 ? ftMatch.distributorDiscount
                 : 0;
@@ -581,7 +588,7 @@ export async function buildAssembledCcwRows(
           estimatedUnitListUsd: childUnitUsd,
           estimatedTotalListUsd: childUnitUsd * childQty,
           clientDiscountPct:
-            aiMatchingSub?.discountPct !== undefined || itemDiscountPct > 0
+            aiMatchingSub?.discountPct !== undefined || hasExplicitItemDiscount
               ? childDiscPct
               : undefined,
           estimatedUnitNetUsd: childUnitNet,
@@ -603,7 +610,7 @@ export async function buildAssembledCcwRows(
         quantity: qty,
         durationMonths: isRenewalRow ? renewalMonths : '',
         listPrice: item.unitListPriceUsd && item.unitListPriceUsd > 0 ? item.unitListPriceUsd : '',
-        discountPct: itemDiscountPct > 0 ? itemDiscountPct : '',
+        discountPct: hasExplicitItemDiscount ? itemDiscountPct : '',
         initialTerm: isRenewalRow ? renewalMonths : '',
         autoRenewTerm: '',
         billingModel: isRenewalRow ? 'Prepaid Term' : '',
@@ -625,7 +632,7 @@ export async function buildAssembledCcwRows(
         unitChassisGplUsd: rawChassisGpl,
         unitSolutionGplUsd,
         totalSolutionGplUsd,
-        clientDiscountPct: itemDiscountPct > 0 ? itemDiscountPct : undefined,
+        clientDiscountPct: hasExplicitItemDiscount ? itemDiscountPct : undefined,
         estimatedUnitNetUsd: parentUnitNet,
         estimatedTotalNetUsd: parentUnitNet * qty,
       });
@@ -638,7 +645,7 @@ export async function buildAssembledCcwRows(
         ftMatch?.listPrice ||
         estimateReferencePriceUsd(targetSku, true);
       const effectiveParentDisc =
-        itemDiscountPct > 0 ? itemDiscountPct : ftMatch?.distributorDiscount || 0;
+        hasExplicitItemDiscount ? itemDiscountPct : ftMatch?.distributorDiscount || 0;
       const parentUnitNet = Number((parentUnitUsd * (1 - effectiveParentDisc / 100)).toFixed(2));
 
       const fallbackSubs = resolveFallbackSubItems(
@@ -658,8 +665,15 @@ export async function buildAssembledCcwRows(
           (sub.unitListPriceUsd !== undefined && sub.unitListPriceUsd >= 0
             ? sub.unitListPriceUsd
             : undefined) ?? estimateReferencePriceUsd(sub.partNumber, false);
+        const isFallbackServiceSub = sub.partNumber.trim().toUpperCase().startsWith('CON-');
         const childDiscPct =
-          sub.discountPct !== undefined ? sub.discountPct : itemDiscountPct;
+          sub.discountPct !== undefined
+            ? sub.discountPct
+            : hasExplicitItemDiscount
+              ? isFallbackServiceSub
+                ? Math.min(itemDiscountPct, 22.65)
+                : itemDiscountPct
+              : 0;
         const childUnitNet = Number((childUnitUsd * (1 - childDiscPct / 100)).toFixed(2));
 
         childrenUnitGplSum += childUnitUsd * sub.qtyMultiplier;
@@ -680,14 +694,22 @@ export async function buildAssembledCcwRows(
           notes: sub.description,
           estimatedUnitListUsd: childUnitUsd,
           estimatedTotalListUsd: childUnitUsd * childQty,
-          clientDiscountPct: childDiscPct > 0 ? childDiscPct : undefined,
+          clientDiscountPct:
+            sub.discountPct !== undefined || hasExplicitItemDiscount ? childDiscPct : undefined,
           estimatedUnitNetUsd: childUnitNet,
           estimatedTotalNetUsd: childUnitNet * childQty,
         });
       }
 
-      const isFallbackLicense = item.deviceType === 'license_only' && Boolean(item.termYears && item.termYears > 0);
-      const fallbackMonths = isFallbackLicense ? (item.termYears! * 12) : '';
+      const termSuffixMatch = targetSku.match(/-(1|3|5|7|10)Y(?:[A-Z0-9-]*)$/i);
+      const inferredTermYears =
+        item.termYears && item.termYears > 0
+          ? item.termYears
+          : termSuffixMatch
+            ? Number(termSuffixMatch[1])
+            : 0;
+      const isFallbackLicense = item.deviceType === 'license_only' && inferredTermYears > 0;
+      const fallbackMonths = isFallbackLicense ? inferredTermYears * 12 : '';
       let extraSfpUnitGplSum = 0;
       const builtExtraSfpRows: CcwAssembledRow[] = [];
       if (Array.isArray(item.extraTransceivers) && item.extraTransceivers.length > 0) {
@@ -708,7 +730,7 @@ export async function buildAssembledCcwRows(
             quantity: trQty,
             durationMonths: '',
             listPrice: '',
-            discountPct: itemDiscountPct > 0 ? itemDiscountPct : '',
+            discountPct: hasExplicitItemDiscount ? itemDiscountPct : '',
             initialTerm: '',
             autoRenewTerm: '',
             billingModel: '',
@@ -716,7 +738,7 @@ export async function buildAssembledCcwRows(
             notes: `${tr.description || 'Cisco Validated Transceiver Module'} (${perUnitTrQty}x por equipo)`,
             estimatedUnitListUsd: trUnitUsd,
             estimatedTotalListUsd: trUnitUsd * trQty,
-            clientDiscountPct: itemDiscountPct > 0 ? itemDiscountPct : undefined,
+            clientDiscountPct: hasExplicitItemDiscount ? itemDiscountPct : undefined,
             estimatedUnitNetUsd: trUnitNet,
             estimatedTotalNetUsd: trUnitNet * trQty,
           });
@@ -735,7 +757,7 @@ export async function buildAssembledCcwRows(
         quantity: qty,
         durationMonths: fallbackMonths,
         listPrice: item.unitListPriceUsd && item.unitListPriceUsd > 0 ? item.unitListPriceUsd : '',
-        discountPct: itemDiscountPct > 0 ? itemDiscountPct : '',
+        discountPct: hasExplicitItemDiscount ? itemDiscountPct : '',
         initialTerm: fallbackMonths,
         autoRenewTerm: '',
         billingModel: isFallbackLicense ? 'Prepaid Term' : '',
@@ -753,7 +775,7 @@ export async function buildAssembledCcwRows(
         unitChassisGplUsd: parentUnitUsd,
         unitSolutionGplUsd,
         totalSolutionGplUsd,
-        clientDiscountPct: itemDiscountPct > 0 ? itemDiscountPct : undefined,
+        clientDiscountPct: hasExplicitItemDiscount ? itemDiscountPct : undefined,
         estimatedUnitNetUsd: parentUnitNet,
         estimatedTotalNetUsd: parentUnitNet * qty,
       });
@@ -780,7 +802,7 @@ export async function buildAssembledCcwRows(
           quantity: trQty,
           durationMonths: '',
           listPrice: '',
-          discountPct: itemDiscountPct > 0 ? itemDiscountPct : '',
+          discountPct: hasExplicitItemDiscount ? itemDiscountPct : '',
           initialTerm: '',
           autoRenewTerm: '',
           billingModel: '',
@@ -788,7 +810,7 @@ export async function buildAssembledCcwRows(
           notes: `${tr.description || 'Cisco Validated Transceiver Module'} (${tr.qty}x por equipo)`,
           estimatedUnitListUsd: trUnitUsd,
           estimatedTotalListUsd: trUnitUsd * trQty,
-          clientDiscountPct: itemDiscountPct > 0 ? itemDiscountPct : undefined,
+          clientDiscountPct: hasExplicitItemDiscount ? itemDiscountPct : undefined,
           estimatedUnitNetUsd: trUnitNet,
           estimatedTotalNetUsd: trUnitNet * trQty,
         });

@@ -616,9 +616,12 @@ export function calculateMerakiLicenseCosts(
     : unitListPrice * (1 - discPct / 100);
 
   // Costo Total Unitario Base (Net Cisco Unit Total for Contract)
-  const netCiscoUnitTotal = useFallbackNet
-    ? roundQuoteAmount(fallbackNetCiscoUnit as number)
-    : roundQuoteAmount(costoNetoMensual * safeMonths);
+  const netCiscoUnitTotal =
+    Number.isFinite(fallbackNetCiscoUnit) && (fallbackNetCiscoUnit as number) > 0 && useFallbackNet
+      ? roundQuoteAmount(fallbackNetCiscoUnit as number)
+      : Number.isFinite(fallbackNetCiscoUnit) && (fallbackNetCiscoUnit as number) > 0 && Math.abs((fallbackNetCiscoUnit as number) - costoNetoMensual * safeMonths) < 0.05
+        ? roundQuoteAmount(fallbackNetCiscoUnit as number)
+        : roundQuoteAmount(costoNetoMensual * safeMonths);
 
   // Aplicación estricta de regla manual (3-state override)
   const normOverride = normalizeOverrideRule(override);
@@ -819,6 +822,21 @@ export function solveGoalSeekParameters(
   };
 
   const currentTotal = computeTotal(currentParams);
+
+  if (!Number.isFinite(targetPriceOrDiscount)) {
+    return {
+      success: false,
+      currentTotal,
+      targetTotal: currentTotal,
+      achievedTotal: currentTotal,
+      difference: 0,
+      discountAmount: 0,
+      newInternacionPct: currentParams.internacionPct,
+      newArancelPct: fixedArancel,
+      newMargenPct: currentParams.margenPct,
+      error: 'El monto objetivo o descuento ingresado no es un número válido.',
+    };
+  }
 
   let targetTotal: number;
   let requestedDiscount: number;
@@ -1222,6 +1240,7 @@ export function recalculateEstimateResult(
         lineNumber: normalizedLineNumber,
         isIntangible,
         llevaArancel,
+        appliedRule: normRule,
         costoInternacion: 0,
         costoArancel: 0,
         costoTotalUnitario: 0,
@@ -1267,6 +1286,7 @@ export function recalculateEstimateResult(
         realUnitCost: meraki.costoTotalUnitario,
         discPct: effectiveDisc,
         ...meraki,
+        appliedRule: normalizeOverrideRule(override),
         isFastTrackPromo: hasPromo,
         originalNetCiscoUnit: hasPromo ? (item.originalNetCiscoUnit ?? baseNetCiscoUnit) : undefined,
         fastTrackDiscountPct: hasPromo ? effectiveDisc : undefined,
@@ -1310,6 +1330,7 @@ export function recalculateEstimateResult(
           ? Number(((baseNetCiscoUnit - netCiscoUnit) * item.qty).toFixed(2))
           : undefined,
         ...calculated,
+        appliedRule: normalizeOverrideRule(override),
         effectiveInternacionPct,
         effectiveArancelPct,
         effectiveMargenPct,
