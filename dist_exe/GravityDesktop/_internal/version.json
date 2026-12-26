@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.53.2",
-  "git_commit": "a409d8b",
-  "git_branch": "review/governance-v2.51.0",
-  "build_timestamp": "2026-12-26T04:14:09.235Z",
-  "release_notes": "• Indicador de carga restaurado en verificación anti-bot (`TurnstileWidget.tsx`):\n• Se restableció el icono giratorio (`Loader2`) y el texto *\"Cargando verificación de seguridad...\"* en su ubicación original sobre el botón *Iniciar Sesión* mientras el widget invisible carga y verifica en segundo plano (sin recuperar la precarga inicial de 0 KB).\n• Promoción de la rama `review/governance-v2.51.0` (`v2.51.0`–`v2.53.2`) a `develop`, `main` y Cloudflare Pages por solicitud expresa del usuario.",
+  "version": "2.53.3",
+  "git_commit": "b1aa77d",
+  "git_branch": "develop",
+  "build_timestamp": "2026-12-26T04:30:05.723Z",
+  "release_notes": "• Inicio automático de verificación anti-bot al estar lista la página (`LoginScreen.tsx`):\n• El widget invisible y su spinner ahora comienzan a cargar automáticamente apenas se confirma `turnstileEnabled: true` tras montar la página (sin bloquear el primer render ni exigir clic previo en un campo, resolviendo el caso de usuarios con credenciales autocompletadas).\n• Si el Administrador desactiva la verificación anti-bot (`turnstileEnabled: false`), se descargan 0 KB.\n• CI GitHub Actions 100% en verde (`package.json`, `security-audit.yml`):\n• Agregados `overrides` seguros para dependencias transitivas de producción: `image-size@^2.4.0`, `unzipper@^0.12.5` y `uuid@^11.1.1` → `npm audit --omit=dev --audit-level=high` reporta `0 vulnerabilities` sin degradar `exceljs` ni `pptxgenjs`.\n• Actualizadas las acciones `actions/checkout@v7` y `actions/setup-node@v7` para eliminar el warning de deprecación de Node.js 20 en GitHub Actions.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
-  "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/review/governance-v2.51.0/dist_exe/GravityDesktop/_internal/index.html",
+  "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "fe7f90ff979ca5e2a434f0fb1cf50df1016f86a1ec6308711b0699803dd77e92",
+  "desktop_bundle_sha256": "042a8dac7e79e41d2396c4ed24642eaa571aa7da3e63e48b939d6b7fa7dbe4fb",
   "release_channel": "develop"
 }

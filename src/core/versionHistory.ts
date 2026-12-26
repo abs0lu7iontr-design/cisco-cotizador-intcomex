@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.53.3',
+    date: '2026-12-26',
+    commit: 'fix-v2.53.3-turnstile-autostart-and-ci-green',
+    title: 'Auto-arranque anti-bot tras carga y CI de seguridad 100% verde',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'LoginScreen inicia la verificación invisible y su spinner apenas termina de cargar y validar que está activa, evitando esperas con credenciales autocompletadas.',
+      'Overrides seguros (image-size 2.4.0, unzipper 0.12.5, uuid 11.1.1): npm audit --omit=dev --audit-level=high con 0 vulnerabilidades.',
+      'GitHub Actions actualizado a actions/checkout@v7 y actions/setup-node@v7 (Node 24 nativo, sin advertencias).',
+    ],
+  },
+  {
     version: '2.53.2',
     date: '2026-12-26',
     commit: 'fix-v2.53.2-turnstile-loader-and-release',
     title: 'Icono de carga anti-bot restaurado y despliegue a develop / main',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Restaurado el indicador visual de carga (Loader2 + "Cargando verificación de seguridad...") en su posición original hasta completar la validación invisible.',

@@ -175,6 +175,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const [pendingTwoFactorChallenge, setPendingTwoFactorChallenge] = useState<string | undefined>(undefined);
   const [pendingTwoFactorReason, setPendingTwoFactorReason] = useState<'international' | 'admin_policy' | undefined>(undefined);
   const [serverTurnstileEnabled, setServerTurnstileEnabled] = useState<boolean>(true);
+  const [loginSecurityChecked, setLoginSecurityChecked] = useState<boolean>(() => isLocalOrDesktopLogin() || isOffline);
   const pendingPasswordRef = useRef<string>('');
   const [turnstileToken, setTurnstileToken] = useState<string>('');
   const [turnstileUnavailable, setTurnstileUnavailable] = useState<boolean>(false);
@@ -250,8 +251,17 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
         });
       if (!isLocalOrDesktopLogin()) {
         fetchLoginSecurityConfig()
-          .then((cfg) => setServerTurnstileEnabled(cfg.turnstileEnabled))
-          .catch(() => setServerTurnstileEnabled(true));
+          .then((cfg) => {
+            setServerTurnstileEnabled(cfg.turnstileEnabled);
+          })
+          .catch(() => {
+            setServerTurnstileEnabled(true);
+          })
+          .finally(() => {
+            setLoginSecurityChecked(true);
+          });
+      } else {
+        setLoginSecurityChecked(true);
       }
     }
 
@@ -279,6 +289,16 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
       }
     }
   }, [isOffline]);
+
+  // Arranca el desafío invisible apenas la página termina de cargar y se confirma que está activo
+  // (no bloquea el primer render, pero ya queda listo aunque el usuario use autocompletado y no haga clic en campos)
+  useEffect(() => {
+    if (!showTurnstileWidget || !loginSecurityChecked || shouldLoadTurnstile) return;
+    const timer = window.setTimeout(() => {
+      setShouldLoadTurnstile(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [showTurnstileWidget, loginSecurityChecked, shouldLoadTurnstile]);
 
   // Interval timer for live countdown
   useEffect(() => {

@@ -6,6 +6,20 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.53.3] - 2026-12-26
+
+### Corregido
+
+- **Inicio automático de verificación anti-bot al estar lista la página (`LoginScreen.tsx`):**
+  - El widget invisible y su spinner ahora comienzan a cargar automáticamente apenas se confirma `turnstileEnabled: true` tras montar la página (sin bloquear el primer render ni exigir clic previo en un campo, resolviendo el caso de usuarios con credenciales autocompletadas).
+  - Si el Administrador desactiva la verificación anti-bot (`turnstileEnabled: false`), se descargan **0 KB**.
+
+### Seguridad
+
+- **CI GitHub Actions 100% en verde (`package.json`, `security-audit.yml`):**
+  - Agregados `overrides` seguros para dependencias transitivas de producción: `image-size@^2.4.0`, `unzipper@^0.12.5` y `uuid@^11.1.1` → **`npm audit --omit=dev --audit-level=high` reporta `0 vulnerabilities`** sin degradar `exceljs` ni `pptxgenjs`.
+  - Actualizadas las acciones `actions/checkout@v7` y `actions/setup-node@v7` para eliminar el warning de deprecación de Node.js 20 en GitHub Actions.
+
 ## [v2.53.2] - 2026-12-26
 
 ### Mejorado
