@@ -124,11 +124,11 @@ export const Navbar: React.FC<NavbarProps> = ({
       id="app-navbar"
       className={
         isAesthetic
-          ? 'bg-slate-900/90 text-slate-100 border border-indigo-500/30 backdrop-blur-xl shadow-2xl sticky top-2 z-30 max-w-[1720px] mx-auto rounded-2xl transition-all duration-300 floating-island-navbar my-2'
-          : 'bg-slate-900/95 text-slate-100 border-b border-slate-800 shadow-md sticky top-0 z-30'
+          ? 'bg-slate-900/90 text-slate-100 border-b md:border border-indigo-500/30 backdrop-blur-xl shadow-2xl sticky top-0 md:top-2 z-30 max-w-[1720px] md:mx-auto md:rounded-2xl transition-all duration-300 floating-island-navbar md:my-2 pt-[env(safe-area-inset-top,0px)]'
+          : 'bg-slate-900/95 text-slate-100 border-b border-slate-800 shadow-md sticky top-0 z-30 pt-[env(safe-area-inset-top,0px)]'
       }
     >
-      <div className="max-w-[1700px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="max-w-[1700px] mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
         {/* Left Section: Brand, Toggles & Primary Actions */}
         <div className="flex items-center flex-wrap gap-2.5 sm:gap-3">
           {onToggleSidebar && (
@@ -189,7 +189,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={onCiscoCloudClick}
                 disabled={isProcessing}
-                className="inline-flex items-center space-x-1.5 text-xs font-bold bg-cyan-700/80 hover:bg-cyan-600 text-cyan-100 border border-cyan-500/40 px-3 py-2 rounded-xl shadow-lg shadow-cyan-950/40 transition-all cursor-pointer"
+                className="hidden md:inline-flex items-center space-x-1.5 text-xs font-bold bg-cyan-700/80 hover:bg-cyan-600 text-cyan-100 border border-cyan-500/40 px-3 py-2 rounded-xl shadow-lg shadow-cyan-950/40 transition-all cursor-pointer"
                 title="Sincronizar directamente con Cisco CCW API por código de Estimate"
               >
                 <CloudDownload className="w-4 h-4 text-cyan-300" />
@@ -202,7 +202,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 id="btn-generate-dsv"
                 onClick={onDsvClick}
                 disabled={isProcessing}
-                className="inline-flex items-center space-x-1.5 text-xs font-bold px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/30 transition-all cursor-pointer"
+                className="hidden md:inline-flex items-center space-x-1.5 text-xs font-bold px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/30 transition-all cursor-pointer"
                 title="Transformar BOM actual y exportar plantilla oficial DSV para el portal Cisco"
               >
                 <FileCheck className="w-4 h-4 text-amber-100" />
@@ -214,7 +214,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               id="btn-download-excel"
               onClick={onDownloadClick}
               disabled={!hasData || isProcessing}
-              className={`inline-flex items-center space-x-1.5 text-xs font-bold px-4 py-2 rounded-xl transition-all cursor-pointer ${
+              className={`hidden md:inline-flex items-center space-x-1.5 text-xs font-bold px-4 py-2 rounded-xl transition-all cursor-pointer ${
                 hasData && !isProcessing
                   ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 animate-pulse'
                   : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-60'
@@ -234,7 +234,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 id="btn-quick-ingest"
                 type="button"
                 onClick={onOpenQuickIngest}
-                className="inline-flex items-center space-x-1.5 text-xs font-bold px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 hover:border-slate-500 transition-all cursor-pointer"
+                className="hidden md:inline-flex items-center space-x-1.5 text-xs font-bold px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 hover:border-slate-500 transition-all cursor-pointer"
                 title="Ingreso rápido desde texto, correos o portapapeles"
               >
                 <ClipboardPaste className="w-3.5 h-3.5 text-indigo-400" />
@@ -247,7 +247,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 id="btn-navbar-quick-calc"
                 type="button"
                 onClick={onQuickCalcClick}
-                className="inline-flex items-center space-x-1.5 text-xs font-bold px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-700/40 hover:border-emerald-500/60 transition-all cursor-pointer"
+                className="hidden md:inline-flex items-center space-x-1.5 text-xs font-bold px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-700/40 hover:border-emerald-500/60 transition-all cursor-pointer"
                 title="Abrir Calculadora Rápida Unitaria sin necesidad de cargar un Estimate Excel"
               >
                 <Calculator className="w-3.5 h-3.5 text-emerald-400" />

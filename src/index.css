@@ -1,5 +1,37 @@
 @import "tailwindcss";
 
+@layer base {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+}
+
+/* Evita zoom forzado en iOS Safari cuando campos de formulario usan < 16px */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([data-otp-input="true"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Cortina de privacidad al enviar la app a segundo plano en móviles (capturas del task-switcher) */
+.mobile-privacy-curtain {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 /* Mantiene el tema oscuro coherente cuando el navegador autocompleta usuario/contraseña */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,

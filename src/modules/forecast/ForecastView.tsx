@@ -435,9 +435,9 @@ export function ForecastView() {
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-slate-950 text-slate-100 overflow-hidden font-sans">
+    <div className="flex-1 flex flex-col min-h-full lg:h-full bg-slate-950 text-slate-100 lg:overflow-hidden font-sans">
       {/* Top Banner / Header */}
-      <div className="bg-slate-900 border-b border-slate-800 px-6 py-4">
+      <div className="bg-slate-900 border-b border-slate-800 px-4 sm:px-6 py-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-500/20 to-teal-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shadow-lg shadow-emerald-950/40">
@@ -821,12 +821,12 @@ export function ForecastView() {
             <thead className="sticky top-0 z-20 shadow-lg bg-slate-900 border-b-2 border-emerald-500/40">
               <tr className="uppercase tracking-wider">
                 {/* Actions Header */}
-                <th className={`sticky left-0 z-30 bg-slate-900 ${headPaddingClass} text-center border-r border-slate-800 text-emerald-400 font-bold w-16`}>
+                <th className={`md:sticky md:left-0 z-30 bg-slate-900 ${headPaddingClass} text-center border-r border-slate-800 text-emerald-400 font-bold w-16`}>
                   Acción
                 </th>
 
                 {/* ID Sticky Header */}
-                <th className={`sticky left-16 z-30 bg-slate-900 ${headPaddingClass} border-r border-slate-800 text-emerald-400 font-bold w-24`}>
+                <th className={`md:sticky md:left-16 z-30 bg-slate-900 ${headPaddingClass} border-r border-slate-800 text-emerald-400 font-bold w-24`}>
                   ID
                 </th>
 
@@ -911,7 +911,7 @@ export function ForecastView() {
                       {/* Actions Sticky Column */}
                       <td
                         onClick={(e) => e.stopPropagation()}
-                        className={`sticky left-0 z-10 ${cellPaddingClass} text-center border-r border-slate-800 w-16 ${
+                        className={`md:sticky md:left-0 z-10 ${cellPaddingClass} text-center border-r border-slate-800 w-16 ${
                           isEven ? 'bg-slate-950' : 'bg-slate-900'
                         }`}
                       >
@@ -935,7 +935,7 @@ export function ForecastView() {
 
                       {/* ID Sticky Column */}
                       <td
-                        className={`sticky left-16 z-10 ${cellPaddingClass} font-mono font-semibold border-r border-slate-800 w-24 ${
+                        className={`md:sticky md:left-16 z-10 ${cellPaddingClass} font-mono font-semibold border-r border-slate-800 w-24 ${
                           isEven ? 'bg-slate-950' : 'bg-slate-900'
                         }`}
                       >

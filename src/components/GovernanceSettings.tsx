@@ -65,6 +65,11 @@ export function GovernanceSettings() {
   const [caseState, setCaseState] = useState('open');
   const [caseOwner, setCaseOwner] = useState('');
   const [caseDueDate, setCaseDueDate] = useState(() => computeArcopDueDate());
+  const [caseDetectedAt, setCaseDetectedAt] = useState(() => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  });
   const [caseExtended, setCaseExtended] = useState(false);
   const [caseSummary, setCaseSummary] = useState('');
   const [cases, setCases] = useState<GovernanceCase[]>([]);
@@ -73,9 +78,9 @@ export function GovernanceSettings() {
   const [showPrivacyNotice, setShowPrivacyNotice] = useState(false);
   const [showMatrix, setShowMatrix] = useState(false);
 
-  const field = 'block w-full bg-slate-950 border border-slate-700 rounded p-2 text-slate-100';
-  const button = 'rounded px-3 py-2 bg-indigo-700 hover:bg-indigo-600 text-white disabled:opacity-50 cursor-pointer';
-  const secondaryBtn = 'rounded px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 disabled:opacity-50 cursor-pointer';
+  const field = 'block w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-base sm:text-sm text-slate-100';
+  const button = 'min-h-[44px] rounded-lg px-3.5 py-2 bg-indigo-700 hover:bg-indigo-600 text-white font-semibold disabled:opacity-50 cursor-pointer';
+  const secondaryBtn = 'min-h-[44px] rounded-lg px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 disabled:opacity-50 cursor-pointer';
 
   async function run(operation: () => Promise<string>) {
     if (pending) return;
@@ -144,7 +149,10 @@ export function GovernanceSettings() {
     const { db } = getFirestoreInstance();
     if (!db) throw new Error('Conecta Cloud DB para registrar el caso.');
     const id = caseId || crypto.randomUUID();
-    const anci = caseType === 'incident' ? computeAnciDeadlines() : null;
+    const detectedIso = caseDetectedAt && Number.isFinite(Date.parse(caseDetectedAt))
+      ? new Date(Date.parse(caseDetectedAt)).toISOString()
+      : new Date().toISOString();
+    const anci = caseType === 'incident' ? computeAnciDeadlines(detectedIso) : null;
     const record: Record<string, unknown> = {
       type: caseType,
       status: caseState,
@@ -199,8 +207,10 @@ export function GovernanceSettings() {
         .map(({ id, data }) => {
           const safe = { ...data };
           delete safe.password_hash;
+          delete safe.passwordHash;
           delete safe.password;
           delete safe.salt;
+          delete safe.sessionEpoch;
           return { id, data: safe };
         });
       matches[col] = matched;
@@ -216,9 +226,12 @@ export function GovernanceSettings() {
     return `Paquete ARCOP+ exportado (${total} registros coincidentes, sin hashes de contraseñas).`;
   }
 
-  const anciPreview = caseType === 'incident' ? computeAnciDeadlines() : null;
+  const detectedIsoPreview = caseDetectedAt && Number.isFinite(Date.parse(caseDetectedAt))
+    ? new Date(Date.parse(caseDetectedAt)).toISOString()
+    : undefined;
+  const anciPreview = caseType === 'incident' ? computeAnciDeadlines(detectedIsoPreview) : null;
 
-  return <section className="bg-slate-900/90 border border-slate-800 p-6 rounded-2xl text-sm text-slate-200 space-y-5" aria-label="Gobernanza de datos">
+  return <section className="bg-slate-900/90 border border-slate-800 p-4 sm:p-6 rounded-2xl text-sm text-slate-200 space-y-5" aria-label="Gobernanza de datos">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h2 className="font-bold text-white text-base">Gobernanza de datos (Chile)</h2>
@@ -342,9 +355,25 @@ export function GovernanceSettings() {
           Aplicar prórroga legal fundada (+30 días adicionales, Art. 11 Ley N° 21.719)
         </label>
       )}
+      {caseType === 'incident' && (
+        <label className="block">Fecha/hora real de detección del incidente (ANCI)
+          <input
+            className={field}
+            type="datetime-local"
+            value={caseDetectedAt}
+            onChange={(e) => {
+              setCaseDetectedAt(e.target.value);
+              const ms = Date.parse(e.target.value);
+              if (Number.isFinite(ms)) {
+                setCaseDueDate(computeAnciDeadlines(new Date(ms).toISOString()).finalReportAt.slice(0, 10));
+              }
+            }}
+          />
+        </label>
+      )}
       {anciPreview && (
         <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-600/40 text-[11px] text-amber-200 space-y-1">
-          <div className="font-bold">Plazos ANCI automáticos si el incidente se detecta ahora (Ley N° 21.663):</div>
+          <div className="font-bold">Plazos ANCI automáticos según detección (Ley N° 21.663):</div>
           <div>• Alerta temprana (máx. 3 h): <strong className="font-mono">{anciPreview.earlyWarningAt.slice(0, 16).replace('T', ' ')} UTC</strong></div>
           <div>• Reporte técnico (máx. 72 h): <strong className="font-mono">{anciPreview.technicalUpdateAt.slice(0, 16).replace('T', ' ')} UTC</strong></div>
           <div>• Informe final (máx. 15 días): <strong className="font-mono">{anciPreview.finalReportAt.slice(0, 10)}</strong></div>

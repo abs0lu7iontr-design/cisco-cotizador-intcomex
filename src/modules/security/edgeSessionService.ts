@@ -190,6 +190,43 @@ export async function logoutEdgeSession(): Promise<void> {
   } catch {}
 }
 
+/**
+ * Cierra la sesión actual e invalida el epoch del usuario en el servidor
+ * para expulsar inmediatamente teléfonos extraviados u otros navegadores activos.
+ */
+export async function revokeAllEdgeSessions(): Promise<{ success: boolean; error?: string }> {
+  const headers = getEdgeSessionHeaders();
+  if (typeof window === 'undefined') {
+    return { success: false, error: 'Entorno no disponible.' };
+  }
+  try {
+    const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+      body: JSON.stringify({ action: 'revoke_all' }),
+    });
+    const data: any = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      return { success: false, error: data?.error || 'No se pudo cerrar sesión en todos los dispositivos.' };
+    }
+    clearEdgeSessionToken();
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const ch = new BroadcastChannel(EDGE_AUTH_BROADCAST_CHANNEL);
+        ch.postMessage({ type: 'LOGOUT', at: Date.now() });
+        ch.close();
+      } catch {}
+    }
+    return { success: true };
+  } catch {
+    return { success: false, error: 'Error de red al revocar sesiones activas.' };
+  }
+}
+
 export interface EdgeSessionAuthResult {
   success: boolean;
   requires2FA?: boolean;

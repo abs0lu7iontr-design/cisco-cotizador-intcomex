@@ -87,8 +87,14 @@ describe('Unified Toast, Offline Conflict Resolution & PWA Service Worker Suite'
     assert.ok(content.includes('cisco-automated-shell-'), 'Must declare versioned cache name');
     assert.ok(content.includes('PRECACHE_ASSETS'), 'Must define precache assets');
     assert.ok(content.includes('navigate'), 'Must handle navigate requests with offline fallback');
-    assert.ok(content.includes('firestore.googleapis.com'), 'Must exclude cloud APIs from offline shell cache');
-    assert.ok(content.includes('stale-while-revalidate') || content.includes('caches.match'), 'Must implement caching for assets');
+    assert.ok(
+      content.includes('url.origin !== self.location.origin') && content.includes("url.pathname.startsWith('/api/')"),
+      'Must exclude cross-origin and /api/ endpoints from offline shell cache'
+    );
+    assert.ok(
+      content.includes('stale-while-revalidate') || content.includes('caches.match') || content.includes('cache.match('),
+      'Must implement caching for assets'
+    );
   });
 
   it('8. serviceWorkerManager.ts manages registration and PWA installation prompt', () => {

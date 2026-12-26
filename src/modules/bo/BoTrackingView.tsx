@@ -518,11 +518,11 @@ export function BoTrackingView() {
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-slate-950 text-slate-100 overflow-y-auto">
       {/* Top Module Subnav Tabs: Logística BO vs Historial Individual vs Recordador de Deals */}
-      <div className="bg-slate-950/95 border-b border-slate-800 px-6 pt-3 flex items-center justify-between sticky top-0 z-30 backdrop-blur-md">
-        <div className="flex items-center space-x-2">
+      <div className="bg-slate-950/95 border-b border-slate-800 px-3 md:px-6 pt-3 flex items-center justify-between sticky top-0 z-30 backdrop-blur-md">
+        <div className="flex items-center gap-2 overflow-x-auto max-w-full flex-nowrap custom-scrollbar">
           <button
             onClick={() => setActiveTab('orders')}
-            className={`px-4 py-2.5 text-xs font-bold border-b-2 flex items-center space-x-2 transition-all cursor-pointer ${
+            className={`px-3 md:px-4 py-2.5 min-h-[44px] text-xs font-bold border-b-2 flex items-center space-x-2 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               activeTab === 'orders'
                 ? 'border-amber-500 text-amber-400 bg-amber-500/10 rounded-t-xl'
                 : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/60 rounded-t-xl'
@@ -539,7 +539,7 @@ export function BoTrackingView() {
 
           <button
             onClick={() => setActiveTab('history')}
-            className={`px-4 py-2.5 text-xs font-bold border-b-2 flex items-center space-x-2 transition-all cursor-pointer ${
+            className={`px-3 md:px-4 py-2.5 min-h-[44px] text-xs font-bold border-b-2 flex items-center space-x-2 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               activeTab === 'history'
                 ? 'border-emerald-500 text-emerald-400 bg-emerald-500/10 rounded-t-xl'
                 : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/60 rounded-t-xl'
@@ -556,7 +556,7 @@ export function BoTrackingView() {
 
           <button
             onClick={() => setActiveTab('deal_reminders')}
-            className={`px-4 py-2.5 text-xs font-bold border-b-2 flex items-center space-x-2 transition-all cursor-pointer ${
+            className={`px-3 md:px-4 py-2.5 min-h-[44px] text-xs font-bold border-b-2 flex items-center space-x-2 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               activeTab === 'deal_reminders'
                 ? 'border-indigo-500 text-indigo-400 bg-indigo-500/10 rounded-t-xl'
                 : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/60 rounded-t-xl'
@@ -612,7 +612,7 @@ export function BoTrackingView() {
       ) : (
         <>
           {/* Header Section */}
-          <div className="border-b border-slate-800 bg-slate-900/60 backdrop-blur-md px-6 py-5 sticky top-[45px] z-20">
+          <div className="border-b border-slate-800 bg-slate-900/60 backdrop-blur-md px-4 py-4 md:px-6 md:py-5 md:sticky md:top-[45px] z-20">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center space-x-3">
@@ -901,7 +901,7 @@ export function BoTrackingView() {
           </div>
         ) : viewMode === 'kanban' ? (
           /* Kanban Board View */
-          <div className="flex gap-4 overflow-x-auto pb-6 transition-all duration-200" style={zoomStyle}>
+          <div className="flex gap-3 md:gap-4 overflow-x-auto snap-x snap-mandatory md:snap-none pb-6 transition-all duration-200" style={zoomStyle}>
             {ORDERED_BO_STAGES.map((stageKey) => {
               const meta = BO_STAGES_METADATA[stageKey];
               const columnOrders = ordersByStage.get(stageKey) || [];
@@ -909,7 +909,7 @@ export function BoTrackingView() {
               return (
                 <div
                   key={stageKey}
-                  className="w-80 shrink-0 flex flex-col bg-slate-900/50 border border-slate-800/80 rounded-2xl p-3 shadow-md"
+                  className="w-[85vw] max-w-80 snap-center shrink-0 flex flex-col bg-slate-900/50 border border-slate-800/80 rounded-2xl p-3 shadow-md"
                 >
                   {/* Column Header */}
                   <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
@@ -927,7 +927,7 @@ export function BoTrackingView() {
                   </div>
 
                   {/* Cards in Column */}
-                  <div className="flex-1 space-y-3 overflow-y-auto max-h-[calc(100vh-320px)] pr-1">
+                  <div className="flex-1 space-y-3 overflow-y-auto max-h-[70dvh] md:max-h-[calc(100dvh-320px)] pr-1">
                     {columnOrders.length === 0 ? (
                       <div className="h-28 border border-dashed border-slate-800/80 rounded-xl flex items-center justify-center text-[11px] text-slate-600">
                         Sin órdenes en esta etapa
@@ -1353,8 +1353,8 @@ export function BoTrackingView() {
 
       {/* MODAL 1: Bitácora y Notas Diarias */}
       {selectedOrderForNotes && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-xl overflow-hidden shadow-2xl animate-scale">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-start sm:items-center justify-center overflow-y-auto p-3 sm:p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-xl max-h-[90dvh] flex flex-col my-auto overflow-hidden shadow-2xl animate-scale">
             <div className="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
               <div className="flex items-center space-x-2.5">
                 <MessageSquare className="w-5 h-5 text-amber-400" />
@@ -1436,8 +1436,8 @@ export function BoTrackingView() {
 
       {/* MODAL 2: Edición de Datos Logísticos */}
       {selectedOrderForEdit && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl animate-scale">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-start sm:items-center justify-center overflow-y-auto p-3 sm:p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg max-h-[90dvh] overflow-y-auto my-auto shadow-2xl animate-scale">
             <div className="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
               <div className="flex items-center space-x-2.5">
                 <Edit2 className="w-5 h-5 text-indigo-400" />
@@ -1638,8 +1638,8 @@ export function BoTrackingView() {
 
       {/* MODAL 3: Nueva Orden BO */}
       {isNewOrderModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl animate-scale">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-start sm:items-center justify-center overflow-y-auto p-3 sm:p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg max-h-[90dvh] overflow-y-auto my-auto shadow-2xl animate-scale">
             <div className="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
               <div className="flex items-center space-x-2.5">
                 <Truck className="w-5 h-5 text-amber-400" />

@@ -5,6 +5,8 @@
 // ============================================================================
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
+import { recordGovernanceEvent } from '../lib/governanceAudit';
+import { patchServiceRecord } from '../lib/readServiceRecord';
 import {
   buildEdgeSessionCookie,
   checkEdgeRateLimit,
@@ -88,10 +90,74 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         status: 200,
         headers: {
           'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
           'Set-Cookie': buildEdgeSessionCookie('', 0, context.request),
           ...corsHeaders,
         },
       });
+    }
+
+    if (action === 'revoke_all') {
+      const current = await verifyEdgeSessionToken(context.request, context.env);
+      if (!current.valid || !current.username) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Sesión autenticada requerida.' }),
+          { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const revokeRate = await checkEdgeRateLimit(`session-auth:revoke-all:${current.username}`, 6, 300, context.env);
+      if (!revokeRate.allowed) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Demasiadas solicitudes de cierre global. Intenta en unos minutos.' }),
+          { status: 429, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      if (current.jti && current.exp) {
+        await revokeEdgeSessionJti(current.jti, current.exp, context.env);
+      }
+      const rotated = await patchServiceRecord(context.env, `users/${current.username}`, {
+        sessionEpoch: crypto.randomUUID(),
+      });
+      context.waitUntil?.(
+        recordGovernanceEvent(context.env, {
+          actor: current.username,
+          action: 'session-revoke-all',
+          resource: `users/${current.username}`,
+          result: rotated ? 'completed' : 'denied',
+          category: 'access',
+          severity: rotated ? 'info' : 'warning',
+          detail: 'self_service_global_signout',
+        })
+      );
+      if (!rotated) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: 'Se cerró la sesión actual, pero no se pudo invalidar el resto de dispositivos. Contacta a Seguridad TI.',
+          }),
+          {
+            status: 503,
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': 'no-store',
+              'Set-Cookie': buildEdgeSessionCookie('', 0, context.request),
+              ...corsHeaders,
+            },
+          }
+        );
+      }
+      return new Response(
+        JSON.stringify({ success: true, revokedAll: true }),
+        {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+            'Set-Cookie': buildEdgeSessionCookie('', 0, context.request),
+            ...corsHeaders,
+          },
+        }
+      );
     }
 
     if (action === 'check') {
@@ -106,6 +172,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         JSON.stringify({
           success: true,
           authenticated: true,
+          expiresAt: current.exp ? current.exp * 1000 : undefined,
           user: { username: current.username, role: normalizeRoleName(current.role) },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
@@ -334,7 +401,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
             },
             error: 'Se requiere verificación 2FA adicional antes de emitir sesión.',
           }),
-          { status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+          { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
     }
@@ -347,7 +414,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     if (!session) {
       return new Response(
         JSON.stringify({ success: false, error: 'Servicio de autenticación no configurado en el servidor.' }),
-        { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+        { status: 500, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
       );
     }
 

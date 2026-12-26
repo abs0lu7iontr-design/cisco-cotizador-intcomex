@@ -7,6 +7,7 @@
 // ============================================================================
 
 import React, { useEffect, useEffectEvent, useMemo, useRef } from 'react';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
 import {
@@ -124,6 +125,7 @@ export const DemandChartsPanel: React.FC<DemandChartsPanelProps> = ({
   selectedSku,
   onSelectSku,
 }) => {
+  const isNarrow = useIsMobile(640);
   const activeItem: SkuDemandItem | null = useMemo(() => {
     if (!selectedSku) return null;
     return summary.topHardwareItems.find((i) => i.partNumber === selectedSku) || null;
@@ -147,12 +149,14 @@ export const DemandChartsPanel: React.FC<DemandChartsPanelProps> = ({
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'axis',
+        confine: true,
         axisPointer: { type: 'shadow' },
         backgroundColor: '#0f172a',
         borderColor: '#334155',
         textStyle: { color: '#f1f5f9', fontSize: 12 },
       },
       legend: {
+        type: 'scroll',
         top: 0,
         textStyle: { color: '#94a3b8', fontSize: 11 },
       },
@@ -230,6 +234,7 @@ export const DemandChartsPanel: React.FC<DemandChartsPanelProps> = ({
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'item',
+        confine: true,
         backgroundColor: '#0f172a',
         borderColor: '#334155',
         textStyle: { color: '#f1f5f9', fontSize: 11 },
@@ -240,6 +245,7 @@ export const DemandChartsPanel: React.FC<DemandChartsPanelProps> = ({
         },
       },
       legend: {
+        type: 'scroll',
         top: 0,
         textStyle: { color: '#94a3b8', fontSize: 10 },
       },
@@ -291,16 +297,18 @@ export const DemandChartsPanel: React.FC<DemandChartsPanelProps> = ({
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'axis',
+        confine: true,
         axisPointer: { type: 'shadow' },
         backgroundColor: '#0f172a',
         borderColor: '#334155',
         textStyle: { color: '#f1f5f9', fontSize: 11 },
       },
       legend: {
+        type: 'scroll',
         top: 0,
         textStyle: { color: '#94a3b8', fontSize: 11 },
       },
-      grid: { left: 112, right: 20, top: 34, bottom: 24 },
+      grid: { left: isNarrow ? 76 : 112, right: 16, top: 34, bottom: 24 },
       xAxis: {
         type: 'value',
         axisLabel: { color: '#94a3b8', fontSize: 10 },
@@ -331,7 +339,7 @@ export const DemandChartsPanel: React.FC<DemandChartsPanelProps> = ({
         },
       ],
     };
-  }, [inflationRows]);
+  }, [inflationRows, isNarrow]);
 
   const inflationRef = useDemandEChart(inflationOption, (params) => {
     const pn = params?.name;
@@ -348,7 +356,7 @@ export const DemandChartsPanel: React.FC<DemandChartsPanelProps> = ({
       {qCounts && (
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
           {(['HIGH_CONV_STOCK', 'HIGH_QUOTE_LOW_WIN', 'DIRECT_RECURRING_SALE', 'MEGA_OUTLIER', 'LOW_VOLUME'] as DemandQuadrant[]).map((q) => (
-            <div key={q} className={`rounded-2xl border p-3 ${QUADRANT_META[q].bg}`}>
+            <div key={q} className={`rounded-2xl border p-3 last:col-span-2 lg:last:col-span-1 ${QUADRANT_META[q].bg}`}>
               <div className="text-[10px] font-black uppercase tracking-wider">{QUADRANT_META[q].label}</div>
               <div className="text-xl font-mono font-black text-white mt-0.5">{qCounts[q] || 0}</div>
               <div className="text-[10px] opacity-80 mt-0.5">{QUADRANT_META[q].desc}</div>

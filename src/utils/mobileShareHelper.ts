@@ -15,6 +15,7 @@ export interface ShareQuoteData {
    * el margen objetivo NUNCA debe ser expuesto ni compartido en resúmenes comerciales.
    */
   marginPct?: string | number;
+  hideClientName?: boolean;
   fileName?: string;
   excelBuffer?: ArrayBuffer | Uint8Array;
 }
@@ -35,7 +36,7 @@ export function formatQuoteShareText(data: ShareQuoteData): string {
     '--------------------------------------',
   ];
 
-  if (data.clientName) {
+  if (data.clientName && !data.hideClientName) {
     lines.push(`👤 *Cliente Final:* ${data.clientName}`);
   }
   if (data.partnerName) {
@@ -55,9 +56,15 @@ export function formatQuoteShareText(data: ShareQuoteData): string {
   // NOTA: Por estricta confidencialidad comercial con clientes finales y partners,
   // el margen objetivo nunca debe incluirse en resúmenes comerciales para compartir o copiar.
 
+  const publicOrigin =
+    typeof window !== 'undefined' &&
+    window.location?.protocol === 'https:' &&
+    !window.location.hostname.includes('localhost')
+      ? window.location.origin
+      : 'https://cisco-automated.pages.dev';
   lines.push('--------------------------------------');
   lines.push('⚡ Cotización procesada con Cisco Automated (Intcomex Chile)');
-  lines.push('🌐 https://develop.cisco-automated.pages.dev');
+  lines.push(`🌐 ${publicOrigin}`);
 
   return lines.join('\n');
 }

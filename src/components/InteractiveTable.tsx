@@ -646,7 +646,7 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
         </div>
 
         {/* Filter Pills (calculados en una sola pasada O(N)) */}
-        <div className="flex items-center space-x-1.5 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-slate-500 text-xs flex items-center space-x-1 mr-1">
             <Filter className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Filtrar:</span>

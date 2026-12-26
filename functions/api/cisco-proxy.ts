@@ -536,6 +536,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           status: 200,
           headers: {
             'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
             ...corsHeaders,
           },
         }

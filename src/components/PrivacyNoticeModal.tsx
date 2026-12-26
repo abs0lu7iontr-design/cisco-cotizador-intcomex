@@ -26,10 +26,10 @@ export const PrivacyNoticeModal: React.FC<PrivacyNoticeModalProps> = ({ isOpen, 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn">
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn">
       <div
         {...dialogProps}
-        className="w-full max-w-3xl max-h-[88vh] overflow-y-auto custom-scrollbar bg-slate-900 border border-slate-700 rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5 text-slate-200 text-xs"
+        className="w-full max-w-3xl max-h-[88dvh] overflow-y-auto custom-scrollbar my-auto bg-slate-900 border border-slate-700 rounded-3xl p-4 sm:p-7 shadow-2xl space-y-5 text-slate-200 text-xs pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]"
       >
         <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
           <div className="flex items-center gap-3">
@@ -50,7 +50,7 @@ export const PrivacyNoticeModal: React.FC<PrivacyNoticeModalProps> = ({ isOpen, 
             type="button"
             onClick={onClose}
             aria-label="Cerrar aviso de privacidad"
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -131,7 +131,7 @@ export const PrivacyNoticeModal: React.FC<PrivacyNoticeModalProps> = ({ isOpen, 
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+            className="min-h-[44px] px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
           >
             Entendido
           </button>

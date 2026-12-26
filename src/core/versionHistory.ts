@@ -15,11 +15,26 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.52.0',
+    date: '2026-12-25',
+    commit: 'feat-v2.52.0-mobile-security-anci',
+    title: 'Mejoras Móviles, PWA Segura y Cumplimiento ANCI / Ley N° 21.719',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Reporte temprano de incidentes ANCI (extravío de móvil, phishing, acceso indebido) para todo usuario autenticado con plazos 3h/72h/15d.',
+      'Cierre global de sesiones en todos los dispositivos (revoke_all con rotación sessionEpoch), borrado local de equipo y cortina de privacidad en segundo plano.',
+      'Cache-Control: no-store, Service Worker seguro (PURGE_CACHES, sin recargas forzadas ni cacheo de tokens), iconos PNG iOS/Android y limpieza de ?quote_share=.',
+      'Optimización móvil integral: cabecera compacta, dvh/safe-areas, prevención zoom iOS, Kanban con snap, Portal Partner en tarjetas y reemplazo de window.prompt.',
+      'Bloqueo tras 5 intentos offline fallidos, timer 2FA real de reloj, reclasificación protegida en Modo Cliente y sanitización completa de exportaciones ARCOP+.',
+    ],
+  },
+  {
     version: '2.51.1',
     date: '2026-12-25',
     commit: 'feat-v2.51.1-chile-governance-compliance',
     title: 'Cumplimiento Normativo Chile (FES, Retención 6 Años, ARCOP+, ANCI y MPD)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Aviso de Privacidad visible en Login, Configuración y Portal Partner (Ley 19.628, 21.719/21.855, 21.663, 21.459, 21.595, 19.799 y Código Tributario).',

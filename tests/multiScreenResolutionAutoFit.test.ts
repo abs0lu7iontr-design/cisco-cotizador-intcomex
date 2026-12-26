@@ -115,13 +115,13 @@ describe('Global Multi-Screen Resolution & Auto-Fit Optimization', () => {
     assert.ok(content.includes('cellPaddingClass'), 'DsvView cells must use cellPaddingClass');
   });
 
-  it('11. App.tsx main container has min-w-0 and overflow-x-hidden preventing layout blowout', () => {
+  it('11. App.tsx main container has min-w-0 and overflow-x-hidden/clip preventing layout blowout', () => {
     const appPath = path.resolve('src/App.tsx');
     const content = fs.readFileSync(appPath, 'utf8');
 
     assert.ok(
-      content.includes('main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden'),
-      'App.tsx <main> must prevent outer horizontal overflow with min-w-0 and overflow-x-hidden'
+      /main className="flex-1 min-w-0 overflow-y-auto overflow-x-(hidden|clip)/.test(content),
+      'App.tsx <main> must prevent outer horizontal overflow with min-w-0 and overflow-x-hidden/clip'
     );
   });
 });

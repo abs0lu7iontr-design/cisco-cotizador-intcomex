@@ -18,7 +18,7 @@ export async function verifyTurnstileToken(
   if (!cleanToken) {
     return {
       success: false,
-      error: 'Por favor complete el desafío de seguridad Cloudflare Turnstile antes de ingresar.',
+      error: 'Por favor complete la verificación de seguridad antes de ingresar.',
     };
   }
 
@@ -49,14 +49,14 @@ export async function verifyTurnstileToken(
     const codeText = codes.length > 0 ? ` (${codes.join(', ')})` : '';
     return {
       success: false,
-      error: `Desafío de seguridad Turnstile no válido o expirado${codeText}.`,
+      error: `Verificación de seguridad no válida o expirada${codeText}.`,
       errorCodes: codes,
     };
   } catch (err) {
     console.warn('[Turnstile /api/verify communication note]:', err);
     return {
       success: false,
-      error: 'No se pudo validar el desafío de seguridad Turnstile con el servidor.',
+      error: 'No se pudo validar la verificación de seguridad con el servidor.',
     };
   }
 }

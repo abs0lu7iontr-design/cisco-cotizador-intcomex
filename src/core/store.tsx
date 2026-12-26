@@ -251,7 +251,7 @@ export interface CiscoAutomatedState {
     syncStatus?: 'SYNCED' | 'PENDING_SYNC' | 'UNCERTAIN_COMMIT' | 'LOCAL_ONLY';
     error?: string;
   }>;
-  logout: () => Promise<void>;
+  logout: (options?: { wipeLocalDevice?: boolean; revokeAllSessions?: boolean }) => Promise<void>;
 }
 
 export interface SaveEstimateCloudOptions {
@@ -557,9 +557,12 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     };
   }, [currentUser?.username, setSkuOverridesMap]);
 
+  const clearClientSessionArtifactsRef = useRef<((wipeLocalDevice?: boolean) => Promise<void>) | null>(null);
+
   // Hidrata y renueva silenciosamente la sesión Cloud Edge y sincroniza cierre de sesión entre pestañas
   useEffect(() => {
     const unsub = subscribeEdgeAuthEvents(() => {
+      void clearClientSessionArtifactsRef.current?.(false);
       setCurrentUser(null);
       setCurrentView('dashboard');
     });
@@ -1802,15 +1805,76 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     setActivePartnerProfile(null);
   }, [setCustomOverrideMap, setParams]);
 
-  const logout = useCallback(async () => {
-    const edgeLogout = logoutEdgeSession();
+  const clearClientSessionArtifacts = useCallback(async (wipeLocalDevice = false) => {
     if (setStorageActor()) resetEstimateMirrorForAccountChange();
     import('../modules/configuriator/aiProviderManager')
       .then((m) => m.clearSessionAiKeys())
       .catch(() => {});
+    import('../utils/downloadHelper')
+      .then((m) => {
+        if (typeof m.revokeAllPendingDownloadUrls === 'function') {
+          m.revokeAllPendingDownloadUrls();
+        }
+      })
+      .catch(() => {});
+    try {
+      sessionStorage.removeItem('cisco_api_session_secret_v1');
+      sessionStorage.removeItem('cisco_fedex_track_session_secrets_v1');
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const key = sessionStorage.key(i);
+        if (key && key.startsWith('cisco_psirt_')) {
+          sessionStorage.removeItem(key);
+        }
+      }
+    } catch {}
+    try {
+      localStorage.removeItem('cisco_auth_last_activity_ts');
+      localStorage.removeItem('cisco_fedex_track_client_vault_v1');
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('cisco_fedex_track_client_vault_v1::')) {
+          localStorage.removeItem(key);
+        }
+        if (wipeLocalDevice && key && (key.startsWith('cisco_psirt_') || key.startsWith('cisco_automated_saved_password'))) {
+          localStorage.removeItem(key);
+        }
+      }
+    } catch {}
+    if (wipeLocalDevice) {
+      await import('../modules/security/offlineDeviceAuth')
+        .then((m) => m.clearAllOfflineDeviceVerifiers())
+        .catch(() => {});
+      await import('../core/serviceWorkerManager')
+        .then((m) => m.purgeServiceWorkerCaches())
+        .catch(() => {});
+    }
     clearEstimate();
+  }, [clearEstimate]);
+
+  useEffect(() => {
+    clearClientSessionArtifactsRef.current = clearClientSessionArtifacts;
+  }, [clearClientSessionArtifacts]);
+
+  const logout = useCallback(async (options?: { wipeLocalDevice?: boolean; revokeAllSessions?: boolean }) => {
+    const wipeLocalDevice = Boolean(options?.wipeLocalDevice);
+    const revokeAllSessions = Boolean(options?.revokeAllSessions);
     const desktopApi = getDesktopPyWebViewApi();
-    await checkAndApplyUpdateOnLogout().catch(() => {});
+
+    // 1. Cerrar sesión Edge primero (evita abortar POST /api/session-auth en móvil/web al recargar)
+    if (revokeAllSessions) {
+      const { revokeAllEdgeSessions } = await import('../modules/security/edgeSessionService');
+      await revokeAllEdgeSessions().catch(() => {});
+    } else {
+      await logoutEdgeSession().catch(() => {});
+    }
+
+    // 2. Limpiar artefactos sensibles en memoria, storage y caché SW (y verificador offline si es equipo perdido/compartido)
+    await clearClientSessionArtifacts(wipeLocalDevice);
+
+    // 3. Desktop: comprobar actualización antes de cerrar puente nativo PyWebView (mantiene autorización de updater)
+    if (!wipeLocalDevice && (typeof navigator === 'undefined' || navigator.onLine)) {
+      await checkAndApplyUpdateOnLogout().catch(() => {});
+    }
     if (desktopApi?.logout_user) {
       try {
         await desktopApi.logout_user();
@@ -1818,10 +1882,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         console.warn(e);
       }
     }
-    await edgeLogout.catch(() => {});
     setCurrentUser(null);
     setCurrentView('dashboard');
-  }, [clearEstimate, setCurrentUser, setCurrentView]);
+  }, [clearClientSessionArtifacts, setCurrentUser, setCurrentView]);
 
   const value = useMemo<CiscoAutomatedState>(
     () => ({

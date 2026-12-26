@@ -48,9 +48,9 @@ async function runTests() {
     'El resumen no debe exponer el porcentaje de margen interno'
   );
 
-  // Aserción de URL única (sin duplicados)
-  const urlMatches = output.match(/https:\/\/develop\.cisco-automated\.pages\.dev/g);
-  assert.strictEqual(urlMatches?.length, 1, 'Debe haber exactamente 1 URL en el texto');
+  // Aserción de URL única (sin duplicados, usando dominio de producción)
+  const urlMatches = output.match(/https:\/\/cisco-automated\.pages\.dev/g);
+  assert.strictEqual(urlMatches?.length, 1, 'Debe haber exactamente 1 URL de producción en el texto');
 
   console.log('  ✅ Margen Objetivo correctamente excluido y protegido contra fugas a clientes.');
   console.log('  ✅ Formato de URL verificado como único y limpio.\n');
@@ -103,11 +103,11 @@ async function runTests() {
   assert.strictEqual(
     capturedSharePayload.url,
     undefined,
-    'No debe enviar url separada para evitar duplicar https://develop.cisco-automated.pages.dev en WhatsApp'
+    'No debe enviar url separada para evitar duplicar la URL institucional en WhatsApp'
   );
   assert.ok(
-    capturedSharePayload.text.includes('https://develop.cisco-automated.pages.dev'),
-    'El texto ya incluye la URL institucional'
+    capturedSharePayload.text.includes('https://cisco-automated.pages.dev'),
+    'El texto ya incluye la URL institucional de producción'
   );
 
   console.log('  ✅ Web Share API invocado limpiamente sin duplicación de enlace.\n');

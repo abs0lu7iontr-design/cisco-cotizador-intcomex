@@ -757,7 +757,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
   return (
     <div
-      className={`min-h-screen w-full flex items-center justify-center p-3 sm:p-4 text-slate-100 selection:bg-indigo-500 selection:text-white relative overflow-hidden ${
+      className={`min-h-dvh w-full flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] text-slate-100 selection:bg-indigo-500 selection:text-white relative overflow-x-hidden overflow-y-auto ${
         isChristmasTheme
           ? 'bg-gradient-to-br from-[#040b14] via-[#081726] to-[#1a0a12]'
           : 'bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950/40'
@@ -987,12 +987,13 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                   }
                 }}
                 placeholder="Ingrese su usuario..."
-                autoComplete="username"
+                autoComplete="username webauthn"
+                enterKeyHint="next"
                 spellCheck="false"
                 autoCorrect="off"
                 autoCapitalize="none"
                 disabled={isLocked || isLoading}
-                className="w-full bg-slate-950/85 border border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full min-h-[44px] bg-slate-950/85 border border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-base sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               />
             </div>
           </div>
@@ -1013,9 +1014,10 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••••••"
                 autoComplete="current-password"
+                enterKeyHint="go"
                 spellCheck="false"
                 disabled={isLocked || isLoading}
-                className="w-full bg-slate-950/85 border border-slate-700 rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full min-h-[44px] bg-slate-950/85 border border-slate-700 rounded-xl pl-10 pr-12 py-2.5 text-base sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               />
               <button
                 type="button"
@@ -1023,7 +1025,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                 aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                 aria-pressed={showPassword}
                 title={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-300 hover:text-white focus:outline-none focus:text-indigo-300 transition-colors cursor-pointer"
+                className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-300 hover:text-white focus:outline-none focus:text-indigo-300 transition-colors cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
               </button>
@@ -1032,7 +1034,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
           {/* Remember User Checkbox on this Device */}
           <div className="flex items-center justify-between pt-0.5">
-            <label className="flex items-center space-x-2 text-xs text-slate-200 cursor-pointer select-none">
+            <label className="flex items-center space-x-2.5 min-h-[44px] text-xs text-slate-200 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={rememberUser}
@@ -1126,7 +1128,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           {!isOffline && isWebAuthnSupported() && !(window as any).pywebview?.api && (
             <button
               type="button"
-              disabled={isLocked || isLoading || !username.trim()}
+              disabled={isLocked || isLoading}
               onClick={async () => {
                 setErrorMsg(null);
                 setIsLoading(true);

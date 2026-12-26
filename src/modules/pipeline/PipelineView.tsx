@@ -859,7 +859,7 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
       {viewMode === 'kanban' ? (
         /* KANBAN BOARD VIEW */
         <div
-          className="grid grid-cols-1 md:grid-cols-[repeat(6,minmax(260px,1fr))] gap-3 sm:gap-4 overflow-x-auto pb-4 transition-all duration-200"
+          className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-4 md:grid md:grid-cols-[repeat(6,minmax(260px,1fr))] md:gap-4 transition-all duration-200 custom-scrollbar"
           style={zoomStyle}
         >
           {PIPELINE_STAGE_OPTIONS.map((stageMeta) => {
@@ -870,7 +870,7 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
             return (
               <div
                 key={stage}
-                className="flex flex-col bg-slate-900/70 border border-slate-800 rounded-3xl overflow-hidden min-w-[260px] shadow-lg"
+                className="w-[85vw] max-w-[300px] md:w-auto md:max-w-none snap-center shrink-0 flex flex-col bg-slate-900/70 border border-slate-800 rounded-3xl overflow-hidden md:min-w-[260px] shadow-lg"
               >
                 {/* Column Header */}
                 <div className={`p-4 border-b border-slate-800/80 ${stageMeta?.bg}`}>
@@ -888,7 +888,7 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
                 </div>
 
                 {/* Cards Container */}
-                <div className="p-3 flex-1 overflow-y-auto space-y-3 custom-scrollbar max-h-[70vh]">
+                <div className="p-3 flex-1 overflow-y-auto space-y-3 custom-scrollbar max-h-[70dvh]">
                   {stageDeals.map((deal) => (
                     <div
                       key={deal.id}

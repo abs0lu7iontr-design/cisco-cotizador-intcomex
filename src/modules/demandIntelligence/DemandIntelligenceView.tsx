@@ -207,9 +207,9 @@ export const DemandIntelligenceView: React.FC = () => {
   const visibleItems = useMemo(() => filteredItems.slice(0, pageSize), [filteredItems, pageSize]);
 
   return (
-    <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-6 max-w-7xl mx-auto w-full animate-fade-in">
+    <div className="flex-1 p-3 sm:p-6 space-y-5 sm:space-y-6 max-w-7xl mx-auto w-full animate-fade-in">
       {/* Top Banner & Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 rounded-3xl p-6 backdrop-blur-xl shadow-2xl relative overflow-hidden">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-6 backdrop-blur-xl shadow-2xl relative overflow-hidden">
         <div className="absolute top-0 right-0 w-96 h-96 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
 
         <div className="flex items-center space-x-4 relative z-10">
@@ -374,7 +374,7 @@ export const DemandIntelligenceView: React.FC = () => {
       </div>
 
       {/* Main Content Area */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-6">
+      <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-3 sm:p-6 shadow-2xl space-y-5 sm:space-y-6">
         {/* Navigation Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
           <div className="flex flex-wrap items-center gap-2">

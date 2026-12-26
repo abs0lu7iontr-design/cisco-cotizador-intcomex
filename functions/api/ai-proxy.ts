@@ -195,6 +195,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const retryAfter = upstream.headers.get('Retry-After');
       const baseHeaders: Record<string, string> = {
         'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
         ...corsHeaders,
       };
       if (retryAfter) baseHeaders['Retry-After'] = retryAfter;
@@ -203,7 +204,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           status: upstream.status,
           headers: {
             'Content-Type': 'text/event-stream; charset=utf-8',
-            'Cache-Control': 'no-cache, no-transform',
+            'Cache-Control': 'no-store, no-cache, no-transform',
             ...(retryAfter ? { 'Retry-After': retryAfter } : {}),
             ...corsHeaders,
           },
@@ -248,7 +249,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         status: upstream.status,
         headers: {
           'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-cache, no-transform',
+          'Cache-Control': 'no-store, no-cache, no-transform',
           ...(retryAfter ? { 'Retry-After': retryAfter } : {}),
           ...corsHeaders,
         },
@@ -256,6 +257,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
     const respHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
       ...corsHeaders,
     };
     if (retryAfter) respHeaders['Retry-After'] = retryAfter;

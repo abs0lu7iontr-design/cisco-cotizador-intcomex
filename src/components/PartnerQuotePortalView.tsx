@@ -201,9 +201,20 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
     }
   };
 
+  // Remueve ?quote_share=<token> de la barra de direcciones para evitar fuga en historial/capturas móviles
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined' && window.location.search.includes('quote_share=')) {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('quote_share');
+        window.history.replaceState({}, document.title, cleanUrl.pathname + (cleanUrl.search || '') + (cleanUrl.hash || ''));
+      }
+    } catch {}
+  }, [token]);
+
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+      <div className="min-h-dvh bg-slate-950 text-slate-100 flex items-center justify-center p-6 pt-[env(safe-area-inset-top,1.5rem)] pb-[env(safe-area-inset-bottom,1.5rem)]">
         <div className="text-center space-y-3">
           <RefreshCw className="w-8 h-8 text-indigo-400 animate-spin mx-auto" />
           <p className="text-sm font-semibold text-slate-300">Verificando firma digital de cotización...</p>
@@ -214,22 +225,33 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
 
   if (verificationRequired) {
     return (
-      <main className="min-h-screen bg-slate-950 text-slate-100 grid place-items-center p-6">
-        <form className="max-w-md w-full border border-slate-700 rounded-2xl bg-slate-900 p-6 space-y-4"
+      <main className="min-h-dvh bg-slate-950 text-slate-100 grid place-items-center p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <form className="max-w-md w-full border border-slate-700 rounded-2xl bg-slate-900 p-5 sm:p-6 space-y-4"
           onSubmit={(event) => { event.preventDefault(); void verifyRecipient(); }}>
           <h1 className="text-xl font-bold">Verifica tu correo para ver la cotización</h1>
           <p className="text-sm text-slate-300">Enviaremos un código al destinatario autorizado por tu ejecutivo.</p>
           {challenge && <label className="block text-sm">Código de seis dígitos
-            <input className="block w-full mt-1 p-2 rounded bg-slate-800" inputMode="numeric" autoComplete="one-time-code"
-              value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} />
+            <input
+              data-otp-input="true"
+              className="block w-full min-h-[48px] mt-1 p-2.5 rounded-xl bg-slate-800 border border-slate-600 text-center text-2xl font-mono tracking-[0.3em] text-white"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={6}
+              enterKeyHint="done"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+            />
           </label>}
           {confirmError && <p role="alert" className="text-sm text-rose-300">{confirmError}</p>}
-          <button className="rounded bg-indigo-600 px-4 py-2 disabled:opacity-50" type="submit"
-            disabled={confirming || (Boolean(challenge) && code.length !== 6)}>
-            {challenge ? 'Ver cotización' : 'Enviar código'}
-          </button>
-          {challenge && <button type="button" className="ml-3 text-sm underline" disabled={confirming}
-            onClick={() => { setChallenge(null); setCode(''); setConfirmError(null); }}>Solicitar otro código</button>}
+          <div className="flex flex-wrap items-center gap-3">
+            <button className="min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 px-5 py-2.5 font-bold disabled:opacity-50 cursor-pointer" type="submit"
+              disabled={confirming || (Boolean(challenge) && code.length !== 6)}>
+              {challenge ? 'Ver cotización' : 'Enviar código'}
+            </button>
+            {challenge && <button type="button" className="min-h-[44px] px-2 text-sm underline text-slate-300 hover:text-white cursor-pointer" disabled={confirming}
+              onClick={() => { setChallenge(null); setCode(''); setConfirmError(null); }}>Solicitar otro código</button>}
+          </div>
           <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400">
             Al validar tu correo aceptas el tratamiento de tus datos de verificación conforme al{' '}
             <button type="button" onClick={() => setShowPrivacyNotice(true)} className="underline text-indigo-300 cursor-pointer">
@@ -244,7 +266,7 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
 
   if (error || !quote) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+      <div className="min-h-dvh bg-slate-950 text-slate-100 flex items-center justify-center p-6 pt-[env(safe-area-inset-top,1.5rem)] pb-[env(safe-area-inset-bottom,1.5rem)]">
         <div className="max-w-md w-full bg-slate-900 border border-rose-500/40 rounded-3xl p-6 text-center space-y-4 shadow-2xl">
           <AlertTriangle className="w-10 h-10 text-rose-400 mx-auto" />
           <h1 className="text-lg font-black text-white">Enlace de Cotización No Disponible</h1>
@@ -276,24 +298,24 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
   const expiresDateStr = new Date(quote.expiresAt * 1000).toLocaleDateString('es-CL');
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-8">
-      <div className="max-w-5xl mx-auto space-y-6">
+    <div className="min-h-dvh bg-slate-950 text-slate-100 p-4 sm:p-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div className="max-w-5xl mx-auto space-y-5 sm:space-y-6">
         {/* Header */}
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4 shadow-2xl">
-          <div className="flex items-center space-x-4">
+        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4 shadow-2xl">
+          <div className="flex items-center space-x-3 sm:space-x-4 min-w-0">
             <img
               src={CISCO_AUTOMATED_SEAL_DATA_URI}
               alt="Intcomex Cisco"
-              className="w-12 h-12 rounded-2xl border border-slate-700 bg-slate-950 p-1 object-contain"
+              className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl border border-slate-700 bg-slate-950 p-1 object-contain shrink-0"
             />
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-black text-white">Propuesta Comercial Cisco &bull; Intcomex Chile</h1>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700/50 inline-flex items-center gap-1">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-black text-white">Propuesta Comercial Cisco &bull; Intcomex Chile</h1>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700/50 inline-flex items-center gap-1 shrink-0">
                   <ShieldCheck className="w-3 h-3" /> Enlace Verificado
                 </span>
               </div>
-              <p className="text-xs text-slate-400 mt-1">
+              <p className="text-xs text-slate-400 mt-1 break-words">
                 Estimate <strong className="text-slate-200 font-mono">{quote.estimateId}</strong> &bull; Deal{' '}
                 <strong className="text-slate-200 font-mono">{quote.dealId}</strong> &bull; Válido hasta{' '}
                 <strong className="text-amber-300">{expiresDateStr}</strong>
@@ -301,11 +323,12 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <select
+              aria-label="Moneda de visualización"
               value={currency}
               onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-              className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white"
+              className="min-h-[44px] bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-base sm:text-xs font-bold text-white"
             >
               <option value="USD">USD</option>
               <option value="CLP">CLP</option>
@@ -314,7 +337,7 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
             <button
               type="button"
               onClick={() => window.print()}
-              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="flex-1 sm:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-4 h-4" />
               <span>Imprimir / PDF</span>
@@ -361,8 +384,49 @@ export const PartnerQuotePortalView: React.FC<PartnerQuotePortalViewProps> = ({ 
             </div>
           )}
 
-        {/* Items Table */}
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
+        {/* Items Mobile Cards (< md) + Desktop Table (>= md) */}
+        <div className="md:hidden space-y-3">
+          {quote.items.map((item, idx) => (
+            <div key={`mob-${item.partNumber}-${idx}`} className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] font-bold text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">
+                  #{item.lineNumber || idx + 1}
+                </span>
+                <span className="font-mono text-xs font-black text-indigo-300 truncate">{item.partNumber}</span>
+              </div>
+              <p className="text-xs text-slate-200 leading-relaxed">{item.description}</p>
+              <div className="grid grid-cols-3 gap-2 p-2 rounded-xl bg-slate-950/70 border border-slate-800 text-[11px] font-mono">
+                <div>
+                  <span className="block text-[9px] uppercase text-slate-500">Qty</span>
+                  <span className="font-bold text-white">{item.qty}</span>
+                </div>
+                <div>
+                  <span className="block text-[9px] uppercase text-slate-500">Unit.</span>
+                  <span className="text-slate-200">{formatCurrencyAmount(convertUsdToCurrency(item.unitSalePriceUsd, currency, rates), currency)}</span>
+                </div>
+                <div className="text-right">
+                  <span className="block text-[9px] uppercase text-slate-500">Total</span>
+                  <span className="font-bold text-emerald-300">
+                    {formatCurrencyAmount(
+                      convertQuoteLineTotal(
+                        {
+                          precioVentaUnitario: item.unitSalePriceUsd,
+                          precioVentaExtendido: item.extendedSalePriceUsd,
+                          qty: item.qty,
+                        },
+                        currency,
+                        rates
+                      ),
+                      currency
+                    )}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden md:block bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] font-bold border-b border-slate-800">

@@ -6,6 +6,32 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.52.0] - 2026-12-25
+
+### Añadido
+
+- **Experiencia y Seguridad Móvil / PWA Alineada con ANCI y Ley N° 21.719 (`MobileIncidentReportModal.tsx`, `MobileMenuDrawer.tsx`, `MobilePrivacyCurtain`):**
+  - Reporte temprano de incidentes (extravío/robo de teléfono, acceso no autorizado, filtración accidental, phishing/malware) accesible para **todos** los usuarios autenticados (incluido `viewer`), con fecha/hora real de detección y cálculo automático de plazos ANCI (3 h / 72 h / 15 días corridos, Ley N° 21.663) vía `report_security_incident` en `/api/cloud-db`.
+  - Cierre de sesión global en todos los dispositivos (`action: 'revoke_all'` rotando `sessionEpoch` en servidor) y botón **Cerrar y borrar datos de este equipo** (`wipeLocalDevice`).
+  - Conmutador **Modo Cliente** y accesos directos a **Aviso de Privacidad / ARCOP+** y actualización aprobada del Service Worker en el menú móvil.
+  - Iconos PNG optimizados para instalación móvil iOS/Android (`apple-touch-icon.png` 180×180, `icon-192.png`, `icon-512.png`, `icon-512-maskable.png`) y alineación de `theme_color` (`#020617`).
+  - Tarjetas móviles responsivas para el Portal Partner (`PartnerQuotePortalView.tsx`), Kanban horizontal con *scroll snap* en `PipelineView` y `BoTrackingView`, formulario inline de correo en `DownloadModal` (eliminando `window.prompt`), y campo `datetime-local` de detección real en `GovernanceSettings`.
+
+### Cambiado
+
+- **Ergonomía Móvil, `dvh` y Safe-Areas (`index.css`, `Navbar.tsx`, `App.tsx`, `BoTrackingView.tsx`, `ForecastView.tsx`, `EstimatesHistoryView.tsx`, `InteractiveTable.tsx`, `DemandChartsPanel.tsx`, `DemandIntelligenceView.tsx`, `LoginScreen.tsx`, `TwoFactorModal.tsx`):**
+  - `min-h-dvh`/`h-dvh`, `env(safe-area-inset-*)`, `touch-action: manipulation`, prevención de zoom forzado en iOS (`font-size: 16px` en campos `< md`), `format-detection="telephone=no"` y `overflow-x-clip`.
+  - Cabecera móvil compacta en `Navbar`, barra flotante `MobileStickyBar` corregida a `top-0`, dropdown de notificaciones acotado al viewport, pestañas con scroll horizontal, modales desplazables (`max-h-[90dvh]`), columnas congeladas `md:sticky` en `ForecastView`, y leyendas/tooltips ECharts adaptados a pantallas angostas (`confine: true`, `type: 'scroll'`).
+
+### Seguridad
+
+- **Protección de Sesión, Caché HTTP y Service Worker (`_headers`, `sw.js`, `serviceWorkerManager.ts`, `useSessionInactivity.ts`, `offlineDeviceAuth.ts`, `store.tsx`, `edgeAuth` APIs):**
+  - Cortina de privacidad automática en segundo plano (`visibilitychange`/`pagehide`), chequeo inmediato de inactividad al reanudar y revalidación contra servidor tras *bfcache* (`pageshow`).
+  - Limpieza integral en logout y en cierre remoto entre pestañas antes de cualquier recarga (secretos de sesión Cisco/FedEx/PSIRT, URLs blob, verificador offline en borrado de equipo y `PURGE_CACHES` del Service Worker).
+  - Bloqueo temporal tras 5 intentos fallidos consecutivos en `offlineDeviceAuth`, `Cache-Control: no-store` en `/api/*`, `/sw.js`, `/version.json` y respuestas sensibles (Auth, FES, Cisco, IA), y eliminación de `?quote_share=` de la URL tras cargar el Portal Partner.
+  - Service Worker hardened: sin recargas forzadas en medio de una cotización, sin cachear respuestas `no-store` ni URLs con tokens, y pantalla offline responsive con botón de reintento.
+  - Eliminación de nombre de usuario administrador pre-autenticación en `TwoFactorModal`, reclasificación bloqueada fuera de edición/Modo Cliente en `MobileEstimateCardList`, stripping de `passwordHash` y `sessionEpoch` en exportaciones ARCOP+, y `Cross-Origin-Resource-Policy: same-origin` en `_headers`.
+
 ## [v2.51.1] - 2026-12-25
 
 ### Añadido

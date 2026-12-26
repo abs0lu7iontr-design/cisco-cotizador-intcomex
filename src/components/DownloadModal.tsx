@@ -175,6 +175,8 @@ export function DownloadModal({
   const [partnerName, setPartnerName] = useState(defaultPartner || headerInfo?.companyName || 'Intcomex');
   const [clientName, setClientName] = useState(defaultClient || headerInfo?.customerName || 'Cliente Final');
   const [modelName, setModelName] = useState(defaultModel || 'Cisco');
+  const [isPartnerShareOpen, setIsPartnerShareOpen] = useState(false);
+  const [partnerShareEmail, setPartnerShareEmail] = useState('');
   const getLiveLabelSnapshot = useEffectEvent(() => ({
     currentPartner: partnerName || defaultPartner || headerInfo?.companyName || 'Intcomex',
     currentClient: clientName || defaultClient || headerInfo?.customerName || 'Cliente Final',
@@ -726,7 +728,7 @@ export function DownloadModal({
           </button>
         </div>
 
-        <div className="p-5 space-y-4 text-xs max-h-[82vh] overflow-y-auto">
+        <div className="p-4 sm:p-5 space-y-4 text-xs max-h-[82dvh] overflow-y-auto overscroll-contain">
           {/* Error Alert */}
           {errorMessage && (
             <div className="p-3 bg-rose-950/80 border border-rose-600/50 rounded-xl text-rose-200 flex items-center space-x-2">
@@ -1264,91 +1266,124 @@ export function DownloadModal({
                 </div>
 
                 {/* Enlace rápido para Portal Partner Compartible + Firma Outlook */}
-                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                  <button
-                    type="button"
-                    disabled={isSaving || !processedResult || historySaveMode === 'local_only' ||
-                      (exportFormat === 'by_line' && selectedLine !== 'ALL') || (isGuardrailTriggered && !guardrailConfirmed)}
-                    onClick={async () => {
-                      if (!processedResult) return;
-                      try {
-                        setIsSaving(true);
-                        const { getEdgeSessionHeaders } = await import('../modules/security/edgeSessionService');
-                        const recipientEmail = window.prompt('Correo del destinatario de la cotización')?.trim();
-                        if (!recipientEmail) return;
-                        if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(recipientEmail)) {
-                          setErrorMessage('Ingresa un correo válido para la confirmación del partner.');
-                          return;
-                        }
-                        const saved = await saveCurrentEstimateToCloud({
-                          partnerName: partnerName.trim() || 'Partner Intcomex',
-                          clientFinalName: clientName.trim() || 'Cliente Final',
-                          modelName: modelName.trim() || 'Cisco',
-                          privacyLevel: 'restricted', isRestricted: true,
-                          autoIncrementIfExisting: true,
-                        });
-                        if (!saved.success || saved.syncStatus !== 'SYNCED' || !saved.id || !saved.versionTag) {
-                          setErrorMessage(saved.error || 'Sincroniza la revisión comercial antes de compartirla.');
-                          return;
-                        }
-                        const partnerPayload = {
-                          sourceId: saved.id, versionTag: saved.versionTag, recipientEmail,
-                          currency: enableClp ? 'CLP' : 'USD',
-                          usdToClp: clpExchangeRate || initialOfficialRates.CLP,
-                          ufToClp: ufExchangeRate || initialOfficialRates.UF,
-                          ttlDays: 14,
-                        };
-                        let data: any = null;
-                        let isOk = false;
-                        const pyApi = (window as any).pywebview?.api;
-                        if (!window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_partner_quote === 'function') {
-                          const { getEdgeSessionToken } = await import('../modules/security/edgeSessionService');
-                          data = await pyApi.edge_partner_quote('POST', '', JSON.stringify(partnerPayload), getEdgeSessionToken() || '');
-                          isOk = Boolean(data && (data._httpStatus ? data._httpStatus < 400 : data.success !== false) && data.shareUrl);
-                        } else {
-                          const { resolveEdgeApiUrl } = await import('../utils/edgeCors');
-                          const res = await fetch(resolveEdgeApiUrl('/api/partner-quote'), {
-                            method: 'POST',
-                            credentials: 'same-origin',
-                            headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
-                            body: JSON.stringify(partnerPayload),
-                          });
-                          data = await res.json().catch(() => null);
-                          isOk = Boolean(res.ok && data?.shareUrl);
-                        }
-                        if (!isOk || !data?.shareUrl) {
-                          setErrorMessage(data?.error || 'No se pudo generar el enlace del Portal Partner.');
-                          return;
-                        }
-                        await navigator.clipboard?.writeText(data.shareUrl).catch(() => {});
-                        showTransientEmailNotice(`🔗 Enlace Portal Partner (solo venta, 14 días) copiado: ${data.shareUrl}`, 7000);
-                      } catch (err: any) {
-                        setErrorMessage(`Error generando Portal Partner: ${err?.message || 'Error de red'}`);
-                      } finally {
-                        setIsSaving(false);
-                      }
-                    }}
-                    className="text-[10px] font-bold text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer underline disabled:opacity-50"
-                    title="Generar enlace firmado de solo lectura (sin costos ni márgenes) válido por 14 días"
-                  >
-                    <span>🔗 Generar Enlace Portal Partner (Solo Venta)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsSignatureModalOpen(true)}
-                    className="text-[10px] text-indigo-400 hover:text-indigo-300 flex items-center gap-1 cursor-pointer underline"
-                  >
+                <div className="space-y-2 px-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      disabled={isSaving || !processedResult || historySaveMode === 'local_only' ||
+                        (exportFormat === 'by_line' && selectedLine !== 'ALL') || (isGuardrailTriggered && !guardrailConfirmed)}
+                      onClick={() => {
+                        setErrorMessage(null);
+                        setIsPartnerShareOpen((prev) => !prev);
+                      }}
+                      className="min-h-[40px] text-[11px] font-bold text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer underline disabled:opacity-50"
+                      title="Generar enlace firmado de solo lectura (sin costos ni márgenes) válido por 14 días"
+                    >
+                      <span>Generar Enlace Portal Partner (Solo Venta)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsSignatureModalOpen(true)}
+                      className="min-h-[40px] text-[11px] text-indigo-400 hover:text-indigo-300 flex items-center gap-1 cursor-pointer underline"
+                    >
                     <Settings className="w-3 h-3 text-indigo-400" />
                     <span>Personalizar Firma y Condiciones para Outlook</span>
                   </button>
+                  </div>
+
+                  {isPartnerShareOpen && (
+                    <div className="p-3 rounded-xl bg-slate-950/90 border border-emerald-500/35 space-y-2">
+                      <label className="block text-[11px] font-bold text-emerald-300">
+                        Correo autorizado del partner (se enviará verificación OTP antes de mostrar precios):
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="email"
+                          inputMode="email"
+                          autoComplete="email"
+                          placeholder="contacto@partner.cl"
+                          value={partnerShareEmail}
+                          onChange={(e) => setPartnerShareEmail(e.target.value)}
+                          className="flex-1 min-h-[44px] rounded-xl bg-slate-900 border border-slate-700 px-3 text-base sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSaving || !partnerShareEmail.trim()}
+                          onClick={async () => {
+                            if (!processedResult) return;
+                            const recipientEmail = partnerShareEmail.trim();
+                            if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(recipientEmail)) {
+                              setErrorMessage('Ingresa un correo válido para la confirmación del partner.');
+                              return;
+                            }
+                            try {
+                              setIsSaving(true);
+                              setErrorMessage(null);
+                              const { getEdgeSessionHeaders, getEdgeSessionToken } = await import('../modules/security/edgeSessionService');
+                              const saved = await saveCurrentEstimateToCloud({
+                                partnerName: partnerName.trim() || 'Partner Intcomex',
+                                clientFinalName: clientName.trim() || 'Cliente Final',
+                                modelName: modelName.trim() || 'Cisco',
+                                privacyLevel: 'restricted', isRestricted: true,
+                                autoIncrementIfExisting: true,
+                              });
+                              if (!saved.success || saved.syncStatus !== 'SYNCED' || !saved.id || !saved.versionTag) {
+                                setErrorMessage(saved.error || 'Sincroniza la revisión comercial antes de compartirla.');
+                                return;
+                              }
+                              const partnerPayload = {
+                                sourceId: saved.id, versionTag: saved.versionTag, recipientEmail,
+                                currency: enableClp ? 'CLP' : 'USD',
+                                usdToClp: clpExchangeRate || initialOfficialRates.CLP,
+                                ufToClp: ufExchangeRate || initialOfficialRates.UF,
+                                ttlDays: 14,
+                              };
+                              let data: any = null;
+                              let isOk = false;
+                              const pyApi = (window as any).pywebview?.api;
+                              if (!window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_partner_quote === 'function') {
+                                data = await pyApi.edge_partner_quote('POST', '', JSON.stringify(partnerPayload), getEdgeSessionToken() || '');
+                                isOk = Boolean(data && (data._httpStatus ? data._httpStatus < 400 : data.success !== false) && data.shareUrl);
+                              } else {
+                                const { resolveEdgeApiUrl } = await import('../utils/edgeCors');
+                                const res = await fetch(resolveEdgeApiUrl('/api/partner-quote'), {
+                                  method: 'POST',
+                                  credentials: 'same-origin',
+                                  headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
+                                  body: JSON.stringify(partnerPayload),
+                                });
+                                data = await res.json().catch(() => null);
+                                isOk = Boolean(res.ok && data?.shareUrl);
+                              }
+                              if (!isOk || !data?.shareUrl) {
+                                setErrorMessage(data?.error || 'No se pudo generar el enlace del Portal Partner.');
+                                return;
+                              }
+                              await navigator.clipboard?.writeText(data.shareUrl).catch(() => {});
+                              setIsPartnerShareOpen(false);
+                              setPartnerShareEmail('');
+                              showTransientEmailNotice(`Enlace Portal Partner (solo venta, 14 días) copiado: ${data.shareUrl}`, 7000);
+                            } catch (err: any) {
+                              setErrorMessage(`Error generando Portal Partner: ${err?.message || 'Error de red'}`);
+                            } finally {
+                              setIsSaving(false);
+                            }
+                          }}
+                          className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs cursor-pointer"
+                        >
+                          Generar enlace
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Primary Action Row: Excel Export */}
-                <div className="flex items-center justify-end gap-2 pt-1">
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                   <button
                     type="button"
                     onClick={onClose}
-                    className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold cursor-pointer transition-colors"
+                    className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] sm:text-[10px] font-semibold cursor-pointer transition-colors"
                   >
                     Cancelar
                   </button>

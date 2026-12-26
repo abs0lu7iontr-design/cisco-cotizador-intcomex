@@ -39,6 +39,7 @@ export const MobileStickyBar: React.FC<MobileStickyBarProps> = ({
       itemsCount,
       totalUsd,
       totalClp,
+      hideClientName: isClientMode,
       fileName,
     };
 
@@ -50,7 +51,7 @@ export const MobileStickyBar: React.FC<MobileStickyBarProps> = ({
     <>
 
       {/* Sticky Quick Bar for Mobile */}
-      <div className="md:hidden sticky top-[61px] z-20 bg-slate-950/95 backdrop-blur-md border-b border-slate-800 p-2.5 mb-3 flex items-center justify-between gap-2 shadow-lg">
+      <div className="md:hidden sticky top-0 -mx-3 px-3 z-20 bg-slate-950/95 backdrop-blur-md border-b border-slate-800 py-2.5 mb-3 flex items-center justify-between gap-2 shadow-lg">
         <div className="min-w-0">
           <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block truncate">
             {clientName || (dealId ? `Deal: ${dealId}` : 'Cotización Activa')} ({itemsCount} ítems)
@@ -71,7 +72,7 @@ export const MobileStickyBar: React.FC<MobileStickyBarProps> = ({
           <button
             type="button"
             onClick={handleShare}
-            className="p-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1 shadow-md shadow-indigo-600/30 transition-all cursor-pointer"
+            className="min-h-[40px] px-2.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1 shadow-md shadow-indigo-600/30 transition-all cursor-pointer"
             title="Compartir por WhatsApp o Correo"
           >
             <Share2 className="w-3.5 h-3.5" />
@@ -82,7 +83,7 @@ export const MobileStickyBar: React.FC<MobileStickyBarProps> = ({
             <button
               type="button"
               onClick={onDownloadClick}
-              className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1 shadow-md shadow-emerald-600/30 transition-all cursor-pointer"
+              className="min-h-[40px] px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1 shadow-md shadow-emerald-600/30 transition-all cursor-pointer"
               title="Descargar Excel"
             >
               <Download className="w-3.5 h-3.5" />
@@ -94,7 +95,7 @@ export const MobileStickyBar: React.FC<MobileStickyBarProps> = ({
             <button
               type="button"
               onClick={onDsvClick}
-              className="p-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs flex items-center gap-1 shadow-md shadow-amber-600/30 transition-all cursor-pointer"
+              className="min-h-[40px] px-2.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs flex items-center gap-1 shadow-md shadow-amber-600/30 transition-all cursor-pointer"
               title="Generar DSV"
             >
               <FileCheck className="w-3.5 h-3.5" />

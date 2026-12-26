@@ -1,11 +1,76 @@
 // ============================================================================
-// CISCO AUTOMATED - SERVICE WORKER & PWA INSTALLATION MANAGER (v2.22.0)
-// Manages registration of /sw.js, update lifecycle and PWA install events.
+// CISCO AUTOMATED - SERVICE WORKER & PWA INSTALLATION MANAGER
+// Manages safe registration of /sw.js, explicit user-approved updates,
+// cache purging on logout/wipe, and PWA install events.
 // ============================================================================
 
 import { triggerGlobalToast } from '../context/ToastContext';
 
 let deferredInstallPrompt: any = null;
+let waitingWorkerRef: ServiceWorker | null = null;
+let userRequestedUpdate = false;
+const updateListeners = new Set<(hasPendingUpdate: boolean) => void>();
+
+function notifyPendingUpdate(hasPending: boolean): void {
+  updateListeners.forEach((fn) => {
+    try {
+      fn(hasPending);
+    } catch {}
+  });
+}
+
+export function subscribeServiceWorkerUpdate(listener: (hasPendingUpdate: boolean) => void): () => void {
+  updateListeners.add(listener);
+  listener(Boolean(waitingWorkerRef));
+  return () => {
+    updateListeners.delete(listener);
+  };
+}
+
+export function hasPendingServiceWorkerUpdate(): boolean {
+  return Boolean(waitingWorkerRef);
+}
+
+/**
+ * Activa una actualización de Service Worker pendiente solo cuando el usuario
+ * lo aprueba explícitamente (evita recargas forzadas a mitad de una cotización o 2FA).
+ */
+export function applyPendingServiceWorkerUpdate(): boolean {
+  if (!waitingWorkerRef) return false;
+  userRequestedUpdate = true;
+  waitingWorkerRef.postMessage({ type: 'SKIP_WAITING' });
+  return true;
+}
+
+/**
+ * Purga las cachés shell de la aplicación en el Service Worker (logout o borrado de dispositivo).
+ */
+export async function purgeServiceWorkerCaches(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+      await new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        const timer = setTimeout(resolve, 600);
+        channel.port1.onmessage = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        navigator.serviceWorker.controller?.postMessage({ type: 'PURGE_CACHES' }, [channel.port2]);
+      });
+    }
+  } catch {}
+  try {
+    if ('caches' in window) {
+      const names = await caches.keys();
+      await Promise.all(
+        names
+          .filter((name) => name.startsWith('cisco-automated-'))
+          .map((name) => caches.delete(name))
+      );
+    }
+  } catch {}
+}
 
 /**
  * Registra el Service Worker en el navegador para habilitar capacidades PWA y caché offline.
@@ -22,31 +87,45 @@ export function registerServiceWorker(): void {
 
   let refreshingOnControllerChange = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (refreshingOnControllerChange) return;
+    // Solo recargar si el usuario confirmó la actualización; evita perder datos en curso
+    if (!userRequestedUpdate || refreshingOnControllerChange) return;
     refreshingOnControllerChange = true;
     window.location.reload();
   });
 
   const doRegister = () => {
     navigator.serviceWorker
-      .register('/sw.js')
+      .register('/sw.js', { updateViaCache: 'none' })
       .then((registration) => {
-        console.log('[PWA] Service Worker registrado con éxito. Scope:', registration.scope);
+        if (registration.waiting && navigator.serviceWorker.controller) {
+          waitingWorkerRef = registration.waiting;
+          notifyPendingUpdate(true);
+        }
 
-        // Detectar si hay una nueva versión del Service Worker lista y esperar confirmación o recarga segura
+        const checkUpdateSafely = () => {
+          if (typeof navigator !== 'undefined' && navigator.onLine) {
+            registration.update().catch(() => {});
+          }
+        };
+        window.addEventListener('online', checkUpdateSafely);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            checkUpdateSafely();
+          }
+        });
+
         registration.addEventListener('updatefound', () => {
           const newWorker = registration.installing;
           if (newWorker) {
             newWorker.addEventListener('statechange', () => {
               if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                console.log('[PWA] Nueva actualización de la aplicación disponible en segundo plano.');
+                waitingWorkerRef = newWorker;
+                notifyPendingUpdate(true);
                 triggerGlobalToast(
-                  '✨ Nueva actualización lista. Se activará al reabrir la pestaña o recargar.',
+                  'Nueva versión lista. Guarda tu trabajo y actualiza desde Menú o al cerrar sesión.',
                   'info',
-                  6000
+                  7000
                 );
-              } else if (newWorker.state === 'installed' && !navigator.serviceWorker.controller) {
-                newWorker.postMessage({ type: 'SKIP_WAITING' });
               }
             });
           }
@@ -67,7 +146,6 @@ export function registerServiceWorker(): void {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredInstallPrompt = e;
-    console.log('[PWA] Aplicación lista para instalarse como aplicación de escritorio o móvil.');
   });
 }
 

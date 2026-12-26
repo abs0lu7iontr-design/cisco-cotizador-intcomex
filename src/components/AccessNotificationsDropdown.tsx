@@ -137,7 +137,7 @@ export const AccessNotificationsDropdown: React.FC<AccessNotificationsDropdownPr
 
       {/* Floating Popover Dropdown */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-96 max-h-[75dvh] overflow-y-auto bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150">
           {/* Header */}
           <div className="p-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
             <div className="flex items-center space-x-2">

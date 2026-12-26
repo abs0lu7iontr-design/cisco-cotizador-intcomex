@@ -233,6 +233,7 @@ import {
   X,
   Activity,
   KeyRound,
+  Shield,
 } from 'lucide-react';
 
 function AuthenticatedApp() {
@@ -835,7 +836,7 @@ function AuthenticatedApp() {
   }, [processedResult, currentFileName]);
 
   return (
-    <div className="flex h-screen bg-slate-950 text-slate-100 font-sans overflow-hidden relative">
+    <div className="flex h-dvh bg-slate-950 text-slate-100 font-sans overflow-hidden relative">
       {/* Ambient Mesh Glow Effect (Active in Aesthetic Mode) */}
       <AmbientMeshGlow />
 
@@ -1292,7 +1293,7 @@ function AuthenticatedApp() {
         {/* Floating Cloud Toast Notification */}
         {cloudToast && (
           <div
-            className={`fixed bottom-6 right-6 z-50 px-4 py-3 rounded-2xl text-xs font-bold shadow-2xl flex items-center space-x-2.5 animate-slide-up border ${
+            className={`fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] md:bottom-6 left-3 right-3 md:left-auto md:right-6 z-50 px-4 py-3 rounded-2xl text-xs font-bold shadow-2xl flex items-center space-x-2.5 animate-slide-up border ${
               cloudToast.type === 'success'
                 ? 'bg-cyan-600 text-white border-cyan-400/40 shadow-cyan-950/50'
                 : 'bg-rose-600 text-white border-rose-400/40 shadow-rose-950/50'
@@ -1303,7 +1304,7 @@ function AuthenticatedApp() {
         )}
 
         {/* Scrollable View Container */}
-        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-6 pb-24 md:pb-6 custom-scrollbar">
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-clip overscroll-y-contain p-3 sm:p-6 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-6 custom-scrollbar">
           {/* Offline Working Mode Temporary Notice (auto-dismisses after 6s & has manual close) */}
           {isOffline && showOfflineBanner && (
             <div className="mb-4 px-4 py-3 rounded-2xl bg-amber-950/80 border border-amber-500/50 text-amber-100 text-xs flex flex-wrap items-center justify-between gap-3 shadow-xl animate-fade-in transition-all">
@@ -1853,10 +1854,10 @@ function AuthenticatedApp() {
 
                       {/* Tabs Bar */}
                       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-1.5 mb-4 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-                        <div className="flex items-center space-x-1.5">
+                        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full flex-nowrap pb-0.5 custom-scrollbar">
                           <button
                             onClick={() => setActiveQuoterTab('excel')}
-                            className={`flex items-center space-x-2 px-4 py-2 rounded-xl transition-all cursor-pointer ${
+                            className={`flex items-center space-x-2 px-3.5 sm:px-4 py-2 min-h-[40px] rounded-xl whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                               activeQuoterTab === 'excel'
                                 ? 'bg-indigo-600 text-white shadow-md'
                                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
@@ -1868,7 +1869,7 @@ function AuthenticatedApp() {
 
                           <button
                             onClick={() => setActiveQuoterTab('table')}
-                            className={`flex items-center space-x-2 px-4 py-2 rounded-xl transition-all cursor-pointer ${
+                            className={`flex items-center space-x-2 px-3.5 sm:px-4 py-2 min-h-[40px] rounded-xl whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                               activeQuoterTab === 'table'
                                 ? 'bg-indigo-600 text-white shadow-md'
                                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
@@ -1882,7 +1883,7 @@ function AuthenticatedApp() {
                             <>
                               <button
                                 onClick={() => setActiveQuoterTab('calculator')}
-                                className={`flex items-center space-x-2 px-4 py-2 rounded-xl transition-all cursor-pointer ${
+                                className={`flex items-center space-x-2 px-3.5 sm:px-4 py-2 min-h-[40px] rounded-xl whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                                   activeQuoterTab === 'calculator'
                                     ? 'bg-indigo-600 text-white shadow-md'
                                     : 'text-slate-400 hover:text-white hover:bg-slate-800'
@@ -1894,7 +1895,7 @@ function AuthenticatedApp() {
 
                               <button
                                 onClick={() => setIsDiffModalOpen(true)}
-                                className="flex items-center space-x-1.5 px-3 py-2 rounded-xl text-slate-400 hover:text-indigo-300 hover:bg-slate-800 transition-all cursor-pointer border border-transparent hover:border-indigo-500/30"
+                                className="flex items-center space-x-1.5 px-3 py-2 min-h-[40px] rounded-xl whitespace-nowrap shrink-0 text-slate-400 hover:text-indigo-300 hover:bg-slate-800 transition-all cursor-pointer border border-transparent hover:border-indigo-500/30"
                                 title="Comparar versión actual con costo base o snapshot guardado"
                               >
                                 <GitCompare className="w-4 h-4 text-indigo-400" />
@@ -2054,8 +2055,10 @@ function AuthenticatedApp() {
         isDrawerOpen={isMobileDrawerOpen}
         onToggleDrawer={setIsMobileDrawerOpen}
         isClientMode={isClientMode}
+        onToggleClientMode={toggleClientMode}
       />
       )}
+      <MobilePrivacyCurtain />
       {/* Modal de Requerimiento de Conexión Online para funciones nube */}
       {cloudRequirementTarget.isOpen && (
         <Suspense fallback={null}>
@@ -2084,6 +2087,40 @@ function AuthenticatedApp() {
         onTriggerDownload={() => setIsDownloadModalOpen(true)}
         hasActiveEstimate={Boolean(processedResult)}
       />
+    </div>
+  );
+}
+
+function MobilePrivacyCurtain() {
+  const [hidden, setHidden] = useState(false);
+
+  useEffect(() => {
+    const sync = () => setHidden(document.visibilityState === 'hidden');
+    const onHide = () => setHidden(true);
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('pageshow', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('pageshow', sync);
+    };
+  }, []);
+
+  if (!hidden) return null;
+  return (
+    <div
+      aria-hidden="true"
+      className="fixed inset-0 z-[999] bg-slate-950 flex flex-col items-center justify-center p-6 text-center mobile-privacy-curtain"
+    >
+      <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300 mb-3">
+        <Shield className="w-6 h-6" />
+      </div>
+      <div className="text-sm font-black text-white">Sesión protegida</div>
+      <p className="text-xs text-slate-400 mt-1 max-w-[260px]">
+        Los datos comerciales se ocultan automáticamente mientras la aplicación está en segundo plano.
+      </p>
     </div>
   );
 }

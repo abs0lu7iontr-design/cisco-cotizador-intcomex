@@ -12,6 +12,8 @@ import { STORES, idbGet, idbSet } from '../../core/storage/indexedDbStorage';
 const DEVICE_OFFLINE_AUTH_KEY = 'cisco_device_offline_auth_v1';
 const OFFLINE_ENROLLMENT_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 días desde último ingreso Online
 const PBKDF2_ITERATIONS = 100_000;
+const MAX_OFFLINE_FAILED_ATTEMPTS = 5;
+const OFFLINE_LOCKOUT_MS = 15 * 60 * 1000; // 15 min de bloqueo tras 5 intentos fallidos
 
 interface DeviceOfflineAuthEntry {
   username: string;
@@ -21,13 +23,15 @@ interface DeviceOfflineAuthEntry {
   verifier: string; // pbkdf2$100000$<saltHex>$<digestHex>
   enrolledAt: number;
   expiresAt: number;
+  failedAttempts?: number;
+  lockedUntil?: number;
 }
 
 export type DeviceOfflineAuthResult =
   | { success: true; user: UserSession }
   | {
       success: false;
-      reason: 'not_enrolled' | 'expired' | 'invalid_credentials' | 'crypto_unavailable';
+      reason: 'not_enrolled' | 'expired' | 'locked' | 'invalid_credentials' | 'crypto_unavailable';
       error: string;
     };
 
@@ -159,9 +163,27 @@ export async function enrollDeviceOfflineVerifier(
     verifier,
     enrolledAt: now,
     expiresAt: now + OFFLINE_ENROLLMENT_TTL_MS,
+    failedAttempts: 0,
+    lockedUntil: 0,
   };
   await writeDeviceVault(vault);
   return true;
+}
+
+/** Elimina el verificador offline de un usuario puntual en este dispositivo. */
+export async function forgetOfflineDeviceUser(usernameInput: string): Promise<void> {
+  const cleanUser = usernameInput.trim().toLowerCase();
+  if (!cleanUser) return;
+  const vault = await readDeviceVault();
+  if (cleanUser in vault) {
+    delete vault[cleanUser];
+    await writeDeviceVault(vault);
+  }
+}
+
+/** Elimina todos los verificadores offline locales (borrado por equipo perdido o compartido). */
+export async function clearAllOfflineDeviceVerifiers(): Promise<void> {
+  await writeDeviceVault({});
 }
 
 /**
@@ -208,13 +230,38 @@ export async function authenticateDeviceOffline(
     };
   }
 
-  const valid = await verifyDeviceVerifier(cleanPass, entry.verifier);
-  if (!valid) {
+  const now = Date.now();
+  if (entry.lockedUntil && now < entry.lockedUntil) {
+    const mins = Math.max(1, Math.ceil((entry.lockedUntil - now) / 60_000));
     return {
       success: false,
-      reason: 'invalid_credentials',
-      error: 'Usuario o contraseña incorrectos (verificación offline local).',
+      reason: 'locked',
+      error: `Acceso offline bloqueado temporalmente por intentos fallidos. Espera ${mins} min o inicia sesión en modo ONLINE.`,
     };
+  }
+
+  const valid = await verifyDeviceVerifier(cleanPass, entry.verifier);
+  if (!valid) {
+    const fails = (Number(entry.failedAttempts) || 0) + 1;
+    const lockedUntil = fails >= MAX_OFFLINE_FAILED_ATTEMPTS ? now + OFFLINE_LOCKOUT_MS : 0;
+    vault[cleanUser] = {
+      ...entry,
+      failedAttempts: fails >= MAX_OFFLINE_FAILED_ATTEMPTS ? 0 : fails,
+      lockedUntil,
+    };
+    await writeDeviceVault(vault);
+    return {
+      success: false,
+      reason: lockedUntil ? 'locked' : 'invalid_credentials',
+      error: lockedUntil
+        ? 'Demasiados intentos fallidos. Acceso offline bloqueado por 15 minutos.'
+        : `Usuario o contraseña incorrectos (intento ${fails} de ${MAX_OFFLINE_FAILED_ATTEMPTS}).`,
+    };
+  }
+
+  if ((entry.failedAttempts || 0) > 0 || (entry.lockedUntil || 0) > 0) {
+    vault[cleanUser] = { ...entry, failedAttempts: 0, lockedUntil: 0 };
+    await writeDeviceVault(vault);
   }
 
   return {

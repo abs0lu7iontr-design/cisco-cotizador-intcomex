@@ -176,8 +176,8 @@ export async function applyUpdateNow(): Promise<{ success: boolean; error?: stri
         notifyUpdateListeners();
         return { success: false, error: msg };
       }
-      // Entorno Web: activar SW en espera antes de recargar
-      if (typeof window !== 'undefined') {
+      // Entorno Web: solo recargar si hay conexión activa (evita pantalla rota offline)
+      if (typeof window !== 'undefined' && (typeof navigator === 'undefined' || navigator.onLine)) {
         if ('serviceWorker' in navigator) {
           try {
             const reg = await navigator.serviceWorker.getRegistration();

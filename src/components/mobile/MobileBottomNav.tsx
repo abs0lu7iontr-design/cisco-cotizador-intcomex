@@ -9,13 +9,14 @@ import {
 import { NavViewId } from '../../core/store';
 import { UserSession } from '../../core/types';
 import { MobileMenuDrawer } from './MobileMenuDrawer';
+import { useOfflineMode } from '../../core/storage/offlineModeManager';
 import type { SystemHealthAlertSummary } from '../../modules/health/healthService';
 
 interface MobileBottomNavProps {
   currentView: NavViewId;
   onSelectView: (view: NavViewId) => void;
   currentUser: UserSession;
-  onLogout: () => void;
+  onLogout: (options?: { wipeLocalDevice?: boolean; revokeAllSessions?: boolean }) => Promise<void> | void;
   activeBoCount?: number;
   unreadFeedbackCount?: number;
   pendingOfflineCount?: number;
@@ -29,6 +30,7 @@ interface MobileBottomNavProps {
   isDrawerOpen?: boolean;
   onToggleDrawer?: (open: boolean) => void;
   isClientMode?: boolean;
+  onToggleClientMode?: () => void;
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
@@ -49,7 +51,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   isDrawerOpen,
   onToggleDrawer,
   isClientMode = false,
+  onToggleClientMode,
 }) => {
+  const { isOffline } = useOfflineMode();
   const [internalMenuOpen, setInternalMenuOpen] = useState(false);
   const menuVisible = isDrawerOpen !== undefined ? isDrawerOpen : internalMenuOpen;
   const setMenuVisible = (open: boolean) => {
@@ -94,13 +98,18 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = currentView === tab.id;
+            const isDisabledOffline = isOffline && tab.id === 'configuriator';
 
             return (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => onSelectView(tab.id)}
-                className={`flex flex-col items-center justify-center h-full relative transition-all cursor-pointer select-none ${
+                disabled={isDisabledOffline}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => {
+                  if (!isDisabledOffline) onSelectView(tab.id);
+                }}
+                className={`flex flex-col items-center justify-center h-full relative transition-all touch-manipulation cursor-pointer select-none disabled:opacity-40 disabled:cursor-not-allowed ${
                   isActive
                     ? 'text-indigo-400 font-bold'
                     : 'text-slate-400 hover:text-slate-200'
@@ -181,6 +190,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         onOpenSharedSku={onOpenSharedSku}
         onOpenFastTrack={onOpenFastTrack}
         isClientMode={isClientMode}
+        onToggleClientMode={onToggleClientMode}
       />
     </>
   );

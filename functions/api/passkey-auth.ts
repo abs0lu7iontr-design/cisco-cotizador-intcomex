@@ -273,7 +273,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           rpId: expectedRpId,
           expiresIn: 120,
         },
-        { status: 200, headers: corsHeaders }
+        { status: 200, headers: { ...corsHeaders, 'Cache-Control': 'no-store' } }
       );
     }
 

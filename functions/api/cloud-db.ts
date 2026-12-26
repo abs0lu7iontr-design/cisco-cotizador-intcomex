@@ -9,7 +9,8 @@ import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edge
 import { validEstimateManifest } from '../../src/modules/cloud/estimateDetailBlocks';
 import { canReadCommercialRecord, commercialOwner, MANAGED_PORTFOLIO_COLLECTIONS, PRIVATE_COMMERCIAL_COLLECTIONS } from '../lib/commercialAccess';
 import { recordGovernanceEvent, type GovernanceEvent } from '../lib/governanceAudit';
-import { isUnderLegalHold } from '../../src/core/governance/chileCompliance';
+import { createServiceRecord } from '../lib/readServiceRecord';
+import { computeAnciDeadlines, isUnderLegalHold } from '../../src/core/governance/chileCompliance';
 import {
   checkEdgeRateLimit,
   deriveScopedEdgeSecret,
@@ -689,6 +690,90 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const recorded = await recordGovernanceEvent(context.env, { actor: actor.username, action: event, resource, result: 'completed',
         ...(count === undefined ? {} : { count }) });
       return jsonResponse({ success: recorded }, recorded ? 200 : 503, corsHeaders);
+    }
+
+    if (action === 'report_security_incident') {
+      // Habilitado para todo usuario autenticado (incl. viewer) según deber de reporte temprano Ley N° 21.663 (ANCI)
+      const incidentRate = await checkEdgeRateLimit(`incident-report:${actor.username}`, 10, 3600, context.env);
+      if (!incidentRate.allowed) {
+        return jsonResponse({ success: false, error: 'Demasiados reportes enviados en la última hora.' }, 429, corsHeaders);
+      }
+      const ALLOWED_CATEGORIES = new Set([
+        'lost_device',
+        'unauthorized_access',
+        'data_exposure',
+        'phishing_malware',
+        'other',
+      ]);
+      const category = ALLOWED_CATEGORIES.has(String(body.category || ''))
+        ? String(body.category)
+        : 'other';
+      const rawDetectedMs = body.detectedAt ? Date.parse(String(body.detectedAt)) : Date.now();
+      const nowMs = Date.now();
+      const safeDetectedMs = Number.isFinite(rawDetectedMs)
+        ? Math.min(nowMs, Math.max(nowMs - 365 * 86_400_000, rawDetectedMs))
+        : nowMs;
+      const anci = computeAnciDeadlines(new Date(safeDetectedMs).toISOString());
+      const summaryClean = Array.from(String(body.summary || ''))
+        .map((ch) => {
+          const code = ch.charCodeAt(0);
+          return code < 32 || code === 127 ? ' ' : ch;
+        })
+        .join('')
+        .trim()
+        .slice(0, 300);
+      if (!summaryClean || summaryClean.length < 10) {
+        return jsonResponse(
+          { success: false, error: 'Describe brevemente el incidente (mínimo 10 caracteres).' },
+          400,
+          corsHeaders
+        );
+      }
+      const caseId = `anci-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
+      const created = await createServiceRecord(context.env, 'governance_cases', caseId, {
+        type: 'incident',
+        status: 'open',
+        owner: 'seguridad',
+        reporter: actor.username,
+        category,
+        detectedAt: anci.detectedAt,
+        dueAt: anci.finalReportAt.slice(0, 10),
+        earlyWarningAt: anci.earlyWarningAt,
+        technicalUpdateAt: anci.technicalUpdateAt,
+        finalReportAt: anci.finalReportAt,
+        summary: summaryClean,
+        source: 'self_report',
+      });
+      context.waitUntil?.(
+        recordGovernanceEvent(context.env, {
+          actor: actor.username,
+          action: 'security-incident-reported',
+          resource: `governance_cases/${caseId}`,
+          result: created === 'created' ? 'completed' : 'denied',
+          category: 'incident',
+          severity: 'critical',
+          detail: `category=${category};earlyWarningAt=${anci.earlyWarningAt}`,
+        })
+      );
+      if (created !== 'created') {
+        return jsonResponse(
+          { success: false, error: 'No se pudo registrar el incidente en el servidor. Contacta directamente a Seguridad TI.' },
+          503,
+          corsHeaders
+        );
+      }
+      return jsonResponse(
+        {
+          success: true,
+          caseId,
+          detectedAt: anci.detectedAt,
+          earlyWarningAt: anci.earlyWarningAt,
+          technicalUpdateAt: anci.technicalUpdateAt,
+          finalReportAt: anci.finalReportAt,
+        },
+        200,
+        corsHeaders
+      );
     }
     const audit = (resource: string, result: GovernanceEvent['result'], count?: number) => {
       const collection = resource.split('/')[0];

@@ -407,7 +407,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           ...(receipt.quoteContentHash ? { quoteContentHash: receipt.quoteContentHash } : {}),
           ...(receipt.retentionUntil ? { retentionUntil: receipt.retentionUntil } : {}),
         } : { success: false },
-          { status: receipt ? 200 : 503, headers: corsHeaders });
+          { status: receipt ? 200 : 503, headers: { ...corsHeaders, 'Cache-Control': 'no-store' } });
       }
       if (durable !== 'created') return Response.json({ success: false, error: 'No se pudo registrar la conformidad.' },
         { status: 503, headers: corsHeaders });
@@ -440,7 +440,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           legalBasis: 'Ley-19799-FES-OTP',
           persistedInServer: true,
         },
-        { status: 200, headers: corsHeaders }
+        { status: 200, headers: { ...corsHeaders, 'Cache-Control': 'no-store' } }
       );
     }
 

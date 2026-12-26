@@ -217,7 +217,7 @@ export function Sidebar({
   // If collapsed: show compact icon navigation bar
   if (!isOpen) {
     return (
-      <aside className="w-16 bg-slate-950/95 border-r border-slate-800 flex flex-col h-screen select-none shrink-0 items-center py-3 transition-all duration-300">
+      <aside className="w-16 bg-slate-950/95 border-r border-slate-800 flex flex-col h-dvh select-none shrink-0 items-center py-3 transition-all duration-300">
         {/* Expand Toggle */}
         <button
           onClick={onToggleOpen}
@@ -299,7 +299,7 @@ export function Sidebar({
   }
 
   return (
-    <aside className="w-64 bg-slate-950/95 border-r border-slate-800 flex flex-col h-screen select-none shrink-0 transition-all duration-300">
+    <aside className="w-64 bg-slate-950/95 border-r border-slate-800 flex flex-col h-dvh select-none shrink-0 transition-all duration-300">
       {/* Brand Header */}
       <div className="p-4 border-b border-slate-800 flex items-center justify-between">
         <div className="flex items-center space-x-3 overflow-hidden">
