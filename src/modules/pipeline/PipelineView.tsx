@@ -304,9 +304,10 @@ export function PipelineView({ onOpenBoTracking, onOpenForecast }: PipelineViewP
       const buffer = await file.arrayBuffer();
       const res = await importPipelineFromExcel(buffer);
       await loadDeals(true);
+      const warningSuffix = res.warnings?.length ? ` (${res.warnings.join(' ')})` : '';
       setFeedback({
-        type: 'success',
-        text: `¡Importación completada sin duplicar! ${res.addedCount} oportunidades nuevas creadas, ${res.updatedCount} existentes actualizadas.`,
+        type: res.warnings?.length ? 'warning' : 'success',
+        text: `¡Importación completada sin duplicar! ${res.addedCount} oportunidades nuevas creadas, ${res.updatedCount} existentes actualizadas.${warningSuffix}`,
       });
     } catch (err: any) {
       if (err instanceof WrongSpreadsheetModuleError && err.detectedModule === 'forecast') {

@@ -6,6 +6,29 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.4] - 2026-12-26
+
+### Corregido
+
+- **Detección de planillas, Forecast y Pipeline (`spreadsheetSchemaDetector.ts`, `forecastService.ts`, `ForecastView.tsx`, `pipelineService.ts`, `PipelineView.tsx`):**
+  - `spreadsheetSchemaDetector.ts`: centralizada constante `COMMERCIAL_SHEET_HEADER_SCAN_ROWS = 8`; ajustados matchers de Forecast/Pipeline (exigiendo señal fuerte de Pipeline) y guarda `BO_TRACKING_MATCHERS` para evitar clasificar exportaciones BO como Forecast.
+  - `forecastService.ts`: `isUniqueDealId` separa también por `. `; `extractSalesOrderNumbers` admite 5–10 dígitos; `hasIdentityConflict` incluye `mesFacturacion` para preservar cuotas EA multi-año (p. ej. 2027/2028) con igual NV; escaneo de 8 filas en Excel y CSV/TSV; eliminada coincidencia bidireccional por subcadena y `fallbackIdx` en `getCol` (evita desplazamientos por columna `AH` ausente); parseo único en `importFromGoogleSheetsCsv`.
+  - `ForecastView.tsx`: unificados `closeImportModal()` y `handleImportError()`, limpiando `feedbackTimerRef` y mensajes al abrir/cerrar/editar el modal.
+  - `pipelineService.ts` y `PipelineView.tsx`: escaneo de 8 filas normalizadas, exclusión de `descuento`/`margen`/`dto` al mapear `%` de avance y banner ámbar de advertencia si falta la columna de probabilidad.
+- **Seguridad Edge, Gobernanza y Feedback (`cloud-db.ts`, `cisco-proxy.ts`, `feedbackService.ts`, `offlineSyncQueue.ts`, `GovernanceSettings.tsx`, `chileCompliance.ts`):**
+  - `cloud-db.ts`: validación de `detailManifest`/`detailStaging` alineada con `firestore.rules` para actualizaciones no-propietario (incluyendo coincidencia contra la versión destino y bloqueo durante staging activo); comparación profunda con claves ordenadas (`canonicalEqual`) en lugar de `JSON.stringify`; validación ISO/fecha para marcas ANCI (`earlyWarningAt`, `technicalUpdateAt`, `finalReportAt`).
+  - `cisco-proxy.ts`: decodificación única estricta y lista blanca de codificaciones (`%20`, `%2B`, `%2C`, `%3D`) en rutas `EOXByProductID`.
+  - `feedbackService.ts` y `offlineSyncQueue.ts`: envíos y encolados offline como parches delta mínimos (`{ ticketId, patch }`, retrocompatible con tickets completos) y verificación previa de rol/autoría en `saveTicketAiDiagnosis` antes de mutar la caché local.
+  - `GovernanceSettings.tsx`: `matchesInArray` ahora revisa también `entry.username` y `entry.email` directos.
+  - `chileCompliance.ts`: restaurado RUT sin separadores terminado en `K`/`k`, teléfonos con separador único (`9 12345678`), orden seguro en etiquetas `rut`/`correo`/`teléfono` y lookahead ampliado para familias Cisco.
+- **Login, CCW, Fast Track y Demand Intelligence (`LoginScreen.tsx`, `ccwExcelGenerator.ts`, `fastTrackParser.ts`, `demandIntelligenceService.ts`):**
+  - `LoginScreen.tsx`: reinicio de `loginSecurityChecked` al volver de Offline a Online, guarda contra doble envío (`if (isLoading) return;`) y uso de `resolvedTurnstileRequired` en vez del valor previo al submit.
+  - `ccwExcelGenerator.ts`: clamp `safePct` (`0..100`, seguro frente a `NaN`) antes de calcular descuentos en padres e hijos (previo al tope de `22.65%` en `CON-*`).
+  - `fastTrackParser.ts`: exclusión de `AMOUNT`, `USD`, `$` y `MONTO` en la segunda pasada de detección de columna de descuento.
+  - `demandIntelligenceService.ts`: guarda `if (bo.id)` en `inactiveBoIds` y registro de `activeBoIds`/`activeBoSoNumbers` antes de filtrar por ventana temporal para evitar resucitar registros Forecast de órdenes BO ya cerradas fuera de rango.
+
+---
+
 ## [v2.54.3] - 2026-12-26
 
 ### Corregido

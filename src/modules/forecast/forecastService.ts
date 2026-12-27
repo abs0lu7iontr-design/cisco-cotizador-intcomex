@@ -24,9 +24,11 @@ import {
 import { getChileTodayDateKey } from '../../core/chileanExchangeRateService';
 import { sanitizeCsvCell } from '../../utils/exportSanitizers';
 import {
+  COMMERCIAL_SHEET_HEADER_SCAN_ROWS,
   createWrongModuleError,
   detectCommercialSheetKind,
   normalizeSheetHeader,
+  WrongSpreadsheetModuleError,
 } from '../../utils/spreadsheetSchemaDetector';
 
 export { formatCommercialDate, formatCommercialDateHyphen };
@@ -137,7 +139,7 @@ function isUniqueDealId(val?: string | null): boolean {
   const clean = (val || '').trim().replace(/^[#\s.,]+|[,\s.]+$/g, '');
   if (!clean || clean.length < 4) return false;
   if (NON_UNIQUE_DEAL_REGEX.test(clean)) return false;
-  const parts = clean.split(',').map((p) => p.trim()).filter(Boolean);
+  const parts = clean.split(/[,;]+|\.\s+/).map((p) => p.trim()).filter(Boolean);
   if (parts.length > 1) {
     return parts.every(
       (p) => p.length >= 6 && !NON_UNIQUE_DEAL_REGEX.test(p) && !/^quote\b/i.test(p)
@@ -158,24 +160,49 @@ function extractSalesOrderNumbers(val?: string | null): string[] {
   return val
     .split(/[,;/\s]+/)
     .map((p) => p.trim())
-    .filter((p) => /^\d{6,10}$/.test(p));
+    .filter((p) => /^\d{5,10}$/.test(p));
 }
 
-function hasIdentityConflict(existing: ForecastRecord, candidate: MatchCandidate): boolean {
-  const exNv = extractSalesOrderNumbers(existing.numeroVenta);
-  const candNv = extractSalesOrderNumbers(candidate.numeroVenta);
-  if (exNv.length > 0 && candNv.length > 0 && !exNv.some((id) => candNv.includes(id))) {
-    return true;
+function normalizeBillingDateKey(val?: string | null): string {
+  const raw = (val || '').trim();
+  if (!raw) return '';
+  const iso = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(raw);
+  if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+  const dmyOrMdy = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(raw);
+  if (dmyOrMdy) return `${dmyOrMdy[3]}-${dmyOrMdy[1].padStart(2, '0')}-${dmyOrMdy[2].padStart(2, '0')}`;
+  return normalizeMatchKey(raw);
+}
+
+function hasIdentityConflict(
+  existing: ForecastRecord,
+  candNvIds: string[],
+  candOcKey: string,
+  candMesKey: string
+): boolean {
+  if (candNvIds.length > 0) {
+    const exNv = extractSalesOrderNumbers(existing.numeroVenta);
+    if (exNv.length > 0 && !exNv.some((id) => candNvIds.includes(id))) {
+      return true;
+    }
   }
 
-  const exOc = (existing.oc || '').trim();
-  const candOc = (candidate.oc || '').trim();
-  if (
-    isUniqueReferenceToken(exOc, 2) &&
-    isUniqueReferenceToken(candOc, 2) &&
-    normalizeMatchKey(exOc) !== normalizeMatchKey(candOc)
-  ) {
-    return true;
+  if (candOcKey) {
+    const exOc = (existing.oc || '').trim();
+    if (isUniqueReferenceToken(exOc, 2) && normalizeMatchKey(exOc) !== candOcKey) {
+      return true;
+    }
+  }
+
+  // Preserva cuotas EA multi-año que comparten Deal, OC, PO, SO, USD y NV (ej. Armada 2027/2028)
+  if (candMesKey && existing.mesFacturacion) {
+    const exMesKey = normalizeBillingDateKey(existing.mesFacturacion);
+    if (exMesKey && exMesKey !== candMesKey) {
+      const exYear = /^(\d{4})-/.exec(exMesKey)?.[1];
+      const candYear = /^(\d{4})-/.exec(candMesKey)?.[1];
+      if ((exYear && candYear && exYear !== candYear) || (candNvIds.length > 0 && exMesKey !== candMesKey)) {
+        return true;
+      }
+    }
   }
 
   return false;
@@ -188,7 +215,7 @@ function hasIdentityConflict(existing: ForecastRecord, candidate: MatchCandidate
  * 3. Coincidencia por PO / OC reales cuando el Partner coincide
  * 4. Coincidencia por sourceEstimateId
  * 5. Coincidencia por Partner + End User + Monto USD (±2% o $10) / Mes / Fecha
- * Nunca fusiona registros con distinto Número de Venta (NV) u OC real diferente.
+ * Nunca fusiona registros con distinto Número de Venta (NV), OC real diferente o distinta cuota/fecha EA.
  */
 export function findMatchingForecastRecord(
   records: ForecastRecord[],
@@ -196,18 +223,23 @@ export function findMatchingForecastRecord(
 ): ForecastRecord | undefined {
   if (!candidate) return undefined;
 
-  const eligible = (r: ForecastRecord) => !hasIdentityConflict(r, candidate);
+  const candNvIds = extractSalesOrderNumbers(candidate.numeroVenta);
+  const candOcRaw = (candidate.oc || '').trim();
+  const candOcKey = isUniqueReferenceToken(candOcRaw, 2) ? normalizeMatchKey(candOcRaw) : '';
+  const candMesKey = normalizeBillingDateKey(candidate.mesFacturacion);
+  const eligible = (r: ForecastRecord) => !hasIdentityConflict(r, candNvIds, candOcKey, candMesKey);
 
   // Vector 1: Deal ID / Promotion Authorization Number oficial único
   const cleanDeal = candidate.dealId?.trim().replace(/^[#\s.,]+|[,\s.]+$/g, '');
   if (isUniqueDealId(cleanDeal)) {
+    const cleanDealLower = cleanDeal!.toLowerCase();
     const match = records.find((r) => {
       if (!eligible(r)) return false;
       const rDeal = r.deal?.trim().replace(/^[#\s.,]+|[,\s.]+$/g, '');
       const rPromo = r.promotionAuthorizationNumber?.trim().replace(/^[#\s.,]+|[,\s.]+$/g, '');
       return (
-        (isUniqueDealId(rDeal) && rDeal!.toLowerCase() === cleanDeal!.toLowerCase()) ||
-        (isUniqueDealId(rPromo) && rPromo!.toLowerCase() === cleanDeal!.toLowerCase())
+        (isUniqueDealId(rDeal) && rDeal!.toLowerCase() === cleanDealLower) ||
+        (isUniqueDealId(rPromo) && rPromo!.toLowerCase() === cleanDealLower)
       );
     });
     if (match) return match;
@@ -216,15 +248,19 @@ export function findMatchingForecastRecord(
   // Vector 2: Cisco SO (Sales Order) o Intcomex Número de Venta (NV)
   const cleanSo = candidate.so?.trim().replace(/^[#\s]+/, '');
   if (isUniqueReferenceToken(cleanSo, 5)) {
+    const cleanSoLower = cleanSo!.toLowerCase();
     const match = records.find(
-      (r) => eligible(r) && r.so?.trim().replace(/^[#\s]+/, '') === cleanSo
+      (r) => eligible(r) && r.so?.trim().replace(/^[#\s]+/, '').toLowerCase() === cleanSoLower
     );
     if (match) return match;
   }
 
   const cleanNv = candidate.numeroVenta?.trim();
   if (isUniqueReferenceToken(cleanNv, 5)) {
-    const match = records.find((r) => eligible(r) && r.numeroVenta?.trim() === cleanNv);
+    const cleanNvLower = cleanNv!.toLowerCase();
+    const match = records.find(
+      (r) => eligible(r) && r.numeroVenta?.trim().toLowerCase() === cleanNvLower
+    );
     if (match) return match;
   }
 
@@ -233,6 +269,8 @@ export function findMatchingForecastRecord(
   const cleanOc = candidate.oc?.trim();
   const hasRealPo = isUniqueReferenceToken(cleanPo, 4);
   const hasRealOc = isUniqueReferenceToken(cleanOc, 4);
+  const cleanPoLower = hasRealPo ? cleanPo!.toLowerCase() : '';
+  const cleanOcLower = hasRealOc ? cleanOc!.toLowerCase() : '';
   const normPartner = normalizeMatchKey(candidate.partner);
   if (hasRealPo || hasRealOc) {
     const match = records.find((r) => {
@@ -240,7 +278,10 @@ export function findMatchingForecastRecord(
       const rPartner = normalizeMatchKey(r.partner);
       const partnerMatches = !normPartner || !rPartner || rPartner.includes(normPartner) || normPartner.includes(rPartner);
       if (!partnerMatches) return false;
-      return (hasRealPo && r.po?.trim() === cleanPo) || (hasRealOc && r.oc?.trim() === cleanOc);
+      return (
+        (hasRealPo && r.po?.trim().toLowerCase() === cleanPoLower) ||
+        (hasRealOc && r.oc?.trim().toLowerCase() === cleanOcLower)
+      );
     });
     if (match) return match;
   }
@@ -955,7 +996,8 @@ function parseForecastDelimitedText(text: string): string[][] {
 
 export function parseCsvToForecastRecords(
   csvText: string,
-  existingRecords: ForecastRecord[]
+  existingRecords: ForecastRecord[],
+  options?: { throwOnWrongModule?: boolean }
 ): { imported: ForecastRecord[]; updated: ForecastRecord[]; duplicateCount: number; errors: string[] } {
   let table: string[][];
   try {
@@ -967,17 +1009,20 @@ export function parseCsvToForecastRecords(
     return { imported: [], updated: [], duplicateCount: 0, errors: ['El archivo no contiene suficientes filas.'] };
   }
 
-  const detected = detectCommercialSheetKind([table[0]]);
+  const detected = detectCommercialSheetKind(table.slice(0, COMMERCIAL_SHEET_HEADER_SCAN_ROWS));
   if (detected.kind === 'pipeline') {
+    const err = createWrongModuleError('forecast', 'pipeline', detected.detectedHeaders);
+    if (options?.throwOnWrongModule) throw err;
     return {
       imported: [],
       updated: [],
       duplicateCount: 0,
-      errors: [createWrongModuleError('forecast', 'pipeline', detected.detectedHeaders).message],
+      errors: [err.message],
     };
   }
 
-  const headerTokens = table[0].map(normalizeMatchKey);
+  const headerRowIdx = detected.headerRowIdx < table.length ? detected.headerRowIdx : 0;
+  const headerTokens = table[headerRowIdx].map(normalizeMatchKey);
   const keyToIndex: Record<string, number> = {};
   FORECAST_36_COLUMNS.forEach((col) => {
     const label = normalizeMatchKey(col.label);
@@ -996,7 +1041,7 @@ export function parseCsvToForecastRecords(
   const errors: string[] = [];
   const nowIso = new Date().toISOString();
 
-  for (const tokens of table.slice(1)) {
+  for (const tokens of table.slice(headerRowIdx + 1)) {
 
     const getVal = (key: keyof ForecastRecord, def = ''): string => {
       const idx = keyToIndex[key];
@@ -1152,25 +1197,25 @@ export async function importForecastFromExcel(
   const colMap: Record<string, number> = {};
 
   const getHeaderAliases = (key: keyof ForecastRecord): string[] => {
-    if (key === 'observacion') return ['observacion'];
+    if (key === 'observacion') return ['observacion', 'observaciones', 'notas'];
     if (key === 'dsvSubmission') return ['dsv submission'];
     if (key === 'confirmacionCredito') return ['confirmacion de credito'];
+    if (key === 'fechaCotizacion') return ['fecha cotizacion'];
+    if (key === 'fechaLevantamiento') return ['fecha levantamiento'];
+    if (key === 'mesFacturacion') return ['mes facturacion'];
+    if (key === 'clienteCisco') return ['cliente cisco', 'id cliente'];
+    if (key === 'usdIntcomex') return ['usd', 'total usd'];
     return [];
   };
 
-  for (let r = 0; r < Math.min(rawRows.length, 6); r++) {
+  for (let r = 0; r < Math.min(rawRows.length, COMMERCIAL_SHEET_HEADER_SCAN_ROWS); r++) {
     const row = rawRows[r].map((c) => normalizeSheetHeader(c));
     const matchedCols: Array<{ key: keyof ForecastRecord; idx: number }> = [];
 
     FORECAST_36_COLUMNS.forEach((col) => {
       const label = normalizeSheetHeader(col.label);
       const aliases = getHeaderAliases(col.key);
-      let idx = row.findIndex((tok) => Boolean(tok) && (tok === label || aliases.includes(tok)));
-      if (idx === -1 && label.length >= 4) {
-        idx = row.findIndex(
-          (tok) => Boolean(tok) && (tok.includes(label) || (tok.length >= 4 && label.includes(tok)))
-        );
-      }
+      const idx = row.findIndex((tok) => Boolean(tok) && (tok === label || aliases.includes(tok)));
       if (idx >= 0) matchedCols.push({ key: col.key, idx });
     });
 
@@ -1190,8 +1235,9 @@ export async function importForecastFromExcel(
     );
   }
 
-  const getCol = (row: any[], key: keyof ForecastRecord, fallbackIdx: number): string => {
-    const idx = colMap[key] !== undefined ? colMap[key] : fallbackIdx;
+  const getCol = (row: any[], key: keyof ForecastRecord, _fallbackIdx: number): string => {
+    const idx = colMap[key];
+    if (idx === undefined) return '';
     const rawVal = row[idx];
     const isDateCol =
       key === 'fechaLevantamiento' ||
@@ -1360,19 +1406,13 @@ export async function importFromGoogleSheetsCsv(
     content = await res.text();
   }
 
-  try {
-    const previewTable = parseForecastDelimitedText(content);
-    if (previewTable.length > 0) {
-      const detected = detectCommercialSheetKind([previewTable[0]]);
-      if (detected.kind === 'pipeline') {
-        throw createWrongModuleError('forecast', 'pipeline', detected.detectedHeaders);
-      }
-    }
-  } catch (err) {
-    if (err instanceof Error && err.name === 'WrongSpreadsheetModuleError') throw err;
-  }
-
-  const { imported, updated, duplicateCount, errors } = parseCsvToForecastRecords(content, existingRecords);
+  const { imported, updated, duplicateCount, errors } = parseCsvToForecastRecords(
+    content,
+    existingRecords,
+    { throwOnWrongModule: true }
+  );
   if (errors.length) throw new Error(errors.join(' '));
   return { imported, updated, count: imported.length, duplicatesSkipped: duplicateCount - updated.length };
 }
+
+export { WrongSpreadsheetModuleError };

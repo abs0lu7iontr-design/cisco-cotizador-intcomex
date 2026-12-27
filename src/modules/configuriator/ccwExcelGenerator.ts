@@ -491,13 +491,14 @@ export async function buildAssembledCcwRows(
     const rule = resolveChassisRule(targetSku);
     const effectiveCordStd = item.powerCordStandard || defaultPowerCordStandard || 'italy_chile';
     const effectiveMerakiMode = item.merakiLicenseMode || merakiLicenseMode;
+    const safePct = (n: number): number => (Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0);
     const explicitItemDiscount =
-      typeof item.discountPct === 'number' && item.discountPct >= 0 && item.discountPct <= 99;
+      typeof item.discountPct === 'number' && Number.isFinite(item.discountPct) && item.discountPct >= 0 && item.discountPct <= 100;
     const itemDiscountPct =
       explicitItemDiscount
-        ? item.discountPct!
+        ? safePct(item.discountPct!)
         : item.unitListPriceUsd && item.unitNetPriceUsd && item.unitListPriceUsd > 0
-          ? Number(((1 - item.unitNetPriceUsd / item.unitListPriceUsd) * 100).toFixed(2))
+          ? safePct(Number(((1 - item.unitNetPriceUsd / item.unitListPriceUsd) * 100).toFixed(2)))
           : 0;
     const hasExplicitItemDiscount =
       explicitItemDiscount || Boolean(item.unitListPriceUsd && item.unitNetPriceUsd && item.unitListPriceUsd > 0);
@@ -556,14 +557,15 @@ export async function buildAssembledCcwRows(
             : undefined) ??
           estimateReferencePriceUsd(sub.partNumber, false);
         const isServiceSub = sub.partNumber.trim().toUpperCase().startsWith('CON-');
-        const rawChildDiscPct =
+        const rawChildDiscPct = safePct(
           aiMatchingSub?.discountPct !== undefined
             ? aiMatchingSub.discountPct
             : hasExplicitItemDiscount
               ? itemDiscountPct
               : isPhysicalContainerChild && ftMatch
                 ? ftMatch.distributorDiscount
-                : 0;
+                : 0
+        );
         const childDiscPct = isServiceSub ? Math.min(rawChildDiscPct, 22.65) : rawChildDiscPct;
         const childUnitNet = Number((childUnitUsd * (1 - childDiscPct / 100)).toFixed(2));
 

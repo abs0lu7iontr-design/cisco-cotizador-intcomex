@@ -12,18 +12,31 @@ import { CISCO_ESTIMATE_QUERY, CISCO_ORDER_QUERY } from '../../src/modules/cisco
 function allowedCorporateRead(target: URL, method: string, raw: unknown): boolean {
   if (target.port || target.hash) return false;
   if (method === 'GET' && target.hostname === 'apix.cisco.com') {
-    const lowerPath = target.pathname.toLowerCase();
+    if (/[\r\n\0\\?#;]/.test(target.pathname)) return false;
+    let decodedPath: string;
+    try {
+      decodedPath = decodeURIComponent(target.pathname);
+    } catch {
+      return false;
+    }
+    const lowerRaw = target.pathname.toLowerCase();
+    const lowerDecoded = decodedPath.toLowerCase();
     if (
-      lowerPath.includes('..') ||
-      lowerPath.includes('%2f') ||
-      lowerPath.includes('%5c') ||
-      lowerPath.includes('%2e') ||
-      lowerPath.includes('%00') ||
-      lowerPath.includes('\\')
+      lowerRaw.includes('%25') ||
+      lowerDecoded.includes('%') ||
+      lowerDecoded.includes('..') ||
+      lowerDecoded.includes('\\') ||
+      /[\r\n\0?#;]/.test(decodedPath) ||
+      decodedPath.split('/').length !== target.pathname.split('/').length
     ) {
       return false;
     }
-    return /^\/(?:security\/advisories\/v2\/(?:latest\/[0-9]+|product)|supporttools\/eox\/rest\/5\/EOXByProductID\/1\/[A-Za-z0-9%._,+-]+|hellocommerce\/v1\/?|cs\/api\/v2\/(?:inventory\/hardware|contracts\/contract-details|product-alerts\/hardware-eol|customer-info\/customer-details))$/.test(target.pathname);
+    const eoxPrefix = '/supporttools/eox/rest/5/EOXByProductID/1/';
+    if (target.pathname.startsWith(eoxPrefix)) {
+      const rest = target.pathname.slice(eoxPrefix.length);
+      return Boolean(rest && /^(?:[A-Za-z0-9._,+-]|%(?:20|2B|2C|3D))+$/i.test(rest));
+    }
+    return /^\/(?:security\/advisories\/v2\/(?:latest\/[0-9]+|product)|hellocommerce\/v1\/?|cs\/api\/v2\/(?:inventory\/hardware|contracts\/contract-details|product-alerts\/hardware-eol|customer-info\/customer-details))$/.test(target.pathname);
   }
   if (method !== 'POST' || !['capi.cisco.com', 'capitest.cisco.com'].includes(target.hostname) ||
       target.pathname !== '/commerce/graphql' || target.search) return false;

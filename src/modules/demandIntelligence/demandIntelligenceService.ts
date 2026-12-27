@@ -1222,16 +1222,16 @@ export async function generateDemandIntelligenceReport(
     const bo = boOrders[boIdx];
     if (bo.id && SEED_BO_ORDER_IDS.has(bo.id)) continue;
     if (isInactiveCiscoOrderStatus(bo.ciscoOrderStatus)) {
-      inactiveBoIds.add(bo.id);
+      if (bo.id) inactiveBoIds.add(bo.id);
       if (isRealSoNumber(bo.ciscoSoNumber)) inactiveSoNumbers.add(normalizeEstimateId(bo.ciscoSoNumber));
       continue;
     }
     if (consumedBoIds.has(bo.id) || estimatesWithDetails.has(normalizeEstimateId(bo.estimateId))) continue;
+    if (bo.id) activeBoIds.add(bo.id);
+    if (isRealSoNumber(bo.ciscoSoNumber)) activeBoSoNumbers.add(normalizeEstimateId(bo.ciscoSoNumber));
     const boRawDate = getEffectiveSoAddedDate(bo) || bo.createdAt || bo.updatedAt;
     const boTsMs = parseRecordTimestampMs(boRawDate);
     if (!isWithinTimeWindow(boTsMs, timeWindow, nowMs)) continue;
-    if (bo.id) activeBoIds.add(bo.id);
-    if (isRealSoNumber(bo.ciscoSoNumber)) activeBoSoNumbers.add(normalizeEstimateId(bo.ciscoSoNumber));
     const boMonthKey = extractSafeMonthKey(boRawDate);
     const boId = bo.id || `${bo.clientPoNumber || bo.ciscoSoNumber || 'BO'}-${boIdx}`;
     const boPartnerKey = normalizePartnerCanonicalKey(bo.partnerName);

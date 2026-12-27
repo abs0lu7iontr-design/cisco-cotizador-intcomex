@@ -257,6 +257,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           });
         });
       if (!isLocalOrDesktopLogin()) {
+        setLoginSecurityChecked(false);
         const cfgPromise = fetchLoginSecurityConfig()
           .then((cfg) => {
             setServerTurnstileEnabled(cfg.turnstileEnabled);
@@ -383,6 +384,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     const cleanUser = username.trim().toLowerCase();
     const cleanPass = password;
 
@@ -640,7 +642,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
               return;
             }
           }
-          if (showTurnstileWidget && (edgeRes.status === 401 || edgeRes.status === 403)) {
+          if (resolvedTurnstileRequired && (edgeRes.status === 401 || edgeRes.status === 403)) {
             resetTurnstileToken();
           }
           setErrorMsg(edgeRes.error || 'Usuario o contraseña incorrectos.');

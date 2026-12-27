@@ -483,11 +483,25 @@ export async function addFeedbackResponse(
     tickets[index] = updatedTicket;
     setLocalCachedTickets([...tickets]);
 
+    const deltaPayload: Record<string, unknown> = {
+      responses: updatedResponses,
+      readByAuthor: updatedTicket.readByAuthor,
+      readBySupport: updatedTicket.readBySupport,
+      updatedAt: nowIso,
+      ...(isSupport
+        ? {
+            status: updatedStatus,
+            ...(resolvedAt !== undefined ? { resolvedAt } : {}),
+            ...(timeToResolutionMinutes !== undefined ? { timeToResolutionMinutes } : {}),
+          }
+        : {}),
+    };
+
     if (isAppOffline()) {
       if (!isFlushingOfflineQueueNow()) {
         await enqueueOfflineAction(
           'save_ticket',
-          { ticket: updatedTicket },
+          { ticketId, patch: deltaPayload },
           { entityKey: `ticket:${ticketId}`, summary: `Respuesta en ${ticketId}` }
         ).catch(() => {});
       }
@@ -501,22 +515,14 @@ export async function addFeedbackResponse(
       const { db, isReady } = getFirestoreInstance();
       if (isReady && db) {
         const docRef = doc(db, FEEDBACK_TICKETS_COLLECTION, ticketId);
-        const payload = isSupport
-          ? updatedTicket
-          : {
-              responses: updatedResponses,
-              readByAuthor: updatedTicket.readByAuthor,
-              readBySupport: updatedTicket.readBySupport,
-              updatedAt: nowIso,
-            };
-        await setDoc(docRef, sanitizeForFirestore(payload), { merge: true });
+        await setDoc(docRef, sanitizeForFirestore(deltaPayload), { merge: true });
       }
     } catch (fsErr: any) {
       console.warn('[feedbackService] Error sincronizando respuesta en Firestore:', fsErr);
       if (!isFlushingOfflineQueueNow()) {
         await enqueueOfflineAction(
           'save_ticket',
-          { ticket: updatedTicket },
+          { ticketId, patch: deltaPayload },
           { entityKey: `ticket:${ticketId}`, summary: `Respuesta en ${ticketId}` }
         ).catch(() => {});
       }
@@ -773,10 +779,23 @@ export async function saveTicketAiDiagnosis(
     if (index === -1) return { success: false, error: 'Ticket no encontrado' };
 
     const currentTicket = tickets[index];
+    const isSupport = isAdminRole(currentUser);
+    const isAuthor = Boolean(currentUser?.username && currentTicket.author.username === currentUser.username);
+    if (!isSupport && !(isAuthor && currentTicket.aiDiagnosis == null)) {
+      return {
+        success: false,
+        error: 'Solo un Administrador o el autor (diagnóstico inicial) puede guardar el dictamen IA.',
+      };
+    }
+    const updatedAtIso = new Date().toISOString();
     const updatedTicket: FeedbackTicket = {
       ...currentTicket,
       aiDiagnosis: diagnosis,
-      updatedAt: new Date().toISOString(),
+      updatedAt: updatedAtIso,
+    };
+    const aiDelta = {
+      aiDiagnosis: diagnosis,
+      updatedAt: updatedAtIso,
     };
 
     tickets[index] = updatedTicket;
@@ -786,7 +805,7 @@ export async function saveTicketAiDiagnosis(
       if (!isFlushingOfflineQueueNow()) {
         await enqueueOfflineAction(
           'save_ticket',
-          { ticket: updatedTicket },
+          { ticketId, patch: aiDelta },
           { entityKey: `ticket:${ticketId}`, summary: `Diagnóstico IA en ${ticketId}` }
         ).catch(() => {});
       }
@@ -799,18 +818,14 @@ export async function saveTicketAiDiagnosis(
       const { db, isReady } = getFirestoreInstance();
       if (isReady && db) {
         const docRef = doc(db, FEEDBACK_TICKETS_COLLECTION, ticketId);
-        const payload = {
-          aiDiagnosis: diagnosis,
-          updatedAt: updatedTicket.updatedAt,
-        };
-        await setDoc(docRef, sanitizeForFirestore(payload), { merge: true });
+        await setDoc(docRef, sanitizeForFirestore(aiDelta), { merge: true });
       }
     } catch (fsErr: any) {
       console.warn('[feedbackService] Error guardando dictamen IA en Firestore:', fsErr);
       if (!isFlushingOfflineQueueNow()) {
         await enqueueOfflineAction(
           'save_ticket',
-          { ticket: updatedTicket },
+          { ticketId, patch: aiDelta },
           { entityKey: `ticket:${ticketId}`, summary: `Diagnóstico IA en ${ticketId}` }
         ).catch(() => {});
       }

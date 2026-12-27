@@ -102,6 +102,26 @@ function touchedFields(op: SerializedWriteOp): string[] {
 function touchesProtectedField(op: SerializedWriteOp, fields: Set<string>): boolean {
   return touchedFields(op).some((field) => fields.has(field));
 }
+function canonicalEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((item, idx) => canonicalEqual(item, b[idx]));
+  }
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  const keysA = Object.keys(objA).sort();
+  const keysB = Object.keys(objB).sort();
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every((key, idx) => key === keysB[idx] && canonicalEqual(objA[key], objB[key]));
+}
+function sanitizeAnciTimestamp(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 40 || !Number.isFinite(Date.parse(trimmed))) return undefined;
+  return trimmed;
+}
 
 interface ActorContext {
   username: string;
@@ -233,6 +253,7 @@ async function authorizeWriteOp(
   adminToken: string,
   transaction?: string,
   newEstimateRoots = new Set<string>(),
+  allOps: SerializedWriteOp[] = [],
 ): Promise<{ ok: true; normalizedPath: string } | { ok: false; status: number; code: string; error: string }> {
   const pathRes = normalizeSafeFirestorePath(op.path, 'document');
   if (!pathRes.ok) {
@@ -297,6 +318,9 @@ async function authorizeWriteOp(
     if (saved.exists && saved.data?.type !== type) return denyWrite('Conserva la categoría del caso registrado.');
     const now = new Date().toISOString();
     const safeSummary = typeof summary === 'string' ? summary.trim().slice(0, 300) : saved.data?.summary || '';
+    const validEarlyWarningAt = sanitizeAnciTimestamp(earlyWarningAt);
+    const validTechnicalUpdateAt = sanitizeAnciTimestamp(technicalUpdateAt);
+    const validFinalReportAt = sanitizeAnciTimestamp(finalReportAt);
     const extraAnci = type === 'incident'
       ? {
           ...(saved.data?.reporter ? { reporter: saved.data.reporter } : {}),
@@ -305,18 +329,18 @@ async function authorizeWriteOp(
           ...(saved.data?.detectedAt ? { detectedAt: saved.data.detectedAt } : {}),
           ...(saved.data?.earlyWarningAt
             ? { earlyWarningAt: saved.data.earlyWarningAt }
-            : typeof earlyWarningAt === 'string'
-              ? { earlyWarningAt: earlyWarningAt.slice(0, 40) }
+            : validEarlyWarningAt
+              ? { earlyWarningAt: validEarlyWarningAt }
               : {}),
           ...(saved.data?.technicalUpdateAt
             ? { technicalUpdateAt: saved.data.technicalUpdateAt }
-            : typeof technicalUpdateAt === 'string'
-              ? { technicalUpdateAt: technicalUpdateAt.slice(0, 40) }
+            : validTechnicalUpdateAt
+              ? { technicalUpdateAt: validTechnicalUpdateAt }
               : {}),
           ...(saved.data?.finalReportAt
             ? { finalReportAt: saved.data.finalReportAt }
-            : typeof finalReportAt === 'string'
-              ? { finalReportAt: finalReportAt.slice(0, 40) }
+            : validFinalReportAt
+              ? { finalReportAt: validFinalReportAt }
               : {}),
         }
       : { extended: typeof extended === 'boolean' ? extended : Boolean(saved.data?.extended) };
@@ -545,8 +569,47 @@ async function authorizeWriteOp(
         if (!owner && touchesProtectedField(op, ESTIMATE_GOVERNANCE_FIELDS)) {
           return denyWrite('Solo el propietario o un administrador puede cambiar la gobernanza de la cotización.');
         }
-        if (!owner && op.data?.detailStaging === true && savedRoot.data?.detailStaging !== true) {
+        const touchesDetailManifest = touchedFields(op).includes('detailManifest');
+        const touchesDetailStaging = touchedFields(op).includes('detailStaging');
+        const previousStaging = savedRoot.data?.detailStaging === true;
+        if (!owner && previousStaging) {
+          return denyWrite('Solo el propietario o un administrador puede modificar una cotización en staging.');
+        }
+        if (touchesDetailManifest && op.data?.detailManifest !== undefined && !validEstimateManifest(op.data.detailManifest)) {
+          return denyWrite('Manifiesto de cotización inválido.');
+        }
+        if (!owner && op.data?.detailStaging === true && !previousStaging) {
           return denyWrite('Solo el propietario o un administrador puede iniciar el staging de la cotización.');
+        }
+        if (!owner && (touchesDetailManifest || touchesDetailStaging)) {
+          const activeTag = typeof op.data?.activeVersionTag === 'string' ? op.data.activeVersionTag : '';
+          const opId = op.data?.lastOperationId;
+          const versionPath = `${parentPath}/versions/${activeTag}`;
+          const versionOp = activeTag && /^v(?:[0-9]+|0_RAW)$/.test(activeTag)
+            ? allOps.find((candidate) => {
+                if (candidate.type === 'delete') return false;
+                const candPath = normalizeSafeFirestorePath(candidate.path, 'document');
+                return candPath.ok && candPath.path === versionPath;
+              })
+            : undefined;
+          const versionData = versionOp?.data
+            ? versionOp.data
+            : activeTag && /^v(?:[0-9]+|0_RAW)$/.test(activeTag)
+              ? (await fetchExistingFirestoreDoc(projectId, adminToken, versionPath, transaction)).data
+              : null;
+          const matchesTargetVersion = Boolean(
+            op.data?.detailStaging === false &&
+              validEstimateManifest(op.data?.detailManifest) &&
+              activeTag &&
+              /^v(?:[0-9]+|0_RAW)$/.test(activeTag) &&
+              versionData &&
+              canonicalEqual(versionData.detailManifest, op.data.detailManifest) &&
+              opId !== undefined &&
+              versionData.detailOperationId === opId
+          );
+          if (!matchesTargetVersion) {
+            return denyWrite('Solo se permite actualizar el manifiesto si coincide con la versión publicada.');
+          }
         }
       }
       if (savedRoot.updateTime) op.updateTime = savedRoot.updateTime;
@@ -657,7 +720,7 @@ async function authorizeWriteOp(
           const allowInitialAi = existing.data.aiDiagnosis == null;
           const isUnchangedExisting = (field: string) => {
             if (!Object.hasOwn(op.data || {}, field)) return false;
-            return JSON.stringify((op.data as Record<string, unknown>)[field]) === JSON.stringify(existing.data?.[field]);
+            return canonicalEqual((op.data as Record<string, unknown>)[field], existing.data?.[field]);
           };
           const unauthorizedField = fields.find(
             (field) =>
@@ -1227,7 +1290,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const pathDepth = (op: SerializedWriteOp) => String(op?.path || '').split('/').length;
       for (const op of [...ops].sort((a, b) => pathDepth(a) - pathDepth(b))) {
         if (!op || typeof op !== 'object') return jsonResponse({ success: false, error: 'Operación inválida.' }, 400, corsHeaders);
-        const authz = await authorizeWriteOp(op, actor, projectId, adminToken, txId, newEstimateRoots);
+        const authz = await authorizeWriteOp(op, actor, projectId, adminToken, txId, newEstimateRoots, ops);
         if (!authz.ok) {
           const requested = normalizeSafeFirestorePath(op.path, 'document');
           if (requested.ok) audit(requested.path, 'denied');

@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.54.3",
-  "git_commit": "2d40a1e",
+  "version": "2.54.4",
+  "git_commit": "395a77d",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-27T01:25:07.050Z",
-  "release_notes": "• Motor anti-duplicación y filtros de Forecast Comercial (`forecastService.ts`):\n• `findMatchingForecastRecord`: excluidos IDs genéricos/maestros (`PP-Fast-*`, `Aging`, `Aging CBN`, `Standard`, `Solicitar`, `Pdte`, etc.) y referencias no únicas (`RR`, `Correo`, `Cotiza`, `Anula`, `Revisar`, `Omitir`, `Se paso`, `Web`, `GB CISCO`) para evitar fusionar ventas independientes en una sola fila.\n• Añadido `hasIdentityConflict` en los 5 vectores: nunca fusiona registros que tengan distinto `Numero de Venta` (6–10 dígitos) u `OC` real diferente (preservando órdenes divididas bajo el mismo Deal/PO/SO, cuotas EA multi-año y compras Fast Track repetidas).\n• `filterForecastRecords`: normalizado `.trim()` en `pmResponsable`, `bodega`, `grupoVentas`, `credit` y `am`.",
+  "build_timestamp": "2026-12-27T03:03:23.385Z",
+  "release_notes": "• Detección de planillas, Forecast y Pipeline (`spreadsheetSchemaDetector.ts`, `forecastService.ts`, `ForecastView.tsx`, `pipelineService.ts`, `PipelineView.tsx`):\n• `spreadsheetSchemaDetector.ts`: centralizada constante `COMMERCIAL_SHEET_HEADER_SCAN_ROWS = 8`; ajustados matchers de Forecast/Pipeline (exigiendo señal fuerte de Pipeline) y guarda `BO_TRACKING_MATCHERS` para evitar clasificar exportaciones BO como Forecast.\n• `forecastService.ts`: `isUniqueDealId` separa también por `. `; `extractSalesOrderNumbers` admite 5–10 dígitos; `hasIdentityConflict` incluye `mesFacturacion` para preservar cuotas EA multi-año (p. ej. 2027/2028) con igual NV; escaneo de 8 filas en Excel y CSV/TSV; eliminada coincidencia bidireccional por subcadena y `fallbackIdx` en `getCol` (evita desplazamientos por columna `AH` ausente); parseo único en `importFromGoogleSheetsCsv`.\n• `ForecastView.tsx`: unificados `closeImportModal()` y `handleImportError()`, limpiando `feedbackTimerRef` y mensajes al abrir/cerrar/editar el modal.\n• `pipelineService.ts` y `PipelineView.tsx`: escaneo de 8 filas normalizadas, exclusión de `descuento`/`margen`/`dto` al mapear `%` de avance y banner ámbar de advertencia si falta la columna de probabilidad.\n• Seguridad Edge, Gobernanza y Feedback (`cloud-db.ts`, `cisco-proxy.ts`, `feedbackService.ts`, `offlineSyncQueue.ts`, `GovernanceSettings.tsx`, `chileCompliance.ts`):",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "7761e4e745abef0fec87fec01acd86d80f385be9b6383a7ed0c444153747b5f7",
+  "desktop_bundle_sha256": "e0ba248dd0cec74b4a9a189e9490a0b2b5e478be191bee0c054a4bfdec7c87d6",
   "release_channel": "develop"
 }

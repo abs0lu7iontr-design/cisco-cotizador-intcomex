@@ -376,6 +376,34 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
     if (!download.success) setCrossSyncStatus(`No se pudo descargar el CSV: ${download.error}`);
   };
 
+  const closeImportModal = () => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    setIsImportModalOpen(false);
+    setImportError(null);
+    setImportFeedback(null);
+  };
+
+  const handleImportError = (err: any, prefix: string) => {
+    if (err instanceof WrongSpreadsheetModuleError && err.detectedModule === 'pipeline') {
+      setImportError({
+        type: 'warning',
+        text: err.message,
+        actionLabel: onOpenPipeline ? 'Ir a Pipeline Comercial' : undefined,
+        onAction: onOpenPipeline
+          ? () => {
+              closeImportModal();
+              onOpenPipeline();
+            }
+          : undefined,
+      });
+    } else {
+      setImportError({ type: 'error', text: `${prefix}: ${err?.message || err}` });
+    }
+  };
+
   // Google Sheet or CSV import
   const handleImportSheet = async () => {
     if (!canWrite(currentUser)) return;
@@ -397,25 +425,11 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
           setIsImportModalOpen(false);
           setImportInput('');
           setImportFeedback(null);
+          feedbackTimerRef.current = null;
         }, 2000);
       }
     } catch (err: any) {
-      if (err instanceof WrongSpreadsheetModuleError && err.detectedModule === 'pipeline') {
-        setImportError({
-          type: 'warning',
-          text: err.message,
-          actionLabel: onOpenPipeline ? 'Ir a Pipeline Comercial' : undefined,
-          onAction: onOpenPipeline
-            ? () => {
-                setIsImportModalOpen(false);
-                setImportError(null);
-                onOpenPipeline();
-              }
-            : undefined,
-        });
-      } else {
-        setImportError({ type: 'error', text: `Error importando: ${err?.message || err}` });
-      }
+      handleImportError(err, 'Error importando');
     } finally {
       setIsLoading(false);
     }
@@ -452,25 +466,11 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
         feedbackTimerRef.current = setTimeout(() => {
           setIsImportModalOpen(false);
           setImportFeedback(null);
+          feedbackTimerRef.current = null;
         }, 2200);
       }
     } catch (err: any) {
-      if (err instanceof WrongSpreadsheetModuleError && err.detectedModule === 'pipeline') {
-        setImportError({
-          type: 'warning',
-          text: err.message,
-          actionLabel: onOpenPipeline ? 'Ir a Pipeline Comercial' : undefined,
-          onAction: onOpenPipeline
-            ? () => {
-                setIsImportModalOpen(false);
-                setImportError(null);
-                onOpenPipeline();
-              }
-            : undefined,
-        });
-      } else {
-        setImportError({ type: 'error', text: `Error procesando el archivo: ${err?.message || err}` });
-      }
+      handleImportError(err, 'Error procesando el archivo');
     } finally {
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
@@ -562,7 +562,15 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
             {/* Excel / Google Sheets / CSV Import */}
             {canWrite(currentUser) && (
               <button
-                onClick={() => setIsImportModalOpen(true)}
+                onClick={() => {
+                  if (feedbackTimerRef.current) {
+                    clearTimeout(feedbackTimerRef.current);
+                    feedbackTimerRef.current = null;
+                  }
+                  setImportError(null);
+                  setImportFeedback(null);
+                  setIsImportModalOpen(true);
+                }}
                 className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-2 transition-all shadow-sm"
                 title="Importar desde Excel (.xlsx, .xls) o Google Sheets/CSV con motor anti-duplicación"
               >
@@ -1229,10 +1237,7 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setIsImportModalOpen(false);
-                  setImportError(null);
-                }}
+                onClick={closeImportModal}
                 className="text-slate-400 hover:text-white cursor-pointer"
               >
                 ✕
@@ -1274,7 +1279,10 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
             <textarea
               rows={4}
               value={importInput}
-              onChange={(e) => setImportInput(e.target.value)}
+              onChange={(e) => {
+                setImportInput(e.target.value);
+                if (importError) setImportError(null);
+              }}
               placeholder="https://docs.google.com/spreadsheets/d/... o pega texto CSV/TSV aquí"
               className="w-full bg-slate-950 border border-slate-700 rounded-lg p-3 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 font-mono"
             />
@@ -1319,10 +1327,7 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => {
-                  setIsImportModalOpen(false);
-                  setImportError(null);
-                }}
+                onClick={closeImportModal}
                 className="px-4 py-2 text-xs rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800"
               >
                 Cerrar

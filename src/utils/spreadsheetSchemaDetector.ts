@@ -43,15 +43,17 @@ export function normalizeSheetHeader(value: unknown): string {
     .replace(/\s+/g, ' ');
 }
 
+export const COMMERCIAL_SHEET_HEADER_SCAN_ROWS = 8;
+
 const FORECAST_DISTINCTIVE_MATCHERS: ReadonlyArray<(h: string) => boolean> = [
-  (h) => h.includes('dsv'),
+  (h) => h.includes('dsv sumission') || h.includes('dsv submission') || h === 'dsv',
   (h) => h.includes('submitted date'),
   (h) => h.includes('detalle productos'),
   (h) => h.includes('numero de venta'),
-  (h) => h.includes('bodega'),
+  (h) => h === 'bodega',
   (h) => h.includes('promotion authorization'),
   (h) => h.includes('end customer address'),
-  (h) => h.includes('confirmacion credito'),
+  (h) => h.includes('confirmacion credito') || h.includes('confirmacion de credito'),
   (h) => h.includes('nuevo caso'),
   (h) => h.includes('e-mail ejecutivo') || h.includes('email ejecutivo'),
   (h) => h.includes('e-mail cliente') || h.includes('email cliente'),
@@ -62,13 +64,24 @@ const FORECAST_DISTINCTIVE_MATCHERS: ReadonlyArray<(h: string) => boolean> = [
   (h) => h.includes('usd intcomex'),
 ];
 
-const PIPELINE_DISTINCTIVE_MATCHERS: ReadonlyArray<(h: string) => boolean> = [
+const PIPELINE_STRONG_MATCHERS: ReadonlyArray<(h: string) => boolean> = [
   (h) => h.includes('porcentaje de avance') || h.includes('% avance') || h === 'avance',
   (h) => h.includes('mes de cierre'),
   (h) => h.includes('registro oportunidad') || h.includes('#registro') || h.includes('# registro'),
   (h) => h.includes('productos + suscrip') || h.includes('productos+suscrip'),
   (h) => h.includes('partner/reseller'),
+];
+
+const PIPELINE_DISTINCTIVE_MATCHERS: ReadonlyArray<(h: string) => boolean> = [
+  ...PIPELINE_STRONG_MATCHERS,
   (h) => h === 'notas',
+];
+
+const BO_TRACKING_MATCHERS: ReadonlyArray<(h: string) => boolean> = [
+  (h) => h.includes('bodega destino'),
+  (h) => h.includes('etapa actual') || h.includes('currentstage'),
+  (h) => h.includes('guia courier') || h.includes('tracking number'),
+  (h) => h.includes('cisco order status') || h.includes('estado cisco'),
 ];
 
 export function detectCommercialSheetKind(rawRows: unknown[][]): SheetSchemaDetection {
@@ -79,10 +92,12 @@ export function detectCommercialSheetKind(rawRows: unknown[][]): SheetSchemaDete
     pipelineSignals: 0,
     detectedHeaders: [],
   };
+  let bestStrongPipeline = 0;
+  let bestBoSignals = 0;
   let bestScore = -1;
   let bestCellCount = -1;
 
-  const maxScan = Math.min(rawRows.length, 8);
+  const maxScan = Math.min(rawRows.length, COMMERCIAL_SHEET_HEADER_SCAN_ROWS);
   for (let r = 0; r < maxScan; r++) {
     const row = rawRows[r];
     if (!Array.isArray(row)) continue;
@@ -92,7 +107,13 @@ export function detectCommercialSheetKind(rawRows: unknown[][]): SheetSchemaDete
     const forecastSignals = FORECAST_DISTINCTIVE_MATCHERS.filter((match) =>
       normalized.some(match)
     ).length;
+    const strongPipeline = PIPELINE_STRONG_MATCHERS.filter((match) =>
+      normalized.some(match)
+    ).length;
     const pipelineSignals = PIPELINE_DISTINCTIVE_MATCHERS.filter((match) =>
+      normalized.some(match)
+    ).length;
+    const boSignals = BO_TRACKING_MATCHERS.filter((match) =>
       normalized.some(match)
     ).length;
     const totalScore = forecastSignals + pipelineSignals;
@@ -100,6 +121,8 @@ export function detectCommercialSheetKind(rawRows: unknown[][]): SheetSchemaDete
     if (totalScore > bestScore || (totalScore === bestScore && normalized.length > bestCellCount)) {
       bestScore = totalScore;
       bestCellCount = normalized.length;
+      bestStrongPipeline = strongPipeline;
+      bestBoSignals = boSignals;
       best = {
         kind: 'unknown',
         headerRowIdx: r,
@@ -110,9 +133,18 @@ export function detectCommercialSheetKind(rawRows: unknown[][]): SheetSchemaDete
     }
   }
 
+  // Evitar clasificar erróneamente una exportación de Tracking BO como Forecast
+  if (bestBoSignals >= 2 && best.forecastSignals < 6) {
+    return best;
+  }
+
   if (best.forecastSignals >= 3 && best.forecastSignals > best.pipelineSignals) {
     best.kind = 'forecast';
-  } else if (best.pipelineSignals >= 2 && best.pipelineSignals > best.forecastSignals) {
+  } else if (
+    best.pipelineSignals >= 2 &&
+    bestStrongPipeline >= 1 &&
+    best.pipelineSignals > best.forecastSignals
+  ) {
     best.kind = 'pipeline';
   }
 

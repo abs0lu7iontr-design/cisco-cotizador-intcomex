@@ -516,8 +516,10 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<QueueResult> {
     }
 
     case 'save_ticket': {
+      const ticketId = item.payload?.ticketId || item.payload?.ticket?.id || item.payload?.id;
+      const patch = item.payload?.patch;
       const ticket = item.payload?.ticket || item.payload;
-      if (!ticket || !ticket.id) {
+      if (!ticketId || (!patch && (!ticket || !ticket.id))) {
         return { ok: false, error: 'Payload inválido para ticket en cola offline' };
       }
       const { getFirestoreInstance } = await import('../../modules/cloud/firebaseConfig');
@@ -527,7 +529,8 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<QueueResult> {
       }
       const { doc, setDoc } = await import('../../modules/cloud/edgeFirestoreClient');
       const { sanitizeForFirestore } = await import('../../modules/cloud/firestoreService');
-      await setDoc(doc(db, 'app_feedback_tickets', String(ticket.id)), sanitizeForFirestore(ticket), {
+      const docPayload = patch && typeof patch === 'object' ? patch : ticket;
+      await setDoc(doc(db, 'app_feedback_tickets', String(ticketId)), sanitizeForFirestore(docPayload), {
         merge: true,
       });
       return { ok: true };

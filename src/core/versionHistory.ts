@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.4',
+    date: '2026-12-26',
+    commit: 'fix-v2.54.4-review-hardening',
+    title: 'Endurecimiento integral de Forecast, Pipeline, Edge APIs, Feedback, Login y cumplimiento chileno',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Forecast/Pipeline: escaneo unificado de 8 filas, preservación de cuotas EA multi-año en deduplicación, eliminación de fallbackIdx por columna AH ausente, parseo único en Google Sheets y alertas si falta columna de avance.',
+      'Edge & Seguridad: paridad de detailManifest/detailStaging con firestore.rules, comparación profunda canonicalEqual, validación de fechas ANCI, lista blanca de codificaciones en EOXByProductID y mejoras en redacción PII chilena.',
+      'Cliente & Finanzas: parches delta en Feedback/cola offline, guarda de doble envío y transición Offline→Online en Login, clamp seguro de descuentos en CCW, exclusión de montos USD en Fast Track y supresión consistente BO/Forecast en Demanda.',
+    ],
+  },
+  {
     version: '2.54.3',
     date: '2026-12-26',
     commit: 'fix-v2.54.3-forecast-dedup-and-filter',
     title: 'Corrección crítica de deduplicación y filtros en Forecast Comercial (Fast Track, Deal/SO/PO compartidos)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Evita fusionar compras distintas que comparten PP-Fast-*, Aging, Standard, Solicitar o referencias genéricas en Forecast Comercial.',

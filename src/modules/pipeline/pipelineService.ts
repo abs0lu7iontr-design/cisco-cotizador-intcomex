@@ -20,8 +20,10 @@ import {
 } from '../forecast/forecastService';
 import { matchesPeriodFilter } from '../../utils/dateUtils';
 import {
+  COMMERCIAL_SHEET_HEADER_SCAN_ROWS,
   createWrongModuleError,
   detectCommercialSheetKind,
+  normalizeSheetHeader,
 } from '../../utils/spreadsheetSchemaDetector';
 
 // ----------------------------------------------------------------------------
@@ -558,6 +560,7 @@ export async function importPipelineFromExcel(
   addedCount: number;
   updatedCount: number;
   deals: PipelineDealRecord[];
+  warnings?: string[];
 }> {
   const XLSX = await import('xlsx');
   const wb = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array', cellNF: true });
@@ -603,8 +606,8 @@ export async function importPipelineFromExcel(
   let headerMatched = false;
   const colMap: Record<string, number> = {};
 
-  for (let r = 0; r < Math.min(rawRows.length, 6); r++) {
-    const row = rawRows[r].map((c) => cleanStr(c).toLowerCase());
+  for (let r = 0; r < Math.min(rawRows.length, COMMERCIAL_SHEET_HEADER_SCAN_ROWS); r++) {
+    const row = rawRows[r].map((c) => normalizeSheetHeader(c));
     const hasLev = row.some((c) => c.includes('levantamiento'));
     const hasPart = row.some((c) => c.includes('partner') || c.includes('reseller'));
     const hasUsd = row.some((c) => c.includes('usd') || c.includes('monto'));
@@ -614,7 +617,7 @@ export async function importPipelineFromExcel(
       headerMatched = true;
       row.forEach((headerText, colIdx) => {
         if (headerText.includes('levantamiento')) colMap['fechaLevantamiento'] = colIdx;
-        else if (headerText.includes('cotizacion') || headerText.includes('cotización')) colMap['fechaCotizacion'] = colIdx;
+        else if (headerText.includes('cotizacion')) colMap['fechaCotizacion'] = colIdx;
         else if (headerText.includes('marca')) colMap['marca'] = colIdx;
         else if (headerText.includes('pm') || headerText.includes('responsable')) colMap['pmResponsable'] = colIdx;
         else if (headerText.includes('ejecutivo') && headerText.includes('partner')) colMap['ejecutivoPartner'] = colIdx;
@@ -622,13 +625,18 @@ export async function importPipelineFromExcel(
         else if (headerText.includes('end user') || headerText.includes('cliente') || headerText.includes('usuario')) colMap['endUser'] = colIdx;
         else if (headerText.includes('usd') || headerText.includes('monto')) colMap['usd'] = colIdx;
         else if (headerText.includes('cierre')) colMap['mesCierre'] = colIdx;
-        else if (headerText.includes('facturacion') || headerText.includes('facturación')) colMap['mesFacturacion'] = colIdx;
-        else if (headerText.includes('avance') || headerText.includes('%') || headerText.includes('porcentaje')) colMap['porcentajeAvance'] = colIdx;
+        else if (headerText.includes('facturacion')) colMap['mesFacturacion'] = colIdx;
+        else if (
+          headerText.includes('avance') ||
+          headerText.includes('porcentaje') ||
+          headerText.includes('probabilidad') ||
+          (headerText.includes('%') && !headerText.includes('descuento') && !headerText.includes('margen') && !headerText.includes('dto'))
+        ) colMap['porcentajeAvance'] = colIdx;
         else if (headerText.includes('registro') || headerText.includes('deal') || headerText.includes('oportunidad')) colMap['dealId'] = colIdx;
         else if (headerText.includes('producto') || headerText.includes('suscrip')) colMap['productosSuscripciones'] = colIdx;
         else if (headerText.includes('servicio') || headerText.includes('smartnet')) colMap['servicios'] = colIdx;
         else if (headerText.includes('meraki')) colMap['meraki'] = colIdx;
-        else if (headerText.includes('am') || headerText.includes('account')) colMap['am'] = colIdx;
+        else if (headerText === 'am' || headerText.includes('account')) colMap['am'] = colIdx;
         else if (headerText.includes('grupo') || headerText.includes('ventas')) colMap['grupoVentas'] = colIdx;
         else if (headerText.includes('nota') || headerText.includes('observ')) colMap['notas'] = colIdx;
         else if (headerText.includes('price') || headerText.includes('protection') || headerText.includes('expiry')) colMap['priceProtectionExpiryDate'] = colIdx;
@@ -773,6 +781,11 @@ export async function importPipelineFromExcel(
     }
   }
 
+  const warnings: string[] = [];
+  if (colMap.porcentajeAvance === undefined) {
+    warnings.push('No se detectó la columna «Porcentaje de Avance»; las oportunidades nuevas usarán 30% por defecto.');
+  }
+
   const persistedDeals =
     toPersistBatch.length > 0 ? await bulkSavePipelineDeals(toPersistBatch) : currentPool;
 
@@ -781,5 +794,6 @@ export async function importPipelineFromExcel(
     addedCount,
     updatedCount,
     deals: persistedDeals,
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 }

@@ -241,8 +241,11 @@ export function GovernanceSettings() {
         arr.some((entry) => {
           if (typeof entry === 'string') return entry.trim().toLowerCase() === query;
           if (entry && typeof entry === 'object') {
-            const author = (entry as Record<string, unknown>).author as Record<string, unknown> | undefined;
+            const obj = entry as Record<string, unknown>;
+            const author = obj.author as Record<string, unknown> | undefined;
             return (
+              (typeof obj.username === 'string' && obj.username.trim().toLowerCase() === query) ||
+              (typeof obj.email === 'string' && obj.email.trim().toLowerCase() === query) ||
               (typeof author?.username === 'string' && author.username.trim().toLowerCase() === query) ||
               (typeof author?.email === 'string' && author.email.trim().toLowerCase() === query)
             );

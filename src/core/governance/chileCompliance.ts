@@ -136,18 +136,27 @@ export function isUnderLegalHold(
 export function redactChileanPiiForAi(rawText: string): string {
   if (!rawText) return '';
   return rawText
-    // RUT chileno: exige formato con puntos, espacios o guion verificador (evita borrar Deal IDs / SOs de 8-9 dígitos puros)
+    // Etiquetas explícitas de identificador/contacto (se procesan antes para no dejar etiquetas huérfanas ni comer SKUs)
+    .replace(
+      /\b(?:rut|correo|email|e-mail|telefono|teléfono|fono|celular)[ \t]*[:=-][ \t]*(?:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\d{1,2}\.\d{3}\.\d{3}-[\dkK]|\d{7,8}-[\dkK]|\d{7,8}[kK]|(?:\(\s*\+?56\s*\)|\+56)?[ \t.-]*(?:9|2|[3-7]\d)(?:[ \t.-]+\d{3,4}){1,2}|\d{8,11})/gi,
+      ' '
+    )
+    .replace(/\b(?:rut|correo|email|e-mail|telefono|teléfono|fono|celular)[ \t]*[:=-][ \t]*[^\s\n,;]+/gi, ' ')
+    // RUT chileno: exige formato con puntos, espacios, guion o dígito verificador K/k (evita borrar Deal IDs / SOs numéricos)
     .replace(/\b\d{1,2}\.\d{3}\.\d{3}-[\dkK]\b/g, ' ')
     .replace(/\b\d{7,8}-[\dkK]\b/g, ' ')
     .replace(/\b\d{1,2}\s\d{3}\s\d{3}[\s-][\dkK]\b/g, ' ')
+    .replace(/\b\d{7,8}[kK]\b/g, ' ')
     // Correos electrónicos
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, ' ')
-    // Teléfonos chilenos/internacionales: requiere prefijo +56 o separadores claros (evita borrar Deal IDs/SOs planos)
+    // Teléfonos chilenos/internacionales: requiere prefijo +56 o separador claro (evita borrar Deal IDs/SOs planos)
     .replace(/(?:\(\s*\+?56\s*\)|\+56)[\s.-]*(?:9|2|[3-7]\d)[\s.-]*\d{3,4}[\s.-]*\d{4}\b/g, ' ')
-    .replace(/\b(?:9|2|[3-7]\d)[\s.-]+\d{3,4}[\s.-]+\d{4}\b/g, ' ')
-    // Etiquetas explícitas de identificador/contacto (se detiene antes de separadores o SKUs Cisco)
-    .replace(/\b(?:rut|correo|email|e-mail|telefono|teléfono|fono|celular)\s*[:=-]\s*\S+(?:\s+\d{3,4})*/gi, ' ')
-    .replace(/\b(?:contacto|atencion|atención)\s*[:=-]\s*[^\n,;]+?(?=\s+(?:c[19]\d{3}|n[39]k|ws-c|mr\d|ms\d|mx\d|cw9|fpr|ie-|glc-|sfp|qsfp|con-|lic-)\b|[\n,;]|$)/gi, ' ')
+    .replace(/\b(?:9|2|[3-7]\d)[\s.-]+\d{4}[\s.-]?\d{4}\b/g, ' ')
+    .replace(/\b(?:9|2|[3-7]\d)[\s.-]+\d{3}[\s.-]+\d{4}\b/g, ' ')
+    .replace(
+      /\b(?:contacto|atencion|atención)\s*[:=-]\s*[^\n,;]+?(?=\s+(?:c[189]\d{3}|isr\d|asr\d|n[39]k|ws-c|mr\d|ms\d|mx\d|cw9|fpr|ie-|glc-|sfp|qsfp|con-|lic-|cp-|ma-pwr|cab-|air-|dna-|fmc|asa|csf)\b|\s+\d+x\s+|[\n,;]|$)/gi,
+      ' '
+    )
     .replace(/\b(?:direccion|dirección|domicilio)\s*[:=-]\s*[^\n,;]+/gi, ' ')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
