@@ -138,11 +138,14 @@ export function redactChileanPiiForAi(rawText: string): string {
   return rawText
     // Etiquetas explícitas de identificador/contacto (procesa formatos completos antes de los regex sueltos para evitar fugas parciales)
     .replace(
-      /\b(?:rut|correo|email|e-mail|telefono|teléfono|fono|celular)[ \t]*[:=-][ \t]*(?:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\d{1,2}\.\d{3}\.\d{3}-?[\dkK]|\d{1,2}[ \t]\d{3}[ \t]\d{3}[ \t-][\dkK]|\d{7,8}-[\dkK]|\d{7,8}[kK]|(?:\([ \t]*\+?56[ \t]*\)|\+56)[ \t.-]*(?:9|22|2|[3-7]\d)(?:[ \t.-]*\d{3,4}){1,2}|\b(?:9|22|2|[3-7]\d)(?:[ \t.-]+\d{4}[ \t.-]?\d{4}|[ \t.-]+\d{3}[ \t.-]+\d{4})|\d{8,11})/gi,
+      /\b(?:rut|correo|email|e-mail|telefono|teléfono|fono|celular)[ \t]*[:=-][ \t]*(?:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\d{1,2}\.\d{3}\.\d{3}-?[\dkK]\b|\d{1,2}[ \t]\d{3}[ \t]\d{3}[ \t-][\dkK]\b|\d{7,8}-[\dkK]\b|\d{7,8}[kK]\b|(?:\([ \t]*\+?56[ \t]*\)|\+?56)[ \t.-]*(?:9|22|2|[3-7]\d)(?:[ \t.-]*\d{3,4}){1,2}\b|\b(?:9|22|2|[3-7]\d)(?:[ \t.-]+\d{4}[ \t.-]?\d{4}|[ \t.-]+\d{3}[ \t.-]+\d{4})\b|\d{8,11}\b)/gi,
       ' '
     )
-    // Limpia etiquetas vacías o valores no numéricos simples de correo/RUT/teléfono sin truncar secuencias de dígitos con espacio
-    .replace(/\b(?:correo|email|e-mail)[ \t]*[:=-][ \t]*[^\s\n,;]+/gi, ' ')
+    // Limpia etiquetas vacías o correos malformados sin borrar códigos de producto Cisco
+    .replace(
+      /\b(?:correo|email|e-mail)[ \t]*[:=-][ \t]*(?!(?:c[189]\d{3}|ws-c|mr\d|ms\d|mx\d|cw9|isr|asr|fpr|n[39]k|ie-|glc-|sfp|qsfp|con-|lic-|cp-))[^\s\n,;]+/gi,
+      ' '
+    )
     .replace(/\b(?:rut|telefono|teléfono|fono|celular)[ \t]*[:=-][ \t]*(?=[,;\n]|$)/gi, ' ')
     // RUT chileno: exige formato con puntos, espacios, guion o dígito verificador K/k (evita borrar Deal IDs / SOs numéricos)
     .replace(/\b\d{1,2}\.\d{3}\.\d{3}-?[\dkK]\b/g, ' ')

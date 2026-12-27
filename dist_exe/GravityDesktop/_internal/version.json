@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.54.5",
-  "git_commit": "9068df1",
+  "version": "2.54.6",
+  "git_commit": "5302e81",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-27T14:28:06.336Z",
-  "release_notes": "• Cola offline de Tickets Feedback (P0) (`offlineSyncQueue.ts`):\n• `enqueueOfflineAction` ahora fusiona secuencialmente operaciones `save_ticket` sobre el mismo `entityKey` (`full + patch`, `patch + patch`, legacy sin envolver + `patch`), evitando que el diagnóstico IA en segundo plano o respuestas sucesivas borren el ticket completo recién creado offline.\n• `case 'save_ticket'` valida estrictamente que `patch` sea un objeto plano no-arreglo (`isPlainObject`), evitando caer al objeto envoltorio en caso de payload malformado.\n• Seguridad Edge y redacción PII chilena (P1) (`cloud-db.ts`, `chileCompliance.ts`):\n• `cloud-db.ts`: `sanitizeAnciTimestamp` exige formato ISO-8601 y validez real de calendario (rechaza cadenas tipo `\"1\"` o `\"foo 2026\"` que quedaban bloqueadas permanentemente); `canonicalEqual` omite claves con valor `undefined`; la guarda de `detailManifest` replica la protección de campos raíz de `firestore.rules`, exige `lastOperationId` string no vacío, devuelve `503` ante fallos de lectura de la versión destino y toma la última escritura no-delete de `versionPath` en `allOps`.\n• `chileCompliance.ts`: corregida fuga parcial de `\"RUT: 12 345 678-K\"`, `\"Telefono: 9 12345678\"`, `\"Telefono: +56 912345678\"` y `\"Fono: 22 1234 5678\"` al procesar etiquetas antes de los regex sueltos, y reemplazado `[\\s.-]+` por `[ \\t.-]+` para no cruzar saltos de línea.",
+  "build_timestamp": "2026-12-27T17:19:13.044Z",
+  "release_notes": "• Cola offline de Tickets (`offlineSyncQueue.ts`):\n• Un parche delta `save_ticket` ya no borra un `delete_ticket` previo en la cola (evita resucitar tickets borrados offline si el diagnóstico IA en segundo plano resuelve tarde).\n• Conserva el resumen (`summary`) del ticket original al fusionar un parche delta sobre un `save_ticket` completo, y omite escrituras no-op si `patch` está vacío (`{}`).\n• Edge `cloud-db.ts`:\n• `sanitizeAnciTimestamp` valida rangos reales de hora (`0..23`), minuto y segundo (`0..59`), rechazando `24:00:00Z`.\n• La protección de campos de raíz en cotizaciones con `detailManifest` compara cambios reales contra `savedRoot.data` (paridad con `data.diff(previous).affectedKeys()` en `firestore.rules`), evitando `403` al reenviar campos sin cambios.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "7f46d15fd48351376fdf7b0579275967a88fd6412b4deed297d23608332e25e9",
+  "desktop_bundle_sha256": "099f37db16b8fe24e0b2efefbc808bdc5a003b6bb4eb59d17eecab1944cf145a",
   "release_channel": "develop"
 }

@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.6',
+    date: '2026-12-27',
+    commit: 'fix-v2.54.6-review-fixes',
+    title: 'Paridad diff/lotes en cloud-db, protección delete_ticket offline, MM/YYYY en Forecast y mapeo Pipeline',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Tickets offline: un parche IA tardío ya no sobrescribe un delete_ticket pendiente, se conserva el resumen original y se omiten parches vacíos.',
+      'Edge cloud-db: validación de hora/min/seg (bloquea 24:00:00Z), diff real en campos protegidos de detailManifest y fold ordenado de operaciones de versión en lotes.',
+      'Forecast/Pipeline/PII/FastTrack: cuotas EA multi-año en MM/YYYY y mes textual, prioridad exacta en aliases, "Probabilidad de Cierre" mapeada a % Avance, límites \\b en teléfonos y exclusión estricta de AMOUNT/$ en Fast Track.',
+    ],
+  },
+  {
     version: '2.54.5',
     date: '2026-12-27',
     commit: 'fix-v2.54.5-offline-queue-pii-edge',
     title: 'Corrección P0 de cola offline en Tickets, endurecimiento PII/Edge y ajustes de parsers comerciales',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'P0 Cola Offline Tickets: fusiona save_ticket completo + parches delta y patch + patch sobre el mismo ticketId (evita perder tickets recién creados offline cuando corre el diagnóstico IA).',

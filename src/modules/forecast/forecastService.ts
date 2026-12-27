@@ -196,8 +196,20 @@ function normalizeBillingDateCandidates(val?: string | null): string[] {
   }
   const ym = /^(\d{4})[-/](\d{1,2})$/.exec(raw);
   if (ym) return [`${ym[1]}-${ym[2].padStart(2, '0')}`];
+  const my = /^(\d{1,2})[-/](\d{4})$/.exec(raw);
+  if (my && Number(my[1]) >= 1 && Number(my[1]) <= 12) return [`${my[2]}-${my[1].padStart(2, '0')}`];
   const norm = normalizeMatchKey(raw);
   return norm ? [norm] : [];
+}
+
+function extractBillingYears(candidates: string[]): Set<string> {
+  const years = new Set<string>();
+  for (const k of candidates) {
+    const m = /^((?:19|20)\d{2})(?:-|$)|[a-z]((?:19|20)\d{2})$/.exec(k);
+    const y = m?.[1] || m?.[2];
+    if (y) years.add(y);
+  }
+  return years;
 }
 
 function hasIdentityConflict(
@@ -220,12 +232,12 @@ function hasIdentityConflict(
     }
   }
 
-  // Preserva cuotas EA multi-año (ej. Armada 2027/2028) evitando falsos conflictos por DD/MM vs MM/DD o reprogramaciones del mismo año
+  // Preserva cuotas EA multi-año (ej. Armada 2027/2028, 01/2027 vs 01/2028, Enero 2027 vs Enero 2028)
   if (candMesKeys.length > 0 && existing.mesFacturacion) {
     const exMesKeys = normalizeBillingDateCandidates(existing.mesFacturacion);
     if (exMesKeys.length > 0 && !exMesKeys.some((k) => candMesKeys.includes(k))) {
-      const exYears = new Set(exMesKeys.map((k) => /^(\d{4})/.exec(k)?.[1]).filter(Boolean));
-      const candYears = new Set(candMesKeys.map((k) => /^(\d{4})/.exec(k)?.[1]).filter(Boolean));
+      const exYears = extractBillingYears(exMesKeys);
+      const candYears = extractBillingYears(candMesKeys);
       if (exYears.size > 0 && candYears.size > 0 && ![...exYears].some((y) => candYears.has(y))) {
         return true;
       }
@@ -1054,7 +1066,8 @@ export function parseCsvToForecastRecords(
   FORECAST_36_COLUMNS.forEach((col) => {
     const label = normalizeMatchKey(col.label);
     const aliases = getForecastHeaderAliases(col.key).map(normalizeMatchKey);
-    const idx = headerTokens.findIndex((tok) => tok === label || aliases.includes(tok));
+    let idx = headerTokens.findIndex((tok) => tok === label);
+    if (idx < 0) idx = headerTokens.findIndex((tok) => aliases.includes(tok));
     if (idx >= 0) keyToIndex[col.key] = idx;
   });
   if (!['partner', 'deal', 'so', 'usdIntcomex'].some((key) => key in keyToIndex)) {
@@ -1231,7 +1244,8 @@ export async function importForecastFromExcel(
     FORECAST_36_COLUMNS.forEach((col) => {
       const label = normalizeSheetHeader(col.label);
       const aliases = getForecastHeaderAliases(col.key);
-      const idx = row.findIndex((tok) => Boolean(tok) && (tok === label || aliases.includes(tok)));
+      let idx = row.findIndex((tok) => Boolean(tok) && tok === label);
+      if (idx < 0) idx = row.findIndex((tok) => Boolean(tok) && aliases.includes(tok));
       if (idx >= 0) matchedCols.push({ key: col.key, idx });
     });
 
@@ -1391,8 +1405,12 @@ export async function importForecastFromExcel(
   const warnings: string[] = [];
   const missingCritical: string[] = [];
   if (colMap.usdIntcomex === undefined) missingCritical.push('USD Intcomex');
-  if (colMap.bodega === undefined) missingCritical.push('Bodega (usará E1 por defecto)');
-  if (colMap.credit === undefined) missingCritical.push('Crédito (usará Aprobado por defecto)');
+  if (colMap.bodega === undefined) {
+    missingCritical.push(addedCount > 0 ? 'Bodega (usará E1 en filas nuevas)' : 'Bodega');
+  }
+  if (colMap.credit === undefined) {
+    missingCritical.push(addedCount > 0 ? 'Crédito (usará Aprobado en filas nuevas)' : 'Crédito');
+  }
   if (colMap.numeroVenta === undefined) missingCritical.push('Número de Venta');
   if (colMap.deal === undefined) missingCritical.push('Deal');
   if (missingCritical.length > 0) {

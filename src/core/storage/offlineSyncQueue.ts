@@ -252,11 +252,25 @@ export async function enqueueOfflineAction(
       action !== 'save_estimate' || (item.action === action && operationId && item.payload?.options?.operationId === operationId)
     )) : [];
     if (action === 'save_estimate' && matching.length > 0) return matching[0].id;
+    const isTicketPatch =
+      action === 'save_ticket' &&
+      Boolean(payload && Object.hasOwn(payload, 'patch') && isPlainObject(payload.patch));
+    if (isTicketPatch) {
+      const pendingDelete = matching.find((prev) => prev.action === 'delete_ticket');
+      if (pendingDelete) return pendingDelete.id;
+    }
+    let effectiveSummary: string | undefined;
     for (const prev of matching) {
       if ((action === 'bulk_save_pipeline' || action === 'bulk_save_forecast') && prev.action === action) {
         effectivePayload = mergeBulkPayload(action, prev.payload, effectivePayload);
       } else if (action === 'save_ticket' && prev.action === 'save_ticket') {
+        const hadFullTicket =
+          isPlainObject(prev.payload?.ticket) ||
+          (!isPlainObject(prev.payload?.patch) && isPlainObject(prev.payload) && Boolean(prev.payload.id));
         effectivePayload = mergeSaveTicketPayload(prev.payload, effectivePayload);
+        if (isTicketPatch && hadFullTicket && prev.summary) {
+          effectiveSummary = prev.summary;
+        }
       }
     }
 
@@ -273,7 +287,7 @@ export async function enqueueOfflineAction(
       ...(ownerUsername ? { ownerUsername } : {}),
       entityKey,
       moduleLabel: meta?.moduleLabel || getOfflineModuleLabel(action),
-      summary: meta?.summary || buildDefaultSummary(action, effectivePayload),
+      summary: effectiveSummary || meta?.summary || buildDefaultSummary(action, effectivePayload),
       payload: effectivePayload,
       createdAt: lastEstimateTime === undefined ? now : Math.max(now, lastEstimateTime + 1),
       updatedAt: now,
@@ -567,6 +581,9 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<QueueResult> {
       const ticketId = item.payload?.ticketId || ticketObj?.id || (!hasPatchProp ? item.payload?.id : undefined);
       if (!ticketId || (!patchObj && (!ticketObj || !ticketObj.id))) {
         return { ok: false, error: 'Payload inválido para ticket en cola offline' };
+      }
+      if (patchObj && Object.keys(patchObj).length === 0) {
+        return { ok: true };
       }
       const { getFirestoreInstance } = await import('../../modules/cloud/firebaseConfig');
       const { db, isReady } = getFirestoreInstance();

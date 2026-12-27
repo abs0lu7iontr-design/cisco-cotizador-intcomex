@@ -626,9 +626,6 @@ export async function importPipelineFromExcel(
         else if (headerText.includes('ejecutivo') && headerText.includes('partner')) setIfMissing('ejecutivoPartner');
         else if (headerText.includes('partner') || headerText.includes('reseller')) setIfMissing('partner');
         else if (headerText.includes('end user') || headerText.includes('cliente') || headerText.includes('usuario')) setIfMissing('endUser');
-        else if (headerText.includes('usd') || headerText.includes('monto')) setIfMissing('usd');
-        else if (headerText.includes('cierre')) setIfMissing('mesCierre');
-        else if (headerText.includes('facturacion')) setIfMissing('mesFacturacion');
         else if (
           !headerText.includes('descuento') &&
           !headerText.includes('margen') &&
@@ -639,8 +636,19 @@ export async function importPipelineFromExcel(
           (headerText.includes('avance') ||
             headerText.includes('porcentaje') ||
             headerText.includes('probabilidad') ||
-            headerText.includes('%'))
+            (headerText.includes('%') && !headerText.includes('meraki') && !headerText.includes('servicio') && !headerText.includes('producto')))
         ) setIfMissing('porcentajeAvance');
+        else if (
+          (headerText.includes('usd') || headerText.includes('monto')) &&
+          !headerText.includes('descuento') &&
+          !headerText.includes('margen') &&
+          !headerText.includes('dto') &&
+          !headerText.includes('iva') &&
+          !headerText.includes('comision') &&
+          !headerText.includes('retencion')
+        ) setIfMissing('usd');
+        else if (headerText.includes('cierre')) setIfMissing('mesCierre');
+        else if (headerText.includes('facturacion')) setIfMissing('mesFacturacion');
         else if (headerText.includes('registro') || headerText.includes('deal') || headerText.includes('oportunidad')) setIfMissing('dealId');
         else if (headerText.includes('producto') || headerText.includes('suscrip')) setIfMissing('productosSuscripciones');
         else if (headerText.includes('servicio') || headerText.includes('smartnet')) setIfMissing('servicios');

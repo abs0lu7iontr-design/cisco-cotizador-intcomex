@@ -138,6 +138,12 @@ function sanitizeAnciTimestamp(value: unknown): string | undefined {
   ) {
     return undefined;
   }
+  if (m[4] !== undefined) {
+    const hour = Number(m[4]);
+    const minute = Number(m[5]);
+    const second = m[6] !== undefined ? Number(m[6]) : 0;
+    if (hour > 23 || minute > 59 || second > 59) return undefined;
+  }
   if (!Number.isFinite(Date.parse(trimmed))) return undefined;
   return trimmed;
 }
@@ -601,11 +607,18 @@ async function authorizeWriteOp(
         if (!owner && op.data?.detailStaging === true && !previousStaging) {
           return denyWrite('Solo el propietario o un administrador puede iniciar el staging de la cotización.');
         }
+        const changesProtectedManifestField = touchedFields(op).some((field) => {
+          if (!ESTIMATE_MANIFEST_PROTECTED_FIELDS.has(field)) return false;
+          if (!Object.hasOwn(op.data || {}, field)) {
+            return savedRoot.data?.[field] !== undefined;
+          }
+          return !canonicalEqual((op.data as Record<string, unknown>)[field], savedRoot.data?.[field]);
+        });
         if (
           !touchesDetailManifest &&
           !touchesDetailStaging &&
           (hasExistingManifest || previousStaging) &&
-          touchesProtectedField(op, ESTIMATE_MANIFEST_PROTECTED_FIELDS)
+          changesProtectedManifestField
         ) {
           return denyWrite('Actualiza el manifiesto de bloques junto con los campos protegidos de la cotización.');
         }
@@ -614,20 +627,35 @@ async function authorizeWriteOp(
           const opId = op.data?.lastOperationId;
           const validTag = Boolean(activeTag && /^v(?:[0-9]+|0_RAW)$/.test(activeTag));
           const versionPath = `${parentPath}/versions/${activeTag}`;
-          const versionOp = validTag
-            ? [...allOps].reverse().find((candidate) => {
-                if (candidate.type === 'delete') return false;
+          const versionOps = validTag
+            ? allOps.filter((candidate) => {
                 const candPath = normalizeSafeFirestorePath(candidate.path, 'document');
                 return candPath.ok && candPath.path === versionPath;
               })
-            : undefined;
-          let versionData: Record<string, any> | null = versionOp?.data || null;
-          if (!versionData && validTag) {
-            const versionDocRes = await fetchExistingFirestoreDoc(projectId, adminToken, versionPath, transaction);
-            if (versionDocRes.error) {
-              return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo verificar la versión destino.' };
+            : [];
+          let versionData: Record<string, any> | null = null;
+          if (validTag) {
+            const firstOp = versionOps[0];
+            const needsBaseDoc =
+              versionOps.length === 0 ||
+              (firstOp.type !== 'delete' &&
+                (firstOp.type !== 'set' || Boolean(firstOp.merge) || Boolean(firstOp.mergeFields?.length)));
+            if (needsBaseDoc) {
+              const versionDocRes = await fetchExistingFirestoreDoc(projectId, adminToken, versionPath, transaction);
+              if (versionDocRes.error) {
+                return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo verificar la versión destino.' };
+              }
+              versionData = versionDocRes.data ? { ...versionDocRes.data } : null;
             }
-            versionData = versionDocRes.data;
+            for (const vOp of versionOps) {
+              if (vOp.type === 'delete') {
+                versionData = null;
+              } else if (vOp.type === 'set' && !vOp.merge && !vOp.mergeFields?.length) {
+                versionData = vOp.data ? { ...vOp.data } : {};
+              } else if (vOp.data) {
+                versionData = { ...(versionData || {}), ...vOp.data };
+              }
+            }
           }
           const matchesTargetVersion = Boolean(
             op.data?.detailStaging === false &&

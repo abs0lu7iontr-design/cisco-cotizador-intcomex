@@ -6,6 +6,25 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.6] - 2026-12-27
+
+### Corregido
+
+- **Cola offline de Tickets (`offlineSyncQueue.ts`):**
+  - Un parche delta `save_ticket` ya no borra un `delete_ticket` previo en la cola (evita resucitar tickets borrados offline si el diagnóstico IA en segundo plano resuelve tarde).
+  - Conserva el resumen (`summary`) del ticket original al fusionar un parche delta sobre un `save_ticket` completo, y omite escrituras no-op si `patch` está vacío (`{}`).
+- **Edge `cloud-db.ts`:**
+  - `sanitizeAnciTimestamp` valida rangos reales de hora (`0..23`), minuto y segundo (`0..59`), rechazando `24:00:00Z`.
+  - La protección de campos de raíz en cotizaciones con `detailManifest` compara cambios reales contra `savedRoot.data` (paridad con `data.diff(previous).affectedKeys()` en `firestore.rules`), evitando `403` al reenviar campos sin cambios.
+  - La validación de `versionPath` en lotes `allOps` combina en orden todas las escrituras/borrados sobre esa versión (sobre el doc existente si la primera op es parcial).
+- **Forecast, Pipeline, PII y Fast Track (`forecastService.ts`, `pipelineService.ts`, `chileCompliance.ts`, `fastTrackParser.ts`):**
+  - `forecastService.ts`: soporte `MM/YYYY` y extracción real de año `(19|20)xx` (evita colapsar cuotas EA `"01/2027"` vs `"01/2028"` o `"Enero 2027"` vs `"Enero 2028"`); prioridad a coincidencia exacta de etiqueta antes de aliases en Excel y CSV; copy de advertencia `Bodega`/`Crédito` ajustado cuando solo hubo actualizaciones (`addedCount === 0`).
+  - `pipelineService.ts`: `porcentajeAvance` y `usd` evaluados con exclusiones antes de `mesCierre` (corrige `"Probabilidad de Cierre"` y `"% de Cierre"`), y exclusión de `% Meraki`/`% Servicio`/`% Producto` en `porcentajeAvance`.
+  - `chileCompliance.ts`: soporte `"Telefono: 56 9 ..."` sin `+`, límites `\b` en números etiquetados para no truncar dígitos sobrantes y protección de SKUs Cisco tras `"Email:"` sin `@`.
+  - `fastTrackParser.ts`: excluye siempre `AMOUNT` y `$` incluso cuando aparece `%`, manteniendo la tolerancia para `USD`/`MONTO` si contienen `%`.
+
+---
+
 ## [v2.54.5] - 2026-12-27
 
 ### Corregido

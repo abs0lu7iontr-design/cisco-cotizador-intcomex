@@ -395,11 +395,9 @@ export async function parseFastTrackExcel(
         !val.includes('DISCOUNTED') &&
         !val.includes('PRICE') &&
         !val.includes('NET AFTER') &&
-        (val.includes('%') ||
-          (!val.includes('AMOUNT') &&
-            !val.includes('USD') &&
-            !val.includes('$') &&
-            !val.includes('MONTO'))) &&
+        !val.includes('AMOUNT') &&
+        !val.includes('$') &&
+        (val.includes('%') || (!val.includes('USD') && !val.includes('MONTO'))) &&
         (val.includes('DISTI DISCOUNT') ||
           val.includes('DISCOUNT') ||
           val.includes('DESCUENTO') ||
