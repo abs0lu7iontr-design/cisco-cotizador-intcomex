@@ -236,7 +236,25 @@ export function GovernanceSettings() {
         (data.author as Record<string, unknown> | undefined)?.username,
         (data.author as Record<string, unknown> | undefined)?.email,
       ];
-      return scalarValues.some((val) => typeof val === 'string' && val.trim().toLowerCase() === query);
+      const matchesInArray = (arr: unknown): boolean =>
+        Array.isArray(arr) &&
+        arr.some((entry) => {
+          if (typeof entry === 'string') return entry.trim().toLowerCase() === query;
+          if (entry && typeof entry === 'object') {
+            const author = (entry as Record<string, unknown>).author as Record<string, unknown> | undefined;
+            return (
+              (typeof author?.username === 'string' && author.username.trim().toLowerCase() === query) ||
+              (typeof author?.email === 'string' && author.email.trim().toLowerCase() === query)
+            );
+          }
+          return false;
+        });
+      return (
+        scalarValues.some((val) => typeof val === 'string' && val.trim().toLowerCase() === query) ||
+        matchesInArray(data.allowedUsers) ||
+        matchesInArray(data.governanceReaders) ||
+        matchesInArray(data.responses)
+      );
     };
     const matches: Record<string, Array<{ id: string; data: Record<string, unknown> }>> = {};
     let total = 0;

@@ -176,6 +176,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const [pendingTwoFactorReason, setPendingTwoFactorReason] = useState<'international' | 'admin_policy' | undefined>(undefined);
   const [serverTurnstileEnabled, setServerTurnstileEnabled] = useState<boolean>(true);
   const [loginSecurityChecked, setLoginSecurityChecked] = useState<boolean>(() => isLocalOrDesktopLogin() || isOffline);
+  const loginSecurityPromiseRef = useRef<Promise<boolean> | null>(null);
   const pendingPasswordRef = useRef<string>('');
   const [turnstileToken, setTurnstileToken] = useState<string>('');
   const [turnstileUnavailable, setTurnstileUnavailable] = useState<boolean>(false);
@@ -256,16 +257,19 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           });
         });
       if (!isLocalOrDesktopLogin()) {
-        fetchLoginSecurityConfig()
+        const cfgPromise = fetchLoginSecurityConfig()
           .then((cfg) => {
             setServerTurnstileEnabled(cfg.turnstileEnabled);
+            return cfg.turnstileEnabled;
           })
           .catch(() => {
             setServerTurnstileEnabled(true);
+            return true;
           })
           .finally(() => {
             setLoginSecurityChecked(true);
           });
+        loginSecurityPromiseRef.current = cfgPromise;
       } else {
         setLoginSecurityChecked(true);
       }
@@ -412,7 +416,18 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     let effectiveTurnstileToken = turnstileTokenRef.current || turnstileToken;
     let effectiveUnavailable = turnstileUnavailableRef.current || turnstileUnavailable;
 
-    if (showTurnstileWidget && loginSecurityChecked && !effectiveTurnstileToken && !effectiveUnavailable) {
+    let resolvedTurnstileRequired = showTurnstileWidget;
+    if (!loginSecurityChecked && !isOffline && !isLocalOrDesktopLogin()) {
+      setIsWaitingTurnstile(true);
+      setIsLoading(true);
+      const pendingPolicy = loginSecurityPromiseRef.current;
+      resolvedTurnstileRequired = pendingPolicy ? await pendingPolicy : true;
+      setServerTurnstileEnabled(resolvedTurnstileRequired);
+      setLoginSecurityChecked(true);
+      setIsWaitingTurnstile(false);
+    }
+
+    if (resolvedTurnstileRequired && !effectiveTurnstileToken && !effectiveUnavailable) {
       if (!shouldLoadTurnstile) {
         setShouldLoadTurnstile(true);
       }

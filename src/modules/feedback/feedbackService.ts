@@ -501,7 +501,15 @@ export async function addFeedbackResponse(
       const { db, isReady } = getFirestoreInstance();
       if (isReady && db) {
         const docRef = doc(db, FEEDBACK_TICKETS_COLLECTION, ticketId);
-        await setDoc(docRef, sanitizeForFirestore(updatedTicket), { merge: true });
+        const payload = isSupport
+          ? updatedTicket
+          : {
+              responses: updatedResponses,
+              readByAuthor: updatedTicket.readByAuthor,
+              readBySupport: updatedTicket.readBySupport,
+              updatedAt: nowIso,
+            };
+        await setDoc(docRef, sanitizeForFirestore(payload), { merge: true });
       }
     } catch (fsErr: any) {
       console.warn('[feedbackService] Error sincronizando respuesta en Firestore:', fsErr);
@@ -791,7 +799,11 @@ export async function saveTicketAiDiagnosis(
       const { db, isReady } = getFirestoreInstance();
       if (isReady && db) {
         const docRef = doc(db, FEEDBACK_TICKETS_COLLECTION, ticketId);
-        await setDoc(docRef, sanitizeForFirestore(updatedTicket), { merge: true });
+        const payload = {
+          aiDiagnosis: diagnosis,
+          updatedAt: updatedTicket.updatedAt,
+        };
+        await setDoc(docRef, sanitizeForFirestore(payload), { merge: true });
       }
     } catch (fsErr: any) {
       console.warn('[feedbackService] Error guardando dictamen IA en Firestore:', fsErr);

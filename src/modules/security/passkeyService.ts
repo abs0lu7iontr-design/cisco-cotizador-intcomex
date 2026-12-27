@@ -106,7 +106,8 @@ export async function removeRegisteredPasskey(
 
 export async function registerUserPasskey(
   username: string,
-  displayName: string
+  displayName: string,
+  currentPassword?: string
 ): Promise<{ success: boolean; credentialId?: string; message: string }> {
   if (!isWebAuthnSupported()) {
     return {
@@ -179,6 +180,7 @@ export async function registerUserPasskey(
         challengeToken: chData.challengeToken,
         clientDataJSON,
         attestationObject,
+        ...(currentPassword ? { currentPassword } : {}),
       }),
     });
     const regData: any = await regRes.json().catch(() => null);

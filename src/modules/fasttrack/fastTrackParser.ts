@@ -392,11 +392,14 @@ export async function parseFastTrackExcel(
       if (c === colSku || c === colDesc || c === colListPrice || c === colPromoPrice || c === colCategory) continue;
       const val = cleanStr(headerRow[c]).toUpperCase();
       if (
-        val.includes('DISTI DISCOUNT') ||
-        val.includes('DISCOUNT') ||
-        val.includes('DESCUENTO') ||
-        val.includes('DCTO') ||
-        val.includes('% DISC')
+        !val.includes('DISCOUNTED') &&
+        !val.includes('PRICE') &&
+        !val.includes('NET AFTER') &&
+        (val.includes('DISTI DISCOUNT') ||
+          val.includes('DISCOUNT') ||
+          val.includes('DESCUENTO') ||
+          val.includes('DCTO') ||
+          val.includes('% DISC'))
       ) {
         colDiscount = c;
         break;

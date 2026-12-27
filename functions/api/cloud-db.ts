@@ -73,7 +73,6 @@ const ESTIMATE_GOVERNANCE_FIELDS = new Set([
   'creator', 'createdBy', 'ownerUsername', 'creatorUsername', 'userId', 'uid', 'author',
   'allowedUsers', 'accessRequests', 'isRestricted', 'isLocalOnly', 'storageScope', 'privacyLevel',
   'archivedAt', 'archivedBy', 'lifecycleState', 'baselineV0Amount',
-  'detailManifest', 'detailStaging',
   'legalHold', 'legalHoldReason', 'retentionUntil',
 ]);
 const RETENTION_FIELDS = new Set(['legalHold', 'legalHoldReason', 'retentionUntil']);
@@ -304,20 +303,20 @@ async function authorizeWriteOp(
           ...(saved.data?.category ? { category: saved.data.category } : {}),
           ...(saved.data?.source ? { source: saved.data.source } : {}),
           ...(saved.data?.detectedAt ? { detectedAt: saved.data.detectedAt } : {}),
-          ...(typeof earlyWarningAt === 'string'
-            ? { earlyWarningAt: earlyWarningAt.slice(0, 40) }
-            : saved.data?.earlyWarningAt
-              ? { earlyWarningAt: saved.data.earlyWarningAt }
+          ...(saved.data?.earlyWarningAt
+            ? { earlyWarningAt: saved.data.earlyWarningAt }
+            : typeof earlyWarningAt === 'string'
+              ? { earlyWarningAt: earlyWarningAt.slice(0, 40) }
               : {}),
-          ...(typeof technicalUpdateAt === 'string'
-            ? { technicalUpdateAt: technicalUpdateAt.slice(0, 40) }
-            : saved.data?.technicalUpdateAt
-              ? { technicalUpdateAt: saved.data.technicalUpdateAt }
+          ...(saved.data?.technicalUpdateAt
+            ? { technicalUpdateAt: saved.data.technicalUpdateAt }
+            : typeof technicalUpdateAt === 'string'
+              ? { technicalUpdateAt: technicalUpdateAt.slice(0, 40) }
               : {}),
-          ...(typeof finalReportAt === 'string'
-            ? { finalReportAt: finalReportAt.slice(0, 40) }
-            : saved.data?.finalReportAt
-              ? { finalReportAt: saved.data.finalReportAt }
+          ...(saved.data?.finalReportAt
+            ? { finalReportAt: saved.data.finalReportAt }
+            : typeof finalReportAt === 'string'
+              ? { finalReportAt: finalReportAt.slice(0, 40) }
               : {}),
         }
       : { extended: typeof extended === 'boolean' ? extended : Boolean(saved.data?.extended) };
@@ -546,6 +545,9 @@ async function authorizeWriteOp(
         if (!owner && touchesProtectedField(op, ESTIMATE_GOVERNANCE_FIELDS)) {
           return denyWrite('Solo el propietario o un administrador puede cambiar la gobernanza de la cotización.');
         }
+        if (!owner && op.data?.detailStaging === true && savedRoot.data?.detailStaging !== true) {
+          return denyWrite('Solo el propietario o un administrador puede iniciar el staging de la cotización.');
+        }
       }
       if (savedRoot.updateTime) op.updateTime = savedRoot.updateTime;
       return { ok: true, normalizedPath: pathRes.path };
@@ -653,8 +655,15 @@ async function authorizeWriteOp(
           }
           const fields = touchedFields(op);
           const allowInitialAi = existing.data.aiDiagnosis == null;
+          const isUnchangedExisting = (field: string) => {
+            if (!Object.hasOwn(op.data || {}, field)) return false;
+            return JSON.stringify((op.data as Record<string, unknown>)[field]) === JSON.stringify(existing.data?.[field]);
+          };
           const unauthorizedField = fields.find(
-            (field) => !TICKET_AUTHOR_UPDATE_FIELDS.has(field) && !(allowInitialAi && field === 'aiDiagnosis')
+            (field) =>
+              !TICKET_AUTHOR_UPDATE_FIELDS.has(field) &&
+              !(allowInitialAi && field === 'aiDiagnosis') &&
+              !isUnchangedExisting(field)
           );
           if (unauthorizedField) {
             return denyWrite('Solo un Administrador puede modificar el estado o metadatos protegidos del ticket.');

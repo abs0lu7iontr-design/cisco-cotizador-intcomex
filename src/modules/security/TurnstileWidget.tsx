@@ -77,6 +77,7 @@ export function TurnstileWidget({
   const [isVerified, setIsVerified] = useState(false);
   const [widgetError, setWidgetError] = useState<string | null>(null);
   const [lastErrorCode, setLastErrorCode] = useState<string | null>(null);
+  const [scriptReloadSeq, setScriptReloadSeq] = useState(0);
 
   useEffect(() => {
     let isSubscribed = true;
@@ -197,7 +198,7 @@ export function TurnstileWidget({
         widgetIdRef.current = null;
       }
     };
-  }, [theme]);
+  }, [theme, scriptReloadSeq]);
 
   useEffect(() => {
     if (!resetSignal) return;
@@ -230,6 +231,9 @@ export function TurnstileWidget({
       }
     } else if (window.turnstile) {
       renderWidgetRef.current?.();
+    } else if (typeof document !== 'undefined') {
+      document.getElementById(TURNSTILE_SCRIPT_ID)?.remove();
+      setScriptReloadSeq((n) => n + 1);
     }
   };
 

@@ -1216,7 +1216,6 @@ export async function generateDemandIntelligenceReport(
   const inactiveSoNumbers = new Set<string>();
   const activeBoIds = new Set<string>();
   const activeBoSoNumbers = new Set<string>();
-  const activeBoDealIds = new Set<string>();
 
   // 2. Process Tracking BO Orders (Real confirmed hardware & software)
   for (let boIdx = 0; boIdx < boOrders.length; boIdx++) {
@@ -1227,13 +1226,12 @@ export async function generateDemandIntelligenceReport(
       if (isRealSoNumber(bo.ciscoSoNumber)) inactiveSoNumbers.add(normalizeEstimateId(bo.ciscoSoNumber));
       continue;
     }
-    if (bo.id) activeBoIds.add(bo.id);
-    if (isRealSoNumber(bo.ciscoSoNumber)) activeBoSoNumbers.add(normalizeEstimateId(bo.ciscoSoNumber));
-    if (isRealDealIdentifier(bo.dealId)) activeBoDealIds.add(normalizeEstimateId(bo.dealId));
     if (consumedBoIds.has(bo.id) || estimatesWithDetails.has(normalizeEstimateId(bo.estimateId))) continue;
     const boRawDate = getEffectiveSoAddedDate(bo) || bo.createdAt || bo.updatedAt;
     const boTsMs = parseRecordTimestampMs(boRawDate);
     if (!isWithinTimeWindow(boTsMs, timeWindow, nowMs)) continue;
+    if (bo.id) activeBoIds.add(bo.id);
+    if (isRealSoNumber(bo.ciscoSoNumber)) activeBoSoNumbers.add(normalizeEstimateId(bo.ciscoSoNumber));
     const boMonthKey = extractSafeMonthKey(boRawDate);
     const boId = bo.id || `${bo.clientPoNumber || bo.ciscoSoNumber || 'BO'}-${boIdx}`;
     const boPartnerKey = normalizePartnerCanonicalKey(bo.partnerName);
@@ -1281,8 +1279,7 @@ export async function generateDemandIntelligenceReport(
       inactiveBoIds.has(fc.sourceBoTrackingId || '') ||
       inactiveSoNumbers.has(fcSoNorm) ||
       (fc.sourceBoTrackingId && activeBoIds.has(fc.sourceBoTrackingId)) ||
-      (isRealSoNumber(fc.so) && activeBoSoNumbers.has(fcSoNorm)) ||
-      (fcDealNorm && activeBoDealIds.has(fcDealNorm))
+      (isRealSoNumber(fc.so) && activeBoSoNumbers.has(fcSoNorm))
     ) {
       continue;
     }

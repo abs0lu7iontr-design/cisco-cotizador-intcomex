@@ -134,6 +134,7 @@ export function SettingsView({
   const [renderNowMs] = useState<number>(() => Date.now());
   const [showAllVersions, setShowAllVersions] = useState<boolean>(false);
   const [versionHistory, setVersionHistory] = useState<VersionHistoryItem[]>([]);
+  const [passkeyCurrentPassword, setPasskeyCurrentPassword] = useState<string>('');
 
   useEffect(() => {
     let active = true;
@@ -1080,6 +1081,15 @@ export function SettingsView({
           Activa Windows Hello, TouchID o llave FIDO2 para iniciar sesión sin escribir contraseña y con protección anti-phishing.
         </p>
         <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="password"
+            value={passkeyCurrentPassword}
+            onChange={(e) => setPasskeyCurrentPassword(e.target.value)}
+            placeholder="Confirma tu contraseña actual..."
+            autoComplete="current-password"
+            disabled={!isWebAuthnSupported() || isRegisteringPasskey || !currentUser}
+            className="min-w-[220px] flex-1 max-w-xs bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 disabled:opacity-50"
+          />
           <button
             type="button"
             disabled={!isWebAuthnSupported() || isRegisteringPasskey || !currentUser}
@@ -1090,9 +1100,11 @@ export function SettingsView({
               try {
                 const res = await registerUserPasskey(
                   currentUser.username,
-                  currentUser.full_name || currentUser.username
+                  currentUser.full_name || currentUser.username,
+                  passkeyCurrentPassword || undefined
                 );
                 setPasskeyStatus({ ok: res.success, text: res.message });
+                if (res.success) setPasskeyCurrentPassword('');
                 setPasskeys(filterOwnPasskeys(getRegisteredPasskeys()));
               } finally {
                 setIsRegisteringPasskey(false);

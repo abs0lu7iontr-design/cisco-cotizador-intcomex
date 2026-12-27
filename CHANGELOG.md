@@ -6,6 +6,30 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.1] - 2026-12-26
+
+### Corregido
+
+- **Feedback Tickets, Cloud DB y Gobernanza (`feedbackService.ts`, `cloud-db.ts`, `GovernanceSettings.tsx`):**
+  - `addFeedbackResponse` (no-admin) y `saveTicketAiDiagnosis` envían parches delta mínimos con `{ merge: true }` en lugar del documento completo.
+  - `cloud-db.ts`: retirados `detailManifest` y `detailStaging` de `ESTIMATE_GOVERNANCE_FIELDS` manteniendo bloqueo a no-propietarios solo al activar `detailStaging: true`; preservación server-side de `earlyWarningAt`, `technicalUpdateAt` y `finalReportAt` en incidentes ANCI; tolerancia a claves sin cambios (`isUnchangedExisting`) en updates no-admin de `app_feedback_tickets`.
+  - `GovernanceSettings.tsx`: `matchesSubject` ahora también verifica `allowedUsers`, `governanceReaders` y `responses[].author`.
+- **Seguridad de Acceso, Passkeys, Turnstile y Proxies (`passkeyService.ts`, `SettingsView.tsx`, `LoginScreen.tsx`, `TurnstileWidget.tsx`, `cisco-proxy.ts`, `ai-proxy.ts`):**
+  - `registerUserPasskey` y `SettingsView.tsx` soportan confirmación de `currentPassword` (step-up) para registrar Passkeys desde Chile sin MFA reciente.
+  - `LoginScreen.tsx`: espera la promesa de política de seguridad (`loginSecurityPromiseRef`) al enviar con autocompletado/Enter para evitar `403 TURNSTILE_REQUIRED`.
+  - `TurnstileWidget.tsx`: reintento manual limpia el `<script>` fallido y fuerza su re-inyección si `window.turnstile` no cargó.
+  - `cisco-proxy.ts`: reemplazado el bloqueo genérico de `%` por bloqueo dirigido de traversal/control (`..`, `%2f`, `%5c`, `%2e`, `%00`, `\\`), restaurando consultas EoX v5 con `%3D` (`CP-3905=`).
+  - `ai-proxy.ts`: corregida instrucción de cable de poder chileno (`CAB-ACA` / `MA-PWR-CORD-IT` / `CAB-C13-C14-2M`, evitando `CAB-ACE`/`CAB-ACR` salvo solicitud explícita).
+- **DSV, Demanda, Privacidad IA, CCW, Fast Track y BO (`dsvBomParser.ts`, `demandIntelligenceService.ts`, `chileCompliance.ts`, `ccwExcelGenerator.ts`, `fastTrackParser.ts`, `BoTrackingView.tsx`):**
+  - `dsvBomParser.ts`: compensación de offset `sheetRange.s.r`/`sheetRange.s.c` y eliminación de escalado erróneo que convertía `0.5%` literal en `50%`.
+  - `demandIntelligenceService.ts`: registro de `activeBoIds`/`activeBoSoNumbers` tras validar ventana temporal y eliminación de supresión de Forecast por `dealId` completo en acuerdos parciales/divididos.
+  - `chileCompliance.ts`: expresiones RUT/teléfono más estrictas (evita redactar Deal IDs/SOs numéricos) y lookahead antes de prefijos SKU Cisco en redacción de contacto.
+  - `ccwExcelGenerator.ts`: aplicado cap `22.65%` a sub-ítems `CON-*` incluso con descuento IA explícito.
+  - `fastTrackParser.ts`: excluidas columnas `DISCOUNTED`, `PRICE` y `NET AFTER` en segunda pasada de encabezados.
+  - `BoTrackingView.tsx`: botones de eliminación (Kanban y Tabla) visibles únicamente para Administradores (`isAdminRole`).
+
+---
+
 ## [v2.54.0] - 2026-12-26
 
 ### Seguridad

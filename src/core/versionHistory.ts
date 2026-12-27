@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.1',
+    date: '2026-12-26',
+    commit: 'fix-v2.54.1-review-fixes',
+    title: 'Correcciones de revisión sobre v2.54.0 (Feedback delta, Passkeys, Turnstile, EoX, DSV y Demanda)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Feedback & Cloud DB: parches delta en respuestas no-admin y diagnóstico IA, tolerancia a claves sin cambios en app_feedback_tickets, preservación server-side de plazos ANCI y control específico al activar detailStaging.',
+      'Auth & Proxies: step-up de contraseña en registro Passkey desde UI, espera de política de seguridad en login con autocompletado/Enter, re-inyección de script en reintento Turnstile, soporte EoX v5 para SKUs con "=" (%3D) e instrucción de cable CL corregida.',
+      'DSV, Demanda, IA & UI: offset de rango y porcentaje literal en parser DSV, filtrado temporal y deals parciales en Demanda, regex PII sin falsos positivos en Deal IDs/SKUs, cap 22.65% en CON-* hijos, columnas excluidas en Fast Track y borrado BO restringido a Admin.',
+    ],
+  },
+  {
     version: '2.54.0',
     date: '2026-12-26',
     commit: 'fix-v2.54.0-audit-remediation-all-streams',
     title: 'Remediación integral de auditoría v2.53.3 (Seguridad, Cloud DB, Finanzas, IA, Demanda y Desktop)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Seguridad Edge & Cloud DB: retención legal/tributaria exclusiva de Admin en create/update de Estimates, anti-spoofing y restricción de campos en app_feedback_tickets, alcance global estricto en partner_custom_params, conservación de plazos ANCI al editar incidentes, OTP de uso único en partner-quote, step-up de contraseña para Passkeys en Chile y endurecimiento de firestore.rules.',

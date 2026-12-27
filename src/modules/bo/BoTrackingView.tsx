@@ -1132,13 +1132,15 @@ export function BoTrackingView() {
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>
-                                <button
-                                  onClick={() => handleDeleteOrder(order.id)}
-                                  className="p-1.5 bg-slate-900 hover:bg-rose-950 text-slate-500 hover:text-rose-400 rounded-lg text-xs transition-colors cursor-pointer"
-                                  title="Eliminar orden"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
+                                {isAdminRole(currentUser) && (
+                                  <button
+                                    onClick={() => handleDeleteOrder(order.id)}
+                                    className="p-1.5 bg-slate-900 hover:bg-rose-950 text-slate-500 hover:text-rose-400 rounded-lg text-xs transition-colors cursor-pointer"
+                                    title="Eliminar orden"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
                               </div>
 
                               {/* Stage Navigator (Prev / Next) */}
@@ -1338,13 +1340,15 @@ export function BoTrackingView() {
                             >
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
-                            <button
-                              onClick={() => handleDeleteOrder(order.id)}
-                              className="p-1.5 bg-slate-900 hover:bg-rose-950 text-slate-500 hover:text-rose-400 rounded-lg text-xs cursor-pointer"
-                              title="Eliminar"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {isAdminRole(currentUser) && (
+                              <button
+                                onClick={() => handleDeleteOrder(order.id)}
+                                className="p-1.5 bg-slate-900 hover:bg-rose-950 text-slate-500 hover:text-rose-400 rounded-lg text-xs cursor-pointer"
+                                title="Eliminar"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

@@ -556,16 +556,15 @@ export async function buildAssembledCcwRows(
             : undefined) ??
           estimateReferencePriceUsd(sub.partNumber, false);
         const isServiceSub = sub.partNumber.trim().toUpperCase().startsWith('CON-');
-        const childDiscPct =
+        const rawChildDiscPct =
           aiMatchingSub?.discountPct !== undefined
             ? aiMatchingSub.discountPct
             : hasExplicitItemDiscount
-              ? isServiceSub
-                ? Math.min(itemDiscountPct, 22.65)
-                : itemDiscountPct
+              ? itemDiscountPct
               : isPhysicalContainerChild && ftMatch
                 ? ftMatch.distributorDiscount
                 : 0;
+        const childDiscPct = isServiceSub ? Math.min(rawChildDiscPct, 22.65) : rawChildDiscPct;
         const childUnitNet = Number((childUnitUsd * (1 - childDiscPct / 100)).toFixed(2));
 
         childrenUnitGplSum += childUnitUsd * sub.qtyMultiplier;

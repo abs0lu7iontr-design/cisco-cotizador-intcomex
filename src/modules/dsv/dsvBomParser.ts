@@ -81,6 +81,7 @@ export async function parseRawDealBom(
   }
 
   const worksheet = workbook.Sheets[firstSheetName];
+  const sheetRange = XLSX.utils.decode_range(worksheet['!ref'] || 'A1');
   const rawRows: any[][] = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
 
   if (!rawRows || rawRows.length === 0) {
@@ -349,15 +350,16 @@ export async function parseRawDealBom(
     if (colDiscount !== -1) {
       const rawDiscVal = row[colDiscount];
       const discStr = sanitizeTrim(rawDiscVal);
-      const cellAddr = XLSX.utils.encode_cell({ r, c: colDiscount });
+      const cellAddr = XLSX.utils.encode_cell({
+        r: r + sheetRange.s.r,
+        c: colDiscount + sheetRange.s.c,
+      });
       const cellMeta = worksheet[cellAddr];
       const fmtStr = String(cellMeta?.z || '');
       const hasPctFormat = discStr.includes('%') || fmtStr.includes('%') || String(cellMeta?.w || '').includes('%');
       discountVal = safeParseFloat(rawDiscVal);
       if (hasPctFormat && discountVal > 0 && discountVal <= 1 && !discStr.includes('%')) {
         discountVal = Number((discountVal * 100).toFixed(4));
-      } else if (!hasPctFormat && typeof cellMeta?.v === 'number' && cellMeta.v > 0 && cellMeta.v < 1 && discountVal === cellMeta.v) {
-        discountVal = Number((cellMeta.v * 100).toFixed(4));
       }
     }
     const billingModelVal = colBillingModel !== -1 ? sanitizeTrim(row[colBillingModel]) : '';

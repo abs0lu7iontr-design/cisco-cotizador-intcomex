@@ -12,8 +12,18 @@ import { CISCO_ESTIMATE_QUERY, CISCO_ORDER_QUERY } from '../../src/modules/cisco
 function allowedCorporateRead(target: URL, method: string, raw: unknown): boolean {
   if (target.port || target.hash) return false;
   if (method === 'GET' && target.hostname === 'apix.cisco.com') {
-    if (target.pathname.includes('..') || target.pathname.includes('%')) return false;
-    return /^\/(?:security\/advisories\/v2\/(?:latest\/[0-9]+|product)|supporttools\/eox\/rest\/5\/EOXByProductID\/1\/[A-Za-z0-9._,+-]+|hellocommerce\/v1\/?|cs\/api\/v2\/(?:inventory\/hardware|contracts\/contract-details|product-alerts\/hardware-eol|customer-info\/customer-details))$/.test(target.pathname);
+    const lowerPath = target.pathname.toLowerCase();
+    if (
+      lowerPath.includes('..') ||
+      lowerPath.includes('%2f') ||
+      lowerPath.includes('%5c') ||
+      lowerPath.includes('%2e') ||
+      lowerPath.includes('%00') ||
+      lowerPath.includes('\\')
+    ) {
+      return false;
+    }
+    return /^\/(?:security\/advisories\/v2\/(?:latest\/[0-9]+|product)|supporttools\/eox\/rest\/5\/EOXByProductID\/1\/[A-Za-z0-9%._,+-]+|hellocommerce\/v1\/?|cs\/api\/v2\/(?:inventory\/hardware|contracts\/contract-details|product-alerts\/hardware-eol|customer-info\/customer-details))$/.test(target.pathname);
   }
   if (method !== 'POST' || !['capi.cisco.com', 'capitest.cisco.com'].includes(target.hostname) ||
       target.pathname !== '/commerce/graphql' || target.search) return false;

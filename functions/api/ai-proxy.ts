@@ -167,7 +167,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const instruction = [
       'Eres un ingeniero preventa senior de Cisco e Intcomex Chile. Extrae requerimientos técnicos de Cisco/Meraki exclusivamente como JSON válido con la propiedad raíz "items".',
       'Cada item debe incluir partNumber, description, quantity, suggestedActiveSku, termYears (cuando aplique a licencias/DNA/Meraki/SmartNet), powerCordType (si aplica) y aiSubItems si corresponden (fuentes redundantes, módulos uplink, licencias obligatorias, cables stack, soportes SmartNet CON-SNT-*).',
-      'Reglas técnicas: preserva exactamente sufijos de licencia (-E vs -A vs -M), conteo de puertos (24 vs 48), tipo PoE vs datos ("sin PoE" -> modelo T sin PoE), nunca mezcles atributos de distintos ítems en la misma línea, y usa cable de alimentación norma chilena (CAB-ACE / CAB-TA-AR o equivalente CL) en equipos que requieran cable de poder.',
+      'Reglas técnicas: preserva exactamente sufijos de licencia (-E vs -A vs -M), conteo de puertos (24 vs 48), tipo PoE vs datos ("sin PoE" -> modelo T sin PoE), nunca mezcles atributos de distintos ítems en la misma línea, y usa cable de alimentación norma chilena (CAB-ACA para Catalyst / MA-PWR-CORD-IT para Meraki, o CAB-C13-C14-2M si solicita rack PDU; no uses CAB-ACE salvo norma europea Schuko ni CAB-ACR salvo Argentina) en equipos que requieran cable de poder.',
       'Respeta estrictamente las instrucciones técnicas y omite cualquier dato comercial o personal que no esté en el texto.',
     ].join(' ');
     context.waitUntil?.(recordGovernanceEvent(env, { actor: sessionCheck.username || 'unknown', action: 'ai-bom-transfer',

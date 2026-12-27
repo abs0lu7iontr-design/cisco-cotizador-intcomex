@@ -136,14 +136,18 @@ export function isUnderLegalHold(
 export function redactChileanPiiForAi(rawText: string): string {
   if (!rawText) return '';
   return rawText
-    // RUT chileno con o sin puntos, con guion o espacio opcional (ej. 12.345.678-9, 12345678-K, 12 345 678 K)
-    .replace(/\b\d{1,2}(?:[.\s]?\d{3}){2}[\s-]*[\dkK]\b/g, ' ')
+    // RUT chileno: exige formato con puntos, espacios o guion verificador (evita borrar Deal IDs / SOs de 8-9 dígitos puros)
+    .replace(/\b\d{1,2}\.\d{3}\.\d{3}-[\dkK]\b/g, ' ')
+    .replace(/\b\d{7,8}-[\dkK]\b/g, ' ')
+    .replace(/\b\d{1,2}\s\d{3}\s\d{3}[\s-][\dkK]\b/g, ' ')
     // Correos electrónicos
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, ' ')
-    // Teléfonos internacionales o chilenos (+56 9 xxxx xxxx, (+56) 9..., +56 32/41/2..., 9xxxxxxxx)
-    .replace(/(?:\(\s*\+?56\s*\)|\+?56)?[\s.-]*(?:9|2|[3-7]\d)[\s.-]*\d{3,4}[\s.-]*\d{4}\b/g, ' ')
-    // Etiquetas explícitas de identificador/contacto (valores de múltiples tokens hasta fin de línea/separador)
-    .replace(/\b(?:rut|correo|email|e-mail|telefono|teléfono|fono|celular|contacto|atencion|atención)\s*[:=-]\s*[^\n,;]+/gi, ' ')
+    // Teléfonos chilenos/internacionales: requiere prefijo +56 o separadores claros (evita borrar Deal IDs/SOs planos)
+    .replace(/(?:\(\s*\+?56\s*\)|\+56)[\s.-]*(?:9|2|[3-7]\d)[\s.-]*\d{3,4}[\s.-]*\d{4}\b/g, ' ')
+    .replace(/\b(?:9|2|[3-7]\d)[\s.-]+\d{3,4}[\s.-]+\d{4}\b/g, ' ')
+    // Etiquetas explícitas de identificador/contacto (se detiene antes de separadores o SKUs Cisco)
+    .replace(/\b(?:rut|correo|email|e-mail|telefono|teléfono|fono|celular)\s*[:=-]\s*\S+(?:\s+\d{3,4})*/gi, ' ')
+    .replace(/\b(?:contacto|atencion|atención)\s*[:=-]\s*[^\n,;]+?(?=\s+(?:c[19]\d{3}|n[39]k|ws-c|mr\d|ms\d|mx\d|cw9|fpr|ie-|glc-|sfp|qsfp|con-|lic-)\b|[\n,;]|$)/gi, ' ')
     .replace(/\b(?:direccion|dirección|domicilio)\s*[:=-]\s*[^\n,;]+/gi, ' ')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
