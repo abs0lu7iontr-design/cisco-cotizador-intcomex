@@ -19,6 +19,10 @@ import {
   formatCommercialDate,
 } from '../forecast/forecastService';
 import { matchesPeriodFilter } from '../../utils/dateUtils';
+import {
+  createWrongModuleError,
+  detectCommercialSheetKind,
+} from '../../utils/spreadsheetSchemaDetector';
 
 // ----------------------------------------------------------------------------
 // 1. Estadísticas y Agregaciones de Negocio
@@ -588,8 +592,15 @@ export async function importPipelineFromExcel(
     return String(val).trim();
   };
 
+  // Detectar si el archivo corresponde en realidad a Forecast Comercial antes de mapear columnas
+  const detected = detectCommercialSheetKind(rawRows);
+  if (detected.kind === 'forecast') {
+    throw createWrongModuleError('pipeline', 'forecast', detected.detectedHeaders);
+  }
+
   // 1. Detección Inteligente de Fila de Encabezados y Mapeo Dinámico de Columnas
   let headerRowIdx = 0;
+  let headerMatched = false;
   const colMap: Record<string, number> = {};
 
   for (let r = 0; r < Math.min(rawRows.length, 6); r++) {
@@ -600,6 +611,7 @@ export async function importPipelineFromExcel(
 
     if ((hasLev && hasPart) || (hasPart && hasUsd)) {
       headerRowIdx = r;
+      headerMatched = true;
       row.forEach((headerText, colIdx) => {
         if (headerText.includes('levantamiento')) colMap['fechaLevantamiento'] = colIdx;
         else if (headerText.includes('cotizacion') || headerText.includes('cotización')) colMap['fechaCotizacion'] = colIdx;
@@ -623,6 +635,12 @@ export async function importPipelineFromExcel(
       });
       break;
     }
+  }
+
+  if (!headerMatched) {
+    throw new Error(
+      'No se reconocieron los encabezados de Pipeline Comercial. Verifica que el archivo incluya columnas como «Fecha de Levantamiento», «Partner/Reseller», «USD», «Mes de Cierre» y «Porcentaje de Avance».'
+    );
   }
 
   const getCol = (row: any[], key: string, fallbackIdx: number): any => {
@@ -660,9 +678,14 @@ export async function importPipelineFromExcel(
     const mesCierre = /^\d{4,6}(?:\.\d+)?$/.test(cleanStr(rawMesCierre)) ? formatCommercialDate(rawMesCierre, '', date1904) : cleanStr(rawMesCierre);
     const mesFact = /^\d{4,6}(?:\.\d+)?$/.test(cleanStr(rawMesFact)) ? formatCommercialDate(rawMesFact, '', date1904) : cleanStr(rawMesFact);
     const avanceRow = sheetOrigin.r + headerRowIdx + i + 1;
-    const avanceCol = sheetOrigin.c + (colMap.porcentajeAvance ?? 10);
-    const avanceCell = ws[XLSX.utils.encode_cell({ r: avanceRow, c: avanceCol })];
-    const avance = parsePct(getCol(row, 'porcentajeAvance', 10), avanceRow + 1, avanceCell?.z);
+    const avance =
+      colMap.porcentajeAvance !== undefined
+        ? parsePct(
+            row[colMap.porcentajeAvance],
+            avanceRow + 1,
+            ws[XLSX.utils.encode_cell({ r: avanceRow, c: sheetOrigin.c + colMap.porcentajeAvance })]?.z
+          )
+        : undefined;
     const dealId = cleanStr(getCol(row, 'dealId', 11));
     const prodSub = parseNum(getCol(row, 'productosSuscripciones', 12));
     const servicios = parseNum(getCol(row, 'servicios', 13));

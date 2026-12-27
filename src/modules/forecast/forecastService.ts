@@ -23,6 +23,11 @@ import {
 } from '../../utils/dateUtils';
 import { getChileTodayDateKey } from '../../core/chileanExchangeRateService';
 import { sanitizeCsvCell } from '../../utils/exportSanitizers';
+import {
+  createWrongModuleError,
+  detectCommercialSheetKind,
+  normalizeSheetHeader,
+} from '../../utils/spreadsheetSchemaDetector';
 
 export { formatCommercialDate, formatCommercialDateHyphen };
 
@@ -896,6 +901,16 @@ export function parseCsvToForecastRecords(
     return { imported: [], updated: [], duplicateCount: 0, errors: ['El archivo no contiene suficientes filas.'] };
   }
 
+  const detected = detectCommercialSheetKind([table[0]]);
+  if (detected.kind === 'pipeline') {
+    return {
+      imported: [],
+      updated: [],
+      duplicateCount: 0,
+      errors: [createWrongModuleError('forecast', 'pipeline', detected.detectedHeaders).message],
+    };
+  }
+
   const headerTokens = table[0].map(normalizeMatchKey);
   const keyToIndex: Record<string, number> = {};
   FORECAST_36_COLUMNS.forEach((col) => {
@@ -1060,24 +1075,53 @@ export async function importForecastFromExcel(
   const cleanStr = (val: any): string => (val === null || val === undefined ? '' : String(val).trim());
   const parseNum = (val: any): number => parseFlexibleNumber(val);
 
+  const detected = detectCommercialSheetKind(rawRows);
+  if (detected.kind === 'pipeline') {
+    throw createWrongModuleError('forecast', 'pipeline', detected.detectedHeaders);
+  }
+
   // 1. Identificar fila de encabezados y mapear columnas
   let headerRowIdx = 0;
+  let headerMatched = false;
   const colMap: Record<string, number> = {};
 
-  for (let r = 0; r < Math.min(rawRows.length, 6); r++) {
-    const row = rawRows[r].map((c) => cleanStr(c).toLowerCase());
-    const matchCount = FORECAST_36_COLUMNS.filter((col) =>
-      row.some((tok) => tok.includes(col.label.toLowerCase()) || col.label.toLowerCase().includes(tok))
-    ).length;
+  const getHeaderAliases = (key: keyof ForecastRecord): string[] => {
+    if (key === 'observacion') return ['observacion'];
+    if (key === 'dsvSubmission') return ['dsv submission'];
+    if (key === 'confirmacionCredito') return ['confirmacion de credito'];
+    return [];
+  };
 
-    if (matchCount >= 3) {
+  for (let r = 0; r < Math.min(rawRows.length, 6); r++) {
+    const row = rawRows[r].map((c) => normalizeSheetHeader(c));
+    const matchedCols: Array<{ key: keyof ForecastRecord; idx: number }> = [];
+
+    FORECAST_36_COLUMNS.forEach((col) => {
+      const label = normalizeSheetHeader(col.label);
+      const aliases = getHeaderAliases(col.key);
+      let idx = row.findIndex((tok) => Boolean(tok) && (tok === label || aliases.includes(tok)));
+      if (idx === -1 && label.length >= 4) {
+        idx = row.findIndex(
+          (tok) => Boolean(tok) && (tok.includes(label) || (tok.length >= 4 && label.includes(tok)))
+        );
+      }
+      if (idx >= 0) matchedCols.push({ key: col.key, idx });
+    });
+
+    if (matchedCols.length >= 3) {
       headerRowIdx = r;
-      FORECAST_36_COLUMNS.forEach((col) => {
-        const idx = row.findIndex((tok) => tok.includes(col.label.toLowerCase()) || col.label.toLowerCase().includes(tok));
-        if (idx >= 0) colMap[col.key] = idx;
+      headerMatched = true;
+      matchedCols.forEach(({ key, idx }) => {
+        colMap[key] = idx;
       });
       break;
     }
+  }
+
+  if (!headerMatched) {
+    throw new Error(
+      'No se reconocieron los encabezados de Forecast Comercial. Verifica que el archivo incluya columnas como «Partner», «USD Intcomex», «Deal», «SO» o «Detalle Productos».'
+    );
   }
 
   const getCol = (row: any[], key: keyof ForecastRecord, fallbackIdx: number): string => {
@@ -1248,6 +1292,18 @@ export async function importFromGoogleSheetsCsv(
       throw new Error(`Error descargando Google Sheet (HTTP ${res.status}): ${res.statusText}`);
     }
     content = await res.text();
+  }
+
+  try {
+    const previewTable = parseForecastDelimitedText(content);
+    if (previewTable.length > 0) {
+      const detected = detectCommercialSheetKind([previewTable[0]]);
+      if (detected.kind === 'pipeline') {
+        throw createWrongModuleError('forecast', 'pipeline', detected.detectedHeaders);
+      }
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === 'WrongSpreadsheetModuleError') throw err;
   }
 
   const { imported, updated, duplicateCount, errors } = parseCsvToForecastRecords(content, existingRecords);

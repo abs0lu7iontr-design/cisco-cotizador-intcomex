@@ -65,6 +65,7 @@ import {
 } from './pipelineService';
 import { parseFlexibleNumber, formatCommercialDate } from '../forecast/forecastService';
 import { getCurrentMonthName } from '../../utils/dateUtils';
+import { WrongSpreadsheetModuleError } from '../../utils/spreadsheetSchemaDetector';
 import { PipelineDealModal } from './PipelineDealModal';
 import { useCiscoAutomatedStore } from '../../core/store';
 
@@ -77,9 +78,10 @@ const PIPELINE_USD_FORMATTER = new Intl.NumberFormat('en-US', {
 interface PipelineViewProps {
   onOpenQuoter?: () => void;
   onOpenBoTracking?: (dealId?: string) => void;
+  onOpenForecast?: () => void;
 }
 
-export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
+export function PipelineView({ onOpenBoTracking, onOpenForecast }: PipelineViewProps) {
   const { processedResult, currentUser } = useCiscoAutomatedStore();
 
   const [deals, setDeals] = useState<PipelineDealRecord[]>([]);
@@ -144,7 +146,12 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
   const [isRemindersDrawerOpen, setIsRemindersDrawerOpen] = useState(false);
 
   // Mensajes de Feedback
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: 'success' | 'error' | 'warning' | 'info';
+    text: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -302,7 +309,16 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
         text: `¡Importación completada sin duplicar! ${res.addedCount} oportunidades nuevas creadas, ${res.updatedCount} existentes actualizadas.`,
       });
     } catch (err: any) {
-      setFeedback({ type: 'error', text: `Error al importar archivo: ${err?.message || err}` });
+      if (err instanceof WrongSpreadsheetModuleError && err.detectedModule === 'forecast') {
+        setFeedback({
+          type: 'warning',
+          text: err.message,
+          actionLabel: onOpenForecast ? 'Ir a Forecast Comercial' : undefined,
+          onAction: onOpenForecast,
+        });
+      } else {
+        setFeedback({ type: 'error', text: `Error al importar archivo: ${err?.message || err}` });
+      }
     } finally {
       if (e.target) e.target.value = '';
     }
@@ -481,17 +497,21 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
       {/* Feedback Banner */}
       {feedback && (
         <div
-          className={`p-4 rounded-2xl text-xs font-semibold flex items-center justify-between shadow-lg animate-fade-in ${
+          className={`p-4 rounded-2xl text-xs font-semibold flex flex-wrap items-center justify-between gap-3 shadow-lg animate-fade-in ${
             feedback.type === 'success'
               ? 'bg-emerald-950/80 border border-emerald-600/50 text-emerald-200'
+              : feedback.type === 'warning'
+              ? 'bg-amber-950/85 border border-amber-500/60 text-amber-100'
               : feedback.type === 'error'
               ? 'bg-rose-950/80 border border-rose-600/50 text-rose-200'
               : 'bg-indigo-950/80 border border-indigo-600/50 text-indigo-200'
           }`}
         >
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-2 min-w-0 flex-1">
             {feedback.type === 'success' ? (
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : feedback.type === 'warning' ? (
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
             ) : feedback.type === 'error' ? (
               <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
             ) : (
@@ -499,12 +519,28 @@ export function PipelineView({ onOpenBoTracking }: PipelineViewProps) {
             )}
             <span>{feedback.text}</span>
           </div>
-          <button
-            onClick={() => setFeedback(null)}
-            className="text-slate-400 hover:text-white text-xs font-bold ml-4 cursor-pointer"
-          >
-            ✕
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {feedback.actionLabel && feedback.onAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  const action = feedback.onAction;
+                  setFeedback(null);
+                  action?.();
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition-colors cursor-pointer"
+              >
+                {feedback.actionLabel}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="text-slate-400 hover:text-white text-xs font-bold px-2 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
         </div>
       )}
 

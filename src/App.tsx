@@ -1581,6 +1581,7 @@ function AuthenticatedApp() {
                 <PipelineView
                   onOpenQuoter={() => setCurrentView('quoter')}
                   onOpenBoTracking={() => setCurrentView('bo_tracking')}
+                  onOpenForecast={() => setCurrentView('forecast')}
                 />
               </Suspense>
             </ErrorBoundary>
@@ -1593,7 +1594,7 @@ function AuthenticatedApp() {
               onReturnToSafeView={() => setCurrentView('quoter')}
             >
               <Suspense fallback={<LazyViewFallback />}>
-                <ForecastView />
+                <ForecastView onOpenPipeline={() => setCurrentView('pipeline')} />
               </Suspense>
             </ErrorBoundary>
           )}

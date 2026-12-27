@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.2',
+    date: '2026-12-26',
+    commit: 'feat-v2.54.2-wrong-sheet-detection',
+    title: 'Detección automática de planilla equivocada entre Pipeline Comercial y Forecast Comercial',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Detección cruzada de encabezados Pipeline vs. Forecast (Excel, CSV, TSV y Google Sheets) mediante aviso ámbar claro con botón directo para cambiar al módulo correcto.',
+      'Pipeline ya no usa el índice posicional 10 como fallback de % de avance (evitando el error engañoso "el porcentaje de avance debe estar entre 0 y 100" al subir un archivo Forecast) y exige encabezados válidos.',
+      'Forecast ahora ignora celdas vacías, normaliza tildes/typos y evita que "Fecha de Levantamiento" coincida por subcadena con "AM", mostrando errores en línea dentro del modal.',
+    ],
+  },
+  {
     version: '2.54.1',
     date: '2026-12-26',
     commit: 'fix-v2.54.1-review-fixes',
     title: 'Correcciones de revisión sobre v2.54.0 (Feedback delta, Passkeys, Turnstile, EoX, DSV y Demanda)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Feedback & Cloud DB: parches delta en respuestas no-admin y diagnóstico IA, tolerancia a claves sin cambios en app_feedback_tickets, preservación server-side de plazos ANCI y control específico al activar detailStaging.',

@@ -68,11 +68,16 @@ const ForecastModal = lazy(() =>
   import('./ForecastModal').then((m) => ({ default: m.ForecastModal }))
 );
 import { getCurrentMonthName, SPANISH_MONTH_NAMES } from '../../utils/dateUtils';
+import { WrongSpreadsheetModuleError } from '../../utils/spreadsheetSchemaDetector';
 import { useCiscoAutomatedStore } from '../../core/store';
 import { getPipelineDeals } from '../pipeline/pipelineStorage';
 import { getBoTrackings } from '../bo/boTrackingService';
 
-export function ForecastView() {
+interface ForecastViewProps {
+  onOpenPipeline?: () => void;
+}
+
+export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
   const { processedResult, currentUser } = useCiscoAutomatedStore();
 
   const userPmName = useMemo(() => getPipelinePmForUser(currentUser), [currentUser]);
@@ -144,6 +149,12 @@ export function ForecastView() {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importInput, setImportInput] = useState('');
   const [importFeedback, setImportFeedback] = useState<{ count: number; duplicates: number } | null>(null);
+  const [importError, setImportError] = useState<{
+    type: 'error' | 'warning';
+    text: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -371,6 +382,8 @@ export function ForecastView() {
     if (!importInput.trim()) return;
     try {
       setIsLoading(true);
+      setImportError(null);
+      setImportFeedback(null);
       const res = await importFromGoogleSheetsCsv(importInput, records);
       const changes = [...res.imported, ...res.updated];
       if (changes.length > 0) {
@@ -387,7 +400,22 @@ export function ForecastView() {
         }, 2000);
       }
     } catch (err: any) {
-      alert(`Error importando: ${err.message}`);
+      if (err instanceof WrongSpreadsheetModuleError && err.detectedModule === 'pipeline') {
+        setImportError({
+          type: 'warning',
+          text: err.message,
+          actionLabel: onOpenPipeline ? 'Ir a Pipeline Comercial' : undefined,
+          onAction: onOpenPipeline
+            ? () => {
+                setIsImportModalOpen(false);
+                setImportError(null);
+                onOpenPipeline();
+              }
+            : undefined,
+        });
+      } else {
+        setImportError({ type: 'error', text: `Error importando: ${err?.message || err}` });
+      }
     } finally {
       setIsLoading(false);
     }
@@ -401,6 +429,8 @@ export function ForecastView() {
 
     try {
       setIsLoading(true);
+      setImportError(null);
+      setImportFeedback(null);
       let changes: ForecastRecord[];
       let count: number;
       let updatedCount: number;
@@ -424,12 +454,27 @@ export function ForecastView() {
           setImportFeedback(null);
         }, 2200);
       }
+    } catch (err: any) {
+      if (err instanceof WrongSpreadsheetModuleError && err.detectedModule === 'pipeline') {
+        setImportError({
+          type: 'warning',
+          text: err.message,
+          actionLabel: onOpenPipeline ? 'Ir a Pipeline Comercial' : undefined,
+          onAction: onOpenPipeline
+            ? () => {
+                setIsImportModalOpen(false);
+                setImportError(null);
+                onOpenPipeline();
+              }
+            : undefined,
+        });
+      } else {
+        setImportError({ type: 'error', text: `Error procesando el archivo: ${err?.message || err}` });
+      }
+    } finally {
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
-    } catch (err: any) {
-      alert(`Error procesando el archivo: ${err?.message || err}`);
-    } finally {
       setIsLoading(false);
     }
   };
@@ -1182,7 +1227,14 @@ export function ForecastView() {
                 <FileSpreadsheet className="w-5 h-5 text-emerald-400" />
                 <h3 className="font-bold text-base text-white">Importar Forecast (Excel / Google Sheets / CSV)</h3>
               </div>
-              <button type="button" onClick={() => setIsImportModalOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsImportModalOpen(false);
+                  setImportError(null);
+                }}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
                 ✕
               </button>
             </div>
@@ -1227,6 +1279,34 @@ export function ForecastView() {
               className="w-full bg-slate-950 border border-slate-700 rounded-lg p-3 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 font-mono"
             />
 
+            {importError && (
+              <div
+                className={`p-3 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  importError.type === 'warning'
+                    ? 'bg-amber-950/70 border-amber-500/60 text-amber-100'
+                    : 'bg-rose-950/70 border-rose-500/50 text-rose-200'
+                }`}
+              >
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  <AlertTriangle
+                    className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
+                      importError.type === 'warning' ? 'text-amber-400' : 'text-rose-400'
+                    }`}
+                  />
+                  <span>{importError.text}</span>
+                </div>
+                {importError.actionLabel && importError.onAction && (
+                  <button
+                    type="button"
+                    onClick={importError.onAction}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shrink-0 cursor-pointer transition-colors"
+                  >
+                    {importError.actionLabel}
+                  </button>
+                )}
+              </div>
+            )}
+
             {importFeedback && (
               <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
@@ -1239,7 +1319,10 @@ export function ForecastView() {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setIsImportModalOpen(false)}
+                onClick={() => {
+                  setIsImportModalOpen(false);
+                  setImportError(null);
+                }}
                 className="px-4 py-2 text-xs rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800"
               >
                 Cerrar

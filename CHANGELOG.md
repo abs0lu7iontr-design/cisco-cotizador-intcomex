@@ -6,6 +6,21 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.2] - 2026-12-26
+
+### Agregado
+
+- **Detección cruzada de planillas Pipeline vs. Forecast (`spreadsheetSchemaDetector.ts`, `pipelineService.ts`, `forecastService.ts`, `PipelineView.tsx`, `ForecastView.tsx`, `App.tsx`):**
+  - Nuevo helper compartido `detectCommercialSheetKind` + error tipado `WrongSpreadsheetModuleError` que analiza los encabezados distintivos de Forecast (`OC`, `PO`, `SO`, `DSV Sumission/Submission`, `Submitted Date`, `Detalle Productos`, `Numero de Venta`, `Bodega`, `Promotion Authorization`, `End Customer Address`, `Confirmación Credito`, etc.) frente a los de Pipeline (`Porcentaje de Avance`, `Mes de Cierre`, `#Registro Oportunidad Marca`, `Productos + Suscripciones`, `Partner/Reseller`, `Notas`).
+  - Al subir una planilla de Forecast en **Pipeline Comercial** (o una de Pipeline en **Forecast Comercial**, incluyendo Excel y CSV/TSV/Google Sheets), se muestra un aviso ámbar explícito indicando el módulo equivocado con un botón de acceso directo (`Ir a Forecast Comercial` / `Ir a Pipeline Comercial`).
+
+### Corregido
+
+- **`pipelineService.ts`:** se evita el fallback posicional a la columna 10 (`e-mail cliente final` en archivos Forecast) cuando falta la columna `Porcentaje de Avance`, y se exige reconocimiento válido de encabezados antes de importar.
+- **`forecastService.ts` y `ForecastView.tsx`:** el mapeo dinámico de encabezados Excel ahora ignora celdas vacías, normaliza tildes/aliases (`Observacion`, `DSV Submission`, `Confirmación de Credito`) y evita que `"Fecha de Levantamiento"` coincida accidentalmente con `"AM"`; los errores de importación se muestran en línea dentro del modal en lugar de `alert()`.
+
+---
+
 ## [v2.54.1] - 2026-12-26
 
 ### Corregido
