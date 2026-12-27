@@ -173,6 +173,44 @@ export async function persistOfflineQueueItem(item: OfflineQueueItem): Promise<v
   throw new OfflineQueuePersistenceError();
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function mergeSaveTicketPayload(prevPayload: any, nextPayload: any): any {
+  const prevTicket = isPlainObject(prevPayload?.ticket) ? prevPayload.ticket : undefined;
+  const nextTicket = isPlainObject(nextPayload?.ticket) ? nextPayload.ticket : undefined;
+  const prevPatch = isPlainObject(prevPayload?.patch) ? prevPayload.patch : undefined;
+  const nextPatch = isPlainObject(nextPayload?.patch) ? nextPayload.patch : undefined;
+  const nextId =
+    nextPayload?.ticketId ||
+    nextTicket?.id ||
+    nextPayload?.id ||
+    prevPayload?.ticketId ||
+    prevTicket?.id ||
+    prevPayload?.id;
+
+  if (prevTicket && nextPatch) {
+    return {
+      ...prevPayload,
+      ticket: { ...prevTicket, ...nextPatch },
+    };
+  }
+  if (prevPatch && nextPatch) {
+    return {
+      ticketId: nextId,
+      patch: { ...prevPatch, ...nextPatch },
+    };
+  }
+  if (nextTicket) return nextPayload;
+  if (!prevPatch && isPlainObject(prevPayload) && prevPayload.id && nextPatch) {
+    return {
+      ticket: { ...prevPayload, ...nextPatch },
+    };
+  }
+  return nextPayload;
+}
+
 function mergeBulkPayload(action: OfflineActionType, prevPayload: any, nextPayload: any): any {
   const isPipeline = action === 'bulk_save_pipeline';
   const listKey = isPipeline ? 'deals' : 'records';
@@ -217,6 +255,8 @@ export async function enqueueOfflineAction(
     for (const prev of matching) {
       if ((action === 'bulk_save_pipeline' || action === 'bulk_save_forecast') && prev.action === action) {
         effectivePayload = mergeBulkPayload(action, prev.payload, effectivePayload);
+      } else if (action === 'save_ticket' && prev.action === 'save_ticket') {
+        effectivePayload = mergeSaveTicketPayload(prev.payload, effectivePayload);
       }
     }
 
@@ -516,10 +556,16 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<QueueResult> {
     }
 
     case 'save_ticket': {
-      const ticketId = item.payload?.ticketId || item.payload?.ticket?.id || item.payload?.id;
-      const patch = item.payload?.patch;
-      const ticket = item.payload?.ticket || item.payload;
-      if (!ticketId || (!patch && (!ticket || !ticket.id))) {
+      const hasPatchProp = Boolean(item.payload && Object.hasOwn(item.payload, 'patch') && item.payload.patch !== undefined);
+      if (hasPatchProp && !isPlainObject(item.payload.patch)) {
+        return { ok: false, error: 'Parche inválido para ticket en cola offline' };
+      }
+      const ticketObj = isPlainObject(item.payload?.ticket)
+        ? item.payload.ticket
+        : (!hasPatchProp && isPlainObject(item.payload) ? item.payload : null);
+      const patchObj = hasPatchProp ? item.payload.patch : null;
+      const ticketId = item.payload?.ticketId || ticketObj?.id || (!hasPatchProp ? item.payload?.id : undefined);
+      if (!ticketId || (!patchObj && (!ticketObj || !ticketObj.id))) {
         return { ok: false, error: 'Payload inválido para ticket en cola offline' };
       }
       const { getFirestoreInstance } = await import('../../modules/cloud/firebaseConfig');
@@ -529,7 +575,7 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<QueueResult> {
       }
       const { doc, setDoc } = await import('../../modules/cloud/edgeFirestoreClient');
       const { sanitizeForFirestore } = await import('../../modules/cloud/firestoreService');
-      const docPayload = patch && typeof patch === 'object' ? patch : ticket;
+      const docPayload = patchObj ?? ticketObj!;
       await setDoc(doc(db, 'app_feedback_tickets', String(ticketId)), sanitizeForFirestore(docPayload), {
         merge: true,
       });

@@ -527,8 +527,9 @@ export async function buildAssembledCcwRows(
           estimateReferencePriceUsd(containerChildModel ? targetSku : rule.parentSku, true);
 
       const parentUnitUsd = isVirtualContainer ? 0 : rawChassisGpl;
-      const effectiveParentDisc =
-        hasExplicitItemDiscount ? itemDiscountPct : ftMatch?.distributorDiscount || 0;
+      const effectiveParentDisc = hasExplicitItemDiscount
+        ? itemDiscountPct
+        : safePct(ftMatch?.distributorDiscount || 0);
       const parentUnitNet = Number((parentUnitUsd * (1 - effectiveParentDisc / 100)).toFixed(2));
 
       let childrenUnitGplSum = 0;
@@ -645,8 +646,9 @@ export async function buildAssembledCcwRows(
         (item.unitListPriceUsd && item.unitListPriceUsd > 0 ? item.unitListPriceUsd : undefined) ||
         ftMatch?.listPrice ||
         estimateReferencePriceUsd(targetSku, true);
-      const effectiveParentDisc =
-        hasExplicitItemDiscount ? itemDiscountPct : ftMatch?.distributorDiscount || 0;
+      const effectiveParentDisc = hasExplicitItemDiscount
+        ? itemDiscountPct
+        : safePct(ftMatch?.distributorDiscount || 0);
       const parentUnitNet = Number((parentUnitUsd * (1 - effectiveParentDisc / 100)).toFixed(2));
 
       const fallbackSubs = resolveFallbackSubItems(

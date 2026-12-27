@@ -177,6 +177,8 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const [serverTurnstileEnabled, setServerTurnstileEnabled] = useState<boolean>(true);
   const [loginSecurityChecked, setLoginSecurityChecked] = useState<boolean>(() => isLocalOrDesktopLogin() || isOffline);
   const loginSecurityPromiseRef = useRef<Promise<boolean> | null>(null);
+  const loginSecurityReqIdRef = useRef<number>(0);
+  const submittingRef = useRef<boolean>(false);
   const pendingPasswordRef = useRef<string>('');
   const [turnstileToken, setTurnstileToken] = useState<string>('');
   const [turnstileUnavailable, setTurnstileUnavailable] = useState<boolean>(false);
@@ -228,7 +230,10 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
   // Sync Cloud Users and check security on mount
   useEffect(() => {
+    let cancelled = false;
+    const reqId = ++loginSecurityReqIdRef.current;
     if (isOffline) {
+      loginSecurityPromiseRef.current = null;
       turnstileTokenRef.current = '';
       turnstileUnavailableRef.current = false;
       setTurnstileToken('');
@@ -260,15 +265,21 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
         setLoginSecurityChecked(false);
         const cfgPromise = fetchLoginSecurityConfig()
           .then((cfg) => {
-            setServerTurnstileEnabled(cfg.turnstileEnabled);
+            if (!cancelled && loginSecurityReqIdRef.current === reqId) {
+              setServerTurnstileEnabled(cfg.turnstileEnabled);
+            }
             return cfg.turnstileEnabled;
           })
           .catch(() => {
-            setServerTurnstileEnabled(true);
+            if (!cancelled && loginSecurityReqIdRef.current === reqId) {
+              setServerTurnstileEnabled(true);
+            }
             return true;
           })
           .finally(() => {
-            setLoginSecurityChecked(true);
+            if (!cancelled && loginSecurityReqIdRef.current === reqId) {
+              setLoginSecurityChecked(true);
+            }
           });
         loginSecurityPromiseRef.current = cfgPromise;
       } else {
@@ -299,6 +310,9 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
         setFailedCount(state.failedAttempts);
       }
     }
+    return () => {
+      cancelled = true;
+    };
   }, [isOffline]);
 
   // Arranca el desafío invisible apenas la página termina de cargar y se confirma que está activo
@@ -384,8 +398,10 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isLoading) return;
-    const cleanUser = username.trim().toLowerCase();
+    if (isLoading || submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      const cleanUser = username.trim().toLowerCase();
     const cleanPass = password;
 
     if (isLocked) {
@@ -790,6 +806,9 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
       setErrorMsg('Error de autenticación: ' + (err?.message || 'Fallo de conexión'));
     } finally {
       setIsLoading(false);
+    }
+    } finally {
+      submittingRef.current = false;
     }
   };
 

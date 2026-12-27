@@ -1226,7 +1226,20 @@ export async function generateDemandIntelligenceReport(
       if (isRealSoNumber(bo.ciscoSoNumber)) inactiveSoNumbers.add(normalizeEstimateId(bo.ciscoSoNumber));
       continue;
     }
-    if (consumedBoIds.has(bo.id) || estimatesWithDetails.has(normalizeEstimateId(bo.estimateId))) continue;
+    if (consumedBoIds.has(bo.id) || estimatesWithDetails.has(normalizeEstimateId(bo.estimateId))) {
+      // Suprimir Forecast vinculado cuando el BO ya está cubierto por un Estimate
+      if (bo.id) activeBoIds.add(bo.id);
+      if (isRealSoNumber(bo.ciscoSoNumber)) activeBoSoNumbers.add(normalizeEstimateId(bo.ciscoSoNumber));
+      continue;
+    }
+    // Extraer únicamente SKUs Cisco/Meraki reales mencionados en notas BO (sin listas fijas ni C1000 inventados)
+    const boNotesText = (bo.notes || []).map((n) => n.comment).join('\n');
+    const extractedBoSkus = bo.orderedLines?.length
+      ? bo.orderedLines.map((line) => ({ partNumber: line.partNumber, qty: line.quantity }))
+      : extractSkusAndQuantitiesFromText(boNotesText);
+    if (extractedBoSkus.length === 0) continue;
+
+    // Registrar como BO activo (incluso fuera de ventana) solo cuando efectivamente aporta SKUs
     if (bo.id) activeBoIds.add(bo.id);
     if (isRealSoNumber(bo.ciscoSoNumber)) activeBoSoNumbers.add(normalizeEstimateId(bo.ciscoSoNumber));
     const boRawDate = getEffectiveSoAddedDate(bo) || bo.createdAt || bo.updatedAt;
@@ -1240,13 +1253,6 @@ export async function generateDemandIntelligenceReport(
       ? `PD:${boPartnerKey || 'anon'}:${boDealNorm}`
       : `BO:${bo.ciscoSoNumber || boId}`;
     const isConfirmedSo = hasConfirmedBoSalesOrder(bo);
-
-    // Extraer únicamente SKUs Cisco/Meraki reales mencionados en notas BO (sin listas fijas ni C1000 inventados)
-    const boNotesText = (bo.notes || []).map((n) => n.comment).join('\n');
-    const extractedBoSkus = bo.orderedLines?.length
-      ? bo.orderedLines.map((line) => ({ partNumber: line.partNumber, qty: line.quantity }))
-      : extractSkusAndQuantitiesFromText(boNotesText);
-    if (extractedBoSkus.length === 0) continue;
 
     trackObservedTs(boTsMs);
     const totalUnitsBo = extractedBoSkus.reduce((acc, s) => acc + s.qty, 0) || 1;

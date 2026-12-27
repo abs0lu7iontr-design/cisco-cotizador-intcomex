@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.5',
+    date: '2026-12-27',
+    commit: 'fix-v2.54.5-offline-queue-pii-edge',
+    title: 'Corrección P0 de cola offline en Tickets, endurecimiento PII/Edge y ajustes de parsers comerciales',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'P0 Cola Offline Tickets: fusiona save_ticket completo + parches delta y patch + patch sobre el mismo ticketId (evita perder tickets recién creados offline cuando corre el diagnóstico IA).',
+      'P1 Edge & PII: validación ISO-8601 estricta para fechas ANCI, paridad completa de campos protegidos de detailManifest con firestore.rules, manejo 503 real y corrección de fugas parciales en RUT/teléfonos chilenos.',
+      'P2 Comercial & UI: aliases compartidos Forecast Excel/CSV, fechas DD/MM↔MM/DD sin falsos duplicados EA, exclusiones previas y primera coincidencia en Pipeline, guarda BO multi-fila, cancelación en LoginScreen, safePct en chasis padre CCW y supresión exacta BO/Forecast en Demanda.',
+    ],
+  },
+  {
     version: '2.54.4',
     date: '2026-12-26',
     commit: 'fix-v2.54.4-review-hardening',
     title: 'Endurecimiento integral de Forecast, Pipeline, Edge APIs, Feedback, Login y cumplimiento chileno',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Forecast/Pipeline: escaneo unificado de 8 filas, preservación de cuotas EA multi-año en deduplicación, eliminación de fallbackIdx por columna AH ausente, parseo único en Google Sheets y alertas si falta columna de avance.',

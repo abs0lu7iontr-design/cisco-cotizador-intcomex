@@ -94,6 +94,7 @@ export function detectCommercialSheetKind(rawRows: unknown[][]): SheetSchemaDete
   };
   let bestStrongPipeline = 0;
   let bestBoSignals = 0;
+  let anyStrongBoRow = false;
   let bestScore = -1;
   let bestCellCount = -1;
 
@@ -116,7 +117,10 @@ export function detectCommercialSheetKind(rawRows: unknown[][]): SheetSchemaDete
     const boSignals = BO_TRACKING_MATCHERS.filter((match) =>
       normalized.some(match)
     ).length;
-    const totalScore = forecastSignals + pipelineSignals;
+    if (boSignals >= 2 && forecastSignals < 6) {
+      anyStrongBoRow = true;
+    }
+    const totalScore = forecastSignals + pipelineSignals + boSignals;
 
     if (totalScore > bestScore || (totalScore === bestScore && normalized.length > bestCellCount)) {
       bestScore = totalScore;
@@ -134,7 +138,7 @@ export function detectCommercialSheetKind(rawRows: unknown[][]): SheetSchemaDete
   }
 
   // Evitar clasificar erróneamente una exportación de Tracking BO como Forecast
-  if (bestBoSignals >= 2 && best.forecastSignals < 6) {
+  if ((bestBoSignals >= 2 || anyStrongBoRow) && best.forecastSignals < 6) {
     return best;
   }
 

@@ -616,30 +616,39 @@ export async function importPipelineFromExcel(
       headerRowIdx = r;
       headerMatched = true;
       row.forEach((headerText, colIdx) => {
-        if (headerText.includes('levantamiento')) colMap['fechaLevantamiento'] = colIdx;
-        else if (headerText.includes('cotizacion')) colMap['fechaCotizacion'] = colIdx;
-        else if (headerText.includes('marca')) colMap['marca'] = colIdx;
-        else if (headerText.includes('pm') || headerText.includes('responsable')) colMap['pmResponsable'] = colIdx;
-        else if (headerText.includes('ejecutivo') && headerText.includes('partner')) colMap['ejecutivoPartner'] = colIdx;
-        else if (headerText.includes('partner') || headerText.includes('reseller')) colMap['partner'] = colIdx;
-        else if (headerText.includes('end user') || headerText.includes('cliente') || headerText.includes('usuario')) colMap['endUser'] = colIdx;
-        else if (headerText.includes('usd') || headerText.includes('monto')) colMap['usd'] = colIdx;
-        else if (headerText.includes('cierre')) colMap['mesCierre'] = colIdx;
-        else if (headerText.includes('facturacion')) colMap['mesFacturacion'] = colIdx;
+        const setIfMissing = (key: string) => {
+          if (colMap[key] === undefined) colMap[key] = colIdx;
+        };
+        if (headerText.includes('levantamiento')) setIfMissing('fechaLevantamiento');
+        else if (headerText.includes('cotizacion')) setIfMissing('fechaCotizacion');
+        else if (headerText.includes('marca')) setIfMissing('marca');
+        else if (headerText.includes('pm') || headerText.includes('responsable')) setIfMissing('pmResponsable');
+        else if (headerText.includes('ejecutivo') && headerText.includes('partner')) setIfMissing('ejecutivoPartner');
+        else if (headerText.includes('partner') || headerText.includes('reseller')) setIfMissing('partner');
+        else if (headerText.includes('end user') || headerText.includes('cliente') || headerText.includes('usuario')) setIfMissing('endUser');
+        else if (headerText.includes('usd') || headerText.includes('monto')) setIfMissing('usd');
+        else if (headerText.includes('cierre')) setIfMissing('mesCierre');
+        else if (headerText.includes('facturacion')) setIfMissing('mesFacturacion');
         else if (
-          headerText.includes('avance') ||
-          headerText.includes('porcentaje') ||
-          headerText.includes('probabilidad') ||
-          (headerText.includes('%') && !headerText.includes('descuento') && !headerText.includes('margen') && !headerText.includes('dto'))
-        ) colMap['porcentajeAvance'] = colIdx;
-        else if (headerText.includes('registro') || headerText.includes('deal') || headerText.includes('oportunidad')) colMap['dealId'] = colIdx;
-        else if (headerText.includes('producto') || headerText.includes('suscrip')) colMap['productosSuscripciones'] = colIdx;
-        else if (headerText.includes('servicio') || headerText.includes('smartnet')) colMap['servicios'] = colIdx;
-        else if (headerText.includes('meraki')) colMap['meraki'] = colIdx;
-        else if (headerText === 'am' || headerText.includes('account')) colMap['am'] = colIdx;
-        else if (headerText.includes('grupo') || headerText.includes('ventas')) colMap['grupoVentas'] = colIdx;
-        else if (headerText.includes('nota') || headerText.includes('observ')) colMap['notas'] = colIdx;
-        else if (headerText.includes('price') || headerText.includes('protection') || headerText.includes('expiry')) colMap['priceProtectionExpiryDate'] = colIdx;
+          !headerText.includes('descuento') &&
+          !headerText.includes('margen') &&
+          !headerText.includes('dto') &&
+          !headerText.includes('iva') &&
+          !headerText.includes('comision') &&
+          !headerText.includes('retencion') &&
+          (headerText.includes('avance') ||
+            headerText.includes('porcentaje') ||
+            headerText.includes('probabilidad') ||
+            headerText.includes('%'))
+        ) setIfMissing('porcentajeAvance');
+        else if (headerText.includes('registro') || headerText.includes('deal') || headerText.includes('oportunidad')) setIfMissing('dealId');
+        else if (headerText.includes('producto') || headerText.includes('suscrip')) setIfMissing('productosSuscripciones');
+        else if (headerText.includes('servicio') || headerText.includes('smartnet')) setIfMissing('servicios');
+        else if (headerText.includes('meraki')) setIfMissing('meraki');
+        else if (headerText === 'am' || headerText.includes('account')) setIfMissing('am');
+        else if (headerText.includes('grupo') || headerText.includes('ventas')) setIfMissing('grupoVentas');
+        else if (headerText.includes('nota') || headerText.includes('observ')) setIfMissing('notas');
+        else if (headerText.includes('price') || headerText.includes('protection') || headerText.includes('expiry')) setIfMissing('priceProtectionExpiryDate');
       });
       break;
     }

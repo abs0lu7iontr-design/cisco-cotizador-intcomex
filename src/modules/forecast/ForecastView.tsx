@@ -148,7 +148,7 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
   // Google Sheet / CSV Import Modal State
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importInput, setImportInput] = useState('');
-  const [importFeedback, setImportFeedback] = useState<{ count: number; duplicates: number } | null>(null);
+  const [importFeedback, setImportFeedback] = useState<{ count: number; duplicates: number; warnings?: string[] } | null>(null);
   const [importError, setImportError] = useState<{
     type: 'error' | 'warning';
     text: string;
@@ -448,6 +448,7 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
       let changes: ForecastRecord[];
       let count: number;
       let updatedCount: number;
+      let warnings: string[] | undefined;
       if (/\.(csv|tsv)$/i.test(file.name)) {
         const res = await importFromGoogleSheetsCsv(await file.text(), records);
         changes = [...res.imported, ...res.updated];
@@ -458,10 +459,11 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
         changes = res.imported;
         count = res.addedCount;
         updatedCount = res.updatedCount;
+        warnings = res.warnings;
       }
       if (changes.length > 0) setRecords(await bulkSaveForecastRecords(changes));
-      setImportFeedback({ count, duplicates: updatedCount });
-      if (count > 0 || updatedCount > 0) {
+      setImportFeedback({ count, duplicates: updatedCount, ...(warnings?.length ? { warnings } : {}) });
+      if ((count > 0 || updatedCount > 0) && !warnings?.length) {
         if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
         feedbackTimerRef.current = setTimeout(() => {
           setIsImportModalOpen(false);
@@ -1316,11 +1318,19 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
             )}
 
             {importFeedback && (
-              <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-                <span>
-                  ¡Importación finalizada sin duplicar! Se agregaron {importFeedback.count} oportunidades nuevas y se enriquecieron {importFeedback.duplicates} registros existentes.
-                </span>
+              <div className="space-y-2">
+                <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                  <span>
+                    ¡Importación finalizada sin duplicar! Se agregaron {importFeedback.count} oportunidades nuevas y se enriquecieron {importFeedback.duplicates} registros existentes.
+                  </span>
+                </div>
+                {importFeedback.warnings && importFeedback.warnings.length > 0 && (
+                  <div className="p-3 rounded-lg bg-amber-950/70 border border-amber-500/60 text-amber-100 text-xs flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                    <span>{importFeedback.warnings.join(' ')}</span>
+                  </div>
+                )}
               </div>
             )}
 

@@ -102,6 +102,11 @@ function touchedFields(op: SerializedWriteOp): string[] {
 function touchesProtectedField(op: SerializedWriteOp, fields: Set<string>): boolean {
   return touchedFields(op).some((field) => fields.has(field));
 }
+const ESTIMATE_MANIFEST_PROTECTED_FIELDS = new Set([
+  'detailManifest', 'detailStaging', 'lastOperationId', 'activeVersionTag',
+  'activeVersion', 'itemsCount', 'items', 'customOverrideMap', 'fastTrackPromoMap',
+  'financialSummary', 'headerInfo', 'baselineV0Amount', 'currentAmount', 'versionsCount', 'versionsSummary',
+]);
 function canonicalEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
@@ -111,15 +116,29 @@ function canonicalEqual(a: unknown, b: unknown): boolean {
   }
   const objA = a as Record<string, unknown>;
   const objB = b as Record<string, unknown>;
-  const keysA = Object.keys(objA).sort();
-  const keysB = Object.keys(objB).sort();
+  const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined).sort();
+  const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined).sort();
   if (keysA.length !== keysB.length) return false;
   return keysA.every((key, idx) => key === keysB[idx] && canonicalEqual(objA[key], objB[key]));
 }
 function sanitizeAnciTimestamp(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.length > 40 || !Number.isFinite(Date.parse(trimmed))) return undefined;
+  if (!trimmed || trimmed.length > 40) return undefined;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(trimmed);
+  if (!m) return undefined;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const checkDate = new Date(Date.UTC(year, month - 1, day));
+  if (
+    checkDate.getUTCFullYear() !== year ||
+    checkDate.getUTCMonth() + 1 !== month ||
+    checkDate.getUTCDate() !== day
+  ) {
+    return undefined;
+  }
+  if (!Number.isFinite(Date.parse(trimmed))) return undefined;
   return trimmed;
 }
 
@@ -572,6 +591,7 @@ async function authorizeWriteOp(
         const touchesDetailManifest = touchedFields(op).includes('detailManifest');
         const touchesDetailStaging = touchedFields(op).includes('detailStaging');
         const previousStaging = savedRoot.data?.detailStaging === true;
+        const hasExistingManifest = savedRoot.data?.detailManifest !== undefined && savedRoot.data?.detailManifest !== null;
         if (!owner && previousStaging) {
           return denyWrite('Solo el propietario o un administrador puede modificar una cotización en staging.');
         }
@@ -581,30 +601,42 @@ async function authorizeWriteOp(
         if (!owner && op.data?.detailStaging === true && !previousStaging) {
           return denyWrite('Solo el propietario o un administrador puede iniciar el staging de la cotización.');
         }
+        if (
+          !touchesDetailManifest &&
+          !touchesDetailStaging &&
+          (hasExistingManifest || previousStaging) &&
+          touchesProtectedField(op, ESTIMATE_MANIFEST_PROTECTED_FIELDS)
+        ) {
+          return denyWrite('Actualiza el manifiesto de bloques junto con los campos protegidos de la cotización.');
+        }
         if (!owner && (touchesDetailManifest || touchesDetailStaging)) {
           const activeTag = typeof op.data?.activeVersionTag === 'string' ? op.data.activeVersionTag : '';
           const opId = op.data?.lastOperationId;
+          const validTag = Boolean(activeTag && /^v(?:[0-9]+|0_RAW)$/.test(activeTag));
           const versionPath = `${parentPath}/versions/${activeTag}`;
-          const versionOp = activeTag && /^v(?:[0-9]+|0_RAW)$/.test(activeTag)
-            ? allOps.find((candidate) => {
+          const versionOp = validTag
+            ? [...allOps].reverse().find((candidate) => {
                 if (candidate.type === 'delete') return false;
                 const candPath = normalizeSafeFirestorePath(candidate.path, 'document');
                 return candPath.ok && candPath.path === versionPath;
               })
             : undefined;
-          const versionData = versionOp?.data
-            ? versionOp.data
-            : activeTag && /^v(?:[0-9]+|0_RAW)$/.test(activeTag)
-              ? (await fetchExistingFirestoreDoc(projectId, adminToken, versionPath, transaction)).data
-              : null;
+          let versionData: Record<string, any> | null = versionOp?.data || null;
+          if (!versionData && validTag) {
+            const versionDocRes = await fetchExistingFirestoreDoc(projectId, adminToken, versionPath, transaction);
+            if (versionDocRes.error) {
+              return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo verificar la versión destino.' };
+            }
+            versionData = versionDocRes.data;
+          }
           const matchesTargetVersion = Boolean(
             op.data?.detailStaging === false &&
               validEstimateManifest(op.data?.detailManifest) &&
-              activeTag &&
-              /^v(?:[0-9]+|0_RAW)$/.test(activeTag) &&
+              validTag &&
               versionData &&
               canonicalEqual(versionData.detailManifest, op.data.detailManifest) &&
-              opId !== undefined &&
+              typeof opId === 'string' &&
+              opId.length > 0 &&
               versionData.detailOperationId === opId
           );
           if (!matchesTargetVersion) {

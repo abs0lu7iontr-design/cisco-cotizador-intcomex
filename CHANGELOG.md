@@ -6,6 +6,27 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.5] - 2026-12-27
+
+### Corregido
+
+- **Cola offline de Tickets Feedback (P0) (`offlineSyncQueue.ts`):**
+  - `enqueueOfflineAction` ahora fusiona secuencialmente operaciones `save_ticket` sobre el mismo `entityKey` (`full + patch`, `patch + patch`, legacy sin envolver + `patch`), evitando que el diagnóstico IA en segundo plano o respuestas sucesivas borren el ticket completo recién creado offline.
+  - `case 'save_ticket'` valida estrictamente que `patch` sea un objeto plano no-arreglo (`isPlainObject`), evitando caer al objeto envoltorio en caso de payload malformado.
+- **Seguridad Edge y redacción PII chilena (P1) (`cloud-db.ts`, `chileCompliance.ts`):**
+  - `cloud-db.ts`: `sanitizeAnciTimestamp` exige formato ISO-8601 y validez real de calendario (rechaza cadenas tipo `"1"` o `"foo 2026"` que quedaban bloqueadas permanentemente); `canonicalEqual` omite claves con valor `undefined`; la guarda de `detailManifest` replica la protección de campos raíz de `firestore.rules`, exige `lastOperationId` string no vacío, devuelve `503` ante fallos de lectura de la versión destino y toma la última escritura no-delete de `versionPath` en `allOps`.
+  - `chileCompliance.ts`: corregida fuga parcial de `"RUT: 12 345 678-K"`, `"Telefono: 9 12345678"`, `"Telefono: +56 912345678"` y `"Fono: 22 1234 5678"` al procesar etiquetas antes de los regex sueltos, y reemplazado `[\s.-]+` por `[ \t.-]+` para no cruzar saltos de línea.
+- **Forecast, Pipeline, Detector de Esquemas, Login, CCW, Demand y Fast Track (P2):**
+  - `forecastService.ts` y `ForecastView.tsx`: aliases de encabezado unificados entre Excel y CSV/Sheets; `isUniqueDealId` divide también por `\n`, `/` y ` - `; `NON_UNIQUE_REF_REGEX` excluye `ok`/`si`/`sí`/`no`/`xx`/`s/n`/`sin oc`/`pend`; comparación multi-candidato `DD/MM`/`MM/DD` en `hasIdentityConflict` (evita falsos duplicados y reprogramaciones del mismo año manteniendo cuotas EA multi-año); seriales Excel con decimal en `mesFacturacion`; advertencias visibles cuando faltan columnas clave (`USD Intcomex`, `Bodega`, `Crédito`, `NV`, `Deal`).
+  - `pipelineService.ts`: exclusiones (`descuento`, `margen`, `dto`, `iva`, `comision`, `retencion`) aplicadas antes de `porcentaje`/`probabilidad`/`%`, y política de primera coincidencia (`setIfMissing`) para evitar sobrescrituras por columnas a la derecha.
+  - `spreadsheetSchemaDetector.ts`: `boSignals` incluido en el puntaje de fila y bandera `anyStrongBoRow` para impedir que una fila superior con `SO`/`PO`/`OC` enmascare la cabecera BO real.
+  - `LoginScreen.tsx`: cancelación/generación en `fetchLoginSecurityConfig()` (incluido reseteo en modo Offline) y `submittingRef` para impedir dobles envíos en el mismo tick.
+  - `ccwExcelGenerator.ts`: `safePct` aplicado también a `ftMatch?.distributorDiscount` en `effectiveParentDisc`.
+  - `demandIntelligenceService.ts`: los BO consumidos por Estimates suprimen siempre el Forecast vinculado, mientras que los BO activos sin SKUs parseables dejan pasar el Forecast para no perder sus SKUs de `detalleProductos`.
+  - `fastTrackParser.ts`: permite encabezados porcentuales que incluyan `USD`/`MONTO` cuando contienen `%` (p. ej. `"DISCOUNT % (USD LIST)"`).
+
+---
+
 ## [v2.54.4] - 2026-12-26
 
 ### Corregido
