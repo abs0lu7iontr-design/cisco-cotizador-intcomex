@@ -6,6 +6,17 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.3] - 2026-12-26
+
+### Corregido
+
+- **Motor anti-duplicación y filtros de Forecast Comercial (`forecastService.ts`):**
+  - `findMatchingForecastRecord`: excluidos IDs genéricos/maestros (`PP-Fast-*`, `Aging`, `Aging CBN`, `Standard`, `Solicitar`, `Pdte`, etc.) y referencias no únicas (`RR`, `Correo`, `Cotiza`, `Anula`, `Revisar`, `Omitir`, `Se paso`, `Web`, `GB CISCO`) para evitar fusionar ventas independientes en una sola fila.
+  - Añadido `hasIdentityConflict` en los 5 vectores: nunca fusiona registros que tengan distinto `Numero de Venta` (6–10 dígitos) u `OC` real diferente (preservando órdenes divididas bajo el mismo Deal/PO/SO, cuotas EA multi-año y compras Fast Track repetidas).
+  - `filterForecastRecords`: normalizado `.trim()` en `pmResponsable`, `bodega`, `grupoVentas`, `credit` y `am`.
+
+---
+
 ## [v2.54.2] - 2026-12-26
 
 ### Agregado

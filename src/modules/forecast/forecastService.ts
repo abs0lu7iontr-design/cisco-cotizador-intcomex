@@ -128,13 +128,67 @@ export interface MatchCandidate {
   sourceEstimateId?: string;
 }
 
+const NON_UNIQUE_DEAL_REGEX =
+  /^(?:pp-fast-[\w-]+|aging(?:\s+cbn)?|standard|solicitar|solicitado|pdte|pendiente|por\s+solicitar|tbd|n\/?a|none|sin\s+deal|sin\s+registro|-+)$/i;
+const NON_UNIQUE_REF_REGEX =
+  /^(?:rr|pdte|pendiente|correo|cotiza|aging(?:\s+cbn)?|anula|anulado|cancela|cancelado|revisar|omitir|se\s+paso|solicitado|solicitar|en\s+espera|gb\s+cisco|web|n\/?a|tbd|-+)$/i;
+
+function isUniqueDealId(val?: string | null): boolean {
+  const clean = (val || '').trim().replace(/^[#\s.,]+|[,\s.]+$/g, '');
+  if (!clean || clean.length < 4) return false;
+  if (NON_UNIQUE_DEAL_REGEX.test(clean)) return false;
+  const parts = clean.split(',').map((p) => p.trim()).filter(Boolean);
+  if (parts.length > 1) {
+    return parts.every(
+      (p) => p.length >= 6 && !NON_UNIQUE_DEAL_REGEX.test(p) && !/^quote\b/i.test(p)
+    );
+  }
+  return true;
+}
+
+function isUniqueReferenceToken(val?: string | null, minLen = 4): boolean {
+  const clean = (val || '').trim().replace(/^[#\s.,]+|[,\s.]+$/g, '');
+  if (!clean || clean.length < minLen) return false;
+  if (NON_UNIQUE_REF_REGEX.test(clean)) return false;
+  return true;
+}
+
+function extractSalesOrderNumbers(val?: string | null): string[] {
+  if (!val) return [];
+  return val
+    .split(/[,;/\s]+/)
+    .map((p) => p.trim())
+    .filter((p) => /^\d{6,10}$/.test(p));
+}
+
+function hasIdentityConflict(existing: ForecastRecord, candidate: MatchCandidate): boolean {
+  const exNv = extractSalesOrderNumbers(existing.numeroVenta);
+  const candNv = extractSalesOrderNumbers(candidate.numeroVenta);
+  if (exNv.length > 0 && candNv.length > 0 && !exNv.some((id) => candNv.includes(id))) {
+    return true;
+  }
+
+  const exOc = (existing.oc || '').trim();
+  const candOc = (candidate.oc || '').trim();
+  if (
+    isUniqueReferenceToken(exOc, 2) &&
+    isUniqueReferenceToken(candOc, 2) &&
+    normalizeMatchKey(exOc) !== normalizeMatchKey(candOc)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Motor Anti-Duplicación Multi-Vectorial para Forecast Comercial:
- * 1. Coincidencia exacta por Deal ID / Promotion Authorization Number (Cisco CCW)
+ * 1. Coincidencia exacta por Deal ID / Promotion Authorization Number (excluye PP-Fast, Aging, Standard, etc.)
  * 2. Coincidencia exacta por Cisco SO (Sales Order) o Intcomex Número de Venta (NV)
- * 3. Coincidencia por PO / OC cuando el Partner coincide
+ * 3. Coincidencia por PO / OC reales cuando el Partner coincide
  * 4. Coincidencia por sourceEstimateId
- * 5. Coincidencia por Partner + End User + Monto USD (dentro de tolerancia de $10 o ±2%) o Mes de Facturación
+ * 5. Coincidencia por Partner + End User + Monto USD (±2% o $10) / Mes / Fecha
+ * Nunca fusiona registros con distinto Número de Venta (NV) u OC real diferente.
  */
 export function findMatchingForecastRecord(
   records: ForecastRecord[],
@@ -142,15 +196,18 @@ export function findMatchingForecastRecord(
 ): ForecastRecord | undefined {
   if (!candidate) return undefined;
 
-  // Vector 1: Deal ID / Promotion Authorization Number oficial
-  const cleanDeal = candidate.dealId?.trim().replace(/^[#\s]+/, '');
-  if (cleanDeal && cleanDeal !== 'NA' && cleanDeal !== 'N/A' && cleanDeal !== '-' && cleanDeal.length >= 4) {
+  const eligible = (r: ForecastRecord) => !hasIdentityConflict(r, candidate);
+
+  // Vector 1: Deal ID / Promotion Authorization Number oficial único
+  const cleanDeal = candidate.dealId?.trim().replace(/^[#\s.,]+|[,\s.]+$/g, '');
+  if (isUniqueDealId(cleanDeal)) {
     const match = records.find((r) => {
-      const rDeal = r.deal?.trim().replace(/^[#\s]+/, '');
-      const rPromo = r.promotionAuthorizationNumber?.trim().replace(/^[#\s]+/, '');
+      if (!eligible(r)) return false;
+      const rDeal = r.deal?.trim().replace(/^[#\s.,]+|[,\s.]+$/g, '');
+      const rPromo = r.promotionAuthorizationNumber?.trim().replace(/^[#\s.,]+|[,\s.]+$/g, '');
       return (
-        (rDeal && rDeal.toLowerCase() === cleanDeal.toLowerCase()) ||
-        (rPromo && rPromo.toLowerCase() === cleanDeal.toLowerCase())
+        (isUniqueDealId(rDeal) && rDeal!.toLowerCase() === cleanDeal!.toLowerCase()) ||
+        (isUniqueDealId(rPromo) && rPromo!.toLowerCase() === cleanDeal!.toLowerCase())
       );
     });
     if (match) return match;
@@ -158,27 +215,32 @@ export function findMatchingForecastRecord(
 
   // Vector 2: Cisco SO (Sales Order) o Intcomex Número de Venta (NV)
   const cleanSo = candidate.so?.trim().replace(/^[#\s]+/, '');
-  if (cleanSo && cleanSo !== 'NA' && cleanSo !== 'N/A' && cleanSo !== '-' && cleanSo.length >= 5) {
-    const match = records.find((r) => r.so?.trim().replace(/^[#\s]+/, '') === cleanSo);
+  if (isUniqueReferenceToken(cleanSo, 5)) {
+    const match = records.find(
+      (r) => eligible(r) && r.so?.trim().replace(/^[#\s]+/, '') === cleanSo
+    );
     if (match) return match;
   }
 
   const cleanNv = candidate.numeroVenta?.trim();
-  if (cleanNv && cleanNv.length >= 5) {
-    const match = records.find((r) => r.numeroVenta?.trim() === cleanNv);
+  if (isUniqueReferenceToken(cleanNv, 5)) {
+    const match = records.find((r) => eligible(r) && r.numeroVenta?.trim() === cleanNv);
     if (match) return match;
   }
 
-  // Vector 3: PO (Purchase Order) u OC (Orden de Compra) con Partner coincidente
+  // Vector 3: PO (Purchase Order) u OC (Orden de Compra) reales con Partner coincidente
   const cleanPo = candidate.po?.trim();
   const cleanOc = candidate.oc?.trim();
+  const hasRealPo = isUniqueReferenceToken(cleanPo, 4);
+  const hasRealOc = isUniqueReferenceToken(cleanOc, 4);
   const normPartner = normalizeMatchKey(candidate.partner);
-  if ((cleanPo && cleanPo.length >= 4) || (cleanOc && cleanOc.length >= 4)) {
+  if (hasRealPo || hasRealOc) {
     const match = records.find((r) => {
+      if (!eligible(r)) return false;
       const rPartner = normalizeMatchKey(r.partner);
       const partnerMatches = !normPartner || !rPartner || rPartner.includes(normPartner) || normPartner.includes(rPartner);
       if (!partnerMatches) return false;
-      return (cleanPo && r.po?.trim() === cleanPo) || (cleanOc && r.oc?.trim() === cleanOc);
+      return (hasRealPo && r.po?.trim() === cleanPo) || (hasRealOc && r.oc?.trim() === cleanOc);
     });
     if (match) return match;
   }
@@ -187,7 +249,10 @@ export function findMatchingForecastRecord(
   if (candidate.sourceEstimateId && candidate.sourceEstimateId.trim().length >= 4) {
     const cleanEst = candidate.sourceEstimateId.trim().toLowerCase();
     const match = records.find(
-      (r) => r.sourceEstimateId && r.sourceEstimateId.trim().toLowerCase() === cleanEst
+      (r) =>
+        eligible(r) &&
+        r.sourceEstimateId &&
+        r.sourceEstimateId.trim().toLowerCase() === cleanEst
     );
     if (match) return match;
   }
@@ -200,6 +265,7 @@ export function findMatchingForecastRecord(
     const candidateFecha = (candidate.fechaCotizacion || '').trim();
 
     for (const r of records) {
+      if (!eligible(r)) continue;
       const rPartner = normalizeMatchKey(r.partner);
       const rEndUser = normalizeMatchKey(r.endUser || r.endCustomerName);
       if (!rPartner || !rEndUser) continue;
@@ -318,31 +384,31 @@ export function filterForecastRecords(
     }
 
     if (filters.pmResponsable && filters.pmResponsable !== 'ALL') {
-      if (r.pmResponsable.toLowerCase() !== filters.pmResponsable.toLowerCase()) {
+      if (r.pmResponsable.trim().toLowerCase() !== filters.pmResponsable.trim().toLowerCase()) {
         return false;
       }
     }
 
     if (filters.bodega && filters.bodega !== 'ALL') {
-      if (!r.bodega?.toLowerCase().includes(filters.bodega.toLowerCase())) {
+      if (!r.bodega?.trim().toLowerCase().includes(filters.bodega.trim().toLowerCase())) {
         return false;
       }
     }
 
     if (filters.grupoVentas && filters.grupoVentas !== 'ALL') {
-      if (r.grupoVentas.toLowerCase() !== filters.grupoVentas.toLowerCase()) {
+      if (r.grupoVentas.trim().toLowerCase() !== filters.grupoVentas.trim().toLowerCase()) {
         return false;
       }
     }
 
     if (filters.credit && filters.credit !== 'ALL') {
-      if (r.credit.toLowerCase() !== filters.credit.toLowerCase()) {
+      if (r.credit.trim().toLowerCase() !== filters.credit.trim().toLowerCase()) {
         return false;
       }
     }
 
     if (filters.am && filters.am !== 'ALL') {
-      if (r.am.toLowerCase() !== filters.am.toLowerCase()) {
+      if (r.am.trim().toLowerCase() !== filters.am.trim().toLowerCase()) {
         return false;
       }
     }

@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.3',
+    date: '2026-12-26',
+    commit: 'fix-v2.54.3-forecast-dedup-and-filter',
+    title: 'Corrección crítica de deduplicación y filtros en Forecast Comercial (Fast Track, Deal/SO/PO compartidos)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Evita fusionar compras distintas que comparten PP-Fast-*, Aging, Standard, Solicitar o referencias genéricas en Forecast Comercial.',
+      'Respeta siempre el Número de Venta (NV) y la OC real como discriminadores en los 5 vectores (mantiene separadas órdenes divididas como ITQ/TECNOVOA/DEIRA y cuotas EA multi-año).',
+      'Añade trim() en filtros de PM, Bodega, Grupo de Ventas, Crédito y AM; corrige junto con v2.54.2 la pérdida de filas y los montos corruptos al re-importar el Excel.',
+    ],
+  },
+  {
     version: '2.54.2',
     date: '2026-12-26',
     commit: 'feat-v2.54.2-wrong-sheet-detection',
     title: 'Detección automática de planilla equivocada entre Pipeline Comercial y Forecast Comercial',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Detección cruzada de encabezados Pipeline vs. Forecast (Excel, CSV, TSV y Google Sheets) mediante aviso ámbar claro con botón directo para cambiar al módulo correcto.',
