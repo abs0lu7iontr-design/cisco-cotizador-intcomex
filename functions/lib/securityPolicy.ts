@@ -19,18 +19,80 @@ export interface SecurityPolicy {
   require2FAForAdminsInChile: boolean;
   require2FAOutsideChile: boolean;
   turnstileEnabled: boolean;
+  passkeyAuthEnabled: boolean;
+  partnerPortalEnabled: boolean;
+  aiProxyEnabled: boolean;
+  strictLoginRateLimit: boolean;
+  maintenanceMode: boolean;
   updatedAt: string | null;
   updatedBy: string | null;
 }
+
+export type SecurityPolicyBooleanKey =
+  | 'global2FAEnabled'
+  | 'require2FAForAdminsInChile'
+  | 'require2FAOutsideChile'
+  | 'turnstileEnabled'
+  | 'passkeyAuthEnabled'
+  | 'partnerPortalEnabled'
+  | 'aiProxyEnabled'
+  | 'strictLoginRateLimit'
+  | 'maintenanceMode';
+
+export const SECURITY_POLICY_BOOLEAN_KEYS: readonly SecurityPolicyBooleanKey[] = [
+  'global2FAEnabled',
+  'require2FAForAdminsInChile',
+  'require2FAOutsideChile',
+  'turnstileEnabled',
+  'passkeyAuthEnabled',
+  'partnerPortalEnabled',
+  'aiProxyEnabled',
+  'strictLoginRateLimit',
+  'maintenanceMode',
+] as const;
 
 export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
   global2FAEnabled: true,
   require2FAForAdminsInChile: false,
   require2FAOutsideChile: true,
   turnstileEnabled: true,
+  passkeyAuthEnabled: true,
+  partnerPortalEnabled: true,
+  aiProxyEnabled: true,
+  strictLoginRateLimit: true,
+  maintenanceMode: false,
   updatedAt: null,
   updatedBy: null,
 };
+
+/**
+ * Determina si un cambio de política deshabilita o relaja una protección de ciberseguridad
+ * (o activa modo mantenimiento), exigiendo código OTP enviado al correo del Administrador.
+ */
+export function doesPolicyPatchRequireEmailOtp(
+  current: SecurityPolicy,
+  patch: Partial<Record<SecurityPolicyBooleanKey, boolean>>
+): boolean {
+  const disableKeys: SecurityPolicyBooleanKey[] = [
+    'global2FAEnabled',
+    'require2FAForAdminsInChile',
+    'require2FAOutsideChile',
+    'turnstileEnabled',
+    'passkeyAuthEnabled',
+    'partnerPortalEnabled',
+    'aiProxyEnabled',
+    'strictLoginRateLimit',
+  ];
+  for (const key of disableKeys) {
+    if (patch[key] === false && current[key] !== false) {
+      return true;
+    }
+  }
+  if (patch.maintenanceMode === true && current.maintenanceMode !== true) {
+    return true;
+  }
+  return false;
+}
 
 function normalizePolicy(raw: Record<string, unknown> | null | undefined): SecurityPolicy {
   if (!raw || typeof raw !== 'object') {
@@ -47,6 +109,11 @@ function normalizePolicy(raw: Record<string, unknown> | null | undefined): Secur
         ? raw.require2FAOutsideChile
         : DEFAULT_SECURITY_POLICY.require2FAOutsideChile,
     turnstileEnabled: typeof raw.turnstileEnabled === 'boolean' ? raw.turnstileEnabled : DEFAULT_SECURITY_POLICY.turnstileEnabled,
+    passkeyAuthEnabled: typeof raw.passkeyAuthEnabled === 'boolean' ? raw.passkeyAuthEnabled : DEFAULT_SECURITY_POLICY.passkeyAuthEnabled,
+    partnerPortalEnabled: typeof raw.partnerPortalEnabled === 'boolean' ? raw.partnerPortalEnabled : DEFAULT_SECURITY_POLICY.partnerPortalEnabled,
+    aiProxyEnabled: typeof raw.aiProxyEnabled === 'boolean' ? raw.aiProxyEnabled : DEFAULT_SECURITY_POLICY.aiProxyEnabled,
+    strictLoginRateLimit: typeof raw.strictLoginRateLimit === 'boolean' ? raw.strictLoginRateLimit : DEFAULT_SECURITY_POLICY.strictLoginRateLimit,
+    maintenanceMode: typeof raw.maintenanceMode === 'boolean' ? raw.maintenanceMode : DEFAULT_SECURITY_POLICY.maintenanceMode,
     updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt.trim() ? raw.updatedAt : null,
     updatedBy: typeof raw.updatedBy === 'string' && raw.updatedBy.trim() ? raw.updatedBy : null,
   };
@@ -97,7 +164,7 @@ export async function readSecurityPolicy(env: EdgeEnv): Promise<SecurityPolicy> 
 /** Saves an updated security policy to Firestore (Service Account) without overwriting untouched keys from stale cache. */
 export async function writeSecurityPolicy(
   env: EdgeEnv,
-  patch: Partial<Pick<SecurityPolicy, 'global2FAEnabled' | 'require2FAForAdminsInChile' | 'require2FAOutsideChile' | 'turnstileEnabled'>>,
+  patch: Partial<Record<SecurityPolicyBooleanKey, boolean>>,
   actorUsername: string
 ): Promise<{ ok: boolean; unavailable?: boolean; policy?: SecurityPolicy }> {
   const currentRes = await readSecurityPolicyStrict(env, { bypassCache: true });
@@ -109,7 +176,7 @@ export async function writeSecurityPolicy(
     updatedAt: new Date().toISOString(),
     updatedBy: String(actorUsername || 'admin').trim().toLowerCase(),
   };
-  for (const key of ['global2FAEnabled', 'require2FAForAdminsInChile', 'require2FAOutsideChile', 'turnstileEnabled'] as const) {
+  for (const key of SECURITY_POLICY_BOOLEAN_KEYS) {
     if (typeof patch[key] === 'boolean') {
       patchKeys[key] = patch[key];
     }
@@ -126,6 +193,11 @@ export async function writeSecurityPolicy(
         ? patch.require2FAOutsideChile
         : currentRes.policy.require2FAOutsideChile,
     turnstileEnabled: typeof patch.turnstileEnabled === 'boolean' ? patch.turnstileEnabled : currentRes.policy.turnstileEnabled,
+    passkeyAuthEnabled: typeof patch.passkeyAuthEnabled === 'boolean' ? patch.passkeyAuthEnabled : currentRes.policy.passkeyAuthEnabled,
+    partnerPortalEnabled: typeof patch.partnerPortalEnabled === 'boolean' ? patch.partnerPortalEnabled : currentRes.policy.partnerPortalEnabled,
+    aiProxyEnabled: typeof patch.aiProxyEnabled === 'boolean' ? patch.aiProxyEnabled : currentRes.policy.aiProxyEnabled,
+    strictLoginRateLimit: typeof patch.strictLoginRateLimit === 'boolean' ? patch.strictLoginRateLimit : currentRes.policy.strictLoginRateLimit,
+    maintenanceMode: typeof patch.maintenanceMode === 'boolean' ? patch.maintenanceMode : currentRes.policy.maintenanceMode,
     updatedAt: patchKeys.updatedAt as string,
     updatedBy: patchKeys.updatedBy as string,
   };

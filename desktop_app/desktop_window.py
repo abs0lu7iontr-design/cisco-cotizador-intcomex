@@ -10,7 +10,7 @@ import webview
 from datetime import datetime
 from typing import Dict, Any, Optional
 
-APP_VERSION = "2.54.8"
+APP_VERSION = "2.54.9"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -186,7 +186,14 @@ class DesktopBridge:
     def edge_session_action(self, action: str, payload_json: str = "{}", session_token: str = ""):
         """Proxies allow-listed /api/session-auth actions (revoke_all, security policy, login config) from native Desktop."""
         act = str(action or "").strip().lower()
-        if act not in ("revoke_all", "get_login_config", "get_security_policy", "set_security_policy"):
+        if act not in (
+            "revoke_all",
+            "get_login_config",
+            "get_security_policy",
+            "set_security_policy",
+            "request_security_change_otp",
+            "admin_revoke_user_sessions",
+        ):
             return {"success": False, "status": 403, "_httpStatus": 403, "error": "Acción de sesión no permitida."}
         try:
             body = json.loads(payload_json) if isinstance(payload_json, str) and payload_json.strip() else {}
@@ -844,7 +851,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.54.8",
+            "version": "2.54.9",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -860,7 +867,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.54.8")
+        current_version = local_meta.get("version", "2.54.9")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 

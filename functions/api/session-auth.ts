@@ -7,11 +7,23 @@
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
 import { recordGovernanceEvent } from '../lib/governanceAudit';
 import { patchServiceRecord } from '../lib/readServiceRecord';
-import { readSecurityPolicy, readSecurityPolicyStrict, writeSecurityPolicy } from '../lib/securityPolicy';
+import {
+  doesPolicyPatchRequireEmailOtp,
+  readSecurityPolicy,
+  readSecurityPolicyStrict,
+  SECURITY_POLICY_BOOLEAN_KEYS,
+  type SecurityPolicyBooleanKey,
+  writeSecurityPolicy,
+} from '../lib/securityPolicy';
+import { dispatchEmail } from './send-2fa-otp';
 import {
   buildEdgeSessionCookie,
   checkEdgeRateLimit,
+  consumeEdgeAuthorization,
+  createHmacSignature,
+  deriveScopedEdgeSecret,
   EdgeEnv,
+  escapeHtml,
   fetchFirestoreUserRecordDetailed,
   mintEdgeSessionToken,
   mintFirebaseCustomToken,
@@ -36,6 +48,15 @@ function isLocalOrigin(request: Request): boolean {
   }
 }
 
+function isProductionTurnstileHost(request: Request): boolean {
+  try {
+    const host = (new URL(request.url).hostname || '').toLowerCase();
+    return host === 'cisco-automated.pages.dev';
+  } catch {
+    return false;
+  }
+}
+
 function isStrictTurnstileHost(request: Request): boolean {
   try {
     const host = (new URL(request.url).hostname || '').toLowerCase();
@@ -43,6 +64,95 @@ function isStrictTurnstileHost(request: Request): boolean {
   } catch {
     return false;
   }
+}
+
+function buildAdminMasterOtpEmailHtml(
+  adminUsername: string,
+  code: string,
+  changeSummary: string,
+  ip: string
+): string {
+  const safeUser = escapeHtml(adminUsername);
+  const safeCode = escapeHtml(code);
+  const safeSummary = escapeHtml(changeSummary);
+  const safeIp = escapeHtml(ip);
+  return `<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Código Maestro de Seguridad</title></head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:#0f172a;color:#f8fafc;padding:24px;margin:0;">
+  <div style="max-width:540px;margin:0 auto;background:#1e293b;border:1px solid #f59e0b;border-radius:16px;padding:28px;">
+    <div style="display:inline-block;background:#78350f;color:#fde68a;padding:4px 12px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:14px;">
+      Panel Maestro de Seguridad • Confirmación Obligatoria
+    </div>
+    <h2 style="margin:0 0 10px 0;font-size:20px;color:#ffffff;">Autorización de Cambio de Ciberseguridad</h2>
+    <p style="font-size:13px;color:#cbd5e1;line-height:1.5;margin:0 0 14px 0;">
+      Hola <strong>@${safeUser}</strong>, se solicitó autorizar una modificación maestra de seguridad en <strong>Cisco Automated</strong>:
+    </p>
+    <div style="background:#0f172a;border:1px solid #334155;border-radius:10px;padding:12px 14px;font-size:13px;color:#fde68a;font-weight:600;margin-bottom:18px;">
+      ${safeSummary}
+    </div>
+    <div style="background:#0f172a;border:2px dashed #f59e0b;border-radius:12px;padding:18px;text-align:center;margin:18px 0;">
+      <div style="font-size:11px;text-transform:uppercase;color:#fbbf24;font-weight:700;margin-bottom:6px;">Código de Autorización (Uso Único • 10 min)</div>
+      <div style="font-family:'Courier New',monospace;font-size:36px;font-weight:800;letter-spacing:8px;color:#38bdf8;">${safeCode}</div>
+    </div>
+    <p style="font-size:12px;color:#94a3b8;margin:0;">
+      IP origen: <strong style="color:#e2e8f0;">${safeIp}</strong> • Si no solicitaste este cambio, ignora este correo y revoca tus sesiones activas de inmediato.
+    </p>
+  </div>
+</body>
+</html>`;
+}
+
+async function verifyAdminSecurityOtpPayload(
+  otpPayload: any,
+  adminUsername: string,
+  env: EdgeEnv
+): Promise<{ ok: true; changeSummary: string } | { ok: false; status: number; code: string; error: string }> {
+  const code = String(otpPayload?.code || '').trim().replace(/\s+/g, '');
+  const nonce = String(otpPayload?.nonce || '').trim();
+  const expiresAt = Number(otpPayload?.expiresAt);
+  const signature = String(otpPayload?.signature || '').trim().toLowerCase();
+  const changeSummary = String(otpPayload?.changeSummary || '').trim().slice(0, 240);
+
+  if (!code || !nonce || !signature || !Number.isInteger(expiresAt)) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'ADMIN_EMAIL_OTP_REQUIRED',
+      error: 'Debes confirmar el código de seguridad enviado a tu correo de Administrador antes de deshabilitar o modificar esta protección.',
+    };
+  }
+  const verifyLimit = await checkEdgeRateLimit(`admin-sec-otp-verify:${adminUsername}`, 8, 600, env, { useKv: true });
+  if (!verifyLimit.allowed) {
+    return {
+      ok: false,
+      status: 429,
+      code: 'OTP_RATE_LIMITED',
+      error: 'Demasiados intentos de validación del código maestro. Solicita uno nuevo en unos minutos.',
+    };
+  }
+  if (!/^\d{6}$/.test(code) || !/^[a-z0-9-]{8,64}$/i.test(nonce) || !/^[0-9a-f]{64}$/.test(signature)) {
+    return { ok: false, status: 403, code: 'INVALID_ADMIN_OTP', error: 'Código de autorización malformado.' };
+  }
+  if (expiresAt <= Math.floor(Date.now() / 1000)) {
+    return { ok: false, status: 403, code: 'EXPIRED_ADMIN_OTP', error: 'El código de seguridad ha expirado. Solicita uno nuevo.' };
+  }
+  const otpSecret = await deriveScopedEdgeSecret(env, 'admin-security-otp-v1', 'EDGE_SESSION_SECRET');
+  if (!otpSecret) {
+    return { ok: false, status: 503, code: 'OTP_UNAVAILABLE', error: 'Servicio criptográfico de autorización no disponible.' };
+  }
+  const expectedSig = await createHmacSignature(
+    JSON.stringify(['admin-sec-otp', adminUsername, nonce, expiresAt, code, changeSummary]),
+    otpSecret
+  );
+  if (!timingSafeEqualStr(signature, expectedSig.toLowerCase())) {
+    return { ok: false, status: 403, code: 'INVALID_ADMIN_OTP', error: 'Código de seguridad incorrecto. Verifica tu correo.' };
+  }
+  const consumed = await consumeEdgeAuthorization(`admin-sec-otp:${nonce}`, expiresAt, env);
+  if (!consumed) {
+    return { ok: false, status: 403, code: 'USED_ADMIN_OTP', error: 'Este código de seguridad ya fue utilizado. Solicita uno nuevo.' };
+  }
+  return { ok: true, changeSummary };
 }
 
 export const onRequestOptions: PagesFunction<EdgeEnv> = async (context) => {
@@ -91,8 +201,152 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     if (action === 'get_login_config') {
       const policy = await readSecurityPolicy(context.env);
+      const hasTurnstileSecret = Boolean(
+        String(context.env.TURNSTILE_SECRET_KEY || '').trim().replace(/^["']|["']$/g, '').trim()
+      );
+      const isProdHost = isProductionTurnstileHost(context.request);
       return new Response(
-        JSON.stringify({ success: true, turnstileEnabled: policy.turnstileEnabled }),
+        JSON.stringify({
+          success: true,
+          turnstileEnabled: Boolean(policy.turnstileEnabled && (hasTurnstileSecret || isProdHost)),
+          passkeyAuthEnabled: policy.passkeyAuthEnabled,
+          maintenanceMode: policy.maintenanceMode,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+      );
+    }
+
+    if (action === 'request_security_change_otp') {
+      const current = await verifyEdgeSessionToken(context.request, context.env);
+      if (!current.valid || !current.username) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Sesión autenticada requerida.' }),
+          { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      if (normalizeRoleName(current.role) !== 'admin') {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Solo administradores pueden solicitar códigos maestros de seguridad.' }),
+          { status: 403, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const otpSendRate = await checkEdgeRateLimit(`admin-sec-otp-send:${current.username}`, 5, 600, context.env, { useKv: true });
+      if (!otpSendRate.allowed) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Demasiados códigos solicitados. Espera unos minutos antes de reenviar.' }),
+          { status: 429, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const otpSecret = await deriveScopedEdgeSecret(context.env, 'admin-security-otp-v1', 'EDGE_SESSION_SECRET');
+      if (!otpSecret) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Servicio criptográfico de autorización no configurado.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const projectId = resolveFirebaseProjectId(context.env);
+      const adminDoc = await fetchFirestoreUserRecordDetailed(
+        projectId,
+        current.username,
+        context.env.FIREBASE_SERVICE_ACCOUNT_JSON,
+        { includeCredential: false }
+      );
+      const targetEmail = String(
+        (adminDoc.status === 'ok' ? adminDoc.user.email : '') ||
+          context.env.ADMIN_ALERT_EMAIL ||
+          context.env.DEFAULT_REMINDER_EMAIL ||
+          ''
+      ).trim().toLowerCase();
+      if (!targetEmail || !targetEmail.includes('@')) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Tu cuenta de Administrador no tiene un correo corporativo configurado para recibir códigos de seguridad.' }),
+          { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const changeSummary = String(body?.changeSummary || 'Modificación maestra de seguridad').trim().slice(0, 240);
+      const rand = new Uint32Array(1);
+      crypto.getRandomValues(rand);
+      const code = String(100000 + (rand[0] % 900000));
+      const nonce = crypto.randomUUID();
+      const expiresAt = Math.floor(Date.now() / 1000) + 600;
+      const signature = await createHmacSignature(
+        JSON.stringify(['admin-sec-otp', current.username, nonce, expiresAt, code, changeSummary]),
+        otpSecret
+      );
+      const sent = await dispatchEmail(
+        targetEmail,
+        '🔐 [Cisco Automated] Código Maestro para Cambio de Seguridad',
+        buildAdminMasterOtpEmailHtml(current.username, code, changeSummary, ip),
+        context.env
+      );
+      if (!sent.success) {
+        return new Response(
+          JSON.stringify({ success: false, error: sent.error || 'No se pudo enviar el código de seguridad a tu correo.' }),
+          { status: 502, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const maskedEmail = targetEmail.replace(/(.{2})(.*)(@.*)/, '$1***$3');
+      return new Response(
+        JSON.stringify({
+          success: true,
+          maskedEmail,
+          expiresAt,
+          challenge: { nonce, expiresAt, signature, changeSummary },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+      );
+    }
+
+    if (action === 'admin_revoke_user_sessions') {
+      const current = await verifyEdgeSessionToken(context.request, context.env);
+      if (!current.valid || !current.username) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Sesión autenticada requerida.' }),
+          { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      if (normalizeRoleName(current.role) !== 'admin') {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Solo administradores pueden revocar sesiones de otros usuarios.' }),
+          { status: 403, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const targetUsername = String(body?.targetUsername || '').trim().toLowerCase();
+      if (!targetUsername || !/^[a-z0-9._-]{2,64}$/.test(targetUsername)) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Indica un nombre de usuario válido para revocar sus sesiones.' }),
+          { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const otpCheck = await verifyAdminSecurityOtpPayload(body?.securityOtp, current.username, context.env);
+      if (!otpCheck.ok) {
+        return new Response(
+          JSON.stringify({ success: false, code: otpCheck.code, error: otpCheck.error }),
+          { status: otpCheck.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const rotated = await patchServiceRecord(context.env, `users/${targetUsername}`, {
+        sessionEpoch: crypto.randomUUID(),
+      });
+      context.waitUntil?.(
+        recordGovernanceEvent(context.env, {
+          actor: current.username,
+          action: 'admin-force-revoke-user',
+          resource: `users/${targetUsername}`,
+          result: rotated ? 'completed' : 'denied',
+          category: 'access',
+          severity: 'warning',
+          detail: `admin_forced_global_signout:${targetUsername}`,
+        })
+      );
+      if (!rotated) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'No se pudo revocar las sesiones del usuario indicado (verifica que exista).' }),
+          { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ success: true, targetUsername, revoked: true }),
         { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
       );
     }
@@ -132,8 +386,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 403, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
-      const patch: Record<string, boolean> = {};
-      for (const k of ['global2FAEnabled', 'require2FAForAdminsInChile', 'require2FAOutsideChile', 'turnstileEnabled'] as const) {
+      const patch: Partial<Record<SecurityPolicyBooleanKey, boolean>> = {};
+      for (const k of SECURITY_POLICY_BOOLEAN_KEYS) {
         if (typeof body?.[k] === 'boolean') patch[k] = body[k];
       }
       if (Object.keys(patch).length === 0) {
@@ -142,8 +396,31 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
+      const currentPolicyRes = await readSecurityPolicyStrict(context.env, { bypassCache: true });
+      if (!currentPolicyRes.ok) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'No se pudo consultar la política actual en el servidor.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const requiresEmailOtp = doesPolicyPatchRequireEmailOtp(currentPolicyRes.policy, patch);
+      if (requiresEmailOtp) {
+        const otpCheck = await verifyAdminSecurityOtpPayload(body?.securityOtp, current.username, context.env);
+        if (!otpCheck.ok) {
+          return new Response(
+            JSON.stringify({ success: false, code: otpCheck.code, error: otpCheck.error }),
+            { status: otpCheck.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+          );
+        }
+      }
       const result = await writeSecurityPolicy(context.env, patch, current.username);
-      const reduced = Boolean(result.policy && (!result.policy.global2FAEnabled || !result.policy.turnstileEnabled));
+      const reduced = Boolean(
+        result.policy &&
+          (!result.policy.global2FAEnabled ||
+            !result.policy.turnstileEnabled ||
+            !result.policy.strictLoginRateLimit ||
+            result.policy.maintenanceMode)
+      );
       context.waitUntil?.(
         recordGovernanceEvent(context.env, {
           actor: current.username,
@@ -151,8 +428,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           resource: 'system_security_policy/default',
           result: result.ok ? 'completed' : 'denied',
           category: 'access',
-          severity: reduced ? 'warning' : 'info',
-          detail: Object.entries(patch).map(([k, v]) => `${k}=${v}`).join(';'),
+          severity: reduced || requiresEmailOtp ? 'warning' : 'info',
+          detail: `${requiresEmailOtp ? 'otp_verified=true;' : ''}${Object.entries(patch).map(([k, v]) => `${k}=${v}`).join(';')}`,
         })
       );
       if (!result.ok || !result.policy) {
@@ -333,7 +610,18 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const loginIpRate = await checkEdgeRateLimit(`session-auth:login-ip:${ip}`, 35, 300, context.env);
+    const securityPolicyRes = await readSecurityPolicyStrict(context.env);
+    if (!securityPolicyRes.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'No se pudo consultar la política de seguridad del servidor.' }),
+        { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+      );
+    }
+    const securityPolicy = securityPolicyRes.policy;
+    const maxLoginPerIp = securityPolicy.strictLoginRateLimit ? 35 : 120;
+    const maxLoginPerUser = securityPolicy.strictLoginRateLimit ? 10 : 30;
+
+    const loginIpRate = await checkEdgeRateLimit(`session-auth:login-ip:${ip}`, maxLoginPerIp, 300, context.env);
     if (loginIpRate.unavailable) {
       return new Response(
         JSON.stringify({ success: false, error: 'Servicio de control temporalmente no disponible.' }),
@@ -347,7 +635,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const userRate = await checkEdgeRateLimit(`session-auth:user:${username}:${ip}`, 10, 900, context.env, { useKv: true });
+    const userRate = await checkEdgeRateLimit(`session-auth:user:${username}:${ip}`, maxLoginPerUser, 900, context.env, { useKv: true });
     if (userRate.unavailable) {
       return new Response(
         JSON.stringify({ success: false, error: 'Servicio de control de acceso temporalmente no disponible.' }),
@@ -380,7 +668,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     );
     const configuredDesktopSecret = String(context.env.DESKTOP_BRIDGE_SECRET || '').trim();
     const providedDesktopSecret = (context.request.headers.get('X-Desktop-Bridge-Secret') || '').trim();
-    const requireDesktopSecret = isStrictTurnstileHost(context.request);
+    const prodHost = isProductionTurnstileHost(context.request);
+    const strictHost = isStrictTurnstileHost(context.request);
+    const requireDesktopSecret = prodHost;
     const desktopSecretOk = configuredDesktopSecret
       ? Boolean(providedDesktopSecret && timingSafeEqualStr(providedDesktopSecret, configuredDesktopSecret))
       : !requireDesktopSecret;
@@ -405,20 +695,11 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
     }
 
-    // Verificar Turnstile cuando el cliente aporta token o en dominios productivos oficiales
-    // (exime Turnstile solo si el proof 2FA ya fue verificado o es el puente nativo Desktop con rate limit estricto)
-    const securityPolicyRes = await readSecurityPolicyStrict(context.env);
-    if (!securityPolicyRes.ok) {
-      return new Response(
-        JSON.stringify({ success: false, error: 'No se pudo consultar la política de seguridad del servidor.' }),
-        { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
-      );
-    }
-    const securityPolicy = securityPolicyRes.policy;
-    const strictHost = isStrictTurnstileHost(context.request);
+    // Fail-closed en producción (cisco-automated.pages.dev) si falta TURNSTILE_SECRET_KEY;
+    // en entornos preview (develop.cisco-automated.pages.dev) donde el secreto no está provisionado, no bloquear el acceso.
     if (
       securityPolicy.turnstileEnabled &&
-      strictHost &&
+      prodHost &&
       !secretKey &&
       !hasVerifiedTwoFactorProofPeek &&
       !isNativeDesktopBridge
@@ -515,6 +796,16 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const country = hasCfCountry ? String(cf.country).toUpperCase().trim() : localDev ? 'CL' : 'UNKNOWN';
     const isOutsideChile = country !== 'CL';
     const isVerifiedAdminRole = normalizeRoleName(verifiedUser.role) === 'admin';
+    if (securityPolicy.maintenanceMode && !isVerifiedAdminRole) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          code: 'MAINTENANCE_MODE',
+          error: 'La plataforma se encuentra en Modo Mantenimiento programado. Solo los Administradores pueden ingresar temporalmente.',
+        }),
+        { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+      );
+    }
     const requires2FA =
       securityPolicy.global2FAEnabled &&
       ((securityPolicy.require2FAOutsideChile && isOutsideChile) ||

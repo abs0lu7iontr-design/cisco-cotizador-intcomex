@@ -69,6 +69,7 @@ export type NavViewId =
   | 'feedback'
   | 'users'
   | 'audit'
+  | 'admin_security'
   | 'settings'
   | 'health'
   | 'stock_intelligence';
@@ -88,6 +89,7 @@ export const VALID_NAV_VIEWS: NavViewId[] = [
   'feedback',
   'users',
   'audit',
+  'admin_security',
   'settings',
   'health',
   'stock_intelligence',

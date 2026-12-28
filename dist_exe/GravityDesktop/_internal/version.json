@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.54.8",
-  "git_commit": "e422230",
+  "version": "2.54.9",
+  "git_commit": "57409b0",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-28T01:10:14.974Z",
-  "release_notes": "• Códigos maestros 2FA ante fallos de KV (`send-2fa-otp.ts`):\n• `request_admin_unlock`, `generate_admin_override` y `verify` ahora fallan cerrado con `503` cuando `EDGE_SECURITY_KV` está configurado pero falla en `put`/`get`, evitando enviar por correo un código determinístico que `verify` rechazaría o devolver `500`.\n• Recuperación de staging y paridad de `detailManifest` (`cloud-db.ts`, `firestore.rules`):\n• Eliminado el bypass `isOwnerInitiatingStaging` en actualizaciones de cotizaciones ya publicadas y reemplazada por la excepción estricta `isOwnerRecoveringStaleStaging`: permite al propietario/admin retomar únicamente un staging incompleto (`previousStaging && !hasExistingManifest`) actualizando solo `lastOperationId` y `stagingStartedAt` (en paridad con `firestoreEstimateBlocks.ts` y `firestore.rules`).\n• Portal Partner y Passkeys (`partner-quote.ts`, `passkey-auth.ts`):\n• `partner-quote.ts`: `action === 'create'` rechaza con `400` cotizaciones con `0` líneas comerciales visibles (además del tope de `120`), evitando emitir enlaces vacíos imposibles de confirmar.",
+  "build_timestamp": "2026-12-28T01:27:07.379Z",
+  "release_notes": "• Desbloqueo de inicio de sesión anti-bot en entorno Preview (`session-auth.ts`):\n• El bloqueo fail-closed `503 TURNSTILE_MISCONFIGURED` ahora aplica exclusivamente en el host productivo (`cisco-automated.pages.dev`) cuando falta la clave secreta del servidor; en Preview (`develop.cisco-automated.pages.dev`), `get_login_config` y `login` ya no bloquean el acceso aunque el secreto no esté provisionado en el entorno Preview.\n• Panel Maestro de Seguridad & Ciberseguridad exclusivo para Administrador (`AdminSecurityMasterPanel.tsx`, `SecurityPolicySettings.tsx`, `securityPolicy.ts`, `session-auth.ts`, `passkey-auth.ts`, `partner-quote.ts`, `ai-proxy.ts`, `desktop_window.py`):\n• Nuevo módulo dedicado en barra lateral (Administración → Panel Maestro Seguridad) e integrado en Configuración del Sistema, restringido estrictamente al rol Administrador.\n• Autorización obligatoria por código OTP de 6 dígitos al correo del Administrador: deshabilitar o relajar cualquier control de seguridad (Anti-Bot, 2FA Global, 2FA fuera/dentro de Chile, Passkeys, Rate-Limit estricto, Portal Partner, Proxy IA), activar el Modo Mantenimiento Global o revocar sesiones de otro usuario exige confirmar en servidor un código de uso único (HMAC + expiración 10 min) enviado al correo corporativo del Administrador. Reactivar protecciones o usar Restaurar Valores Seguros (1 Clic) es inmediato.\n• 9 controles maestros aplicados en servidor + emergencia: anti-bot de inicio de sesión, 2FA Global, Geo-Fence 2FA fuera de Chile, 2FA Admin en Chile, Passkeys FIDO2, Rate-Limit estricto vs contingencia oficina NAT, Portal Compartible para Partners, Proxy de Preventa IA, Modo Mantenimiento Global (bloquea ingresos no-administradores) y revocación remota inmediata de todas las sesiones activas de un usuario específico.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "af2ea9896c2e64ddb7ed713a5e45d56322b91b2174a1f8f34c0b3879f709a683",
+  "desktop_bundle_sha256": "3bc9f9b387fdfbfee8e6a1d9a90292070429dbd50e2cbde281c948bc1c3fc5e9",
   "release_channel": "develop"
 }

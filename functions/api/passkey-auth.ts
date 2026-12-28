@@ -281,6 +281,19 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     // 2. Register Passkey public key (requires active authenticated Edge session + valid single-use challenge + clientDataJSON)
     if (action === 'register') {
+      const regPolicyRes = await readSecurityPolicyStrict(env);
+      if (!regPolicyRes.ok) {
+        return Response.json(
+          { success: false, error: 'No se pudo consultar la política de seguridad del servidor.' },
+          { status: 503, headers: corsHeaders }
+        );
+      }
+      if (!regPolicyRes.policy.passkeyAuthEnabled) {
+        return Response.json(
+          { success: false, error: 'El registro y acceso mediante Passkeys está deshabilitado temporalmente por el Administrador.' },
+          { status: 403, headers: corsHeaders }
+        );
+      }
       const session = await verifyEdgeSessionToken(context.request, env);
       if (!session.valid || !session.username) {
         return Response.json(
@@ -751,25 +764,29 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: 'Firma WebAuthn ECDSA inválida.' }, { status: 403, headers: corsHeaders });
       }
 
-      // Enforce domestic geo-fence respecting server security policy (global2FAEnabled + require2FAOutsideChile)
+      // Enforce policy: Passkey toggle + domestic geo-fence + maintenance mode
+      const policyRes = await readSecurityPolicyStrict(env);
+      if (!policyRes.ok) {
+        return Response.json(
+          { success: false, error: 'No se pudo consultar la política de seguridad del servidor.' },
+          { status: 503, headers: corsHeaders }
+        );
+      }
+      if (!policyRes.policy.passkeyAuthEnabled) {
+        return Response.json(
+          { success: false, error: 'El inicio de sesión con Passkeys está deshabilitado temporalmente por el Administrador.' },
+          { status: 403, headers: corsHeaders }
+        );
+      }
       const cf = (context.request as any).cf || {};
       const hasCfCountry = Boolean(cf && cf.country && String(cf.country).trim().length > 0);
       const isLocalHost = expectedRpId === 'localhost' || expectedRpId === '127.0.0.1';
       const country = hasCfCountry ? String(cf.country).toUpperCase().trim() : isLocalHost ? 'CL' : 'UNKNOWN';
-      if (country !== 'CL') {
-        const policyRes = await readSecurityPolicyStrict(env);
-        if (!policyRes.ok) {
-          return Response.json(
-            { success: false, error: 'No se pudo consultar la política de seguridad del servidor.' },
-            { status: 503, headers: corsHeaders }
-          );
-        }
-        if (policyRes.policy.global2FAEnabled && policyRes.policy.require2FAOutsideChile) {
-          return Response.json(
-            { success: false, error: 'Acceso internacional detectado: inicia sesión con contraseña y verificación 2FA.' },
-            { status: 403, headers: corsHeaders }
-          );
-        }
+      if (country !== 'CL' && policyRes.policy.global2FAEnabled && policyRes.policy.require2FAOutsideChile) {
+        return Response.json(
+          { success: false, error: 'Acceso internacional detectado: inicia sesión con contraseña y verificación 2FA.' },
+          { status: 403, headers: corsHeaders }
+        );
       }
 
       const pubKey = await crypto.subtle.importKey(
@@ -810,6 +827,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
       const rawRole = String(userLookup.user.role || 'user').trim().toLowerCase();
       const normalizedRole = rawRole === 'administrador' ? 'admin' : rawRole;
+      if (policyRes.policy.maintenanceMode && normalizedRole !== 'admin') {
+        return Response.json(
+          { success: false, error: 'La plataforma se encuentra en Modo Mantenimiento programado. Solo Administradores pueden ingresar.' },
+          { status: 503, headers: corsHeaders }
+        );
+      }
       const session = await mintEdgeSessionToken(userLookup.user.username, normalizedRole, env, 43200, true, userLookup.user.sessionEpoch);
       if (!session) {
         return Response.json({ success: false, error: 'No se pudo emitir sesión Edge.' }, { status: 500, headers: corsHeaders });

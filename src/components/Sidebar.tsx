@@ -31,6 +31,7 @@ import {
   WifiOff,
   Activity,
   Boxes,
+  KeyRound,
 } from 'lucide-react';
 import { CISCO_AUTOMATED_SEAL_DATA_URI } from '../core/brandingLogos';
 import { NavViewId } from '../core/store';
@@ -46,6 +47,7 @@ const CLOUD_ONLY_VIEWS = new Set<NavViewId>([
   'feedback',
   'users',
   'audit',
+  'admin_security',
 ]);
 
 interface SidebarProps {
@@ -171,6 +173,12 @@ export function Sidebar({
     },
     ...(isAdmin
       ? [
+          {
+            id: 'admin_security' as NavViewId,
+            label: 'Panel Maestro Seguridad',
+            icon: KeyRound,
+            section: 'admin',
+          },
           {
             id: 'users' as NavViewId,
             label: 'Gestión Usuarios (RBAC)',

@@ -79,6 +79,9 @@ const UserManagementView = lazy(() =>
 const AuditLogsView = lazy(() =>
   import('./components/AuditLogsView').then((m) => ({ default: m.AuditLogsView }))
 );
+const AdminSecurityMasterPanel = lazy(() =>
+  import('./components/AdminSecurityMasterPanel').then((m) => ({ default: m.AdminSecurityMasterPanel }))
+);
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
@@ -1659,6 +1662,18 @@ function AuthenticatedApp() {
             >
               <Suspense fallback={<LazyViewFallback />}>
                 <FeedbackView />
+              </Suspense>
+            </ErrorBoundary>
+          )}
+
+          {currentView === 'admin_security' && isAdminRole(currentUser) && (
+            <ErrorBoundary
+              fallbackTitle="Error en Panel Maestro de Seguridad"
+              resetKeys={[currentView]}
+              onReturnToSafeView={() => setCurrentView('quoter')}
+            >
+              <Suspense fallback={<LazyViewFallback />}>
+                <AdminSecurityMasterPanel />
               </Suspense>
             </ErrorBoundary>
           )}

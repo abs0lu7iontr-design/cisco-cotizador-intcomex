@@ -377,19 +377,52 @@ export async function requestEdgeSessionToken(
   }
 }
 
+export type AdminSecurityPolicyBooleanKey =
+  | 'global2FAEnabled'
+  | 'require2FAForAdminsInChile'
+  | 'require2FAOutsideChile'
+  | 'turnstileEnabled'
+  | 'passkeyAuthEnabled'
+  | 'partnerPortalEnabled'
+  | 'aiProxyEnabled'
+  | 'strictLoginRateLimit'
+  | 'maintenanceMode';
+
 export interface AdminSecurityPolicy {
   global2FAEnabled: boolean;
   require2FAForAdminsInChile: boolean;
   require2FAOutsideChile: boolean;
   turnstileEnabled: boolean;
+  passkeyAuthEnabled: boolean;
+  partnerPortalEnabled: boolean;
+  aiProxyEnabled: boolean;
+  strictLoginRateLimit: boolean;
+  maintenanceMode: boolean;
   updatedAt: string | null;
   updatedBy: string | null;
 }
 
-/** Obtiene únicamente si el desafío anti-bot de login está activo (no expone reglas 2FA pre-auth). */
-export async function fetchLoginSecurityConfig(): Promise<{ turnstileEnabled: boolean }> {
+export interface AdminSecurityOtpChallenge {
+  nonce: string;
+  expiresAt: number;
+  signature: string;
+  changeSummary: string;
+}
+
+export interface AdminSecurityOtpSubmission extends AdminSecurityOtpChallenge {
+  code: string;
+}
+
+export interface LoginSecurityConfig {
+  turnstileEnabled: boolean;
+  passkeyAuthEnabled: boolean;
+  maintenanceMode: boolean;
+}
+
+/** Obtiene configuración pública mínima del formulario de login (anti-bot, passkey, mantenimiento). */
+export async function fetchLoginSecurityConfig(): Promise<LoginSecurityConfig> {
   if (typeof window === 'undefined' || !window.location?.protocol?.startsWith('http')) {
-    return { turnstileEnabled: false };
+    return { turnstileEnabled: false, passkeyAuthEnabled: true, maintenanceMode: false };
   }
   try {
     const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
@@ -399,13 +432,17 @@ export async function fetchLoginSecurityConfig(): Promise<{ turnstileEnabled: bo
       body: JSON.stringify({ action: 'get_login_config' }),
       signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(2500) : undefined,
     });
-    if (!res.ok) return { turnstileEnabled: true };
+    if (!res.ok) return { turnstileEnabled: true, passkeyAuthEnabled: true, maintenanceMode: false };
     const data: any = await res.json().catch(() => null);
     if (data?.success === true && typeof data.turnstileEnabled === 'boolean') {
-      return { turnstileEnabled: data.turnstileEnabled };
+      return {
+        turnstileEnabled: data.turnstileEnabled,
+        passkeyAuthEnabled: typeof data.passkeyAuthEnabled === 'boolean' ? data.passkeyAuthEnabled : true,
+        maintenanceMode: typeof data.maintenanceMode === 'boolean' ? data.maintenanceMode : false,
+      };
     }
   } catch {}
-  return { turnstileEnabled: true };
+  return { turnstileEnabled: true, passkeyAuthEnabled: true, maintenanceMode: false };
 }
 
 export async function getAdminSecurityPolicy(): Promise<{
@@ -442,15 +479,73 @@ export async function getAdminSecurityPolicy(): Promise<{
   }
 }
 
-export async function updateAdminSecurityPolicy(
-  patch: Partial<Pick<AdminSecurityPolicy, 'global2FAEnabled' | 'require2FAForAdminsInChile' | 'require2FAOutsideChile' | 'turnstileEnabled'>>
-): Promise<{ success: boolean; policy?: AdminSecurityPolicy; error?: string }> {
+/** Envía un código OTP de 6 dígitos de uso único al correo del Administrador antes de desactivar o relajar controles. */
+export async function requestAdminSecurityChangeOtp(changeSummary: string): Promise<{
+  success: boolean;
+  maskedEmail?: string;
+  expiresAt?: number;
+  challenge?: AdminSecurityOtpChallenge;
+  error?: string;
+}> {
+  const cleanSummary = String(changeSummary || 'Modificación maestra de seguridad').trim().slice(0, 240);
   const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
   if (typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_session_action === 'function') {
     try {
-      const data: any = await pyApi.edge_session_action('set_security_policy', JSON.stringify(patch), getEdgeSessionToken() || '');
+      const data: any = await pyApi.edge_session_action(
+        'request_security_change_otp',
+        JSON.stringify({ changeSummary: cleanSummary }),
+        getEdgeSessionToken() || ''
+      );
+      if (!data?.success || !data.challenge) {
+        return { success: false, error: data?.error || 'No se pudo enviar el código de seguridad por correo.' };
+      }
+      return {
+        success: true,
+        maskedEmail: data.maskedEmail,
+        expiresAt: data.expiresAt,
+        challenge: data.challenge as AdminSecurityOtpChallenge,
+      };
+    } catch {
+      return { success: false, error: 'Error de red al solicitar el código de seguridad por correo.' };
+    }
+  }
+  try {
+    const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
+      body: JSON.stringify({ action: 'request_security_change_otp', changeSummary: cleanSummary }),
+    });
+    const data: any = await res.json().catch(() => null);
+    if (!res.ok || !data?.success || !data.challenge) {
+      return { success: false, error: data?.error || 'No se pudo enviar el código de seguridad por correo.' };
+    }
+    return {
+      success: true,
+      maskedEmail: data.maskedEmail,
+      expiresAt: data.expiresAt,
+      challenge: data.challenge as AdminSecurityOtpChallenge,
+    };
+  } catch {
+    return { success: false, error: 'Error de red al solicitar el código de seguridad por correo.' };
+  }
+}
+
+export async function updateAdminSecurityPolicy(
+  patch: Partial<Record<AdminSecurityPolicyBooleanKey, boolean>>,
+  securityOtp?: AdminSecurityOtpSubmission
+): Promise<{ success: boolean; policy?: AdminSecurityPolicy; error?: string; code?: string }> {
+  const payload = { ...patch, ...(securityOtp ? { securityOtp } : {}) };
+  const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+  if (typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_session_action === 'function') {
+    try {
+      const data: any = await pyApi.edge_session_action('set_security_policy', JSON.stringify(payload), getEdgeSessionToken() || '');
       if (!data?.success || !data.policy) {
-        return { success: false, error: data?.error || 'No se pudo actualizar la política de seguridad.' };
+        return {
+          success: false,
+          code: data?.code,
+          error: data?.error || 'No se pudo actualizar la política de seguridad.',
+        };
       }
       return { success: true, policy: data.policy as AdminSecurityPolicy };
     } catch {
@@ -462,14 +557,66 @@ export async function updateAdminSecurityPolicy(
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
-      body: JSON.stringify({ action: 'set_security_policy', ...patch }),
+      body: JSON.stringify({ action: 'set_security_policy', ...payload }),
     });
     const data: any = await res.json().catch(() => null);
     if (!res.ok || !data?.success || !data.policy) {
-      return { success: false, error: data?.error || 'No se pudo actualizar la política de seguridad.' };
+      return {
+        success: false,
+        code: data?.code,
+        error: data?.error || 'No se pudo actualizar la política de seguridad.',
+      };
     }
     return { success: true, policy: data.policy as AdminSecurityPolicy };
   } catch {
     return { success: false, error: 'Error de red al actualizar la política de seguridad.' };
+  }
+}
+
+/** Revoca todas las sesiones activas de un usuario específico (exige código maestro enviado por correo al Admin). */
+export async function adminRevokeUserSessions(
+  targetUsername: string,
+  securityOtp: AdminSecurityOtpSubmission
+): Promise<{ success: boolean; targetUsername?: string; error?: string; code?: string }> {
+  const cleanTarget = String(targetUsername || '').trim().toLowerCase();
+  const payload = { targetUsername: cleanTarget, securityOtp };
+  const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+  if (typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_session_action === 'function') {
+    try {
+      const data: any = await pyApi.edge_session_action(
+        'admin_revoke_user_sessions',
+        JSON.stringify(payload),
+        getEdgeSessionToken() || ''
+      );
+      if (!data?.success) {
+        return {
+          success: false,
+          code: data?.code,
+          error: data?.error || 'No se pudieron revocar las sesiones del usuario.',
+        };
+      }
+      return { success: true, targetUsername: data.targetUsername || cleanTarget };
+    } catch {
+      return { success: false, error: 'Error de red al revocar las sesiones del usuario.' };
+    }
+  }
+  try {
+    const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
+      body: JSON.stringify({ action: 'admin_revoke_user_sessions', ...payload }),
+    });
+    const data: any = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      return {
+        success: false,
+        code: data?.code,
+        error: data?.error || 'No se pudieron revocar las sesiones del usuario.',
+      };
+    }
+    return { success: true, targetUsername: data.targetUsername || cleanTarget };
+  } catch {
+    return { success: false, error: 'Error de red al revocar las sesiones del usuario.' };
   }
 }

@@ -55,6 +55,7 @@ const OFFLINE_BLOCKED_VIEWS = new Set([
   'health',
   'users',
   'audit',
+  'admin_security',
 ]);
 
 function canUserSeeCachedEstimate(est: CloudEstimateRecord, currentUser?: UserSession | null): boolean {
@@ -131,6 +132,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       { id: 'nav-forecast', viewId: 'forecast', group: 'Navegación', title: 'Forecast Comercial', subtitle: 'Proyección trimestral y exportación CSV', keywords: 'forecast proyeccion trimestre', onSelect: closeAnd(() => onNavigate('forecast')) },
       { id: 'nav-bo', viewId: 'bo_tracking', group: 'Navegación', title: 'Tracking BO & Envíos', subtitle: 'Órdenes, FedEx y Cisco Order Status', keywords: 'bo tracking ordenes fedex oc so', onSelect: closeAnd(() => onNavigate('bo_tracking')) },
       { id: 'nav-demand', viewId: 'stock_intelligence', group: 'Navegación', title: 'Demanda & Stock E1', subtitle: 'Inteligencia de inventario y bodega', keywords: 'demanda stock e1 bodega', onSelect: closeAnd(() => onNavigate('stock_intelligence')) },
+      { id: 'nav-admin-security', viewId: 'admin_security', adminOnly: true, group: 'Navegación', title: 'Panel Maestro de Seguridad', subtitle: 'Controles maestros de ciberseguridad con autorización por correo', keywords: 'panel maestro seguridad ciberseguridad 2fa antibot mantenimiento otp admin', onSelect: closeAnd(() => onNavigate('admin_security')) },
       { id: 'nav-health', viewId: 'health', adminOnly: true, group: 'Navegación', title: 'Salud del Sistema & Telemetría', subtitle: 'SQLite, Firestore, Edge y logs estructurados', keywords: 'salud health telemetria diagnostico', onSelect: closeAnd(() => onNavigate('health')) },
       { id: 'nav-settings', viewId: 'settings', group: 'Navegación', title: 'Configuración & Passkeys', subtitle: 'API Keys IA, Cisco APIs, Passkeys y Versión', keywords: 'configuracion settings passkey api key version', onSelect: closeAnd(() => onNavigate('settings')) },
     ];

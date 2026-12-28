@@ -25,6 +25,7 @@ import { dispatchEmail } from './send-2fa-otp';
 import { unpackEstimateDetail, validEstimateManifest } from '../../src/modules/cloud/estimateDetailBlocks';
 import { canReadCommercialRecord, commercialOwner } from '../lib/commercialAccess';
 import { recordGovernanceEvent } from '../lib/governanceAudit';
+import { readSecurityPolicy } from '../lib/securityPolicy';
 import { computeTaxRetentionUntilIso } from '../../src/core/governance/chileCompliance';
 
 export interface PartnerPortalLineItem {
@@ -235,6 +236,13 @@ export const onRequestGet: PagesFunction<EdgeEnv> = async (context) => {
   const corsHeaders = buildEdgeCorsHeaders(context.request, 'GET, POST, OPTIONS');
   try {
     const env = (context.env || {}) as EdgeEnv;
+    const secPolicy = await readSecurityPolicy(env);
+    if (!secPolicy.partnerPortalEnabled) {
+      return Response.json(
+        { success: false, error: 'El Portal Compartible para Partners está deshabilitado temporalmente por el Administrador.' },
+        { status: 503, headers: corsHeaders }
+      );
+    }
     const ip = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
     const rate = await checkEdgeRateLimit(`partner-quote-get:${ip}`, 60, 300, env);
     if (!rate.allowed) {
@@ -268,6 +276,13 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       return Response.json({ success: false, error: csrf.error || 'Solicitud rechazada (CSRF).' }, { status: 403, headers: corsHeaders });
     }
     const env = (context.env || {}) as EdgeEnv;
+    const secPolicy = await readSecurityPolicy(env);
+    if (!secPolicy.partnerPortalEnabled) {
+      return Response.json(
+        { success: false, error: 'El Portal Compartible para Partners está deshabilitado temporalmente por el Administrador.' },
+        { status: 503, headers: corsHeaders }
+      );
+    }
     const secret = await deriveScopedEdgeSecret(env, 'partner-quote-portal-v1', 'PARTNER_QUOTE_SECRET');
     if (!secret) {
       return Response.json({ success: false, error: 'Secreto de firma no configurado en Cloudflare.' }, { status: 503, headers: corsHeaders });

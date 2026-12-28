@@ -9,6 +9,7 @@ import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edge
 import { checkEdgeRateLimit, EdgeEnv, readBoundedJson, verifyEdgeSessionToken } from '../lib/edgeAuth';
 import { configuredAiModels, minimizeCommercialAiText } from '../../src/modules/configuriator/aiCommercialData';
 import { recordGovernanceEvent } from '../lib/governanceAudit';
+import { readSecurityPolicy } from '../lib/securityPolicy';
 
 type SupportedAiProvider = 'gemini' | 'openrouter' | 'groq' | 'deepseek';
 
@@ -112,6 +113,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       return new Response(
         JSON.stringify({ success: false, error: 'Rol sin permisos para invocar modelos IA del servidor.' }),
         { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
+    const secPolicy = await readSecurityPolicy(env);
+    if (!secPolicy.aiProxyEnabled) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'El proxy de IA Corporativa está deshabilitado temporalmente por el Administrador.' }),
+        { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
       );
     }
 

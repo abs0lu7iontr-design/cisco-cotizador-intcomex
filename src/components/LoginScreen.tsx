@@ -175,6 +175,8 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const [pendingTwoFactorChallenge, setPendingTwoFactorChallenge] = useState<string | undefined>(undefined);
   const [pendingTwoFactorReason, setPendingTwoFactorReason] = useState<'international' | 'admin_policy' | undefined>(undefined);
   const [serverTurnstileEnabled, setServerTurnstileEnabled] = useState<boolean>(true);
+  const [serverPasskeyEnabled, setServerPasskeyEnabled] = useState<boolean>(true);
+  const [serverMaintenanceMode, setServerMaintenanceMode] = useState<boolean>(false);
   const [loginSecurityChecked, setLoginSecurityChecked] = useState<boolean>(() => isLocalOrDesktopLogin() || isOffline);
   const loginSecurityPromiseRef = useRef<Promise<boolean> | null>(null);
   const loginSecurityReqIdRef = useRef<number>(0);
@@ -267,12 +269,16 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           .then((cfg) => {
             if (!cancelled && loginSecurityReqIdRef.current === reqId) {
               setServerTurnstileEnabled(cfg.turnstileEnabled);
+              setServerPasskeyEnabled(cfg.passkeyAuthEnabled);
+              setServerMaintenanceMode(cfg.maintenanceMode);
             }
             return cfg.turnstileEnabled;
           })
           .catch(() => {
             if (!cancelled && loginSecurityReqIdRef.current === reqId) {
               setServerTurnstileEnabled(true);
+              setServerPasskeyEnabled(true);
+              setServerMaintenanceMode(false);
             }
             return true;
           })
@@ -1209,7 +1215,19 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             )}
           </button>
 
-          {!isOffline && isWebAuthnSupported() && !(window as any).pywebview?.api && (
+          {serverMaintenanceMode && !isOffline && (
+            <div
+              role="status"
+              className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/45 text-amber-200 text-xs flex items-start gap-2"
+            >
+              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                <strong>Modo mantenimiento activo.</strong> Solo cuentas administradoras pueden iniciar sesión temporalmente.
+              </span>
+            </div>
+          )}
+
+          {!isOffline && serverPasskeyEnabled && isWebAuthnSupported() && !(window as any).pywebview?.api && (
             <button
               type="button"
               disabled={isLocked || isLoading}

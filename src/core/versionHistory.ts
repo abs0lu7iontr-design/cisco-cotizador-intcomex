@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.9',
+    date: '2026-12-27',
+    commit: 'feat-v2.54.9-preview-antibot-and-admin-security-master-panel',
+    title: 'Corrección de verificación anti-bot en Preview y nuevo Panel Maestro de Seguridad con OTP por correo',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Login Preview desbloqueado: la validación fail-closed de clave secreta anti-bot aplica exclusivamente en el host productivo, eliminando el error 503 al ingresar en entornos de pruebas.',
+      'Panel Maestro de Seguridad (Solo Administrador): nuevo módulo dedicado con 9 controles maestros aplicados en servidor (Anti-Bot, 2FA Global/Geo-Fence, Passkeys, Rate-Limit estricto vs oficina NAT, Portal Partner, Proxy IA y Modo Mantenimiento Global) más botón de restauración segura en 1 clic.',
+      'Autorización obligatoria por correo (OTP de 6 dígitos): desactivar o relajar cualquier control de seguridad, activar Modo Mantenimiento o expulsar las sesiones activas de un usuario requiere validar en servidor un código de uso único enviado al correo del Administrador.',
+    ],
+  },
+  {
     version: '2.54.8',
     date: '2026-12-27',
     commit: 'fix-v2.54.8-kv-staging-partner-passkey',
     title: 'Fail-closed KV en 2FA, recuperación segura de staging en Cloud DB/Firestore Rules y validación Portal Partner/Passkey',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       '2FA KV Fail-Closed: request_admin_unlock, generate_admin_override y verify responden 503 si falla EDGE_SECURITY_KV en lugar de emitir códigos incompatibles o 500.',

@@ -6,6 +6,22 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.9] - 2026-12-27
+
+### Corregido
+
+- **Desbloqueo de inicio de sesión anti-bot en entorno Preview (`session-auth.ts`):**
+  - El bloqueo fail-closed `503 TURNSTILE_MISCONFIGURED` ahora aplica exclusivamente en el host productivo (`cisco-automated.pages.dev`) cuando falta la clave secreta del servidor; en Preview (`develop.cisco-automated.pages.dev`), `get_login_config` y `login` ya no bloquean el acceso aunque el secreto no esté provisionado en el entorno Preview.
+
+### Agregado
+
+- **Panel Maestro de Seguridad & Ciberseguridad exclusivo para Administrador (`AdminSecurityMasterPanel.tsx`, `SecurityPolicySettings.tsx`, `securityPolicy.ts`, `session-auth.ts`, `passkey-auth.ts`, `partner-quote.ts`, `ai-proxy.ts`, `desktop_window.py`):**
+  - Nuevo módulo dedicado en barra lateral (**Administración → Panel Maestro Seguridad**) e integrado en Configuración del Sistema, restringido estrictamente al rol Administrador.
+  - **Autorización obligatoria por código OTP de 6 dígitos al correo del Administrador:** deshabilitar o relajar cualquier control de seguridad (Anti-Bot, 2FA Global, 2FA fuera/dentro de Chile, Passkeys, Rate-Limit estricto, Portal Partner, Proxy IA), activar el Modo Mantenimiento Global o revocar sesiones de otro usuario exige confirmar en servidor un código de uso único (HMAC + expiración 10 min) enviado al correo corporativo del Administrador. Reactivar protecciones o usar **Restaurar Valores Seguros (1 Clic)** es inmediato.
+  - **9 controles maestros aplicados en servidor + emergencia:** anti-bot de inicio de sesión, 2FA Global, Geo-Fence 2FA fuera de Chile, 2FA Admin en Chile, Passkeys FIDO2, Rate-Limit estricto vs contingencia oficina NAT, Portal Compartible para Partners, Proxy de Preventa IA, Modo Mantenimiento Global (bloquea ingresos no-administradores) y revocación remota inmediata de todas las sesiones activas de un usuario específico.
+
+---
+
 ## [v2.54.8] - 2026-12-27
 
 ### Corregido
