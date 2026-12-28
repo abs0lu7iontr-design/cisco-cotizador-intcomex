@@ -111,6 +111,12 @@ export async function verifyActiveEdgeSessionOnServer(forceServerCheck = false):
       body: JSON.stringify({ action: 'check' }),
     });
     if (!res.ok) {
+      if (res.status >= 500) {
+        // Error transitorio del servidor: no limpiar identidad verificada en memoria
+        return current
+          ? { authenticated: true, username: current.username, role: current.role }
+          : { authenticated: false };
+      }
       verifiedCookieUser = null;
       return { authenticated: false };
     }

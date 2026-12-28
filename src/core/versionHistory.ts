@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.13',
+    date: '2026-12-28',
+    commit: 'fix-v2.54.13-native-ratelimit-session-cache-health-scoping',
+    title: 'Estabilidad definitiva de Login/Passkey/2FA con rate limiting nativo y control de alertas de Salud',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Rate limiting desacoplado de Base Cloud: en Cloudflare Pages usa EDGE_SECURITY_KV (con degradación segura a memoria/Cache API sin 503 si falla o alcanza cuota) y queda listo para bindings nativos EDGE_RATE_LIMITER / EDGE_AUTH_RATE_LIMITER.',
+      'Caché de estado de usuario de 45s en validación de sesión Edge (invalidación inmediata en revocación/cambios de rol) y separación clara entre 503 transitorio y 401 real.',
+      'Banner diagnóstico de Salud reservado para Administradores con reintento silencioso previo e intervalos optimizados (15m Admin / 30m estándar).',
+    ],
+  },
+  {
     version: '2.54.12',
     date: '2026-12-28',
     commit: 'feat-v2.54.12-admin-architecture-topology-view',
     title: 'Nueva vista Topología Gráfica Interactiva exclusiva para Administrador',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Acceso directo en perfil Admin: Administración → Topología Arquitectura (y paleta rápida Ctrl+K), protegido por rol Administrador y lazy-loading.',

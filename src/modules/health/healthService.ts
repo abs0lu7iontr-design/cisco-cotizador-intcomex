@@ -163,16 +163,19 @@ export async function checkFirestoreHealth(): Promise<HealthCheckResult> {
     const latencyMs = Math.round(performance.now() - start);
     const errCode = String(err?.code || '');
     const isUnauth = errCode === 'unauthenticated' || /unauthenticated|sesión edge requerida/i.test(String(err?.message || ''));
+    const isTransient = errCode === 'unavailable' || errCode === 'resource-exhausted' || errCode === 'deadline-exceeded' || /timeout|ocupado|temporalmente no disponible/i.test(String(err?.message || ''));
     return {
       id: 'firestore',
       name: 'Base Cloud (API Corporativa)',
       category: 'cloud',
-      status: isUnauth ? 'degraded' : 'critical',
+      status: isUnauth || isTransient ? 'degraded' : 'critical',
       latencyMs,
       message: isUnauth
         ? 'Sesión expirada o no vinculada en esta ventana. Reingresa para reactivar sincronización Cloud.'
-        : `Error de conexión con Base Cloud: ${err?.message || 'Tiempo de espera agotado'}`,
-      details: { error: err?.message, projectId: config.projectId, authReady: !isUnauth },
+        : isTransient
+          ? 'Servicio de sincronización temporalmente ocupado. Tu trabajo local sigue protegido y se reintentará automáticamente.'
+          : `Error de conexión con Base Cloud: ${err?.message || 'Tiempo de espera agotado'}`,
+      details: { error: err?.message, projectId: config.projectId, authReady: !isUnauth, transient: isTransient },
       lastChecked: new Date().toISOString(),
     };
   }

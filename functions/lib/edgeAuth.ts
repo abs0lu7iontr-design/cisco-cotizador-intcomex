@@ -37,6 +37,10 @@ export interface EdgeEnv {
   EDGE_RATE_LIMITER?: {
     limit: (options: { key: string }) => Promise<{ success: boolean }>;
   };
+  /** Optional stricter Cloudflare native Rate Limiting binding for Auth/2FA/Passkey */
+  EDGE_AUTH_RATE_LIMITER?: {
+    limit: (options: { key: string }) => Promise<{ success: boolean }>;
+  };
   /** Optional Cloudflare KV Namespace for global JTI revocation & nonces */
   EDGE_SECURITY_KV?: {
     get: (key: string) => Promise<string | null>;
@@ -61,6 +65,28 @@ const PBKDF2_ITERATIONS = 100000;
 const MAX_PBKDF2_VERIFY_ITERATIONS = 600000;
 const revokedJtiMemory = new Map<string, number>();
 const rateLimitMemory = new Map<string, { count: number; resetAt: number }>();
+const USER_STATUS_CACHE_TTL_MS = 45_000;
+const userStatusMemory = new Map<
+  string,
+  { role: string; is_active: number; sessionEpoch?: string; expiresAt: number }
+>();
+
+export async function invalidateEdgeUserStatusCache(username: string, projectId?: string): Promise<void> {
+  const cleanUser = String(username || '').trim().toLowerCase();
+  if (!cleanUser) return;
+  const suffix = `:${cleanUser}`;
+  for (const key of Array.from(userStatusMemory.keys())) {
+    if (key.endsWith(suffix)) userStatusMemory.delete(key);
+  }
+  const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
+  if (cacheStorage && projectId) {
+    try {
+      await cacheStorage.delete(
+        `https://edge-user-status.internal/${encodeURIComponent(projectId)}/${encodeURIComponent(cleanUser)}`
+      );
+    } catch {}
+  }
+}
 
 export function normalizeRoleName(role: unknown): string {
   const r = String(role || 'user').trim().toLowerCase();
@@ -676,57 +702,30 @@ export async function checkEdgeRateLimit(
   options?: { useKv?: boolean }
 ): Promise<{ allowed: boolean; remaining: number; resetAt: number; unavailable?: boolean }> {
   const now = Date.now();
-  if (options?.useKv === true && env?.FIREBASE_SERVICE_ACCOUNT_JSON) {
-    const window = Math.floor(now / (windowSeconds * 1000));
-    const resetAt = (window + 1) * windowSeconds * 1000;
-    const token = await getFirebaseAdminAccessToken(env.FIREBASE_SERVICE_ACCOUNT_JSON);
-    if (!token) return { allowed: false, remaining: 0, resetAt, unavailable: true };
-    const project = encodeURIComponent(resolveFirebaseProjectId(env));
-    const id = await sha256Hex(`rate:${bucket}:${maxRequests}:${windowSeconds}:${window}`);
-    const base = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
-    const path = `edge_rate_limits/${id}`;
-    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  // Prefer native Cloudflare Workers Rate Limiting bindings (free tier, 0 KV writes, 0 Firestore ops).
+  // Never fail-closed 503 on limiter hiccups; degrade gracefully to Cache API + isolate memory.
+  if (options?.useKv === true && env?.EDGE_AUTH_RATE_LIMITER && typeof env.EDGE_AUTH_RATE_LIMITER.limit === 'function') {
     try {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const existing = await fetch(`${base}/${path}`, { headers, signal: AbortSignal.timeout(3500) });
-        if (!existing.ok && existing.status !== 404) return { allowed: false, remaining: 0, resetAt, unavailable: true };
-        const doc = existing.ok ? await existing.json() as { updateTime?: string; fields?: { count?: { integerValue?: string } } } : null;
-        const count = Number(doc?.fields?.count?.integerValue || 0);
-        if (count >= maxRequests) return { allowed: false, remaining: 0, resetAt };
-        if (doc && !doc.updateTime) return { allowed: false, remaining: 0, resetAt, unavailable: true };
-        const saved = await fetch(`${base}:commit`, {
-          method: 'POST', headers, signal: AbortSignal.timeout(3500),
-          body: JSON.stringify({ writes: [{
-            update: { name: `projects/${project}/databases/(default)/documents/${path}`, fields: {
-              count: { integerValue: String(count + 1) },
-              expiresAt: { timestampValue: new Date(resetAt + 3600000).toISOString() },
-            } },
-            currentDocument: doc ? { updateTime: doc.updateTime } : { exists: false },
-          }] }),
-        });
-        if (saved.ok) return { allowed: true, remaining: maxRequests - count - 1, resetAt };
-        const error = await saved.json().catch(() => ({})) as { error?: { status?: string } };
-        if (!['FAILED_PRECONDITION', 'ALREADY_EXISTS', 'ABORTED'].includes(error.error?.status || '')) {
-          return { allowed: false, remaining: 0, resetAt, unavailable: true };
-        }
+      const outcome = await env.EDGE_AUTH_RATE_LIMITER.limit({ key: bucket });
+      if (!outcome?.success) {
+        return { allowed: false, remaining: 0, resetAt: now + Math.min(60, Math.max(10, windowSeconds)) * 1000 };
       }
     } catch {
-      return { allowed: false, remaining: 0, resetAt, unavailable: true };
+      // Fall through to exact window Cache API + isolate memory check
     }
-    return { allowed: false, remaining: 0, resetAt, unavailable: true };
-  }
-  // Prefer native Cloudflare Workers Rate Limiting binding when attached in production
-  if (env?.EDGE_RATE_LIMITER && typeof env.EDGE_RATE_LIMITER.limit === 'function') {
+  } else if (env?.EDGE_RATE_LIMITER && typeof env.EDGE_RATE_LIMITER.limit === 'function') {
     try {
       const outcome = await env.EDGE_RATE_LIMITER.limit({ key: bucket });
-      if (!outcome?.success) return { allowed: false, remaining: 0, resetAt: now + windowSeconds * 1000 };
+      if (!outcome?.success) {
+        return { allowed: false, remaining: 0, resetAt: now + Math.min(60, Math.max(10, windowSeconds)) * 1000 };
+      }
     } catch {
-      // Fall through to KV/Cache fallback
+      // Fall through to exact window Cache API + isolate memory check
     }
   }
 
-  // Only consume Workers KV writes (1,000/day free tier) on explicit low-volume auth guards (useKv: true)
-  if (options?.useKv === true && env?.EDGE_SECURITY_KV) {
+  // Fallback to Workers KV ONLY when native auth rate limiter binding is absent and caller explicitly requested { useKv: true }
+  if (options?.useKv === true && env?.EDGE_SECURITY_KV && !env?.EDGE_AUTH_RATE_LIMITER) {
     try {
       const kvKey = `rl:${await sha256Hex(bucket)}`;
       const existingRaw = await env.EDGE_SECURITY_KV.get(kvKey);
@@ -1072,7 +1071,16 @@ export async function verifyTwoFactorProofToken(
 export async function verifyEdgeSessionToken(
   request: Request,
   env: EdgeEnv
-): Promise<{ valid: boolean; username?: string; role?: string; jti?: string; exp?: number; reauthenticated?: boolean; error?: string }> {
+): Promise<{
+  valid: boolean;
+  username?: string;
+  role?: string;
+  jti?: string;
+  exp?: number;
+  reauthenticated?: boolean;
+  backendError?: boolean;
+  error?: string;
+}> {
   const signingKey = await deriveScopedEdgeSecret(env, 'edge-session-v1', 'EDGE_SESSION_SECRET');
   if (!signingKey) {
     return { valid: false, error: 'Secreto de sesión Edge no configurado en el servidor.' };
@@ -1109,14 +1117,88 @@ export async function verifyEdgeSessionToken(
     }
     const role = normalizeRoleName(parsed.r);
     if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
-      const account = await fetchFirestoreUserRecordDetailed(resolveFirebaseProjectId(env), parsed.u,
-        env.FIREBASE_SERVICE_ACCOUNT_JSON, { includeCredential: false });
-      if (account.status !== 'ok' || account.user.is_active !== 1) {
-        return { valid: false, error: 'Cuenta inactiva o directorio no disponible.' };
+      const projectId = resolveFirebaseProjectId(env);
+      const cleanUser = String(parsed.u).trim().toLowerCase();
+      const memKey = `${projectId}:${cleanUser}`;
+      const nowMs = Date.now();
+      let liveStatus = userStatusMemory.get(memKey);
+      if (!liveStatus || nowMs >= liveStatus.expiresAt) {
+        liveStatus = undefined;
+        const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
+        const cacheUrl = `https://edge-user-status.internal/${encodeURIComponent(projectId)}/${encodeURIComponent(cleanUser)}`;
+        if (cacheStorage) {
+          try {
+            const cachedRes = await cacheStorage.match(cacheUrl);
+            if (cachedRes) {
+              const cachedData = (await cachedRes.json()) as {
+                role?: string;
+                is_active?: number;
+                sessionEpoch?: string;
+                expiresAt?: number;
+              };
+              if (cachedData && Number(cachedData.expiresAt) > nowMs) {
+                liveStatus = {
+                  role: normalizeRoleName(cachedData.role),
+                  is_active: Number(cachedData.is_active),
+                  sessionEpoch: cachedData.sessionEpoch,
+                  expiresAt: Number(cachedData.expiresAt),
+                };
+                userStatusMemory.set(memKey, liveStatus);
+              }
+            }
+          } catch {}
+        }
       }
-      const liveRole = normalizeRoleName(account.user.role);
+
+      if (!liveStatus) {
+        const account = await fetchFirestoreUserRecordDetailed(
+          projectId,
+          cleanUser,
+          env.FIREBASE_SERVICE_ACCOUNT_JSON,
+          { includeCredential: false }
+        );
+        if (account.status === 'backend_error') {
+          return {
+            valid: false,
+            backendError: true,
+            error: 'Servicio de directorio temporalmente no disponible.',
+          };
+        }
+        if (account.status !== 'ok') {
+          return { valid: false, error: 'Cuenta no encontrada o deshabilitada.' };
+        }
+        liveStatus = {
+          role: normalizeRoleName(account.user.role),
+          is_active: account.user.is_active,
+          sessionEpoch: account.user.sessionEpoch,
+          expiresAt: nowMs + USER_STATUS_CACHE_TTL_MS,
+        };
+        if (userStatusMemory.size > 500) {
+          for (const [k, v] of userStatusMemory.entries()) {
+            if (nowMs >= v.expiresAt) userStatusMemory.delete(k);
+          }
+        }
+        userStatusMemory.set(memKey, liveStatus);
+        const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
+        if (cacheStorage) {
+          try {
+            const ttlSec = Math.ceil(USER_STATUS_CACHE_TTL_MS / 1000);
+            await cacheStorage.put(
+              `https://edge-user-status.internal/${encodeURIComponent(projectId)}/${encodeURIComponent(cleanUser)}`,
+              new Response(JSON.stringify(liveStatus), {
+                headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttlSec}` },
+              })
+            );
+          } catch {}
+        }
+      }
+
+      if (liveStatus.is_active !== 1) {
+        return { valid: false, error: 'Cuenta inactiva.' };
+      }
+      const liveRole = normalizeRoleName(liveStatus.role);
       if (liveRole !== role) return { valid: false, error: 'El rol cambió. Inicia sesión nuevamente.' };
-      if (account.user.sessionEpoch && account.user.sessionEpoch !== parsed.sessionEpoch) {
+      if (liveStatus.sessionEpoch && liveStatus.sessionEpoch !== parsed.sessionEpoch) {
         return { valid: false, error: 'La sesión fue renovada. Inicia sesión nuevamente.' };
       }
     }

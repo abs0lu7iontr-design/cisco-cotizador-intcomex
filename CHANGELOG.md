@@ -6,6 +6,21 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.13] - 2026-12-28
+
+### Corregido
+
+- **Resiliencia definitiva de Login / Passkey / 2FA (`edgeAuth.ts`):**
+  - Eliminada la dependencia de Firestore `edge_rate_limits` en `checkEdgeRateLimit`: usa bindings nativos `EDGE_RATE_LIMITER` / `EDGE_AUTH_RATE_LIMITER` cuando están disponibles (entornos Workers) y en Cloudflare Pages opera sobre `EDGE_SECURITY_KV` (solo bajo `{ useKv: true }`, cero ops en Firestore) con degradación segura a memoria / Cache API del isolate si KV falla o alcanza cuota.
+  - `checkEdgeRateLimit` ya no bloquea en *fail-closed* `503` cuando un almacén externo tiene latencia o agota cuota.
+- **Reducción de falsos `401` y alertas `Salud Degradada (84/100)` (`edgeAuth.ts`, `cloud-db.ts`, `session-auth.ts`, `edgeSessionService.ts`, `healthService.ts`, `App.tsx`):**
+  - Caché de estado de usuario (`role`, `is_active`, `sessionEpoch`) por `45 s` dentro de `verifyEdgeSessionToken` con invalidación inmediata en `revoke_all`, `admin_revoke_user_sessions` y escrituras sobre `users/*` en `cloud-db.ts`, reduciendo drásticamente lecturas de directorio.
+  - Separado `backendError` (`HTTP 503 unavailable`) de `401 unauthenticated` en `cloud-db.ts` y `session-auth.ts` (`action: 'check'`); `edgeSessionService.ts` conserva la identidad verificada en memoria ante errores transitorios `5xx`.
+  - `healthService.ts` diferencia interrupciones transitorias del servidor de sesiones realmente desvinculadas (`authReady: true` en fallas transitorias).
+  - `App.tsx` aplica 1 reintento silencioso antes de publicar alertas, amplía los intervalos de `health_probe` (`15 min` Admin / `30 min` estándar) respetando caché y reserva el banner diagnóstico técnico solo para Administradores (usuarios estándar solo ven un aviso compacto `"Reconectar"` si la sesión realmente está desvinculada).
+
+---
+
 ## [v2.54.12] - 2026-12-28
 
 ### Agregado

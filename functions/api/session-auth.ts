@@ -25,6 +25,7 @@ import {
   EdgeEnv,
   escapeHtml,
   fetchFirestoreUserRecordDetailed,
+  invalidateEdgeUserStatusCache,
   mintEdgeSessionToken,
   mintFirebaseCustomToken,
   mintTwoFactorChallengeToken,
@@ -429,6 +430,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
+      await invalidateEdgeUserStatusCache(targetUsername, projectIdForCheck);
       return new Response(
         JSON.stringify({ success: true, targetUsername, revoked: true }),
         { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
@@ -602,6 +604,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           }
         );
       }
+      await invalidateEdgeUserStatusCache(current.username, resolveFirebaseProjectId(context.env));
       return new Response(
         JSON.stringify({ success: true, revokedAll: true }),
         {
@@ -619,9 +622,15 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     if (action === 'check') {
       const current = await verifyEdgeSessionToken(context.request, context.env);
       if (!current.valid || !current.username) {
+        const isBackendError = Boolean(current.backendError);
         return new Response(
-          JSON.stringify({ success: false, authenticated: false, error: current.error || 'Sesión Edge no activa.' }),
-          { status: 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+          JSON.stringify({
+            success: false,
+            authenticated: false,
+            ...(isBackendError ? { code: 'unavailable' } : {}),
+            error: current.error || 'Sesión Edge no activa.',
+          }),
+          { status: isBackendError ? 503 : 401, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
       return new Response(

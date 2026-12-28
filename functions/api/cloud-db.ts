@@ -16,6 +16,7 @@ import {
   deriveScopedEdgeSecret,
   EdgeEnv,
   getFirebaseAdminAccessToken,
+  invalidateEdgeUserStatusCache,
   normalizeRoleName,
   readBoundedJson,
   resolveFirebaseProjectId,
@@ -893,13 +894,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     const session = await verifyEdgeSessionToken(context.request, context.env);
     if (!session.valid || !session.username) {
+      const isBackendError = Boolean(session.backendError);
       return jsonResponse(
         {
           success: false,
-          code: 'unauthenticated',
+          code: isBackendError ? 'unavailable' : 'unauthenticated',
           error: session.error || 'Sesión Edge requerida para acceder a Cloud DB.',
         },
-        401,
+        isBackendError ? 503 : 401,
         corsHeaders
       );
     }
@@ -1471,7 +1473,13 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
       const commitJson: any = await res.json().catch(() => ({}));
       const audited = new Set(ops.map((op) => op.path.split('/').slice(0, 2).join('/')));
-      for (const resource of audited) audit(resource, 'completed');
+      for (const resource of audited) {
+        audit(resource, 'completed');
+        if (resource.startsWith('users/')) {
+          const targetUser = resource.split('/')[1];
+          if (targetUser) await invalidateEdgeUserStatusCache(targetUser, projectId);
+        }
+      }
       return jsonResponse({ success: true, writeResults: commitJson?.writeResults || [] }, 200, corsHeaders);
     }
 
