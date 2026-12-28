@@ -645,6 +645,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: 'Aserción WebAuthn malformada.' }, { status: 400, headers: corsHeaders });
       }
       const verifyCredHash = await sha256Hex(credentialId);
+      let isRevokedCid = false;
       if (!username || challengeObj.u === '__discoverable__') {
         const mappedOwner = await env.EDGE_SECURITY_KV.get(`passkey-cid:${verifyCredHash}`);
         if (mappedOwner) {
@@ -652,7 +653,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           if (trimmedOwner.startsWith('{')) {
             try {
               const parsedOwner = JSON.parse(trimmedOwner) as { revoked?: boolean; username?: string };
-              if (!parsedOwner?.revoked && parsedOwner?.username) {
+              if (parsedOwner?.revoked) {
+                isRevokedCid = true;
+              } else if (parsedOwner?.username) {
                 username = String(parsedOwner.username).trim().toLowerCase();
               }
             } catch {}
@@ -660,6 +663,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
             username = trimmedOwner.toLowerCase();
           }
         }
+      }
+      if (isRevokedCid) {
+        return Response.json({ success: false, error: 'Passkey revocada o no registrada.' }, { status: 403, headers: corsHeaders });
       }
       const nowSec = Math.floor(Date.now() / 1000);
       const challengeUserOk =

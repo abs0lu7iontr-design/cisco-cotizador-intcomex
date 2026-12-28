@@ -499,7 +499,7 @@ service cloud.firestore {
         'accessRequests', 'syncedToCloud', 'syncStatus', 'lastOperationId', 'v0Status',
         'lifecycleState', 'archivedAt', 'archivedBy', 'activeVersion', 'activeVersionTag',
         'baselineV0Amount', 'currentAmount', 'versionsCount', 'versionsSummary',
-        'detailManifest', 'detailStaging',
+        'detailManifest', 'detailStaging', 'stagingStartedAt',
         'legalHold', 'legalHoldReason', 'retentionUntil'
       ];
     }
@@ -526,6 +526,7 @@ service cloud.firestore {
         isValidOptionalNullableString(data, 'privacyLevel', 0, 50) &&
         isValidOptionalNullableString(data, 'syncStatus', 0, 50) &&
         isValidOptionalNullableString(data, 'lastOperationId', 0, 300) &&
+        isValidOptionalNullableString(data, 'stagingStartedAt', 0, 64) &&
         isValidOptionalNullableString(data, 'v0Status', 0, 100) &&
         isValidOptionalNullableString(data, 'lifecycleState', 0, 50) &&
         isValidOptionalNullableString(data, 'activeVersionTag', 0, 50) &&
@@ -572,6 +573,7 @@ service cloud.firestore {
         (!diffKeys.hasAny(['privacyLevel']) || isValidOptionalNullableString(data, 'privacyLevel', 0, 50)) &&
         (!diffKeys.hasAny(['syncStatus']) || isValidOptionalNullableString(data, 'syncStatus', 0, 50)) &&
         (!diffKeys.hasAny(['lastOperationId']) || isValidOptionalNullableString(data, 'lastOperationId', 0, 300)) &&
+        (!diffKeys.hasAny(['stagingStartedAt']) || isValidOptionalNullableString(data, 'stagingStartedAt', 0, 64)) &&
         (!diffKeys.hasAny(['v0Status']) || isValidOptionalNullableString(data, 'v0Status', 0, 100)) &&
         (!diffKeys.hasAny(['lifecycleState']) || isValidOptionalNullableString(data, 'lifecycleState', 0, 50)) &&
         (!diffKeys.hasAny(['activeVersionTag']) || isValidOptionalNullableString(data, 'activeVersionTag', 0, 50)) &&
@@ -1181,10 +1183,26 @@ service cloud.firestore {
     function updatesEstimateRoot(estimateId, data, previous) {
       let changed = data.diff(previous).affectedKeys();
       let previousStaging = 'detailStaging' in previous && previous.detailStaging == true;
-      let protectedFields = ['detailManifest', 'detailStaging', 'lastOperationId', 'activeVersionTag',
+      let protectedFields = ['detailManifest', 'detailStaging', 'stagingStartedAt', 'lastOperationId', 'activeVersionTag',
         'activeVersion', 'itemsCount', 'items', 'customOverrideMap', 'fastTrackPromoMap',
         'financialSummary', 'headerInfo', 'baselineV0Amount', 'currentAmount', 'versionsCount', 'versionsSummary'];
+      let recoveringStaleStaging =
+        previousStaging &&
+        !('detailManifest' in previous) &&
+        (isAdmin() || isDocOwner(previous)) &&
+        changed.size() > 0 &&
+        changed.hasOnly(['lastOperationId', 'stagingStartedAt']) &&
+        'lastOperationId' in data &&
+        data.lastOperationId is string &&
+        data.lastOperationId.size() > 0 &&
+        data.lastOperationId.size() <= 128 &&
+        (!changed.hasAny(['stagingStartedAt']) ||
+          ('stagingStartedAt' in data &&
+            data.stagingStartedAt is string &&
+            data.stagingStartedAt.size() > 0 &&
+            data.stagingStartedAt.size() <= 64));
       return (!previousStaging || isAdmin() || isDocOwner(previous)) && (
+        recoveringStaleStaging ||
         (
           !changed.hasAny(['detailManifest', 'detailStaging']) &&
           (!('detailManifest' in previous) && !previousStaging || !changed.hasAny(protectedFields))

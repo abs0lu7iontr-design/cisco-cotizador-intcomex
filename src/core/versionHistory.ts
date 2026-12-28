@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.8',
+    date: '2026-12-27',
+    commit: 'fix-v2.54.8-kv-staging-partner-passkey',
+    title: 'Fail-closed KV en 2FA, recuperación segura de staging en Cloud DB/Firestore Rules y validación Portal Partner/Passkey',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      '2FA KV Fail-Closed: request_admin_unlock, generate_admin_override y verify responden 503 si falla EDGE_SECURITY_KV en lugar de emitir códigos incompatibles o 500.',
+      'Cloud DB & Firestore Rules: cierra detailStaging: true sobre cotizaciones ya publicadas y habilita estrictamente la recuperación de staging colgado (>5 min) actualizando solo lastOperationId y stagingStartedAt.',
+      'Portal Partner & Passkey: rechaza cotizaciones con 0 líneas comerciales al crear enlace y reporta claramente Passkeys revocadas.',
+    ],
+  },
+  {
     version: '2.54.7',
     date: '2026-12-27',
     commit: 'fix-v2.54.7-critical-audit-fixes',
     title: 'Corrección de 6 hallazgos críticos en Auto-Update Desktop, Portal Partner, Session/2FA/Passkey y Cloud DB',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Desktop Auto-Update (P0): _verify_release_manifest ahora alinea release_channel con la promoción fast-forward develop -> production sin rechazar manifiestos firmados Ed25519 en producción.',

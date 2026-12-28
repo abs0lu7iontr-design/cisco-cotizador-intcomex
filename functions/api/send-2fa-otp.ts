@@ -406,14 +406,22 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       if (context.env.EDGE_SECURITY_KV) {
         const randBytes = new Uint8Array(4);
         crypto.getRandomValues(randBytes);
-        tempAdminCode = Array.from(randBytes).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-        await context.env.EDGE_SECURITY_KV.put(`override-active:${username}:${tempAdminCode}`, '1', {
-          expirationTtl: 86400,
-        }).catch(() => {
-          tempAdminCode = '';
-        });
-      }
-      if (!tempAdminCode) {
+        const candidateCode = Array.from(randBytes).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+        try {
+          await context.env.EDGE_SECURITY_KV.put(`override-active:${username}:${candidateCode}`, '1', {
+            expirationTtl: 86400,
+          });
+          tempAdminCode = candidateCode;
+        } catch {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: 'Servicio de almacenamiento de códigos maestros temporalmente no disponible. Intenta nuevamente.',
+            }),
+            { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+          );
+        }
+      } else {
         const dayStamp = new Date().toISOString().slice(0, 10);
         const adminCodePayload = `ADMIN_OVERRIDE:${username}:${dayStamp}`;
         tempAdminCode = (await createHmacSignature(adminCodePayload, secretKey)).slice(0, 8).toUpperCase();
@@ -505,7 +513,20 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const dayStamp = new Date().toISOString().slice(0, 10);
       const kv = context.env.EDGE_SECURITY_KV;
       const kvOverrideKey = kv ? `override-active:${username}:${inputCode.toUpperCase()}` : '';
-      const hasKvOverride = kv && kvOverrideKey ? Boolean(await kv.get(kvOverrideKey)) : false;
+      let hasKvOverride = false;
+      if (kv && kvOverrideKey) {
+        try {
+          hasKvOverride = Boolean(await kv.get(kvOverrideKey));
+        } catch {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: 'Servicio de validación de códigos temporalmente no disponible. Intenta nuevamente.',
+            }),
+            { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+          );
+        }
+      }
       // Cuando EDGE_SECURITY_KV está disponible, solo aceptar códigos maestros explícitamente emitidos en KV
       const adminCodePayload = `ADMIN_OVERRIDE:${username}:${dayStamp}`;
       const expectedAdminSig = !kv
@@ -665,9 +686,19 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         const randBytes = new Uint8Array(4);
         crypto.getRandomValues(randBytes);
         sig = Array.from(randBytes).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-        await context.env.EDGE_SECURITY_KV.put(`override-active:${username}:${sig}`, '1', {
-          expirationTtl: 86400,
-        });
+        try {
+          await context.env.EDGE_SECURITY_KV.put(`override-active:${username}:${sig}`, '1', {
+            expirationTtl: 86400,
+          });
+        } catch {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: 'No se pudo registrar el código maestro en el almacenamiento temporal del servidor.',
+            }),
+            { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+          );
+        }
       } else {
         const adminCodePayload = `ADMIN_OVERRIDE:${username}:${dayStamp}`;
         sig = (await createHmacSignature(adminCodePayload, secretKey)).slice(0, 8).toUpperCase();

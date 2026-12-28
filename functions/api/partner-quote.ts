@@ -524,6 +524,15 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       items = (await unpackEstimateDetail(manifest, blocks)).items;
     }
     const visibleItems = items.filter((item) => !item.isInfoRow);
+    if (visibleItems.length === 0) {
+      return Response.json(
+        {
+          success: false,
+          error: 'La cotización no contiene líneas comerciales visibles para compartir en el Portal Partner.',
+        },
+        { status: 400, headers: corsHeaders }
+      );
+    }
     if (visibleItems.length > 120) {
       return Response.json(
         {

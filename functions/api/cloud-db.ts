@@ -103,7 +103,7 @@ function touchesProtectedField(op: SerializedWriteOp, fields: Set<string>): bool
   return touchedFields(op).some((field) => fields.has(field));
 }
 const ESTIMATE_MANIFEST_PROTECTED_FIELDS = new Set([
-  'detailManifest', 'detailStaging', 'lastOperationId', 'activeVersionTag',
+  'detailManifest', 'detailStaging', 'stagingStartedAt', 'lastOperationId', 'activeVersionTag',
   'activeVersion', 'itemsCount', 'items', 'customOverrideMap', 'fastTrackPromoMap',
   'financialSummary', 'headerInfo', 'baselineV0Amount', 'currentAmount', 'versionsCount', 'versionsSummary',
 ]);
@@ -607,7 +607,23 @@ async function authorizeWriteOp(
         if (!owner && op.data?.detailStaging === true && !previousStaging) {
           return denyWrite('Solo el propietario o un administrador puede iniciar el staging de la cotización.');
         }
-        const changesProtectedManifestField = touchedFields(op).some((field) => {
+        const opTouchedFields = touchedFields(op);
+        const isOwnerRecoveringStaleStaging =
+          owner &&
+          previousStaging &&
+          !hasExistingManifest &&
+          !touchesDetailManifest &&
+          !touchesDetailStaging &&
+          opTouchedFields.length > 0 &&
+          opTouchedFields.every((field) => field === 'lastOperationId' || field === 'stagingStartedAt') &&
+          typeof op.data?.lastOperationId === 'string' &&
+          op.data.lastOperationId.length > 0 &&
+          op.data.lastOperationId.length <= 128 &&
+          (op.data?.stagingStartedAt === undefined ||
+            (typeof op.data.stagingStartedAt === 'string' &&
+              op.data.stagingStartedAt.length > 0 &&
+              op.data.stagingStartedAt.length <= 64));
+        const changesProtectedManifestField = opTouchedFields.some((field) => {
           if (!ESTIMATE_MANIFEST_PROTECTED_FIELDS.has(field)) return false;
           if (!Object.hasOwn(op.data || {}, field)) {
             return savedRoot.data?.[field] !== undefined;
@@ -618,13 +634,12 @@ async function authorizeWriteOp(
           !touchesDetailManifest &&
           !touchesDetailStaging &&
           (hasExistingManifest || previousStaging) &&
-          changesProtectedManifestField
+          changesProtectedManifestField &&
+          !isOwnerRecoveringStaleStaging
         ) {
           return denyWrite('Actualiza el manifiesto de bloques junto con los campos protegidos de la cotización.');
         }
-        const isOwnerInitiatingStaging =
-          owner && !touchesDetailManifest && op.data?.detailStaging === true;
-        if ((touchesDetailManifest || touchesDetailStaging) && !isOwnerInitiatingStaging) {
+        if (touchesDetailManifest || touchesDetailStaging) {
           const activeTag = typeof op.data?.activeVersionTag === 'string' ? op.data.activeVersionTag : '';
           const opId = op.data?.lastOperationId;
           const validTag = Boolean(activeTag && /^v(?:[0-9]+|0_RAW)$/.test(activeTag));

@@ -6,6 +6,20 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.8] - 2026-12-27
+
+### Corregido
+
+- **Códigos maestros 2FA ante fallos de KV (`send-2fa-otp.ts`):**
+  - `request_admin_unlock`, `generate_admin_override` y `verify` ahora fallan cerrado con `503` cuando `EDGE_SECURITY_KV` está configurado pero falla en `put`/`get`, evitando enviar por correo un código determinístico que `verify` rechazaría o devolver `500`.
+- **Recuperación de staging y paridad de `detailManifest` (`cloud-db.ts`, `firestore.rules`):**
+  - Eliminado el bypass `isOwnerInitiatingStaging` en actualizaciones de cotizaciones ya publicadas y reemplazada por la excepción estricta `isOwnerRecoveringStaleStaging`: permite al propietario/admin retomar únicamente un staging incompleto (`previousStaging && !hasExistingManifest`) actualizando solo `lastOperationId` y `stagingStartedAt` (en paridad con `firestoreEstimateBlocks.ts` y `firestore.rules`).
+- **Portal Partner y Passkeys (`partner-quote.ts`, `passkey-auth.ts`):**
+  - `partner-quote.ts`: `action === 'create'` rechaza con `400` cotizaciones con `0` líneas comerciales visibles (además del tope de `120`), evitando emitir enlaces vacíos imposibles de confirmar.
+  - `passkey-auth.ts`: devuelve `"Passkey revocada o no registrada."` cuando `passkey-cid:*` contiene el centinela `{"revoked":true}` en lugar de `"Desafío Passkey expirado."`.
+
+---
+
 ## [v2.54.7] - 2026-12-27
 
 ### Corregido
