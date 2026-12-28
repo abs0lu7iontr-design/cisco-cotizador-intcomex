@@ -6,6 +6,16 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.12] - 2026-12-28
+
+### Agregado
+
+- **Topología Gráfica Interactiva en el perfil de Administrador (`ArchitectureTopologyView.tsx`, `Sidebar.tsx`, `App.tsx`, `store.tsx`, `CommandPaletteModal.tsx`):**
+  - Nueva vista exclusiva para Administradores en **Administración → Topología Arquitectura** y accesible vía `Ctrl+K` (cargada en *lazy chunk* protegido, sin exponer rutas internas en archivos públicos).
+  - Incluye símbolos vectoriales a color (silos cilíndricos de base de datos, escudos Zero-Trust, canales Web/Móvil/Desktop/Partner, motores locales, proxies, IA, Cisco y FedEx) con líneas de flujo animadas, 4 pestañas (*Topología General*, *Seguridad Zero-Trust*, *Flujo Comercial*, *Modo Offline / Local*), panel lateral de detalle y leyenda emergente resumida al hacer clic en cualquier icono.
+
+---
+
 ## [v2.54.11] - 2026-12-28
 
 ### Corregido

@@ -1,10 +1,10 @@
 {
   "name": "cisco-automated",
-  "version": "2.54.11",
-  "git_commit": "eb0a8b4",
+  "version": "2.54.12",
+  "git_commit": "6114b4f",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-28T10:13:21.961Z",
-  "release_notes": "• Seguridad Edge, Autenticación y Reglas (`send-2fa-otp.ts`, `session-auth.ts`, `cloud-db.ts`, `readServiceRecord.ts`, `passkey-auth.ts`, `ai-proxy.ts`, `partner-quote.ts`, `firestore.rules`, `LoginScreen.tsx`, `edgeSessionService.ts`, `AdminSecurityMasterPanel.tsx`):\n• Eliminado el bypass standalone de 2FA/Turnstile por contraseña en `generate_admin_override`; ahora exige sesión Edge de Administrador autenticada o secreto de servidor y bloquea auto-emisión.\n• Vinculado criptográficamente el OTP Maestro de Seguridad del Administrador a la intención canónica (`set_security_policy` + `patch` o `admin_revoke_user_sessions` + `targetUsername`).\n• `patchServiceRecord` ahora incluye `currentDocument.exists=true` por defecto (evita crear documentos fantasma en `users/` y devuelve `404` real si el usuario no existe).\n• `cloud-db.ts` ahora protege las cuentas raíz `mskill`/`admin` contra degradación/desactivación, valida `role`/`is_active` y rota `sessionEpoch` únicamente cuando esos campos realmente cambian.\n• `ai-proxy.ts`, `partner-quote.ts` y `get_security_policy` usan `readSecurityPolicyStrict` (fail-closed `503`); `rate.unavailable` devuelve `503` en vez de `429`/`403`; `passkey-auth.ts` evita sobrescribir `passkey-cid:*` de otro usuario (`409`); `session-auth.ts` exige `DESKTOP_BRIDGE_SECRET` en todos los hosts estrictos con anti-bot activo.",
+  "build_timestamp": "2026-12-28T11:06:10.297Z",
+  "release_notes": "• Topología Gráfica Interactiva en el perfil de Administrador (`ArchitectureTopologyView.tsx`, `Sidebar.tsx`, `App.tsx`, `store.tsx`, `CommandPaletteModal.tsx`):\n• Nueva vista exclusiva para Administradores en Administración → Topología Arquitectura y accesible vía `Ctrl+K` (cargada en *lazy chunk* protegido, sin exponer rutas internas en archivos públicos).\n• Incluye símbolos vectoriales a color (silos cilíndricos de base de datos, escudos Zero-Trust, canales Web/Móvil/Desktop/Partner, motores locales, proxies, IA, Cisco y FedEx) con líneas de flujo animadas, 4 pestañas (*Topología General*, *Seguridad Zero-Trust*, *Flujo Comercial*, *Modo Offline / Local*), panel lateral de detalle y leyenda emergente resumida al hacer clic en cualquier icono.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop"

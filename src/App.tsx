@@ -82,6 +82,9 @@ const AuditLogsView = lazy(() =>
 const AdminSecurityMasterPanel = lazy(() =>
   import('./components/AdminSecurityMasterPanel').then((m) => ({ default: m.AdminSecurityMasterPanel }))
 );
+const ArchitectureTopologyView = lazy(() =>
+  import('./components/ArchitectureTopologyView').then((m) => ({ default: m.ArchitectureTopologyView }))
+);
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
@@ -1678,6 +1681,18 @@ function AuthenticatedApp() {
             </ErrorBoundary>
           )}
 
+          {currentView === 'topology' && isAdminRole(currentUser) && (
+            <ErrorBoundary
+              fallbackTitle="Error en Topología de Arquitectura"
+              resetKeys={[currentView]}
+              onReturnToSafeView={() => setCurrentView('quoter')}
+            >
+              <Suspense fallback={<LazyViewFallback />}>
+                <ArchitectureTopologyView />
+              </Suspense>
+            </ErrorBoundary>
+          )}
+
           {currentView === 'users' && isAdminRole(currentUser) && (
             <ErrorBoundary
               fallbackTitle="Error en Gestión de Usuarios RBAC"
@@ -2192,7 +2207,7 @@ function CommandPaletteHost({
             onBlockedCloudFeature(view, view);
             return;
           }
-          if ((view === 'health' || view === 'users' || view === 'audit' || view === 'admin_security') && !isAdminRole(currentUser)) {
+          if ((view === 'health' || view === 'users' || view === 'audit' || view === 'admin_security' || view === 'topology') && !isAdminRole(currentUser)) {
             onUnauthorizedAdmin();
             return;
           }

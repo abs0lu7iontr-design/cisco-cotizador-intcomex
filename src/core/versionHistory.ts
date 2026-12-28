@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.12',
+    date: '2026-12-28',
+    commit: 'feat-v2.54.12-admin-architecture-topology-view',
+    title: 'Nueva vista Topología Gráfica Interactiva exclusiva para Administrador',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Acceso directo en perfil Admin: Administración → Topología Arquitectura (y paleta rápida Ctrl+K), protegido por rol Administrador y lazy-loading.',
+      'Diagrama interactivo a color con silos cilíndricos de base de datos, iconos vectoriales y 4 pestañas (General, Seguridad Zero-Trust, Flujo Comercial y Offline/Local).',
+      'Leyenda emergente resumida y panel lateral al hacer clic en cualquier símbolo.',
+    ],
+  },
+  {
     version: '2.54.11',
     date: '2026-12-28',
     commit: 'fix-v2.54.11-full-audit-remediation',
     title: 'Remediación integral de auditoría v2.54.10 (Edge/2FA, Sync/Storage, Finanzas/Comercial y UI/Desktop)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Seguridad Edge & Reglas: cierre del bypass standalone en generate_admin_override, OTP maestro vinculado a intención canónica, patchServiceRecord con exists=true, protección de cuentas raíz mskill/admin, readSecurityPolicyStrict fail-closed y firestore.rules alineado.',

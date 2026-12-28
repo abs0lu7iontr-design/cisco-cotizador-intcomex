@@ -32,6 +32,7 @@ import {
   Activity,
   Boxes,
   KeyRound,
+  Network,
 } from 'lucide-react';
 import { CISCO_AUTOMATED_SEAL_DATA_URI } from '../core/brandingLogos';
 import { NavViewId } from '../core/store';
@@ -189,6 +190,12 @@ export function Sidebar({
             id: 'audit' as NavViewId,
             label: 'Auditoría & Logs',
             icon: ShieldAlert,
+            section: 'admin',
+          },
+          {
+            id: 'topology' as NavViewId,
+            label: 'Topología Arquitectura',
+            icon: Network,
             section: 'admin',
           },
           {
