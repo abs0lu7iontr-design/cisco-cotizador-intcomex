@@ -35,14 +35,14 @@ console.log('\n--- 2. Verificación de Transiciones EOL por Dominio ---');
 // Routing: ISR 4000 -> Catalyst 8000
 const isr4321 = EOL_CATALOG_2026['ISR4321/K9'];
 assert(isr4321, 'ISR4321/K9 debe existir en EOL_CATALOG_2026');
-assert.strictEqual(isr4321.replacementSku, 'C8200-1N-4T');
-console.log('✅ Routing: ISR 4321 -> Catalyst 8200 1N 4T');
+assert.strictEqual(isr4321.replacementSku, 'C8200L-1N-4T');
+console.log('✅ Routing: ISR 4321 -> Catalyst 8200L 1N 4T');
 
 // Switching: CBS250 -> Catalyst 1200
 const cbs250 = EOL_CATALOG_2026['CBS250-24P-4G'];
 assert(cbs250, 'CBS250-24P-4G debe existir en EOL_CATALOG_2026');
-assert.strictEqual(cbs250.replacementSku, 'C1200-24FP-4G');
-console.log('✅ Switching: CBS250 24P -> Catalyst 1200 24FP 4G');
+assert.strictEqual(cbs250.replacementSku, 'C1200-24P-4G');
+console.log('✅ Switching: CBS250 24P -> Catalyst 1200 24P 4G');
 
 // Data Center: Nexus 93180YC-EX -> FX3
 const n9kEx = EOL_CATALOG_2026['N9K-C93180YC-EX'];

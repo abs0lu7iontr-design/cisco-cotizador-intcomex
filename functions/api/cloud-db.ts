@@ -1435,7 +1435,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       400,
       corsHeaders
     );
-  } catch (err: any) {
+  } catch {
     return jsonResponse(
       {
         success: false,

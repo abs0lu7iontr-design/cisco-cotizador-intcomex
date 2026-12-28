@@ -456,7 +456,7 @@ async function runTests() {
   const turnstileWidgetCode = fs.readFileSync(path.join(rootDir, 'src/modules/security/TurnstileWidget.tsx'), 'utf8');
   assert.ok(
     (turnstileWidgetCode.includes('emitSuccess') || turnstileWidgetCode.includes('onSuccessRef')) &&
-      turnstileWidgetCode.includes('}, [theme])'),
+      (turnstileWidgetCode.includes('}, [theme])') || turnstileWidgetCode.includes('}, [theme, scriptReloadSeq])')),
     'TurnstileWidget no debe destruirse al escribir en LoginScreen'
   );
   assert.ok(miningAuditFn.includes('X-Session-Token'), 'mining-audit.ts debe permitir header X-Session-Token en CORS');

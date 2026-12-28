@@ -5,6 +5,7 @@ const fixtures = vi.hoisted(() => ({
   quote: { creator: { username: 'qa-pm' }, estimateId: 'QA-EST', dealId: 'QA-DEAL', partnerName: 'Partner QA' },
   version: { items: [{ partNumber: 'QA-SKU', qty: 2, precioVentaUnitario: 116, precioVentaExtendido: 232 }] },
   receipts: new Map<string, Record<string, unknown>>(),
+  consumedAuthorizations: new Set<string>(),
   patches: [] as Array<{ path: string; fields: Record<string, unknown> }>,
   email: { recipient: '', code: '' },
 }));
@@ -13,6 +14,12 @@ vi.mock('../../functions/lib/edgeAuth', async (original) => ({
   ...await original<typeof import('../../functions/lib/edgeAuth')>(),
   verifyEdgeSessionToken: async () => ({ valid: true, username: 'qa-pm', role: 'pm' }),
   checkEdgeRateLimit: async () => ({ allowed: true }),
+  consumeEdgeAuthorization: async (id: string, expiration: number) => {
+    if (!id || expiration <= Math.floor(Date.now() / 1000)) return false;
+    if (fixtures.consumedAuthorizations.has(id)) return false;
+    fixtures.consumedAuthorizations.add(id);
+    return true;
+  },
 }));
 vi.mock('../../functions/lib/readServiceRecord', () => ({
   readServiceRecord: async (_env: unknown, path: string) => {
@@ -20,6 +27,10 @@ vi.mock('../../functions/lib/readServiceRecord', () => ({
     if (path === 'estimates/est_QA/versions/v1') return fixtures.version;
     if (path === 'governance_partner_contacts/est_QA') return { active: true, emails: ['partner@example.test'] };
     return fixtures.receipts.get(path);
+  },
+  readServiceRecordDetailed: async (_env: unknown, path: string) => {
+    if (path === 'system_security_policy/default') return { status: 'not_found' as const };
+    return { status: 'not_found' as const };
   },
   createServiceRecord: async (_env: unknown, collection: string, id: string, receipt: Record<string, unknown>) => {
     const path = `${collection}/${id}`;
@@ -90,7 +101,15 @@ it('publica el importe de la revisión y registra una sola conformidad del desti
     legalBasis: 'Ley-19799-FES-OTP',
   });
   expect(await (await send(acceptance)).json()).toMatchObject({ confirmationReceiptId: receipt.confirmationReceiptId, alreadyConfirmed: true });
-  expect(await (await send(verification)).json()).toMatchObject({ quote: { totalSaleUsd: 232, confirmationReceiptId: receipt.confirmationReceiptId, quoteContentHash: receipt.quoteContentHash } });
+  // Reutilizar el mismo código OTP ya consumido debe rechazarse con 403 (anti-replay)
+  expect((await send(verification)).status).toBe(403);
+  // Solicitar un nuevo código OTP permite volver a ver el comprobante de conformidad
+  const freshCodeRes = await send({ action: 'send-confirmation-code', token });
+  expect(freshCodeRes.status).toBe(200);
+  const { challenge: freshChallenge } = await freshCodeRes.json() as { challenge: unknown };
+  expect(await (await send({ action: 'verify-view', token, challenge: freshChallenge, code: fixtures.email.code })).json()).toMatchObject({
+    quote: { totalSaleUsd: 232, confirmationReceiptId: receipt.confirmationReceiptId, quoteContentHash: receipt.quoteContentHash },
+  });
   expect((await send({ action: 'revoke', token })).status).toBe(200);
   expect((await get()).status).toBe(403);
   await Promise.all(tasks);

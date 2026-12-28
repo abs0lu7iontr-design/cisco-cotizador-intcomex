@@ -131,8 +131,9 @@ describe('QA Audit v2.37.2 — Regression Suite for All 25 Critical/High/Medium 
   it('C2/A1/M6: session-auth reuses verified twoFactorProof without double consumption and extractEdgeTokenFromRequest never throws URIError', () => {
     const src = fs.readFileSync(path.join(ROOT, 'functions/api/session-auth.ts'), 'utf8');
     assert.ok(
-      src.includes('!hasVerifiedTwoFactorProof && twoFactorProof && verifiedUser.username !== username'),
-      'Secondary proof check must only run when primary proof was not already verified for a different email/username alias'
+      src.includes('verifyTwoFactorProofToken(twoFactorProof, username, ip, context.env, false)') &&
+        src.includes('verifyTwoFactorProofToken(twoFactorProof, verifiedUser.username, ip, context.env, true)'),
+      'session-auth must peek twoFactorProof without consuming before credentials succeed and consume once after'
     );
     assert.ok(src.includes('revokeEdgeSessionJti(current.jti, current.exp, context.env)'));
 

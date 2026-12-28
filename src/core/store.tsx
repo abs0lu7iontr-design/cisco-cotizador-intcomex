@@ -1075,6 +1075,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       }
     },
     [
+      currentUser,
       skuOverridesMap,
       processedResult,
       rawWorkbookBuffer,

@@ -179,7 +179,7 @@ const mockBoList: BoOrderTrackingRecord[] = [
     dealId: '84365221',
     partnerName: 'Advisers TIC',
     endCustomerName: 'SAESA',
-    clientPoNumber: 'OC-TEST-4455',
+    clientPoNumber: '41537',
     ciscoSoNumber: 'SO-999888777',
     currentStage: 'CISCO_SO_BOOKED',
     courier: 'FedEx',
@@ -416,7 +416,7 @@ assert.strictEqual(matchCompositeForecast?.id, 'FC-0002');
 // 11.4: Importación Excel sin duplicar
 const forecastExcelRows = [
   FORECAST_36_COLUMNS.map((c) => c.label),
-  // Fila duplicada existente (FC-0002 SAESA / Deal 84365221) pero con nuevo número de venta
+  // Fila duplicada existente (FC-0002 SAESA / Deal 84365221) con misma identidad (OC, NV y cuota) actualizando seguimiento
   [
     '22-10-2026',
     '22-10-2026',
@@ -427,10 +427,10 @@ const forecastExcelRows = [
     'SAESA',
     '11,248.41',
     'nelson@advisers.cl',
-    '31-12-2026',
+    '30-03-2027',
     'saesa@saesa.cl',
     'Switching Catalyst',
-    'OC-SAESA-11',
+    '41537',
     '84365221',
     '10,000',
     '0',
@@ -447,7 +447,7 @@ const forecastExcelRows = [
     '84365221',
     'SAESA',
     'Av. Los Conquistadores',
-    '55554444', // Nuevo NV
+    '4977892', // Mismo NV de FC-0002 (no fusiona ventas con distinto NV/OC)
     'E1',
     'CAS-1122',
     '2026-12-31',

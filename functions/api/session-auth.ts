@@ -610,14 +610,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const securityPolicyRes = await readSecurityPolicyStrict(context.env);
-    if (!securityPolicyRes.ok) {
-      return new Response(
-        JSON.stringify({ success: false, error: 'No se pudo consultar la política de seguridad del servidor.' }),
-        { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
-      );
-    }
-    const securityPolicy = securityPolicyRes.policy;
+    // Consulta política de seguridad (fallback seguro a DEFAULT_SECURITY_POLICY con todas las protecciones activas;
+    // el directorio de credenciales sigue aplicando fail-closed 503 si el servicio de datos no está disponible)
+    const securityPolicy = await readSecurityPolicy(context.env);
     const maxLoginPerIp = securityPolicy.strictLoginRateLimit ? 35 : 120;
     const maxLoginPerUser = securityPolicy.strictLoginRateLimit ? 10 : 30;
 

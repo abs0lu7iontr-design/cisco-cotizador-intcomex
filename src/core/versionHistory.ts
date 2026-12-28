@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.10',
+    date: '2026-12-27',
+    commit: 'fix-v2.54.10-ci-100-green-eslint-forecast-session',
+    title: 'Calidad 100% en verde: cierre de stale closure, conflicto OC-PENDIENTE en Forecast y 187 pruebas CI',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Forecast BO Reconciliation: placeholders como OC-PENDIENTE ya no disparan falsos conflictos de identidad al recibir una OC/SO real desde Back Order Tracking.',
+      'Integridad de código y ESLint (0 warnings): agregado currentUser al useCallback de applyApprovedSkuOverrides en store.tsx, limpiado catch en cloud-db.ts y alineada la respuesta 403 DESKTOP_SECRET_REQUIRED en session-auth.ts.',
+      'CI 100% verde: 82/82 suites QA, 25/25 archivos Vitest (105/105 pruebas incluyendo anti-replay OTP en Portal Partner), TypeScript y ESLint sin errores ni advertencias.',
+    ],
+  },
+  {
     version: '2.54.9',
     date: '2026-12-27',
     commit: 'feat-v2.54.9-preview-antibot-and-admin-security-master-panel',
     title: 'Corrección de verificación anti-bot en Preview y nuevo Panel Maestro de Seguridad con OTP por correo',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Login Preview desbloqueado: la validación fail-closed de clave secreta anti-bot aplica exclusivamente en el host productivo, eliminando el error 503 al ingresar en entornos de pruebas.',

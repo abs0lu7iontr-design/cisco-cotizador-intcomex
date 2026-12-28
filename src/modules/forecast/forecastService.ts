@@ -227,7 +227,7 @@ function hasIdentityConflict(
 
   if (candOcKey) {
     const exOc = (existing.oc || '').trim();
-    if (isUniqueReferenceToken(exOc, 2) && normalizeMatchKey(exOc) !== candOcKey) {
+    if (isRealPoNumber(exOc) && isUniqueReferenceToken(exOc, 2) && normalizeMatchKey(exOc) !== candOcKey) {
       return true;
     }
   }
@@ -264,7 +264,8 @@ export function findMatchingForecastRecord(
 
   const candNvIds = extractSalesOrderNumbers(candidate.numeroVenta);
   const candOcRaw = (candidate.oc || '').trim();
-  const candOcKey = isUniqueReferenceToken(candOcRaw, 2) ? normalizeMatchKey(candOcRaw) : '';
+  const candOcKey =
+    isRealPoNumber(candOcRaw) && isUniqueReferenceToken(candOcRaw, 2) ? normalizeMatchKey(candOcRaw) : '';
   const candMesKeys = normalizeBillingDateCandidates(candidate.mesFacturacion);
   const eligible = (r: ForecastRecord) => !hasIdentityConflict(r, candNvIds, candOcKey, candMesKeys);
 

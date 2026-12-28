@@ -55,13 +55,16 @@ describe('Política de Seguridad 1-Clic y Corrección 2FA Santiago CL (v2.53.0)'
     const sessionAuth = readSrc('functions/api/session-auth.ts');
     const geoAuth = readSrc('functions/api/geo-auth.ts');
     const twoFactor = readSrc('src/modules/security/TwoFactorModal.tsx');
-    const panel = readSrc('src/components/SecurityPolicySettings.tsx');
+    const panelBridge = readSrc('src/components/SecurityPolicySettings.tsx');
+    const masterPanel = readSrc('src/components/AdminSecurityMasterPanel.tsx');
     const login = readSrc('src/components/LoginScreen.tsx');
     const settings = readSrc('src/components/SettingsView.tsx');
 
     expect(sessionAuth).toContain("action === 'get_login_config'");
     expect(sessionAuth).toContain("action === 'get_security_policy'");
     expect(sessionAuth).toContain("action === 'set_security_policy'");
+    expect(sessionAuth).toContain("action === 'request_security_change_otp'");
+    expect(sessionAuth).toContain("action === 'admin_revoke_user_sessions'");
     expect(sessionAuth).toContain('security-policy-updated');
     expect(sessionAuth).toContain('securityPolicy.turnstileEnabled');
     expect(sessionAuth).toContain('securityPolicy.global2FAEnabled');
@@ -73,11 +76,16 @@ describe('Política de Seguridad 1-Clic y Corrección 2FA Santiago CL (v2.53.0)'
     expect(twoFactor).toContain('Verificación de cuenta administradora:');
     expect(twoFactor).toContain("isDomesticAdminChallenge ? 'Admin' : 'Internacional'");
 
-    expect(panel).toContain('toggle-global-2fa');
-    expect(panel).toContain('toggle-admin-2fa-chile');
-    expect(panel).toContain('toggle-login-antibot');
-    expect(panel).not.toContain('Cloudflare');
-    expect(panel).not.toContain('Turnstile');
+    expect(panelBridge).toContain('AdminSecurityMasterPanel');
+    expect(masterPanel).toContain('master-toggle-');
+    expect(masterPanel).toContain("'global2FAEnabled'");
+    expect(masterPanel).toContain("'require2FAForAdminsInChile'");
+    expect(masterPanel).toContain("'turnstileEnabled'");
+    expect(masterPanel).toContain('requestAdminSecurityChangeOtp');
+    expect(masterPanel).toContain('adminRevokeUserSessions');
+    expect(masterPanel).not.toContain('Cloudflare');
+    expect(masterPanel).not.toContain('Turnstile');
+    expect(masterPanel).not.toContain('Firestore');
 
     expect(login).toContain('fetchLoginSecurityConfig');
     expect(login).toContain('serverTurnstileEnabled');

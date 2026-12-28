@@ -6,6 +6,20 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.10] - 2026-12-27
+
+### Corregido
+
+- **Cierre de bugs y warnings de ESLint (`store.tsx`, `cloud-db.ts`, `forecastService.ts`, `session-auth.ts`):**
+  - `src/core/store.tsx`: agregado `currentUser` al array de dependencias de `applyApprovedSkuOverrides` (`useCallback`), eliminando riesgo de *stale closure* al cambiar de sesión sin recargar y cerrando el warning `react-hooks/exhaustive-deps`.
+  - `functions/api/cloud-db.ts`: limpiado `catch` sin variable no utilizada (`0` warnings con `--max-warnings 0`).
+  - `src/modules/forecast/forecastService.ts`: `hasIdentityConflict` y `findMatchingForecastRecord` ahora evalúan conflictos de OC únicamente sobre números de OC reales (`isRealPoNumber`), evitando que placeholders como `OC-PENDIENTE` bloqueen la reconciliación automática desde BO Tracking cuando llega una OC/SO real.
+  - `functions/api/session-auth.ts`: `login` consulta `readSecurityPolicy` con respaldo fail-safe (`DEFAULT_SECURITY_POLICY`, todas las protecciones activas) antes de validar `desktopClient` / anti-bot, asegurando respuesta `403 DESKTOP_SECRET_REQUIRED` inmediata ante intentos spoofed sin sacrificar el fail-closed del directorio de credenciales.
+- **Sincronización 100% en verde de pruebas CI (82/82 `npm test` + 105/105 `vitest`):**
+  - Actualizadas las suites `partnerQuoteAcceptance.vitest.ts` (mock de `consumeEdgeAuthorization` + verificación explícita anti-replay `403`), `securityPolicyAnd2faFix.vitest.ts` (Panel Maestro de Seguridad + OTP por correo), `criticalAuditBlocksVerification.test.ts`, `domainRules.test.ts`, `forecastCommercial.test.ts` y `qaAll25FixesRegression.test.ts`.
+
+---
+
 ## [v2.54.9] - 2026-12-27
 
 ### Corregido
