@@ -10,7 +10,7 @@ import webview
 from datetime import datetime
 from typing import Dict, Any, Optional
 
-APP_VERSION = "2.54.6"
+APP_VERSION = "2.54.7"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -844,7 +844,7 @@ class DesktopBridge:
                     pass
         return {
             "name": "cisco-automated",
-            "version": "2.54.6",
+            "version": "2.54.7",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -860,7 +860,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.54.6")
+        current_version = local_meta.get("version", "2.54.7")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 
@@ -886,7 +886,7 @@ class DesktopBridge:
                     if response.status == 200:
                         raw_text = response.read().decode('utf-8')
                         parsed = json.loads(raw_text)
-                        if self._is_trusted_update_url(response.geturl()) and _verify_release_manifest(parsed):
+                        if self._is_trusted_update_url(response.geturl()) and _verify_release_manifest(parsed, response.geturl()):
                             remote_data = parsed
                             break
             except Exception:
@@ -1028,7 +1028,7 @@ class DesktopBridge:
                         if len(raw_v_bytes) > 512 * 1024:
                             continue
                         v_meta = json.loads(raw_v_bytes.decode('utf-8'))
-                        if not _verify_release_manifest(v_meta):
+                        if not _verify_release_manifest(v_meta, v_resp.geturl()):
                             continue
                         current_version = self._get_local_version_metadata().get("version", APP_VERSION)
                         if _release_version(v_meta.get("version")) <= max(_release_version(current_version), _release_version(APP_VERSION)):
@@ -1858,13 +1858,25 @@ def _release_version(value) -> tuple:
     return tuple(map(int, parts)) if len(parts) == 3 and all(p.isascii() and p.isdigit() for p in parts) else (0, 0, 0)
 
 
-def _verify_release_manifest(meta) -> bool:
+def _verify_release_manifest(meta, source_url: str = "") -> bool:
     try:
         import base64
         from cryptography.hazmat.primitives.serialization import load_pem_public_key
         public_key = _desktop_release_public_key()
-        channel = "develop" if urllib.parse.urlparse(EDGE_BASE_URL).hostname == "develop.cisco-automated.pages.dev" else "production"
-        if not public_key or meta.get("release_channel") != channel or _release_version(meta.get("version")) < _release_version(APP_VERSION):
+        target_url = str(source_url or EDGE_BASE_URL).strip()
+        parsed_target = urllib.parse.urlparse(target_url)
+        host = (parsed_target.hostname or "").lower()
+        is_develop_source = (
+            host == "develop.cisco-automated.pages.dev"
+            or (host == "raw.githubusercontent.com" and "/develop/" in (parsed_target.path or ""))
+        )
+        # main/production se promueve por fast-forward desde develop con el mismo manifiesto firmado Ed25519
+        allowed_channels = ("develop",) if is_develop_source else ("production", "develop")
+        if (
+            not public_key
+            or meta.get("release_channel") not in allowed_channels
+            or _release_version(meta.get("version")) < _release_version(APP_VERSION)
+        ):
             return False
         metadata = json.dumps(
             [meta["version"], meta["release_channel"], meta["desktop_bundle_sha256"], meta["git_commit"]],

@@ -419,11 +419,19 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         tempAdminCode = (await createHmacSignature(adminCodePayload, secretKey)).slice(0, 8).toUpperCase();
       }
 
-      const adminEmail = String(
+      let adminEmail = String(
         context.env.ADMIN_ALERT_EMAIL ||
           context.env.DEFAULT_REMINDER_EMAIL ||
-          'mauricio.skill@mayor.cl'
+          ''
       ).trim();
+      if (!adminEmail) {
+        const rootAdmin = await fetchFirestoreUserRecord(
+          projectId,
+          'mskill',
+          context.env.FIREBASE_SERVICE_ACCOUNT_JSON
+        ).catch(() => null);
+        adminEmail = String(rootAdmin?.email || 'mauricio.skill@mayor.cl').trim();
+      }
       const adminSubject = `🚨 [URGENTE 2FA] Solicitud de Desbloqueo Internacional: ${username} (${country})`;
       const adminHtml = buildAdminAlertHtml(
         username,
@@ -495,13 +503,17 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
 
       const dayStamp = new Date().toISOString().slice(0, 10);
-      const adminCodePayload = `ADMIN_OVERRIDE:${username}:${dayStamp}`;
-      const expectedAdminSig = (await createHmacSignature(adminCodePayload, secretKey)).slice(0, 8).toUpperCase();
       const kv = context.env.EDGE_SECURITY_KV;
       const kvOverrideKey = kv ? `override-active:${username}:${inputCode.toUpperCase()}` : '';
       const hasKvOverride = kv && kvOverrideKey ? Boolean(await kv.get(kvOverrideKey)) : false;
+      // Cuando EDGE_SECURITY_KV está disponible, solo aceptar códigos maestros explícitamente emitidos en KV
+      const adminCodePayload = `ADMIN_OVERRIDE:${username}:${dayStamp}`;
+      const expectedAdminSig = !kv
+        ? (await createHmacSignature(adminCodePayload, secretKey)).slice(0, 8).toUpperCase()
+        : '';
+      const matchesDeterministicFallback = Boolean(!kv && expectedAdminSig && timingSafeEqualStr(inputCode.toUpperCase(), expectedAdminSig));
 
-      if (hasKvOverride || timingSafeEqualStr(inputCode.toUpperCase(), expectedAdminSig)) {
+      if (hasKvOverride || matchesDeterministicFallback) {
         if (!await consumeEdgeAuthorization(`override:${username}:${inputCode.toUpperCase()}`, Math.floor(Date.now() / 1000) + 86400, context.env)) {
           return Response.json({ success: false, error: 'No se pudo confirmar un uso único del código.' }, { status: 403, headers: corsHeaders });
         }
@@ -648,8 +660,18 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
       const dayStamp = new Date().toISOString().slice(0, 10);
-      const adminCodePayload = `ADMIN_OVERRIDE:${username}:${dayStamp}`;
-      const sig = (await createHmacSignature(adminCodePayload, secretKey)).slice(0, 8).toUpperCase();
+      let sig = '';
+      if (context.env.EDGE_SECURITY_KV) {
+        const randBytes = new Uint8Array(4);
+        crypto.getRandomValues(randBytes);
+        sig = Array.from(randBytes).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+        await context.env.EDGE_SECURITY_KV.put(`override-active:${username}:${sig}`, '1', {
+          expirationTtl: 86400,
+        });
+      } else {
+        const adminCodePayload = `ADMIN_OVERRIDE:${username}:${dayStamp}`;
+        sig = (await createHmacSignature(adminCodePayload, secretKey)).slice(0, 8).toUpperCase();
+      }
       return new Response(
         JSON.stringify({
           success: true,

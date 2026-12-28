@@ -6,6 +6,23 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.7] - 2026-12-27
+
+### Corregido
+
+- **Auto-update App Desktop (P0) (`desktop_window.py`):**
+  - `_verify_release_manifest(meta, source_url)` ahora resuelve los canales permitidos desde la URL de origen verificada y acepta manifiestos firmados Ed25519 promovidos por fast-forward (`production` o `develop`) en `cisco-automated.pages.dev`, manteniendo `develop` estricto en el canal preview y el bloqueo anti-downgrade.
+- **Portal Partner (`partner-quote.ts`):**
+  - `sanitizePartnerQuotePayload` ahora lee `item.transformedLeadTime` además de `item.leadTime` para mostrar los plazos de entrega calculados en el Portal Partner.
+  - `action === 'create'` rechaza con `400` cotizaciones de más de 120 líneas comerciales en lugar de emitir un enlace truncado imposible de confirmar (`409`).
+- **Seguridad Edge (`session-auth.ts`, `send-2fa-otp.ts`, `passkey-auth.ts`, `cloud-db.ts`):**
+  - `session-auth.ts`: Turnstile ahora falla cerrado (`503 TURNSTILE_MISCONFIGURED`) si falta `TURNSTILE_SECRET_KEY` en hosts productivos cuando `turnstileEnabled` está activo; y se separa el rate limit general por IP (`240 req / 5 min`, compatible con oficinas NAT) del bucket estricto de `login` (`35 req / 5 min`).
+  - `send-2fa-otp.ts`: cuando `EDGE_SECURITY_KV` está disponible, `generate_admin_override` emite códigos aleatorios en KV y `verify` exige un código maestro emitido explícitamente (desactiva el fallback determinístico diario); el correo fallback de desbloqueo consulta primero `mskill` en Firestore antes de recurrir a `mauricio.skill@mayor.cl`.
+  - `passkey-auth.ts`: `verify` consulta `readSecurityPolicyStrict` antes de bloquear accesos fuera de Chile (respetando el interruptor global de 2FA del Administrador) y maneja correctamente el centinela JSON `{"revoked":true}` en `passkey-cid:*`.
+  - `cloud-db.ts`: la validación de coincidencia de `detailManifest` y `lastOperationId` contra la versión destino aplica ahora a todos los roles (propietarios y no-propietarios), en paridad total con `firestore.rules`.
+
+---
+
 ## [v2.54.6] - 2026-12-27
 
 ### Corregido

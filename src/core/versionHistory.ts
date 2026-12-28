@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.7',
+    date: '2026-12-27',
+    commit: 'fix-v2.54.7-critical-audit-fixes',
+    title: 'Corrección de 6 hallazgos críticos en Auto-Update Desktop, Portal Partner, Session/2FA/Passkey y Cloud DB',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Desktop Auto-Update (P0): _verify_release_manifest ahora alinea release_channel con la promoción fast-forward develop -> production sin rechazar manifiestos firmados Ed25519 en producción.',
+      'Portal Partner (P1): propaga transformedLeadTime al portal y bloquea al crear enlaces >120 líneas que antes fallaban al confirmar.',
+      'Edge Auth & Cloud DB (P1/P2): Turnstile fail-closed (503), rate limit separado para NAT corporativo, códigos maestros 2FA solo desde KV emitido, Passkey respetando política 2FA del Admin y paridad de detailManifest en cloud-db para todos los roles.',
+    ],
+  },
+  {
     version: '2.54.6',
     date: '2026-12-27',
     commit: 'fix-v2.54.6-review-fixes',
     title: 'Paridad diff/lotes en cloud-db, protección delete_ticket offline, MM/YYYY en Forecast y mapeo Pipeline',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Tickets offline: un parche IA tardío ya no sobrescribe un delete_ticket pendiente, se conserva el resumen original y se omiten parches vacíos.',

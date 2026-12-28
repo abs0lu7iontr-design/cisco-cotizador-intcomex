@@ -622,7 +622,9 @@ async function authorizeWriteOp(
         ) {
           return denyWrite('Actualiza el manifiesto de bloques junto con los campos protegidos de la cotización.');
         }
-        if (!owner && (touchesDetailManifest || touchesDetailStaging)) {
+        const isOwnerInitiatingStaging =
+          owner && !touchesDetailManifest && op.data?.detailStaging === true;
+        if ((touchesDetailManifest || touchesDetailStaging) && !isOwnerInitiatingStaging) {
           const activeTag = typeof op.data?.activeVersionTag === 'string' ? op.data.activeVersionTag : '';
           const opId = op.data?.lastOperationId;
           const validTag = Boolean(activeTag && /^v(?:[0-9]+|0_RAW)$/.test(activeTag));

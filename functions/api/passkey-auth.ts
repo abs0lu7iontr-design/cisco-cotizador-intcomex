@@ -6,6 +6,7 @@
 // ============================================================================
 
 import { buildEdgeCorsHeaders, isAllowedEdgeOrigin, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
+import { readSecurityPolicyStrict } from '../lib/securityPolicy';
 import {
   buildEdgeSessionCookie,
   checkEdgeRateLimit,
@@ -647,7 +648,17 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       if (!username || challengeObj.u === '__discoverable__') {
         const mappedOwner = await env.EDGE_SECURITY_KV.get(`passkey-cid:${verifyCredHash}`);
         if (mappedOwner) {
-          username = String(mappedOwner).trim().toLowerCase();
+          const trimmedOwner = String(mappedOwner).trim();
+          if (trimmedOwner.startsWith('{')) {
+            try {
+              const parsedOwner = JSON.parse(trimmedOwner) as { revoked?: boolean; username?: string };
+              if (!parsedOwner?.revoked && parsedOwner?.username) {
+                username = String(parsedOwner.username).trim().toLowerCase();
+              }
+            } catch {}
+          } else {
+            username = trimmedOwner.toLowerCase();
+          }
         }
       }
       const nowSec = Math.floor(Date.now() / 1000);
@@ -734,16 +745,25 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return Response.json({ success: false, error: 'Firma WebAuthn ECDSA inválida.' }, { status: 403, headers: corsHeaders });
       }
 
-      // Enforce domestic geo-fence (non-Chile logins must authenticate via password + 2FA)
+      // Enforce domestic geo-fence respecting server security policy (global2FAEnabled + require2FAOutsideChile)
       const cf = (context.request as any).cf || {};
       const hasCfCountry = Boolean(cf && cf.country && String(cf.country).trim().length > 0);
       const isLocalHost = expectedRpId === 'localhost' || expectedRpId === '127.0.0.1';
       const country = hasCfCountry ? String(cf.country).toUpperCase().trim() : isLocalHost ? 'CL' : 'UNKNOWN';
       if (country !== 'CL') {
-        return Response.json(
-          { success: false, error: 'Acceso internacional detectado: inicia sesión con contraseña y verificación 2FA.' },
-          { status: 403, headers: corsHeaders }
-        );
+        const policyRes = await readSecurityPolicyStrict(env);
+        if (!policyRes.ok) {
+          return Response.json(
+            { success: false, error: 'No se pudo consultar la política de seguridad del servidor.' },
+            { status: 503, headers: corsHeaders }
+          );
+        }
+        if (policyRes.policy.global2FAEnabled && policyRes.policy.require2FAOutsideChile) {
+          return Response.json(
+            { success: false, error: 'Acceso internacional detectado: inicia sesión con contraseña y verificación 2FA.' },
+            { status: 403, headers: corsHeaders }
+          );
+        }
       }
 
       const pubKey = await crypto.subtle.importKey(

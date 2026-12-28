@@ -64,7 +64,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     const ip = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
-    const ipRate = await checkEdgeRateLimit(`session-auth:ip:${ip}`, 35, 300, context.env);
+    // Tope amplio por IP para tráfico general (evita falsos 429 detrás de NAT corporativo); login tiene su propio bucket estricto
+    const ipRate = await checkEdgeRateLimit(`session-auth:ip-general:${ip}`, 240, 300, context.env);
     if (ipRate.unavailable) {
       return new Response(
         JSON.stringify({ success: false, error: 'Servicio de control temporalmente no disponible.' }),
@@ -332,6 +333,20 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
+    const loginIpRate = await checkEdgeRateLimit(`session-auth:login-ip:${ip}`, 35, 300, context.env);
+    if (loginIpRate.unavailable) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Servicio de control temporalmente no disponible.' }),
+        { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+    if (!loginIpRate.allowed) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Demasiados intentos de inicio de sesión desde esta IP. Espera unos minutos.' }),
+        { status: 429, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+
     const userRate = await checkEdgeRateLimit(`session-auth:user:${username}:${ip}`, 10, 900, context.env, { useKv: true });
     if (userRate.unavailable) {
       return new Response(
@@ -401,6 +416,22 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
     const securityPolicy = securityPolicyRes.policy;
     const strictHost = isStrictTurnstileHost(context.request);
+    if (
+      securityPolicy.turnstileEnabled &&
+      strictHost &&
+      !secretKey &&
+      !hasVerifiedTwoFactorProofPeek &&
+      !isNativeDesktopBridge
+    ) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          code: 'TURNSTILE_MISCONFIGURED',
+          error: 'Verificación anti-bot temporalmente no disponible en el servidor.',
+        }),
+        { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+      );
+    }
     const mustVerifyTurnstile = Boolean(
       securityPolicy.turnstileEnabled &&
         secretKey &&

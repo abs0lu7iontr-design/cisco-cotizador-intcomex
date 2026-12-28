@@ -106,6 +106,7 @@ export function sanitizePartnerQuotePayload(
       0,
       Number(item?.extendedSalePriceUsd ?? item?.precioVentaExtendido) || Number((unitSale * qty).toFixed(2))
     );
+    const rawLeadTime = item?.leadTime ?? item?.transformedLeadTime ?? '';
     return {
       lineNumber: String(item?.lineNumber || '').slice(0, 20),
       partNumber: String(item?.partNumber || '').slice(0, 60),
@@ -113,7 +114,7 @@ export function sanitizePartnerQuotePayload(
       qty,
       unitSalePriceUsd: Number(unitSale.toFixed(2)),
       extendedSalePriceUsd: Number(extSale.toFixed(2)),
-      leadTime: item?.leadTime ? String(item.leadTime).slice(0, 40) : undefined,
+      leadTime: rawLeadTime ? String(rawLeadTime).slice(0, 40) : undefined,
     };
   });
 
@@ -522,10 +523,20 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
       items = (await unpackEstimateDetail(manifest, blocks)).items;
     }
+    const visibleItems = items.filter((item) => !item.isInfoRow);
+    if (visibleItems.length > 120) {
+      return Response.json(
+        {
+          success: false,
+          error: `La cotización tiene ${visibleItems.length} líneas comerciales y el Portal Partner soporta hasta 120 líneas para conformidad íntegra. Exporta el Excel o PDF para compartir esta propuesta.`,
+        },
+        { status: 400, headers: corsHeaders }
+      );
+    }
     const sanitized = sanitizePartnerQuotePayload({
       estimateId: root.estimateId, dealId: root.dealId, partnerName: root.partnerName, clientName: root.clientFinalName,
       currency: body.currency, usdToClp: body.usdToClp, ufToClp: body.ufToClp,
-      items: items.filter((item) => !item.isInfoRow),
+      items: visibleItems,
     }, actor.username, body?.ttlDays);
     sanitized.recipientEmail = recipientEmail;
     sanitized.sourceId = sourceId;
