@@ -188,7 +188,7 @@ describe('Cisco Automated v2.46.0 — Etapa 1 BFF Edge Cloud DB (Sin Firebase Au
       path.join(rootDir, 'src', 'modules', 'cloud', 'edgeFirestoreClient.ts'),
       'utf8'
     );
-    expect(edgeClientCode).toContain('600000');
+    expect(edgeClientCode).toContain('3600000');
     expect(edgeClientCode).toContain("document.visibilityState === 'hidden'");
   });
 

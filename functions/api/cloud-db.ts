@@ -9,6 +9,7 @@ import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edge
 import { validEstimateManifest } from '../../src/modules/cloud/estimateDetailBlocks';
 import { canReadCommercialRecord, commercialOwner, MANAGED_PORTFOLIO_COLLECTIONS, PRIVATE_COMMERCIAL_COLLECTIONS } from '../lib/commercialAccess';
 import { recordGovernanceEvent, type GovernanceEvent } from '../lib/governanceAudit';
+import { getDailyReadQuotaStats, recordCloudDbReads } from '../lib/cloudReadQuota';
 import { createServiceRecord } from '../lib/readServiceRecord';
 import { computeAnciDeadlines, isUnderLegalHold } from '../../src/core/governance/chileCompliance';
 import {
@@ -200,6 +201,13 @@ function redactDocForClient(segments: string[], data: Record<string, any> | null
   }
   return data;
 }
+
+const HEALTH_PROBE_CACHE_OK_TTL_MS = 60_000;
+const HEALTH_PROBE_CACHE_ERR_TTL_MS = 15_000;
+const healthProbeMemoryCache = new Map<
+  string,
+  { latencyMs: number; collections: Record<string, 'ok' | 'denied' | 'error'>; expiresAt: number }
+>();
 
 async function fetchExistingFirestoreDoc(
   projectId: string,
@@ -1060,9 +1068,57 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     // ------------------------------------------------------------------
-    // 1. HEALTH PROBE
+    // 1. HEALTH PROBE (cached 60s server-side to prevent redundant reads)
     // ------------------------------------------------------------------
     if (action === 'health_probe') {
+      const waitUntilFn = typeof context.waitUntil === 'function' ? context.waitUntil.bind(context) : undefined;
+      const nowMs = Date.now();
+      const cacheUrl = `https://edge-health-probe.internal/${encodeURIComponent(projectId)}`;
+      const cacheStorage = typeof caches !== 'undefined' ? (caches as any).default : null;
+      let cachedProbe = healthProbeMemoryCache.get(projectId);
+      if (!cachedProbe || nowMs >= cachedProbe.expiresAt) {
+        cachedProbe = undefined;
+        if (cacheStorage) {
+          try {
+            const cacheHit = await cacheStorage.match(cacheUrl);
+            if (cacheHit) {
+              const parsed = (await cacheHit.json()) as {
+                latencyMs?: number;
+                collections?: Record<string, 'ok' | 'denied' | 'error'>;
+                expiresAt?: number;
+              };
+              if (parsed?.collections && Number(parsed.expiresAt) > nowMs) {
+                cachedProbe = {
+                  latencyMs: Number(parsed.latencyMs) || 0,
+                  collections: parsed.collections,
+                  expiresAt: Number(parsed.expiresAt),
+                };
+                healthProbeMemoryCache.set(projectId, cachedProbe);
+              }
+            }
+          } catch {}
+        }
+      }
+
+      if (cachedProbe) {
+        const readQuota = actor.isAdmin
+          ? await getDailyReadQuotaStats(context.env, { flushIfPositive: true })
+          : undefined;
+        return jsonResponse(
+          {
+            success: true,
+            projectId,
+            latencyMs: cachedProbe.latencyMs,
+            collections: cachedProbe.collections,
+            cached: true,
+            ...(readQuota ? { readQuota } : {}),
+            actor: { username: actor.username, role: actor.role },
+          },
+          200,
+          corsHeaders
+        );
+      }
+
       const start = Date.now();
       const cols = ['cisco_pipeline_deals', 'cisco_forecast_records', 'estimates', 'bo_order_tracking'];
       const results: Record<string, 'ok' | 'denied' | 'error'> = {};
@@ -1083,12 +1139,33 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           }
         })
       );
+      recordCloudDbReads('health_probe', cols.length, context.env, waitUntilFn);
+      const latencyMs = Date.now() - start;
+      const allOk = cols.every((c) => results[c] === 'ok');
+      const ttlMs = allOk ? HEALTH_PROBE_CACHE_OK_TTL_MS : HEALTH_PROBE_CACHE_ERR_TTL_MS;
+      const entry = { latencyMs, collections: results, expiresAt: Date.now() + ttlMs };
+      healthProbeMemoryCache.set(projectId, entry);
+      if (cacheStorage) {
+        try {
+          await cacheStorage.put(
+            cacheUrl,
+            new Response(JSON.stringify(entry), {
+              headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${Math.ceil(ttlMs / 1000)}` },
+            })
+          );
+        } catch {}
+      }
+      const readQuota = actor.isAdmin
+        ? await getDailyReadQuotaStats(context.env, { flushIfPositive: true })
+        : undefined;
       return jsonResponse(
         {
           success: true,
           projectId,
-          latencyMs: Date.now() - start,
+          latencyMs,
           collections: results,
+          cached: false,
+          ...(readQuota ? { readQuota } : {}),
           actor: { username: actor.username, role: actor.role },
         },
         200,
@@ -1115,6 +1192,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
 
       const fetched = await fetchExistingFirestoreDoc(projectId, adminToken, pathCheck.path, txId);
+      recordCloudDbReads(
+        pathCheck.segments[0],
+        1,
+        context.env,
+        typeof context.waitUntil === 'function' ? context.waitUntil.bind(context) : undefined
+      );
       if (fetched.error) {
         return jsonResponse(
           { success: false, code: fetched.error.code, error: fetched.error.message },
@@ -1193,6 +1276,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         (!limitVal || limitVal > 300);
 
       const docsOut: Array<{ id: string; path: string; data: Record<string, any>; updateTime?: string }> = [];
+      let rawScannedCount = 0;
 
       if (useSimplePaginatedList) {
         const colUrlBase = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
@@ -1219,6 +1303,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           }
           const pageJson: any = await res.json().catch(() => ({}));
           const rawDocs = Array.isArray(pageJson.documents) ? pageJson.documents : [];
+          rawScannedCount += rawDocs.length;
           for (const d of rawDocs) {
             const relPath = extractRelativePathFromResourceName(projectId, String(d.name || ''));
             const docId = extractDocIdFromResourceName(String(d.name || ''));
@@ -1287,6 +1372,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         for (const entry of rows) {
           const d = entry?.document;
           if (!d?.name) continue;
+          rawScannedCount += 1;
           const relPath = extractRelativePathFromResourceName(projectId, String(d.name));
           const docId = extractDocIdFromResourceName(String(d.name));
           const decoded = d.fields ? decodeFirestoreFields(d.fields) : {};
@@ -1303,6 +1389,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         }
       }
 
+      recordCloudDbReads(
+        pathCheck.segments[0],
+        Math.max(1, rawScannedCount),
+        context.env,
+        typeof context.waitUntil === 'function' ? context.waitUntil.bind(context) : undefined
+      );
       audit(pathCheck.path, 'allowed', docsOut.length);
       return jsonResponse({ success: true, docs: docsOut, ...(trackEstimatePage ? { nextEstimatePageCursor } : {}) }, 200, corsHeaders);
     }

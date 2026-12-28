@@ -75,6 +75,17 @@ export interface ExchangeRatesHealthMetrics {
 import type { PerformanceSnapshot } from '../../core/telemetry/performanceTelemetry';
 import type { MasterCatalogMetrics } from '../../core/cache/masterCatalogCache';
 
+export interface CloudReadQuotaMetrics {
+  dateKey: string;
+  readsUsed: number;
+  dailyLimit: number;
+  pct: number;
+  resetAtUtcIso: string;
+  resetAtChileLabel: string;
+  byCollection: Record<string, number>;
+  scopeNote: string;
+}
+
 export interface SystemHealthReport {
   overallStatus: HealthStatusLevel;
   score: number; // 0 to 100
@@ -86,4 +97,5 @@ export interface SystemHealthReport {
   rates: ExchangeRatesHealthMetrics;
   telemetry?: PerformanceSnapshot;
   masterCatalog?: MasterCatalogMetrics;
+  readQuota?: CloudReadQuotaMetrics;
 }

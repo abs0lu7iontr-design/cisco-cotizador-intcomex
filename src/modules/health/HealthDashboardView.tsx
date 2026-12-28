@@ -310,6 +310,79 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
         </div>
       )}
 
+      {/* Admin-Only Daily Cloud DB Read Quota Card (50K/day) */}
+      {isAdmin && report?.readQuota && (() => {
+        const q = report.readQuota;
+        const pct = Math.max(0, q.pct);
+        const barPct = Math.min(100, pct);
+        const isCritical = pct >= 90;
+        const isWarn = pct >= 70 && pct < 90;
+        const toneBadge = isCritical
+          ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
+          : isWarn
+            ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+            : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300';
+        const toneLabel = isCritical ? 'Límite Crítico' : isWarn ? 'Precaución' : 'Óptimo';
+        const barColor = isCritical ? 'bg-rose-500' : isWarn ? 'bg-amber-500' : 'bg-emerald-500';
+        const topCols = Object.entries(q.byCollection || {})
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 6);
+        return (
+          <div className="bg-slate-900/85 border border-slate-800 rounded-3xl p-5 shadow-xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${toneBadge}`}>
+                  <Activity className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-black text-white">Cuota Diaria Base Cloud (50K lecturas)</h3>
+                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-300">
+                      Solo Admin
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Reinicio: <span className="text-slate-200 font-semibold">{q.resetAtChileLabel}</span> • Fecha UTC:{' '}
+                    <span className="font-mono text-slate-300">{q.dateKey}</span>
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <span className="font-mono text-sm font-black text-white">
+                  {q.readsUsed.toLocaleString('es-CL')} / {q.dailyLimit.toLocaleString('es-CL')}
+                  <span className="text-slate-400 font-semibold ml-1.5">({pct.toFixed(1)}%)</span>
+                </span>
+                <span className={`text-[10px] font-extrabold uppercase px-2.5 py-1 rounded-full border ${toneBadge}`}>
+                  {toneLabel}
+                </span>
+              </div>
+            </div>
+
+            <div className="w-full h-2.5 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
+              <div className={`h-full transition-all duration-500 ${barColor}`} style={{ width: `${Math.max(1, barPct)}%` }} />
+            </div>
+
+            {topCols.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-[11px]">
+                {topCols.map(([colName, count]) => (
+                  <div
+                    key={colName}
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between gap-2"
+                  >
+                    <span className="font-mono text-slate-300 truncate">{colName}</span>
+                    <span className="font-mono font-bold text-white shrink-0">{count.toLocaleString('es-CL')}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <p className="text-[10px] text-slate-500">
+              {q.scopeNote} Polling optimizado: catálogo Partners cada 60 min y diagnóstico de servidor en caché 60 s.
+            </p>
+          </div>
+        );
+      })()}
+
       {/* 4 Quadrants of System Health */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Card 1: Cloud & Base de Datos Firestore */}

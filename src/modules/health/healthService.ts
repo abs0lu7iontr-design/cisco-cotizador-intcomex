@@ -144,6 +144,8 @@ export async function checkFirestoreHealth(): Promise<HealthCheckResult> {
           deniedCollections,
           authReady: hasEdgeUser,
           authLatencyMs,
+          ...(probe.cached !== undefined ? { cachedProbe: probe.cached } : {}),
+          ...(probe.readQuota ? { readQuota: probe.readQuota } : {}),
         },
         lastChecked: new Date().toISOString(),
       };
@@ -156,7 +158,13 @@ export async function checkFirestoreHealth(): Promise<HealthCheckResult> {
       status: 'healthy',
       latencyMs,
       message: `Conexión fluida con la nube (${latencyMs} ms). Todos los módulos verificados.`,
-      details: { projectId: config.projectId, collections: collectionResults, authLatencyMs },
+      details: {
+        projectId: config.projectId,
+        collections: collectionResults,
+        authLatencyMs,
+        ...(probe.cached !== undefined ? { cachedProbe: probe.cached } : {}),
+        ...(probe.readQuota ? { readQuota: probe.readQuota } : {}),
+      },
       lastChecked: new Date().toISOString(),
     };
   } catch (err: any) {
@@ -737,6 +745,7 @@ export async function runAllHealthChecks(options?: {
     rates: ratesData.metrics,
     telemetry: telemetryData.snapshot,
     masterCatalog: masterCatalogData,
+    ...(firestoreRes?.details?.readQuota ? { readQuota: firestoreRes.details.readQuota } : {}),
   };
 
   publishHealthReport(report);

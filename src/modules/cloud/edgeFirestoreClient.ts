@@ -731,7 +731,7 @@ export function onSnapshot<T = DocumentData>(
   const pollMs = target.path.includes('/presence')
     ? 15000
     : target.path === 'partners_xcl'
-      ? 600000
+      ? 3600000
       : 120000;
 
   const pollOnce = async (isBackgroundTick = false) => {
@@ -781,15 +781,30 @@ export function onSnapshot<T = DocumentData>(
   };
 }
 
+export interface CloudReadQuotaSnapshot {
+  dateKey: string;
+  readsUsed: number;
+  dailyLimit: number;
+  pct: number;
+  resetAtUtcIso: string;
+  resetAtChileLabel: string;
+  byCollection: Record<string, number>;
+  scopeNote: string;
+}
+
 export async function probeCloudDbHealth(firestore: Firestore): Promise<{
   success: boolean;
   latencyMs: number;
   collections: Record<string, 'ok' | 'denied' | 'error'>;
+  cached?: boolean;
+  readQuota?: CloudReadQuotaSnapshot;
 }> {
   const res = await callCloudDbRpc(firestore, { action: 'health_probe' });
   return {
     success: Boolean(res?.success),
     latencyMs: Number(res?.latencyMs) || 0,
     collections: (res?.collections || {}) as Record<string, 'ok' | 'denied' | 'error'>,
+    ...(typeof res?.cached === 'boolean' ? { cached: res.cached } : {}),
+    ...(res?.readQuota && typeof res.readQuota === 'object' ? { readQuota: res.readQuota as CloudReadQuotaSnapshot } : {}),
   };
 }

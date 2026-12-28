@@ -6,6 +6,23 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.14] - 2026-12-28
+
+### Agregado
+
+- **Medidor diario de cuota Base Cloud (50K lecturas) exclusivo para Administrador (`functions/lib/cloudReadQuota.ts`, `cloud-db.ts`, `edgeFirestoreClient.ts`, `healthTypes.ts`, `healthService.ts`, `HealthDashboardView.tsx`):**
+  - Estimación operativa en vivo de lecturas diarias UTC (reinicio automático `21:00 CL` / `00:00 UTC` ajustado a horario Chile DST) agrupada por colección (`estimates`, `cisco_forecast_records`, `cisco_pipeline_deals`, `health_probe`, etc.).
+  - Acumulación en memoria con *flush* agrupado hacia `EDGE_SECURITY_KV` (`>= 250` lecturas o `>= 3 min`), evitando consumir lecturas de Base Cloud o cuota KV.
+  - Nueva tarjeta visible **solo para Administradores** en *Salud del Sistema* con barra `X / 50.000`, porcentaje, semáforo (`Óptimo` / `Precaución` / `Límite Crítico`) y top 6 colecciones sin exponer nombres de proveedor.
+
+### Optimizado
+
+- **Reducción de lecturas Cloud (`edgeFirestoreClient.ts`, `cloud-db.ts`):**
+  - Polling de catálogo `partners_xcl` ampliado de **10 min (`600 s`) a 60 min (`3.600 s`)**.
+  - Caché en servidor para `health_probe` (**60 s** cuando todas las colecciones responden OK y **15 s** ante errores transitorios), evitando lecturas repetidas durante chequeos concurrentes.
+
+---
+
 ## [v2.54.13] - 2026-12-28
 
 ### Corregido

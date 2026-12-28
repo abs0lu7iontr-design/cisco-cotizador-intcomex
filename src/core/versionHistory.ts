@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.14',
+    date: '2026-12-28',
+    commit: 'feat-v2.54.14-admin-daily-read-quota-and-read-optimizations',
+    title: 'Medidor diario 50K lecturas (solo Admin) en Salud del Sistema y optimización de polling/diagnóstico',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Nueva tarjeta solo para Administrador en Salud del Sistema: Cuota Diaria Base Cloud (50K lecturas), semáforo (verde/ámbar/rojo), hora de reinicio en Chile/UTC y desglose por colección.',
+      'Optimización de lecturas: polling de partners_xcl ampliado de 10 a 60 minutos y caché de servidor de 60 s en health_probe (15 s en errores transitorios).',
+      'Medición sin sobrecosto: conteo en memoria con flush agrupado (≥250 lecturas o ≥3 min) hacia KV sin generar lecturas en Base Cloud.',
+    ],
+  },
+  {
     version: '2.54.13',
     date: '2026-12-28',
     commit: 'fix-v2.54.13-native-ratelimit-session-cache-health-scoping',
     title: 'Estabilidad definitiva de Login/Passkey/2FA con rate limiting nativo y control de alertas de Salud',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Rate limiting desacoplado de Base Cloud: en Cloudflare Pages usa EDGE_SECURITY_KV (con degradación segura a memoria/Cache API sin 503 si falla o alcanza cuota) y queda listo para bindings nativos EDGE_RATE_LIMITER / EDGE_AUTH_RATE_LIMITER.',
