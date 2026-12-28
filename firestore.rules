@@ -78,17 +78,17 @@ rules_version = '2';
 //   - full_name: string (optional, <= 200 chars)
 //   - email: string (optional, <= 200 chars, valid email format on create/change)
 //   - role: string (required, 'admin' | 'administrador' | 'pm' | 'user' | 'viewer' | 'preventa' | 'standard')
-//   - password_hash: string (required, 64-hex SHA-256 salted hash)
+//   - password_hash: string (optional legacy; migrated to user_credentials/{userId} by BFF Service Account)
 //   - is_active: int (required, 0 | 1)
+//   - sessionEpoch: string (optional, 1-128 chars; BFF-managed session revocation epoch)
 //   - created_at: string (optional, <= 100 chars, immutable once set)
 //   - updated_at: string (optional, <= 100 chars)
 //   - last_login: string (optional, <= 100 chars)
 //   Hardening:
-//     - Read restricted strictly to owner (`isOwner(userId)`) or `isAdmin()`
-//     - Physical delete forbidden (`allow delete: if false;`)
-//     - Root `'admin'` and `'mskill'` cannot be deactivated or demoted (`role == 'admin' && is_active == 1`)
-//     - Only `isAdmin()` can create users; updates allow `isAdmin()` or `isOwner(userId)` with
-//       immutable `['role', 'is_active', 'password_hash', 'email']`
+//     - All direct client reads and writes are denied (`allow read, write: if false;`);
+//       `functions/api/cloud-db.ts` and `functions/api/session-auth.ts` operate as the sole
+//       writers via Service Account (bypassing client rules), matching `user_credentials/{userId}`.
+//     - Validator helpers retain `admin`/`mskill` and `password_hash` format invariants for parity.
 //
 // Collection 4: shared_sku_rules/{skuId}
 //   - id, sku, rule, previousType, note, updatedAt, createdAt: string
@@ -750,7 +750,8 @@ service cloud.firestore {
     function allowedUserFields() {
       return [
         'id', 'username', 'full_name', 'email', 'role',
-        'password_hash', 'is_active', 'created_at', 'updated_at', 'last_login'
+        'password_hash', 'is_active', 'created_at', 'updated_at', 'last_login',
+        'sessionEpoch'
       ];
     }
 
@@ -769,13 +770,17 @@ service cloud.firestore {
         'is_active' in data &&
         data.is_active is int &&
         data.is_active in [0, 1] &&
-        'password_hash' in data &&
-        data.password_hash is string &&
-        data.password_hash.size() >= 64 &&
-        data.password_hash.size() <= 160 &&
         (
-          data.password_hash.matches('^[0-9a-f]{64}$') ||
-          data.password_hash.matches('^pbkdf2\\$[0-9]{5,7}\\$[0-9a-f]{16,64}\\$[0-9a-f]{64}$')
+          !('password_hash' in data) ||
+          (
+            data.password_hash is string &&
+            data.password_hash.size() >= 64 &&
+            data.password_hash.size() <= 160 &&
+            (
+              data.password_hash.matches('^[0-9a-f]{64}$') ||
+              data.password_hash.matches('^pbkdf2\\$[0-9]{5,7}\\$[0-9a-f]{16,64}\\$[0-9a-f]{64}$')
+            )
+          )
         ) &&
         isValidOptionalString(data, 'id', 0, 100) &&
         isValidOptionalString(data, 'full_name', 0, 200) &&
@@ -783,6 +788,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'created_at', 0, 100) &&
         isValidOptionalString(data, 'updated_at', 0, 100) &&
         isValidOptionalString(data, 'last_login', 0, 100) &&
+        isValidOptionalString(data, 'sessionEpoch', 1, 128) &&
         (!(userId in ['admin', 'mskill']) || (data.role.lower() in ['admin', 'administrador'] && data.is_active == 1));
     }
 
@@ -1461,20 +1467,8 @@ service cloud.firestore {
     // 3. COLECCIÓN USERS (Gestión de Identidades y RBAC)
     // ------------------------------------------------------------------------
     match /users/{userId} {
-      // Profiles are served by Cloud DB while legacy credentials are migrated.
-      allow read: if false;
-      allow create: if isAuthenticated() &&
-        isAdmin() &&
-        isValidUser(request.resource.data, userId) &&
-        (!('email' in request.resource.data) || request.resource.data.email == '' || isValidEmail(request.resource.data.email));
-      allow update: if isAuthenticated() &&
-        isValidUser(request.resource.data, userId) &&
-        isUserImmutableFieldsUnchanged() &&
-        (
-          isAdmin() ||
-          (isOwner(userId) && areImmutableFieldsUnchanged(['role', 'is_active', 'password_hash', 'email']))
-        );
-      allow delete: if false;
+      // BFF-only via Service Account (cloud-db.ts / session-auth.ts); block all direct client access.
+      allow read, write: if false;
     }
 
     match /user_credentials/{userId} {

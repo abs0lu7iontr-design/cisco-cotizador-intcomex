@@ -520,8 +520,8 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
           </>
         )}
 
-      {/* Mining Audit Executive Banner */}
-      {miningAudit && miningAudit.overallStatus !== 'NO_RULES' && onOpenMiningAudit && (
+      {/* Mining Audit Executive Banner (oculto en Modo Cliente para no exponer descuentos internos) */}
+      {!isClientMode && miningAudit && miningAudit.overallStatus !== 'NO_RULES' && onOpenMiningAudit && (
         <div className="sm:col-span-2 lg:col-span-4 bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-md">
           <div className="flex items-center space-x-3">
             <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-inner">

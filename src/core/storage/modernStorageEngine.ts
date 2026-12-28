@@ -264,19 +264,7 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
             });
             if (backedUp && localStorage.getItem(key) === raw) {
               const trimmed = parsed.slice(0, ESTIMATES_CACHE_HEADER_LIMIT).map((r) => ({
-                id: r.id,
-                estimateId: r.estimateId,
-                dealId: r.dealId,
-                partnerName: r.partnerName,
-                clientFinalName: r.clientFinalName,
-                createdAt: r.createdAt,
-                updatedAt: r.updatedAt,
-                activeVersion: r.activeVersion,
-                activeVersionTag: r.activeVersionTag,
-                creator: r.creator,
-                financialSummary: r.financialSummary,
-                headerInfo: r.headerInfo,
-                itemsCount: r.itemsCount,
+                ...r,
                 items: [],
               }));
               const trimmedStr = JSON.stringify(trimmed);
@@ -289,6 +277,8 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
         } catch {}
       } else if (
         !key.includes('cisco_sku_overrides_v2') &&
+        !key.includes('cisco_shared_sku_rules') &&
+        !key.includes('cisco_automated_backup_pending_sync_v1') &&
         !key.includes('cisco_partners_xcl_pending_writes_v1') &&
         !key.includes('cisco_local_platform_config_v1') &&
         !key.includes('tombstones') &&

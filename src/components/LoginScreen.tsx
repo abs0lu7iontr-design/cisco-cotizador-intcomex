@@ -364,6 +364,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
         if (!edgeRes?.success) {
           clearEdgeSessionToken();
           setPendingUserSession(null);
+          if (showTurnstileWidget) resetTurnstileToken();
           setErrorMsg(
             (edgeRes as any)?.error ||
               'La verificación 2FA se completó, pero no se pudo emitir la sesión segura en el servidor. Intenta iniciar sesión nuevamente.'
@@ -389,6 +390,8 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     setPendingUserSession(null);
     setPendingTwoFactorError(undefined);
     setPendingTwoFactorChallenge(undefined);
+    setPendingTwoFactorReason(undefined);
+    if (showTurnstileWidget) resetTurnstileToken();
     clearEdgeSessionToken();
     try {
       void (window as any).pywebview?.api?.logout_user?.();
@@ -524,6 +527,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             if (edgeRes.requires2FA) {
               twoFactorChallenge = edgeRes.twoFactorChallenge;
               if (edgeRes.geo) currentGeo = edgeRes.geo;
+              if (edgeRes.twoFactorReason) setPendingTwoFactorReason(edgeRes.twoFactorReason);
             }
           }
 
@@ -664,7 +668,10 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
               return;
             }
           }
-          if (resolvedTurnstileRequired && (edgeRes.status === 401 || edgeRes.status === 403)) {
+          if (
+            resolvedTurnstileRequired &&
+            (edgeRes.status === 401 || edgeRes.status === 403 || edgeRes.status === 429 || edgeRes.status === 503)
+          ) {
             resetTurnstileToken();
           }
           setErrorMsg(edgeRes.error || 'Usuario o contraseña incorrectos.');
@@ -717,38 +724,10 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             created_at: new Date().toISOString(),
           };
         } else {
-          const { authenticateCloudUser } = await import('../modules/cloud/firestoreService');
-          const authRes = await authenticateCloudUser(cleanUser, cleanPass);
-          if (!authRes.success || !authRes.user) {
-            if (authRes.isOfflineBlocked) {
-              setErrorMsg(authRes.error || 'Se requiere conexión a Internet para iniciar sesión.');
-              return;
-            }
-
-            const newFailed = secState.failedAttempts + 1;
-            const willLock = newFailed >= MAX_FAILED_ATTEMPTS;
-            const lockedUntil = willLock ? now + LOCKOUT_DURATION_MS : 0;
-
-            saveSecurityState({
-              failedAttempts: willLock ? MAX_FAILED_ATTEMPTS : newFailed,
-              lockedUntil,
-              lastAttemptTime: now,
-              recentRequestTimestamps: recentRequests,
-            });
-
-            setFailedCount(newFailed);
-
-            if (willLock) {
-              setIsLocked(true);
-              setRemainingLockSeconds(LOCKOUT_DURATION_MS / 1000);
-              setErrorMsg('⛔ Acceso restringido temporalmente por motivos de seguridad.');
-            } else {
-              setErrorMsg(authRes.error || 'Usuario o contraseña incorrectos.');
-            }
-            return;
-          }
-
-          foundUser = authRes.user;
+          setErrorMsg(
+            'El servicio de autenticación corporativo no está disponible temporalmente. Intenta nuevamente en unos segundos o activa Modo Offline.'
+          );
+          return;
         }
       }
 

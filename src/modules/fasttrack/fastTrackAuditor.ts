@@ -147,12 +147,13 @@ export async function auditEstimateWithFastTrack(
 
     // Regla de Oportunidad: Descuento Fast Track válido y MAYOR al del archivo
     if (ftDiscountPct > 0 && ftDiscountPct > currentDiscountPct + 0.1) {
-      // Precio neto unitario mensual o base para inyectar en promoNetPrices
-      const promoUnitNetPrice = Number((item.unitListPrice * (1 - ftDiscountPct / 100)).toFixed(2));
+      // Precio neto unitario mensual o base (sin redondeo prematuro al multiplicar meses)
+      const exactPromoMonthlyNet = item.unitListPrice * (1 - ftDiscountPct / 100);
+      const promoUnitNetPrice = Number(exactPromoMonthlyNet.toFixed(2));
 
-      // Costo neto total del contrato bajo la promoción Fast Track
+      // Costo neto total del contrato bajo la promoción Fast Track (consistente con recalculateEstimateResult)
       const promoContractNetCost = isPeriodic
-        ? promoUnitNetPrice * durationMonths
+        ? Number((exactPromoMonthlyNet * durationMonths).toFixed(2))
         : promoUnitNetPrice;
 
       // Ahorro unitario real comparando costos totales de contrato (o unitarios si es HW)

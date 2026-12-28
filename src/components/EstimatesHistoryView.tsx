@@ -845,11 +845,11 @@ export function EstimatesHistoryView() {
   };
 
   // Handle Manual Privacy Toggle (Restringir / Público)
-  const handleToggleRestriction = async (est: CloudEstimateRecord) => {
+  const handleToggleRestriction = async (est: CloudEstimateRecord): Promise<boolean> => {
     const { canManagePrivacy } = evaluateAccess(est);
     if (!canManagePrivacy) {
       showToast('Solo el creador o un administrador puede cambiar la privacidad.', 'error');
-      return;
+      return false;
     }
     const nextRestricted = !est.isRestricted;
     const docId = est.id || `est_${est.estimateId}`;
@@ -862,9 +862,10 @@ export function EstimatesHistoryView() {
           : `🔓 Cotización ${est.estimateId} marcada como Pública (visible para todos los usuarios).`,
         'success'
       );
-    } else {
-      showToast(res.error || 'Error actualizando privacidad.', 'error');
+      return true;
     }
+    showToast(res.error || 'Error actualizando privacidad.', 'error');
+    return false;
   };
 
   // Handle Requesting Permission (protección contra doble-clic y deduplicación en vuelo)
@@ -2172,10 +2173,12 @@ export function EstimatesHistoryView() {
                 </div>
                 <button
                   onClick={async () => {
-                    await handleToggleRestriction(permissionsModalEstimate);
-                    setPermissionsModalEstimate((prev) =>
-                      prev ? { ...prev, isRestricted: !prev.isRestricted } : null
-                    );
+                    const ok = await handleToggleRestriction(permissionsModalEstimate);
+                    if (ok) {
+                      setPermissionsModalEstimate((prev) =>
+                        prev ? { ...prev, isRestricted: !prev.isRestricted } : null
+                      );
+                    }
                   }}
                   className={`px-3 py-1.5 rounded-xl font-bold text-[11px] border cursor-pointer transition-colors ${
                     permissionsModalEstimate.isRestricted

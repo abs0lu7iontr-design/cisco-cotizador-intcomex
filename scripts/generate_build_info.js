@@ -82,6 +82,7 @@ const targetPaths = [
   path.join(rootDir, 'public', 'version.json'),
   path.join(rootDir, 'dist', 'version.json'),
   path.join(rootDir, 'desktop_app', 'version.json'),
+  path.join(rootDir, 'desktop_app', 'frontend', 'version.json'),
   path.join(rootDir, 'dist_exe', 'GravityDesktop', '_internal', 'version.json'),
 ];
 

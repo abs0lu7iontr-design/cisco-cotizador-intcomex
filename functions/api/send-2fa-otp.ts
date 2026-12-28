@@ -20,7 +20,6 @@ import {
   resolveFirebaseProjectId,
   timingSafeEqualStr,
   verifyEdgeSessionToken,
-  verifyFirestoreUserCredentials,
   verifyTwoFactorChallengeToken,
 } from '../lib/edgeAuth';
 
@@ -629,6 +628,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     // ACCIÓN 4: GENERAR CÓDIGO MAESTRO DE CONTINGENCIA (SOLO ADMIN AUTENTICADO + RATE LIMIT)
     if (action === 'generate_admin_override') {
       const genRate = await checkEdgeRateLimit(`2fa-admin-gen:${reqIp}`, 5, 900, context.env, { useKv: true });
+      if (genRate.unavailable) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Servicio de control temporalmente no disponible.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+        );
+      }
       if (!genRate.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Demasiados intentos generando códigos maestros. Intenta más tarde.' }),
@@ -645,29 +650,15 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         timingSafeEqualStr(bearerToken || String(body?.adminSecret || ''), configuredAdminSecret);
 
       const activeSession = await verifyEdgeSessionToken(context.request, context.env);
-      let isVerifiedAdmin =
-        hasSecretAuth ||
-        (activeSession.valid && (activeSession.role === 'admin' || activeSession.role === 'administrador'));
-      if (!isVerifiedAdmin) {
-        const adminUsername = String(body?.adminUsername || '').trim().toLowerCase();
-        const adminPassword = String(body?.adminPassword || '');
-        if (adminUsername && adminPassword) {
-          const adminUser = await verifyFirestoreUserCredentials(
-            projectId,
-            adminUsername,
-            adminPassword,
-            'admin',
-            context.env.FIREBASE_SERVICE_ACCOUNT_JSON
-          );
-          isVerifiedAdmin = Boolean(adminUser);
-        }
-      }
+      const hasAdminSession =
+        activeSession.valid &&
+        (activeSession.role === 'admin' || activeSession.role === 'administrador');
 
-      if (!isVerifiedAdmin) {
+      if (!hasSecretAuth && !hasAdminSession) {
         return new Response(
           JSON.stringify({
             success: false,
-            error: 'Autorización requerida: ingrese credenciales válidas de Administrador.',
+            error: 'Autorización requerida: se necesita una sesión activa de Administrador o secreto de servidor.',
           }),
           { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
         );
@@ -678,6 +669,16 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         return new Response(
           JSON.stringify({ success: false, error: 'Se requiere especificar el username objetivo para generar el código 2FA.' }),
           { status: 400, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+        );
+      }
+
+      if (!hasSecretAuth && hasAdminSession && username === activeSession.username) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: 'No está permitido auto-emitir un código maestro de contingencia para tu propia cuenta.',
+          }),
+          { status: 403, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
         );
       }
       const dayStamp = new Date().toISOString().slice(0, 10);

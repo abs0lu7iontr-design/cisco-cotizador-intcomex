@@ -44,7 +44,11 @@ function parseDiscountNumber(val: any): number {
       str = str.replace(/,/g, '');
     }
   } else if (str.includes(',')) {
-    str = str.replace(',', '.');
+    if (/^\d{1,3}(,\d{3})+$/.test(str)) {
+      str = str.replace(/,/g, '');
+    } else {
+      str = str.replace(',', '.');
+    }
   }
 
   const num = parseFloat(str);
@@ -66,7 +70,11 @@ function parsePriceNumber(val: any): number {
       str = str.replace(/,/g, '');
     }
   } else if (str.includes(',')) {
-    str = str.replace(',', '.');
+    if (/^\d{1,3}(,\d{3})+$/.test(str)) {
+      str = str.replace(/,/g, '');
+    } else {
+      str = str.replace(',', '.');
+    }
   }
   const num = parseFloat(str);
   return isNaN(num) ? 0 : Number(num.toFixed(2));

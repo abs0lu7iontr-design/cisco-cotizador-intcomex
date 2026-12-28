@@ -37,6 +37,7 @@ import {
   requestAdminSecurityChangeOtp,
   updateAdminSecurityPolicy,
   type AdminSecurityOtpChallenge,
+  type AdminSecurityOtpIntent,
   type AdminSecurityOtpSubmission,
   type AdminSecurityPolicy,
   type AdminSecurityPolicyBooleanKey,
@@ -217,15 +218,26 @@ const SecurityMasterOtpModal: React.FC<SecurityMasterOtpModalProps> = ({
   const [challenge, setChallenge] = useState<AdminSecurityOtpChallenge | null>(null);
   const [code, setCode] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [resendUntilMs, setResendUntilMs] = useState(0);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const sendOtp = useCallback(async (summary: string) => {
+  const buildIntent = (action: PendingMasterAction): AdminSecurityOtpIntent | undefined => {
+    if (action.kind === 'policy_patch' && action.patch) {
+      return { action: 'set_security_policy', patch: action.patch };
+    }
+    if (action.kind === 'revoke_user' && action.targetUsername) {
+      return { action: 'admin_revoke_user_sessions', targetUsername: action.targetUsername };
+    }
+    return undefined;
+  };
+
+  const sendOtp = useCallback(async (action: PendingMasterAction) => {
     setSending(true);
     setErrorMsg('');
     setCode('');
-    const res = await requestAdminSecurityChangeOtp(summary);
+    const res = await requestAdminSecurityChangeOtp(action.changeSummary, buildIntent(action));
     setSending(false);
     if (!res.success || !res.challenge) {
       setChallenge(null);
@@ -234,8 +246,10 @@ const SecurityMasterOtpModal: React.FC<SecurityMasterOtpModalProps> = ({
     }
     setChallenge(res.challenge);
     setMaskedEmail(res.maskedEmail || 'tu correo de Administrador');
+    const now = Date.now();
+    setResendUntilMs(now + 30_000);
     setResendCooldown(30);
-    setRemainingSeconds(Math.max(0, res.challenge.expiresAt - Math.floor(Date.now() / 1000)));
+    setRemainingSeconds(Math.max(0, res.challenge.expiresAt - Math.floor(now / 1000)));
     setTimeout(() => inputRef.current?.focus(), 60);
   }, []);
 
@@ -245,21 +259,33 @@ const SecurityMasterOtpModal: React.FC<SecurityMasterOtpModalProps> = ({
       setCode('');
       setErrorMsg('');
       setMaskedEmail('');
+      setResendUntilMs(0);
       setResendCooldown(0);
       setRemainingSeconds(0);
       return;
     }
-    void sendOtp(pendingAction.changeSummary);
+    void sendOtp(pendingAction);
   }, [pendingAction, sendOtp]);
 
   useEffect(() => {
     if (!isOpen) return;
-    const timer = window.setInterval(() => {
-      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
-      setRemainingSeconds((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isOpen]);
+    const syncTimers = () => {
+      const now = Date.now();
+      if (resendUntilMs > 0) {
+        setResendCooldown(Math.max(0, Math.ceil((resendUntilMs - now) / 1000)));
+      }
+      if (challenge?.expiresAt) {
+        setRemainingSeconds(Math.max(0, challenge.expiresAt - Math.floor(now / 1000)));
+      }
+    };
+    syncTimers();
+    const timer = window.setInterval(syncTimers, 1000);
+    document.addEventListener('visibilitychange', syncTimers);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', syncTimers);
+    };
+  }, [isOpen, challenge?.expiresAt, resendUntilMs]);
 
   if (!pendingAction) return null;
 
@@ -389,7 +415,7 @@ const SecurityMasterOtpModal: React.FC<SecurityMasterOtpModalProps> = ({
                 <button
                   type="button"
                   disabled={resendCooldown > 0 || sending || submitting}
-                  onClick={() => void sendOtp(pendingAction.changeSummary)}
+                  onClick={() => void sendOtp(pendingAction)}
                   className="text-cyan-300 hover:text-cyan-200 font-semibold disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {resendCooldown > 0 ? `Reenviar en ${resendCooldown}s` : 'Reenviar código'}
@@ -400,7 +426,7 @@ const SecurityMasterOtpModal: React.FC<SecurityMasterOtpModalProps> = ({
             <div className="py-2 flex justify-center">
               <button
                 type="button"
-                onClick={() => void sendOtp(pendingAction.changeSummary)}
+                onClick={() => void sendOtp(pendingAction)}
                 className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
               >
                 Reintentar envío de código

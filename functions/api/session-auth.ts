@@ -32,6 +32,7 @@ import {
   readBoundedJson,
   resolveFirebaseProjectId,
   revokeEdgeSessionJti,
+  sha256Hex,
   timingSafeEqualStr,
   upgradeFirestoreUserLoginMetadata,
   verifyEdgeSessionToken,
@@ -103,10 +104,50 @@ function buildAdminMasterOtpEmailHtml(
 </html>`;
 }
 
+async function buildCanonicalAdminOtpIntent(body: any): Promise<
+  | { ok: true; intentHash: string; summary: string }
+  | { ok: false; error: string }
+> {
+  const intent = body?.intent;
+  if (!intent || typeof intent !== 'object') {
+    const legacySummary = String(body?.changeSummary || 'Modificación maestra de seguridad').trim().slice(0, 240);
+    return { ok: true, intentHash: await sha256Hex(JSON.stringify({ legacySummary })), summary: legacySummary };
+  }
+  const intentAction = String(intent.action || '').trim().toLowerCase();
+  if (intentAction === 'set_security_policy') {
+    const canonicalPatch: Record<string, boolean> = {};
+    for (const k of SECURITY_POLICY_BOOLEAN_KEYS) {
+      if (typeof intent.patch?.[k] === 'boolean') canonicalPatch[k] = intent.patch[k];
+    }
+    if (Object.keys(canonicalPatch).length === 0) {
+      return { ok: false, error: 'Intención de política de seguridad vacía.' };
+    }
+    const summary = `Política de seguridad: ${Object.entries(canonicalPatch).map(([k, v]) => `${k}=${v}`).join(', ')}`.slice(0, 240);
+    return {
+      ok: true,
+      intentHash: await sha256Hex(JSON.stringify({ action: 'set_security_policy', patch: canonicalPatch })),
+      summary,
+    };
+  }
+  if (intentAction === 'admin_revoke_user_sessions') {
+    const targetUsername = String(intent.targetUsername || '').trim().toLowerCase();
+    if (!targetUsername || !/^[a-z0-9._-]{2,64}$/.test(targetUsername)) {
+      return { ok: false, error: 'Nombre de usuario inválido para revocar sesiones.' };
+    }
+    return {
+      ok: true,
+      intentHash: await sha256Hex(JSON.stringify({ action: 'admin_revoke_user_sessions', targetUsername })),
+      summary: `Revocar sesiones activas de @${targetUsername}`,
+    };
+  }
+  return { ok: false, error: 'Acción de autorización maestra no reconocida.' };
+}
+
 async function verifyAdminSecurityOtpPayload(
   otpPayload: any,
   adminUsername: string,
-  env: EdgeEnv
+  env: EdgeEnv,
+  expectedIntentHash: string
 ): Promise<{ ok: true; changeSummary: string } | { ok: false; status: number; code: string; error: string }> {
   const code = String(otpPayload?.code || '').trim().replace(/\s+/g, '');
   const nonce = String(otpPayload?.nonce || '').trim();
@@ -123,6 +164,14 @@ async function verifyAdminSecurityOtpPayload(
     };
   }
   const verifyLimit = await checkEdgeRateLimit(`admin-sec-otp-verify:${adminUsername}`, 8, 600, env, { useKv: true });
+  if (verifyLimit.unavailable) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'OTP_RATE_LIMIT_UNAVAILABLE',
+      error: 'Servicio de control temporalmente no disponible. Reintenta en unos segundos.',
+    };
+  }
   if (!verifyLimit.allowed) {
     return {
       ok: false,
@@ -142,11 +191,11 @@ async function verifyAdminSecurityOtpPayload(
     return { ok: false, status: 503, code: 'OTP_UNAVAILABLE', error: 'Servicio criptográfico de autorización no disponible.' };
   }
   const expectedSig = await createHmacSignature(
-    JSON.stringify(['admin-sec-otp', adminUsername, nonce, expiresAt, code, changeSummary]),
+    JSON.stringify(['admin-sec-otp', adminUsername, nonce, expiresAt, code, changeSummary, expectedIntentHash]),
     otpSecret
   );
   if (!timingSafeEqualStr(signature, expectedSig.toLowerCase())) {
-    return { ok: false, status: 403, code: 'INVALID_ADMIN_OTP', error: 'Código de seguridad incorrecto. Verifica tu correo.' };
+    return { ok: false, status: 403, code: 'INVALID_ADMIN_OTP', error: 'Código de seguridad incorrecto o no corresponde a la acción solicitada.' };
   }
   const consumed = await consumeEdgeAuthorization(`admin-sec-otp:${nonce}`, expiresAt, env);
   if (!consumed) {
@@ -231,6 +280,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         );
       }
       const otpSendRate = await checkEdgeRateLimit(`admin-sec-otp-send:${current.username}`, 5, 600, context.env, { useKv: true });
+      if (otpSendRate.unavailable) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Servicio de control temporalmente no disponible.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
       if (!otpSendRate.allowed) {
         return new Response(
           JSON.stringify({ success: false, error: 'Demasiados códigos solicitados. Espera unos minutos antes de reenviar.' }),
@@ -263,14 +318,21 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
-      const changeSummary = String(body?.changeSummary || 'Modificación maestra de seguridad').trim().slice(0, 240);
+      const intentRes = await buildCanonicalAdminOtpIntent(body);
+      if (!intentRes.ok) {
+        return new Response(
+          JSON.stringify({ success: false, error: intentRes.error }),
+          { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      const changeSummary = intentRes.summary;
       const rand = new Uint32Array(1);
       crypto.getRandomValues(rand);
       const code = String(100000 + (rand[0] % 900000));
       const nonce = crypto.randomUUID();
       const expiresAt = Math.floor(Date.now() / 1000) + 600;
       const signature = await createHmacSignature(
-        JSON.stringify(['admin-sec-otp', current.username, nonce, expiresAt, code, changeSummary]),
+        JSON.stringify(['admin-sec-otp', current.username, nonce, expiresAt, code, changeSummary, intentRes.intentHash]),
         otpSecret
       );
       const sent = await dispatchEmail(
@@ -318,16 +380,38 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
-      const otpCheck = await verifyAdminSecurityOtpPayload(body?.securityOtp, current.username, context.env);
+      const expectedIntentHash = await sha256Hex(
+        JSON.stringify({ action: 'admin_revoke_user_sessions', targetUsername })
+      );
+      const otpCheck = await verifyAdminSecurityOtpPayload(body?.securityOtp, current.username, context.env, expectedIntentHash);
       if (!otpCheck.ok) {
         return new Response(
           JSON.stringify({ success: false, code: otpCheck.code, error: otpCheck.error }),
           { status: otpCheck.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
+      const projectIdForCheck = resolveFirebaseProjectId(context.env);
+      const targetDoc = await fetchFirestoreUserRecordDetailed(
+        projectIdForCheck,
+        targetUsername,
+        context.env.FIREBASE_SERVICE_ACCOUNT_JSON,
+        { includeCredential: false }
+      );
+      if (targetDoc.status === 'backend_error') {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Servicio de directorio temporalmente no disponible.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
+      if (targetDoc.status !== 'ok') {
+        return new Response(
+          JSON.stringify({ success: false, error: `El usuario @${targetUsername} no existe en el directorio.` }),
+          { status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
       const rotated = await patchServiceRecord(context.env, `users/${targetUsername}`, {
         sessionEpoch: crypto.randomUUID(),
-      });
+      }, { requireExists: true });
       context.waitUntil?.(
         recordGovernanceEvent(context.env, {
           actor: current.username,
@@ -365,9 +449,15 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { status: 403, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
         );
       }
-      const policy = await readSecurityPolicy(context.env);
+      const policyRes = await readSecurityPolicyStrict(context.env);
+      if (!policyRes.ok) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'No se pudo consultar la política de seguridad en el servidor.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
+        );
+      }
       return new Response(
-        JSON.stringify({ success: true, policy }),
+        JSON.stringify({ success: true, policy: policyRes.policy }),
         { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
       );
     }
@@ -405,7 +495,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
       const requiresEmailOtp = doesPolicyPatchRequireEmailOtp(currentPolicyRes.policy, patch);
       if (requiresEmailOtp) {
-        const otpCheck = await verifyAdminSecurityOtpPayload(body?.securityOtp, current.username, context.env);
+        const expectedIntentHash = await sha256Hex(
+          JSON.stringify({ action: 'set_security_policy', patch })
+        );
+        const otpCheck = await verifyAdminSecurityOtpPayload(body?.securityOtp, current.username, context.env, expectedIntentHash);
         if (!otpCheck.ok) {
           return new Response(
             JSON.stringify({ success: false, code: otpCheck.code, error: otpCheck.error }),
@@ -665,7 +758,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const providedDesktopSecret = (context.request.headers.get('X-Desktop-Bridge-Secret') || '').trim();
     const prodHost = isProductionTurnstileHost(context.request);
     const strictHost = isStrictTurnstileHost(context.request);
-    const requireDesktopSecret = prodHost;
+    const requireDesktopSecret = strictHost && securityPolicy.turnstileEnabled;
     const desktopSecretOk = configuredDesktopSecret
       ? Boolean(providedDesktopSecret && timingSafeEqualStr(providedDesktopSecret, configuredDesktopSecret))
       : !requireDesktopSecret;

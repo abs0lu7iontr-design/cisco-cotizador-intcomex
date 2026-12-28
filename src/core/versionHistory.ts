@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.11',
+    date: '2026-12-28',
+    commit: 'fix-v2.54.11-full-audit-remediation',
+    title: 'Remediación integral de auditoría v2.54.10 (Edge/2FA, Sync/Storage, Finanzas/Comercial y UI/Desktop)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Seguridad Edge & Reglas: cierre del bypass standalone en generate_admin_override, OTP maestro vinculado a intención canónica, patchServiceRecord con exists=true, protección de cuentas raíz mskill/admin, readSecurityPolicyStrict fail-closed y firestore.rules alineado.',
+      'Sync & Storage: compactación localStorage preservando gobernanza/manifiesto, repairStorageCache seguro para offline_queue/row_notes, reconciliación real contra remoteMap, tombstones SKU seguros y limpieza de sesiones/feedback offline.',
+      'Finanzas, Comercial & UI: fechas inglés/español en Demand Intelligence y CCW-R, miles US en Fast Track, diff-only en Forecast Excel/Cross-Sync, Goal Seek respetando 0% global, Modo Cliente blindado y consolidación SQLite Desktop sin huérfanos.',
+    ],
+  },
+  {
     version: '2.54.10',
     date: '2026-12-27',
     commit: 'fix-v2.54.10-ci-100-green-eslint-forecast-session',
     title: 'Calidad 100% en verde: cierre de stale closure, conflicto OC-PENDIENTE en Forecast y 187 pruebas CI',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Forecast BO Reconciliation: placeholders como OC-PENDIENTE ya no disparan falsos conflictos de identidad al recibir una OC/SO real desde Back Order Tracking.',

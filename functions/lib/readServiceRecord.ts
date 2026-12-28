@@ -43,11 +43,12 @@ export async function readServiceRecord(env: EdgeEnv, path: string): Promise<Rec
   return result.status === 'ok' ? result.data : null;
 }
 
-/** Updates only the specified fields of a Firestore document using Server Service Account credentials. */
+/** Updates only the specified fields of an existing Firestore document using Server Service Account credentials. */
 export async function patchServiceRecord(
   env: EdgeEnv,
   path: string,
-  fields: Record<string, unknown>
+  fields: Record<string, unknown>,
+  options?: { requireExists?: boolean }
 ): Promise<boolean> {
   const normalized = normalizeSafeFirestorePath(path, 'document');
   if (!normalized.ok) return false;
@@ -60,8 +61,10 @@ export async function patchServiceRecord(
   const maskQuery = fieldNames
     .map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`)
     .join('&');
+  const requireExists = options?.requireExists !== false;
+  const existsParam = requireExists ? '&currentDocument.exists=true' : '';
   const response = await fetch(
-    `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/${encoded}?${maskQuery}`,
+    `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/${encoded}?${maskQuery}${existsParam}`,
     {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

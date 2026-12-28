@@ -968,8 +968,10 @@ export async function generateDemandIntelligenceReport(
   // Deduplicar estimates por commercialId conservando la revisión más reciente
   const latestEstimatesMap = new Map<string, (typeof estimatesList)[number]>();
   for (const est of estimatesList) {
-    const rawEstDate = est.headerInfo?.date || est.createdAt || est.updatedAt;
-    const estTs = parseRecordTimestampMs(rawEstDate);
+    const estTs =
+      parseRecordTimestampMs(est.headerInfo?.date) ??
+      parseRecordTimestampMs(est.createdAt) ??
+      parseRecordTimestampMs(est.updatedAt);
     if (!isWithinTimeWindow(estTs, timeWindow, nowMs)) continue;
 
     const cId = normalizeEstimateId(est.estimateId || '');
@@ -1343,8 +1345,14 @@ export async function generateDemandIntelligenceReport(
   // 4. Process CCW-R Quotes (SmartNet & Subscription lines)
   for (let qIdx = 0; qIdx < ccwrQuotes.length; qIdx++) {
     const q = ccwrQuotes[qIdx];
-    const qRawDate = (q as { createdAt?: string; updatedAt?: string }).createdAt || q.headerInfo?.quoteDate;
-    const qTsMs = parseRecordTimestampMs(qRawDate);
+    const qRawDate =
+      q.processedAt ||
+      (q as { createdAt?: string; updatedAt?: string }).createdAt ||
+      q.headerInfo?.quoteDate;
+    const qTsMs =
+      parseRecordTimestampMs(q.processedAt) ??
+      parseRecordTimestampMs((q as { createdAt?: string; updatedAt?: string }).createdAt) ??
+      parseRecordTimestampMs(q.headerInfo?.quoteDate);
     if (!isWithinTimeWindow(qTsMs, timeWindow, nowMs)) continue;
     const qMonthKey = extractSafeMonthKey(qRawDate);
     const qId = q.headerInfo?.quoteNumber || `CCWR-${qIdx}`;

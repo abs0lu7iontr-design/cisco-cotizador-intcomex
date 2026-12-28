@@ -1059,7 +1059,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       setPendingSkuAuthOverridesState([]);
 
       const updatedCustomMap: Record<number, OverrideRuleType> = processedResult?.items
-        ? matchItemsWithSkuOverrides(processedResult.items, updatedSkuMap)
+        ? { ...customOverrideMap, ...matchItemsWithSkuOverrides(processedResult.items, updatedSkuMap) }
         : { ...customOverrideMap };
 
       setCustomOverrideMap(updatedCustomMap);
@@ -1836,6 +1836,9 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       localStorage.removeItem('cisco_fedex_track_client_vault_v1');
       localStorage.removeItem('cisco_fedex_live_cache_v1');
       localStorage.removeItem('cisco_automated_eox_v5_cache_v1');
+      if (wipeLocalDevice) {
+        localStorage.removeItem('cisco_estimates_history_v2');
+      }
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i);
         if (key && key.startsWith('cisco_fedex_track_client_vault_v1::')) {

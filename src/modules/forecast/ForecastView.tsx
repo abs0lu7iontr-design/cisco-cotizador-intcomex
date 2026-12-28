@@ -331,8 +331,15 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
         totalUpdated += pRes.mergedCount;
       }
 
-      // Save merged records
-      await bulkSaveForecastRecords(currentList);
+      // Save only records actually created or modified (never overwrite untouched remote rows)
+      const prevById = new Map(records.map((r) => [r.id, r]));
+      const changedRecords = currentList.filter((r) => {
+        const prev = prevById.get(r.id);
+        return !prev || prev.updatedAt !== r.updatedAt;
+      });
+      if (changedRecords.length > 0) {
+        await bulkSaveForecastRecords(changedRecords);
+      }
       setRecords(currentList);
       setCrossSyncStatus(
         `¡Conciliación exitosa! ${totalUpdated} negocios actualizados y ${totalAdded} nuevos registrados sin duplicaciones.`
@@ -456,7 +463,7 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
         updatedCount = res.updated.length;
       } else {
         const res = await importForecastFromExcel(await file.arrayBuffer(), records);
-        changes = res.imported;
+        changes = res.changed ?? res.imported;
         count = res.addedCount;
         updatedCount = res.updatedCount;
         warnings = res.warnings;

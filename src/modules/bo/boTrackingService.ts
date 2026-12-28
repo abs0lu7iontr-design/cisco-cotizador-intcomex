@@ -92,7 +92,7 @@ export function detectBodegaFromDsvRows(rows?: DsvBodegaRowInput[]): 'E1' | 'ED'
   const activeRows = rows.filter((r) => Number(r.productQuantity ?? 1) > 0);
   const targetRows = activeRows.length > 0 ? activeRows : rows;
   const hasHardware = targetRows.some((r) => {
-    const skuCode = String(r.sku || r.partNumber || '').trim();
+    const skuCode = String(r.sku || r.partNumber || r.ciscoStandardPartNumber || '').trim();
     const effectiveCategory =
       r.overrideType ||
       r.detectedType ||

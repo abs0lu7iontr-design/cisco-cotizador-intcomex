@@ -125,6 +125,10 @@ export const DsvModal: React.FC<DsvModalProps> = ({
 
   const autoFilledPartnerIdRef = useRef<string>('');
   useEffect(() => {
+    if (!isOpen) {
+      autoFilledPartnerIdRef.current = '';
+      return;
+    }
     if (suggestedXcl && !formData.partnerId && autoFilledPartnerIdRef.current !== suggestedXcl) {
       autoFilledPartnerIdRef.current = suggestedXcl;
       setFormData((prev) => ({
@@ -132,7 +136,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
         partnerId: suggestedXcl,
       }));
     }
-  }, [suggestedXcl, formData.partnerId]);
+  }, [isOpen, suggestedXcl, formData.partnerId]);
 
   // Reactive standardized filename: NumerodeDEAL_DSV_partner_clientefinal_fecha.xlsx
   const previewFilename = useMemo(() => {
@@ -176,12 +180,18 @@ export const DsvModal: React.FC<DsvModalProps> = ({
       if (manualExcludedRows?.has(item.rowIdx)) return sum;
       if (isDefaultExcludedFromDsv(item) && !forceSet.has(item.lineNumber)) return sum;
       const qty = Math.max(1, Number(item.qty || 1));
+      const fallbackNet =
+        Number(item.listPrice) > 0 && Number(item.distiDiscountPct) >= 0 && Number(item.distiDiscountPct) < 100
+          ? Number(item.listPrice) * (1 - Number(item.distiDiscountPct) / 100) * qty
+          : 0;
       const net =
         Number(item.durationNetPrice) > 0
           ? Number(item.durationNetPrice) * qty
           : Number(item.extendedNetPrice) > 0
             ? Number(item.extendedNetPrice)
-            : Number(item.unitNetPrice || 0) * qty;
+            : Number(item.unitNetPrice || 0) > 0
+              ? Number(item.unitNetPrice) * qty
+              : fallbackNet;
       return sum + (Number.isFinite(net) ? net : 0);
     }, 0);
   }, [rawBom, forceIncludedLines, manualExcludedRows]);

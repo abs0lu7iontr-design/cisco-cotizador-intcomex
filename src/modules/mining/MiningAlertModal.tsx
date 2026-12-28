@@ -33,11 +33,13 @@ export const MiningAlertModal: React.FC<Props> = ({
     const finalDeal = dealId.trim() || 'POR_ASIGNAR';
     let finalUrl = mailtoUrlTemplate;
 
-    if (finalUrl.includes('[NUMERO_DEAL]')) {
-      finalUrl = finalUrl.replace(/\[NUMERO_DEAL\]/g, finalDeal);
+    if (finalUrl.includes('[NUMERO_DEAL]') || finalUrl.includes('%5BNUMERO_DEAL%5D')) {
+      finalUrl = finalUrl
+        .replace(/%5BNUMERO_DEAL%5D/gi, encodeURIComponent(finalDeal))
+        .replace(/\[NUMERO_DEAL\]/g, encodeURIComponent(finalDeal));
     } else if (initialDealId && initialDealId.trim() !== finalDeal) {
       finalUrl = finalUrl.split(encodeURIComponent(initialDealId)).join(encodeURIComponent(finalDeal));
-      finalUrl = finalUrl.split(initialDealId).join(finalDeal);
+      finalUrl = finalUrl.split(initialDealId).join(encodeURIComponent(finalDeal));
     }
 
     window.location.href = finalUrl;

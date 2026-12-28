@@ -449,6 +449,29 @@ async function authorizeWriteOp(
           error: 'Campos protegidos de cuenta solo modificables por administrador.',
         };
       }
+    } else {
+      // Protección estricta de cuentas root (mskill y admin) y validación de valores RBAC
+      const isRootAccount = targetUsername === 'mskill' || targetUsername === 'admin';
+      const touched = touchedFields(op);
+      if (touched.includes('role') && op.data?.role !== undefined) {
+        const nextRole = String(op.data.role || '').trim().toLowerCase();
+        const allowedRoles = new Set(['admin', 'administrador', 'pm', 'standard', 'preventa', 'viewer']);
+        if (!allowedRoles.has(nextRole)) {
+          return { ok: false, status: 400, code: 'invalid-argument', error: 'Rol de usuario no válido.' };
+        }
+        if (isRootAccount && nextRole !== 'admin' && nextRole !== 'administrador') {
+          return { ok: false, status: 403, code: 'permission-denied', error: 'No se puede degradar el rol de las cuentas raíz del sistema.' };
+        }
+      }
+      if (touched.includes('is_active') && op.data?.is_active !== undefined) {
+        const nextActive = Number(op.data.is_active);
+        if (nextActive !== 0 && nextActive !== 1) {
+          return { ok: false, status: 400, code: 'invalid-argument', error: 'Estado is_active inválido (solo 0 o 1).' };
+        }
+        if (isRootAccount && nextActive !== 1) {
+          return { ok: false, status: 403, code: 'permission-denied', error: 'No se puede desactivar una cuenta raíz del sistema.' };
+        }
+      }
     }
     return { ok: true, normalizedPath: pathRes.path };
   }
@@ -1380,9 +1403,31 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       for (const op of ops) {
         if (!op.path.startsWith('users/') || op.type === 'delete') continue;
         const hash = op.data?.password_hash;
-        if (touchedFields(op).some((field) => ['role', 'is_active', 'email', 'password_hash'].includes(field))) {
-          op.data = { ...op.data, sessionEpoch: crypto.randomUUID() };
-          if (op.mergeFields && !op.mergeFields.includes('sessionEpoch')) op.mergeFields.push('sessionEpoch');
+        const securityFields = ['role', 'is_active', 'email', 'password_hash'];
+        if (touchedFields(op).some((field) => securityFields.includes(field))) {
+          let shouldRotateEpoch = hash !== undefined;
+          if (!shouldRotateEpoch) {
+            const existingUserDoc = await fetchExistingFirestoreDoc(projectId, adminToken, op.path, txId);
+            if (!existingUserDoc.exists) {
+              shouldRotateEpoch = true;
+            } else {
+              const prev = existingUserDoc.data || {};
+              const nextRole = op.data?.role !== undefined ? String(op.data.role).trim().toLowerCase() : undefined;
+              const prevRole = prev.role !== undefined ? String(prev.role).trim().toLowerCase() : undefined;
+              const nextEmail = op.data?.email !== undefined ? String(op.data.email).trim().toLowerCase() : undefined;
+              const prevEmail = prev.email !== undefined ? String(prev.email).trim().toLowerCase() : undefined;
+              const nextActive = op.data?.is_active !== undefined ? Number(op.data.is_active) : undefined;
+              const prevActive = prev.is_active !== undefined ? Number(prev.is_active) : undefined;
+              shouldRotateEpoch =
+                (nextRole !== undefined && nextRole !== prevRole) ||
+                (nextEmail !== undefined && nextEmail !== prevEmail) ||
+                (nextActive !== undefined && nextActive !== prevActive);
+            }
+          }
+          if (shouldRotateEpoch) {
+            op.data = { ...op.data, sessionEpoch: crypto.randomUUID() };
+            if (op.mergeFields && !op.mergeFields.includes('sessionEpoch')) op.mergeFields.push('sessionEpoch');
+          }
         }
         if (hash === undefined) continue;
         if (typeof hash !== 'string' || !/^(?:[a-f0-9]{64}|pbkdf2\$(?:[1-9][0-9]{3,6}\$)?[a-f0-9]{32,128}\$[a-f0-9]{64,128})$/i.test(hash)) {

@@ -36,6 +36,21 @@ export function addDeletedSharedSkuId(sku: string): void {
   } catch {}
 }
 
+export function removeDeletedSharedSkuIds(skus: string[]): void {
+  try {
+    if (typeof localStorage === 'undefined' || !skus.length) return;
+    const current = getDeletedSharedSkuIds();
+    let changed = false;
+    for (const sku of skus) {
+      const clean = sku.trim().toUpperCase();
+      if (current.delete(clean)) changed = true;
+    }
+    if (changed) {
+      writeProjectScopedStorage(LOCAL_SHARED_SKU_DELETED_KEY, JSON.stringify(Array.from(current)));
+    }
+  } catch {}
+}
+
 export function getLocalSharedSkuCache(): SharedSkuOverrideRecord[] {
   try {
     if (typeof localStorage === 'undefined') return [];
@@ -85,10 +100,10 @@ export async function publishSharedSkuRules(
   rules: SharedSkuOverrideRecord[],
   author: { username: string; fullName: string; role: string },
   _title?: string
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; syncedToCloud?: boolean; error?: string }> {
   try {
     if (String(author?.role || '').trim().toLowerCase() === 'viewer') {
-      return { success: false, error: 'Perfil Solo Lectura (Viewer) no autorizado para modificar reglas SKU.' };
+      return { success: false, syncedToCloud: false, error: 'Perfil Solo Lectura (Viewer) no autorizado para modificar reglas SKU.' };
     }
     const cleanRules: SharedSkuOverrideRecord[] = rules.map((r) => ({
       ...r,
@@ -103,6 +118,9 @@ export async function publishSharedSkuRules(
       updatedAt: new Date().toISOString(),
       createdAt: r.createdAt || new Date().toISOString(),
     }));
+
+    // Limpiar tombstones previos si el SKU fue republicado explícitamente
+    removeDeletedSharedSkuIds(cleanRules.map((r) => r.sku));
 
     // 1. Update local cache redundantly
     const existingLocal = getLocalSharedSkuCache();
@@ -130,6 +148,7 @@ export async function publishSharedSkuRules(
       await enqueueRulesOffline();
       return {
         success: true,
+        syncedToCloud: false,
         error: 'Modo offline activo: regla SKU encolada para sincronización en la nube.',
       };
     }
@@ -152,21 +171,28 @@ export async function publishSharedSkuRules(
         await enqueueRulesOffline();
         return {
           success: true,
+          syncedToCloud: false,
           error: `Guardado en almacenamiento local y encolado (${cloudErr?.message || 'Sin conexión'})`,
         };
       }
     } else {
       await enqueueRulesOffline();
+      return {
+        success: true,
+        syncedToCloud: false,
+        error: error ? `Guardado localmente y encolado (${error})` : 'Guardado localmente y encolado.',
+      };
     }
 
     return {
       success: true,
-      error: !isReady && error ? `Guardado localmente y encolado (${error})` : undefined,
+      syncedToCloud: true,
     };
   } catch (err: any) {
     console.warn('[Firestore Cloud Warning - publishSharedSkuRules]:', err);
     return {
       success: true,
+      syncedToCloud: false,
       error: `Guardado en almacenamiento local (Aviso Cloud: ${err?.message || 'Offline'})`,
     };
   }
@@ -214,8 +240,8 @@ export async function getSharedSkuRules(): Promise<{
 
       const finalSku = (rawSku || docSnap.id).toUpperCase();
       if (deletedIds.has(finalSku)) {
-        // Purgar de Firestore si está tombstoned
-        deleteDoc(doc(db, SHARED_SKU_COLLECTION, docSnap.id)).catch(() => {});
+        // Lectura segura: no ejecutar deleteDoc destructivo desde una función GET
+        // (evita borrar reglas recién republicadas por otros PMs).
         return;
       }
 

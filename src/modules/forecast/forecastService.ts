@@ -538,25 +538,54 @@ export function crossSyncEstimateToForecast(
   const nowIso = new Date().toISOString();
   const todayStr = new Date().toLocaleDateString('es-CL');
 
-  // Resumen de BOM
+  // Resumen de BOM (sin filas informativas vacías)
   const topProducts = estimate.items
+    .filter((it) => !it.isInfoRow && (it.qty ?? 0) > 0 && String(it.partNumber || '').trim())
     .slice(0, 4)
-    .map((it) => it.partNumber)
+    .map((it) => it.partNumber.trim())
     .join(', ');
+
+  // Clasificación real por línea de negocio desde estimate.items
+  let estProductos = 0;
+  let estServicios = 0;
+  let estSuscripciones = 0;
+  let estMeraki = 0;
+  let hasPhysicalHardware = false;
+  for (const it of estimate.items) {
+    if (it.isInfoRow || (it.qty ?? 0) <= 0) continue;
+    const ext = Number(it.precioVentaExtendido) || 0;
+    const pn = String(it.partNumber || '').trim().toUpperCase();
+    const desc = String(it.description || '').toLowerCase();
+    if (/^(MR|MS|MX|MV|MG|MT|Z\d|LIC-|MA-)/.test(pn) || desc.includes('meraki')) {
+      estMeraki += ext;
+      if (!it.isIntangible && !pn.startsWith('LIC-')) hasPhysicalHardware = true;
+    } else if (pn.startsWith('CON-') || desc.includes('smartnet') || desc.includes('sntc') || desc.includes('support')) {
+      estServicios += ext;
+    } else if (it.isIntangible || desc.includes('subscription') || desc.includes('license') || desc.includes('dna')) {
+      estSuscripciones += ext;
+    } else {
+      estProductos += ext;
+      hasPhysicalHardware = true;
+    }
+  }
+  const resolvedProductos = estProductos || (estServicios + estSuscripciones + estMeraki === 0 ? estimate.calculatedProductTotal || 0 : 0);
+  const resolvedBodega: 'E1' | 'ED' = hasPhysicalHardware ? 'E1' : 'ED';
 
   if (match) {
     // Fusión conservadora: No sobrescribe valores ya confirmados
     const updated: ForecastRecord = {
       ...match,
       usdIntcomex: match.usdIntcomex > 0 ? match.usdIntcomex : estimate.finalTotalPrice || 0,
-      productos: match.productos > 0 ? match.productos : estimate.calculatedProductTotal || 0,
-      servicios: match.servicios > 0 ? match.servicios : estimate.serviceTotal || 0,
-      suscripciones: match.suscripciones > 0 ? match.suscripciones : estimate.subscriptionTotal || 0,
+      productos: match.productos > 0 ? match.productos : Number(resolvedProductos.toFixed(2)),
+      servicios: match.servicios > 0 ? match.servicios : Number(estServicios.toFixed(2)),
+      suscripciones: match.suscripciones > 0 ? match.suscripciones : Number(estSuscripciones.toFixed(2)),
+      meraki: match.meraki > 0 ? match.meraki : Number(estMeraki.toFixed(2)),
       detalleProductos: match.detalleProductos || topProducts,
       deal: match.deal || h.dealId || '',
       partner: match.partner || h.companyName || h.customerName || '',
       endUser: match.endUser || h.endUser || '',
       endCustomerName: match.endCustomerName || h.endUser || '',
+      bodega: match.bodega || resolvedBodega,
       sourceEstimateId: h.estimateId || match.sourceEstimateId,
       updatedAt: nowIso,
     };
@@ -583,10 +612,10 @@ export function crossSyncEstimateToForecast(
     detalleProductos: topProducts,
     oc: '',
     deal: h.dealId || '',
-    productos: estimate.calculatedProductTotal || 0,
-    suscripciones: estimate.subscriptionTotal || 0,
-    servicios: estimate.serviceTotal || 0,
-    meraki: 0,
+    productos: Number(resolvedProductos.toFixed(2)),
+    suscripciones: Number(estSuscripciones.toFixed(2)),
+    servicios: Number(estServicios.toFixed(2)),
+    meraki: Number(estMeraki.toFixed(2)),
     am: '',
     grupoVentas: 'Top Volume',
     observacion: 'Generado desde CCW Estimate',
@@ -599,7 +628,7 @@ export function crossSyncEstimateToForecast(
     endCustomerName: h.endUser || '',
     endCustomerAddress1: h.address || '',
     numeroVenta: '',
-    bodega: 'E1',
+    bodega: resolvedBodega,
     caso: '',
     priceProtectionExpiryDate: '',
     credit: 'Aprobado',
@@ -1211,6 +1240,7 @@ export async function importForecastFromExcel(
   existingRecords: ForecastRecord[]
 ): Promise<{
   imported: ForecastRecord[];
+  changed?: ForecastRecord[];
   addedCount: number;
   updatedCount: number;
   duplicatesSkipped: number;
@@ -1290,6 +1320,7 @@ export async function importForecastFromExcel(
   };
 
   const pool = [...existingRecords];
+  const changedIds = new Set<string>();
   let addedCount = 0;
   let updatedCount = 0;
   const nowIso = new Date().toISOString();
@@ -1330,15 +1361,20 @@ export async function importForecastFromExcel(
       const idx = pool.findIndex((r) => r.id === match.id);
       if (idx >= 0) {
         const cur = pool[idx];
-        pool[idx] = {
+        const updated: ForecastRecord = {
           ...cur,
+          fechaLevantamiento: getCol(row, 'fechaLevantamiento', 0) || cur.fechaLevantamiento,
+          fechaCotizacion: fechaCot || cur.fechaCotizacion,
           deal: deal || cur.deal,
           so: so || cur.so,
           po: po || cur.po,
           oc: oc || cur.oc,
           numeroVenta: nv || cur.numeroVenta,
           usdIntcomex: usd > 0 ? usd : cur.usdIntcomex,
+          emailEjecutivoPartner: getCol(row, 'emailEjecutivoPartner', 8) || cur.emailEjecutivoPartner,
           mesFacturacion: mesFact || cur.mesFacturacion,
+          emailClienteFinal: getCol(row, 'emailClienteFinal', 10) || cur.emailClienteFinal,
+          detalleProductos: getCol(row, 'detalleProductos', 11) || cur.detalleProductos,
           pmResponsable: getCol(row, 'pmResponsable', 3) || cur.pmResponsable,
           ejecutivoPartner: getCol(row, 'ejecutivoPartner', 5) || cur.ejecutivoPartner,
           productos: getNumCol(row, 'productos', 14) || cur.productos,
@@ -1347,11 +1383,23 @@ export async function importForecastFromExcel(
           meraki: getNumCol(row, 'meraki', 17) || cur.meraki,
           am: getCol(row, 'am', 18) || cur.am,
           grupoVentas: getCol(row, 'grupoVentas', 19) || cur.grupoVentas,
-          bodega: getCol(row, 'bodega', 30) || cur.bodega,
-          credit: getCol(row, 'credit', 33) || cur.credit,
           observacion: getCol(row, 'observacion', 20) || cur.observacion,
+          dsvSubmission: getCol(row, 'dsvSubmission', 21) || cur.dsvSubmission,
+          submittedDate: getCol(row, 'submittedDate', 24) || cur.submittedDate,
+          clienteCisco: getCol(row, 'clienteCisco', 25) || cur.clienteCisco,
+          promotionAuthorizationNumber: getCol(row, 'promotionAuthorizationNumber', 26) || cur.promotionAuthorizationNumber,
+          endCustomerName: getCol(row, 'endCustomerName', 27) || cur.endCustomerName,
+          endCustomerAddress1: getCol(row, 'endCustomerAddress1', 28) || cur.endCustomerAddress1,
+          bodega: getCol(row, 'bodega', 30) || cur.bodega,
+          caso: getCol(row, 'caso', 31) || cur.caso,
+          priceProtectionExpiryDate: getCol(row, 'priceProtectionExpiryDate', 32) || cur.priceProtectionExpiryDate,
+          credit: getCol(row, 'credit', 33) || cur.credit,
+          nuevoCaso: getCol(row, 'nuevoCaso', 34) || cur.nuevoCaso,
+          confirmacionCredito: getCol(row, 'confirmacionCredito', 35) || cur.confirmacionCredito,
           updatedAt: nowIso,
         };
+        pool[idx] = updated;
+        changedIds.add(updated.id);
         updatedCount++;
       }
     } else {
@@ -1399,6 +1447,7 @@ export async function importForecastFromExcel(
       };
 
       pool.push(newRec);
+      changedIds.add(newRec.id);
       addedCount++;
     }
   }
@@ -1418,8 +1467,10 @@ export async function importForecastFromExcel(
     warnings.push(`Columnas no detectadas en el encabezado: ${missingCritical.join(', ')}.`);
   }
 
+  const changedRecords = pool.filter((r) => changedIds.has(r.id));
   return {
     imported: pool,
+    changed: changedRecords,
     addedCount,
     updatedCount,
     duplicatesSkipped: updatedCount,

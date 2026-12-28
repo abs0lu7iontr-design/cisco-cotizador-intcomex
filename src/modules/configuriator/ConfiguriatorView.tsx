@@ -96,7 +96,7 @@ import {
 import { useCiscoAutomatedStore } from '../../core/store';
 import { roundQuoteAmount } from '../../core/calculations';
 import { pricePreventaBom, resolveEffectiveRowPricing } from './pricePreventaBom';
-import { saveDesktopExcelFile, isDesktopApp } from '../../core/desktopBridge';
+import { saveDesktopExcelFile, saveDesktopBinaryFile, isDesktopApp } from '../../core/desktopBridge';
 import {
   PoeBudgetCard,
   AiDiscrepancyCard,
@@ -572,7 +572,13 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
   const handleGenerateConfig = async () => {
     if (!inputText.trim() && !pastedImage && !attachedDocument) {
       setErrorMsg(
-        'Escribe tu solicitud en lenguaje natural, adjunta un PDF RFP / Excel competidor o pega una captura (Ctrl + V).'
+        'Escribe tu solicitud en lenguaje natural con los requerimientos o modelos Cisco.'
+      );
+      return;
+    }
+    if (!inputText.trim() && (pastedImage || attachedDocument)) {
+      setErrorMsg(
+        'Por gobernanza de datos corporativa, el análisis de imágenes o PDF requiere incluir un resumen de texto técnico (modelos, cantidades o requerimientos) en el campo principal.'
       );
       return;
     }
@@ -917,7 +923,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
   };
 
   // Descargar BOM en formato CSV compatible con Netformx DesignXpert
-  const handleDownloadNetformxCsv = () => {
+  const handleDownloadNetformxCsv = async () => {
     if (!extractionResult || assembledRows.length === 0) return;
     try {
       const updatedReq: ExtractedRequirementResult = {
@@ -925,6 +931,14 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
         clientName: clientName || extractionResult.clientName || 'Cliente',
       };
       const { content, filename } = generateNetformxCsv(updatedReq, assembledRows);
+      if (isDesktopApp()) {
+        const bytes = new TextEncoder().encode(content);
+        const saved = await saveDesktopBinaryFile(filename, bytes, 'Netformx CSV');
+        if (saved?.success) {
+          triggerActionToast(`✅ BOM exportado para Netformx DesignXpert: ${filename}`);
+        }
+        return;
+      }
       const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

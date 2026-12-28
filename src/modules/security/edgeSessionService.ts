@@ -288,6 +288,7 @@ export async function requestEdgeSessionToken(
           return {
             success: false,
             requires2FA: true,
+            twoFactorReason: data.twoFactorReason === 'admin_policy' ? 'admin_policy' : 'international',
             twoFactorChallenge: data.twoFactorChallenge,
             geo: data.geo,
             user: data.user,
@@ -307,7 +308,7 @@ export async function requestEdgeSessionToken(
         if (
           data &&
           !data.isEdgeUnavailable &&
-          (data.status === 401 || data.status === 403 || data.status === 429)
+          (data.code || data.status === 401 || data.status === 403 || data.status === 429)
         ) {
           return {
             success: false,
@@ -479,8 +480,15 @@ export async function getAdminSecurityPolicy(): Promise<{
   }
 }
 
-/** Envía un código OTP de 6 dígitos de uso único al correo del Administrador antes de desactivar o relajar controles. */
-export async function requestAdminSecurityChangeOtp(changeSummary: string): Promise<{
+export type AdminSecurityOtpIntent =
+  | { action: 'set_security_policy'; patch: Partial<Record<AdminSecurityPolicyBooleanKey, boolean>> }
+  | { action: 'admin_revoke_user_sessions'; targetUsername: string };
+
+/** Envía un código OTP de 6 dígitos de uso único al correo del Administrador vinculado a la acción exacta. */
+export async function requestAdminSecurityChangeOtp(
+  changeSummary: string,
+  intent?: AdminSecurityOtpIntent
+): Promise<{
   success: boolean;
   maskedEmail?: string;
   expiresAt?: number;
@@ -488,12 +496,13 @@ export async function requestAdminSecurityChangeOtp(changeSummary: string): Prom
   error?: string;
 }> {
   const cleanSummary = String(changeSummary || 'Modificación maestra de seguridad').trim().slice(0, 240);
+  const bodyPayload = { changeSummary: cleanSummary, ...(intent ? { intent } : {}) };
   const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
   if (typeof window !== 'undefined' && !window.location?.protocol?.startsWith('http') && pyApi && typeof pyApi.edge_session_action === 'function') {
     try {
       const data: any = await pyApi.edge_session_action(
         'request_security_change_otp',
-        JSON.stringify({ changeSummary: cleanSummary }),
+        JSON.stringify(bodyPayload),
         getEdgeSessionToken() || ''
       );
       if (!data?.success || !data.challenge) {
@@ -514,7 +523,7 @@ export async function requestAdminSecurityChangeOtp(changeSummary: string): Prom
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
-      body: JSON.stringify({ action: 'request_security_change_otp', changeSummary: cleanSummary }),
+      body: JSON.stringify({ action: 'request_security_change_otp', ...bodyPayload }),
     });
     const data: any = await res.json().catch(() => null);
     if (!res.ok || !data?.success || !data.challenge) {

@@ -242,6 +242,9 @@ export async function getFeedbackTickets(forceRefresh = false): Promise<Feedback
   }
 
   try {
+    if (isAppOffline()) {
+      return getLocalCachedTickets();
+    }
     const { db, isReady } = getFirestoreInstance();
     if (!isReady || !db) {
       return getLocalCachedTickets();
@@ -270,23 +273,31 @@ export async function getFeedbackTickets(forceRefresh = false): Promise<Feedback
     });
 
     const localBaseline = getLocalCachedTickets();
-    let pendingTicketIds = new Set<string>();
+    const pendingTicketIds = new Set<string>();
+    const pendingDeleteTicketIds = new Set<string>();
     try {
       const { getPendingOfflineActions } = await import('../../core/storage/offlineSyncQueue');
       const queued = await getPendingOfflineActions();
-      pendingTicketIds = new Set(
-        queued
-          .filter((q) => typeof q.entityKey === 'string' && q.entityKey.startsWith('ticket:'))
-          .map((q) => String(q.entityKey).slice('ticket:'.length))
-      );
+      for (const q of queued) {
+        if (typeof q.entityKey === 'string' && q.entityKey.startsWith('ticket:')) {
+          const tid = String(q.entityKey).slice('ticket:'.length);
+          if (q.action === 'delete_ticket') {
+            pendingDeleteTicketIds.add(tid);
+          } else {
+            pendingTicketIds.add(tid);
+          }
+        }
+      }
     } catch {}
 
     const mergedMap = new Map<string, FeedbackTicket>();
     for (const rt of remoteTickets) {
-      mergedMap.set(rt.id, rt);
+      if (!pendingDeleteTicketIds.has(rt.id)) {
+        mergedMap.set(rt.id, rt);
+      }
     }
     for (const lt of localBaseline) {
-      if (!lt?.id) continue;
+      if (!lt?.id || pendingDeleteTicketIds.has(lt.id)) continue;
       if (pendingTicketIds.has(lt.id)) {
         mergedMap.set(lt.id, lt);
       }
@@ -491,8 +502,8 @@ export async function addFeedbackResponse(
       ...(isSupport
         ? {
             status: updatedStatus,
-            ...(resolvedAt !== undefined ? { resolvedAt } : {}),
-            ...(timeToResolutionMinutes !== undefined ? { timeToResolutionMinutes } : {}),
+            resolvedAt: resolvedAt !== undefined ? resolvedAt : null,
+            timeToResolutionMinutes: timeToResolutionMinutes !== undefined ? timeToResolutionMinutes : null,
           }
         : {}),
     };
@@ -615,7 +626,11 @@ export async function updateFeedbackTicketStatus(
       const { db, isReady } = getFirestoreInstance();
       if (isReady && db) {
         const docRef = doc(db, FEEDBACK_TICKETS_COLLECTION, ticketId);
-        await setDoc(docRef, sanitizeForFirestore(updatedTicket), { merge: true });
+        const fsPayload = {
+          ...sanitizeForFirestore(updatedTicket),
+          ...(resolvedAt === undefined ? { resolvedAt: null, timeToResolutionMinutes: null } : {}),
+        };
+        await setDoc(docRef, fsPayload, { merge: true });
       }
     } catch (fsErr: any) {
       console.warn('[feedbackService] Error actualizando estado en Firestore:', fsErr);
@@ -711,6 +726,9 @@ export async function markTicketAsRead(ticketId: string, isAuthor: boolean): Pro
   setLocalCachedTickets([...tickets]);
 
   try {
+    if (isAppOffline()) {
+      return;
+    }
     const { db, isReady } = getFirestoreInstance();
     if (isReady && db) {
       const docRef = doc(db, FEEDBACK_TICKETS_COLLECTION, ticketId);

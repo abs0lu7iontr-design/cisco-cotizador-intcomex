@@ -9,7 +9,7 @@ import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edge
 import { checkEdgeRateLimit, EdgeEnv, readBoundedJson, verifyEdgeSessionToken } from '../lib/edgeAuth';
 import { configuredAiModels, minimizeCommercialAiText } from '../../src/modules/configuriator/aiCommercialData';
 import { recordGovernanceEvent } from '../lib/governanceAudit';
-import { readSecurityPolicy } from '../lib/securityPolicy';
+import { readSecurityPolicyStrict } from '../lib/securityPolicy';
 
 type SupportedAiProvider = 'gemini' | 'openrouter' | 'groq' | 'deepseek';
 
@@ -116,8 +116,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const secPolicy = await readSecurityPolicy(env);
-    if (!secPolicy.aiProxyEnabled) {
+    const secPolicyRes = await readSecurityPolicyStrict(env);
+    if (!secPolicyRes.ok) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'No se pudo consultar la política de seguridad del servidor.' }),
+        { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
+      );
+    }
+    if (!secPolicyRes.policy.aiProxyEnabled) {
       return new Response(
         JSON.stringify({ success: false, error: 'El proxy de IA Corporativa está deshabilitado temporalmente por el Administrador.' }),
         { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } }

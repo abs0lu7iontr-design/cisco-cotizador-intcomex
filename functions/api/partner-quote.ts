@@ -25,7 +25,7 @@ import { dispatchEmail } from './send-2fa-otp';
 import { unpackEstimateDetail, validEstimateManifest } from '../../src/modules/cloud/estimateDetailBlocks';
 import { canReadCommercialRecord, commercialOwner } from '../lib/commercialAccess';
 import { recordGovernanceEvent } from '../lib/governanceAudit';
-import { readSecurityPolicy } from '../lib/securityPolicy';
+import { readSecurityPolicyStrict } from '../lib/securityPolicy';
 import { computeTaxRetentionUntilIso } from '../../src/core/governance/chileCompliance';
 
 export interface PartnerPortalLineItem {
@@ -236,8 +236,14 @@ export const onRequestGet: PagesFunction<EdgeEnv> = async (context) => {
   const corsHeaders = buildEdgeCorsHeaders(context.request, 'GET, POST, OPTIONS');
   try {
     const env = (context.env || {}) as EdgeEnv;
-    const secPolicy = await readSecurityPolicy(env);
-    if (!secPolicy.partnerPortalEnabled) {
+    const secPolicyRes = await readSecurityPolicyStrict(env);
+    if (!secPolicyRes.ok && env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+      return Response.json(
+        { success: false, error: 'No se pudo consultar la política de seguridad del servidor.' },
+        { status: 503, headers: corsHeaders }
+      );
+    }
+    if (!secPolicyRes.policy.partnerPortalEnabled) {
       return Response.json(
         { success: false, error: 'El Portal Compartible para Partners está deshabilitado temporalmente por el Administrador.' },
         { status: 503, headers: corsHeaders }
@@ -276,8 +282,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       return Response.json({ success: false, error: csrf.error || 'Solicitud rechazada (CSRF).' }, { status: 403, headers: corsHeaders });
     }
     const env = (context.env || {}) as EdgeEnv;
-    const secPolicy = await readSecurityPolicy(env);
-    if (!secPolicy.partnerPortalEnabled) {
+    const secPolicyRes = await readSecurityPolicyStrict(env);
+    if (!secPolicyRes.ok && env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+      return Response.json(
+        { success: false, error: 'No se pudo consultar la política de seguridad del servidor.' },
+        { status: 503, headers: corsHeaders }
+      );
+    }
+    if (!secPolicyRes.policy.partnerPortalEnabled) {
       return Response.json(
         { success: false, error: 'El Portal Compartible para Partners está deshabilitado temporalmente por el Administrador.' },
         { status: 503, headers: corsHeaders }
@@ -322,6 +334,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
       if (action === 'send-confirmation-code') {
         const sendLimit = await checkEdgeRateLimit(`partner-quote-delivery:${key}`, 3, 600, env, { useKv: true });
+        if (sendLimit.unavailable) return Response.json({ success: false, error: 'Servicio de control temporalmente no disponible.' }, { status: 503, headers: corsHeaders });
         if (!sendLimit.allowed) return Response.json({ success: false, error: 'Límite de envíos alcanzado.' }, { status: 429, headers: corsHeaders });
         const nonce = crypto.randomUUID();
         const expiresAt = Math.floor(Date.now() / 1000) + 600;
@@ -339,7 +352,13 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const prior = () => readServiceRecord(env, receiptPath);
       if (action === 'verify-view') {
         const attempts = await checkEdgeRateLimit(`partner-quote-code:${key}`, 5, 600, env, { useKv: true });
-        if (!attempts.allowed || !/^\d{6}$/.test(code) || typeof challenge?.nonce !== 'string' ||
+        if (attempts.unavailable) {
+          return Response.json({ success: false, error: 'Servicio de control temporalmente no disponible.' }, { status: 503, headers: corsHeaders });
+        }
+        if (!attempts.allowed) {
+          return Response.json({ success: false, error: 'Demasiados intentos de verificación. Espera unos minutos.' }, { status: 429, headers: corsHeaders });
+        }
+        if (!/^\d{6}$/.test(code) || typeof challenge?.nonce !== 'string' ||
             !Number.isInteger(expiresAt) || expiresAt <= Date.now() / 1000 ||
             !timingSafeEqualStr(String(challenge.signature || ''),
               await createHmacSignature(JSON.stringify([key, challenge.nonce, expiresAt, code]), secret))) {

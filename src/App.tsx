@@ -584,7 +584,7 @@ function AuthenticatedApp() {
   const handleToggleOfflineMode = () => {
     if (!isManualOffline) {
       setManualOfflineMode(true);
-      const cloudOnlyViews = ['configuriator', 'feedback', 'users', 'audit', 'health'];
+      const cloudOnlyViews = ['configuriator', 'feedback', 'users', 'audit', 'health', 'admin_security'];
       if (cloudOnlyViews.includes(currentView)) {
         setCurrentView('quoter');
       }
@@ -2187,12 +2187,12 @@ function CommandPaletteHost({
       <CommandPaletteModal
         currentUser={currentUser}
         onNavigate={(view) => {
-          const cloudOnlyViews = ['configuriator', 'feedback', 'users', 'audit', 'health'];
+          const cloudOnlyViews = ['configuriator', 'feedback', 'users', 'audit', 'health', 'admin_security'];
           if (isOffline && cloudOnlyViews.includes(view)) {
             onBlockedCloudFeature(view, view);
             return;
           }
-          if ((view === 'health' || view === 'users' || view === 'audit') && !isAdminRole(currentUser)) {
+          if ((view === 'health' || view === 'users' || view === 'audit' || view === 'admin_security') && !isAdminRole(currentUser)) {
             onUnauthorizedAdmin();
             return;
           }

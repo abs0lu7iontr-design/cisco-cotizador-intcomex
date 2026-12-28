@@ -2632,6 +2632,12 @@ export async function generateOptimizedWorkbook(
           margenPct: parsedResult.priorParameters.margin ?? params.margenPct,
           internacionPct: parsedResult.priorParameters.internacion ?? params.internacionPct,
           arancelPct: parsedResult.priorParameters.arancel ?? params.arancelPct,
+          ...(parsedResult.detectedAudit?.parameterMode
+            ? { parameterMode: parsedResult.detectedAudit.parameterMode }
+            : {}),
+          ...(parsedResult.detectedAudit?.lineCustomParams
+            ? { lineCustomParams: parsedResult.detectedAudit.lineCustomParams }
+            : {}),
         }
       : params;
   await writeQuoteSnapshot(workbook, renderedItems, snapshotParams, overrides);
@@ -2658,7 +2664,7 @@ export async function generateOptimizedWorkbook(
   const isOnlyLicensing = isPureLicensingQuote(items);
 
   const isRecalculated = Boolean(
-    ((!isOnlyLicensing && params.internacionPct !== 7.0) || params.margenPct !== 5.0) ||
+    ((!isOnlyLicensing && snapshotParams.internacionPct !== 7.0) || snapshotParams.margenPct !== 5.0) ||
     (overrides && Object.keys(overrides).length > 0)
   );
 
@@ -2668,7 +2674,7 @@ export async function generateOptimizedWorkbook(
   const clientFromName = parts[1] && !parts[1].match(/^(estimate|\d+)$/i) ? parts[1] : 'Cliente';
   const techFromName = parts.length >= 3 && !parts[2].match(/^(estimate|calc|recalc|int\d+|ma\d+|i\d+|m\d+|i\d+m\d+|\d+)$/i) ? parts[2] : 'Cisco';
 
-  const effectiveRates = resolveEffectiveQuoteRates(params, items);
+  const effectiveRates = resolveEffectiveQuoteRates(snapshotParams, items);
 
   const outputFileName = generateQuotationFileName({
     partner: headerInfo?.companyName || partnerFromName,
@@ -2681,7 +2687,7 @@ export async function generateOptimizedWorkbook(
     arancelPct: effectiveRates.arancelPct,
     isRecalculated,
     isOnlyLicensing,
-    params,
+    params: snapshotParams,
     items,
   });
 

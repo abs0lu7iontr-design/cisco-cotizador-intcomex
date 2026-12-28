@@ -889,16 +889,18 @@ export function solveGoalSeekParameters(
   const round1 = (val: number) => Math.round(val * 10) / 10;
 
   const customEntries = isCustomLines ? Object.values(currentParams.lineCustomParams || {}).filter(Boolean) : [];
+  const isGlobalInternacionZero = currentParams.internacionPct === 0;
+  const isGlobalMargenZero = currentParams.margenPct === 0;
   const isInternacionStrictlyZero = isCustomLines
-    ? currentParams.internacionPct === 0 && customEntries.every((lp) => (lp?.internacionPct ?? currentParams.internacionPct) === 0)
-    : currentParams.internacionPct === 0;
+    ? isGlobalInternacionZero && customEntries.every((lp) => (lp?.internacionPct ?? currentParams.internacionPct) === 0)
+    : isGlobalInternacionZero;
   const isMargenStrictlyZero = isCustomLines
-    ? currentParams.margenPct === 0 && customEntries.every((lp) => (lp?.margenPct ?? currentParams.margenPct) === 0)
-    : currentParams.margenPct === 0;
-  const baseInternacion = isInternacionStrictlyZero
+    ? isGlobalMargenZero && customEntries.every((lp) => (lp?.margenPct ?? currentParams.margenPct) === 0)
+    : isGlobalMargenZero;
+  const baseInternacion = isGlobalInternacionZero
     ? 0
     : (currentParams.internacionPct > 0 ? currentParams.internacionPct : 7.0);
-  const baseMargen = isMargenStrictlyZero
+  const baseMargen = isGlobalMargenZero
     ? 0
     : (currentParams.margenPct > 0 ? currentParams.margenPct : 5.0);
 
@@ -972,9 +974,9 @@ export function solveGoalSeekParameters(
   for (let iter = 0; iter < 45; iter++) {
     const mid = (low + high) / 2;
     const testParams: QuoteParameters = {
-      internacionPct: isInternacionStrictlyZero ? 0 : Math.max(0, mid * baseInternacion),
+      internacionPct: isGlobalInternacionZero ? 0 : Math.max(0, mid * baseInternacion),
       arancelPct: fixedArancel,
-      margenPct: isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, mid * baseMargen)),
+      margenPct: isGlobalMargenZero ? 0 : Math.min(99, Math.max(0, mid * baseMargen)),
       ...(isCustomLines
         ? { parameterMode: 'custom_lines', lineCustomParams: buildScaledCustomLines(mid) }
         : {}),
@@ -996,8 +998,8 @@ export function solveGoalSeekParameters(
   }
 
   // Candidate percentages rounded to 1 decimal place (e.g. 5.2%, 3.7%)
-  let bestInt = isInternacionStrictlyZero ? 0 : Math.max(0, round1(bestK * baseInternacion));
-  let bestMar = isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, round1(bestK * baseMargen)));
+  let bestInt = isGlobalInternacionZero ? 0 : Math.max(0, round1(bestK * baseInternacion));
+  let bestMar = isGlobalMargenZero ? 0 : Math.min(99, Math.max(0, round1(bestK * baseMargen)));
   let bestCustomLines = buildScaledCustomLines(bestK);
   let bestAchieved = computeTotal({
     internacionPct: bestInt,
@@ -1016,8 +1018,8 @@ export function solveGoalSeekParameters(
     for (const dMar of dMarRange) {
       const stepInt = dInt * 0.1;
       const stepMar = dMar * 0.1;
-      const candInt = isInternacionStrictlyZero ? 0 : Math.max(0, round1(centerInt + stepInt));
-      const candMar = isMargenStrictlyZero ? 0 : Math.min(99, Math.max(0, round1(centerMar + stepMar)));
+      const candInt = isGlobalInternacionZero ? 0 : Math.max(0, round1(centerInt + stepInt));
+      const candMar = isGlobalMargenZero ? 0 : Math.min(99, Math.max(0, round1(centerMar + stepMar)));
       const candCustomLines = buildScaledCustomLines(bestK, stepInt, stepMar);
       const candTotal = computeTotal({
         internacionPct: candInt,

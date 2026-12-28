@@ -790,13 +790,17 @@ export async function buildAssembledCcwRows(
 
     // 3. Si el ingeniero agregó Transceivers SFP / Fibra / DAC en bloque con ChassisRule
     if (rule && Array.isArray(item.extraTransceivers) && item.extraTransceivers.length > 0) {
+      let extraSfpUnitGplSum = 0;
+      const parentRow = rows.find((r) => r.rowId === `row-${idx}-parent`);
       for (let tIdx = 0; tIdx < item.extraTransceivers.length; tIdx++) {
         const tr = item.extraTransceivers[tIdx];
         if (!tr || !tr.sku) continue;
         const sanitizedTr = sanitizeAndValidateCcwSku(tr.sku).sanitizedSku;
-        const trQty = (tr.qty > 0 ? tr.qty : 2) * qty;
+        const perUnitTrQty = tr.qty > 0 ? tr.qty : 2;
+        const trQty = perUnitTrQty * qty;
         const trUnitUsd = estimateReferencePriceUsd(sanitizedTr, false);
         const trUnitNet = Number((trUnitUsd * (1 - itemDiscountPct / 100)).toFixed(2));
+        extraSfpUnitGplSum += trUnitUsd * perUnitTrQty;
         rows.push({
           rowId: `row-${idx}-sfp-${tIdx}`,
           parentIndex: idx,
@@ -810,13 +814,18 @@ export async function buildAssembledCcwRows(
           autoRenewTerm: '',
           billingModel: '',
           requestedStartDate: '',
-          notes: `${tr.description || 'Cisco Validated Transceiver Module'} (${tr.qty}x por equipo)`,
+          notes: `${tr.description || 'Cisco Validated Transceiver Module'} (${perUnitTrQty}x por equipo)`,
           estimatedUnitListUsd: trUnitUsd,
           estimatedTotalListUsd: trUnitUsd * trQty,
           clientDiscountPct: hasExplicitItemDiscount ? itemDiscountPct : undefined,
           estimatedUnitNetUsd: trUnitNet,
           estimatedTotalNetUsd: trUnitNet * trQty,
         });
+      }
+      if (parentRow && extraSfpUnitGplSum > 0) {
+        const nextUnitGpl = Number(((parentRow.unitSolutionGplUsd || 0) + extraSfpUnitGplSum).toFixed(2));
+        parentRow.unitSolutionGplUsd = nextUnitGpl;
+        parentRow.totalSolutionGplUsd = Number((nextUnitGpl * qty).toFixed(2));
       }
     }
   }

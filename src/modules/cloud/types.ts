@@ -100,11 +100,19 @@ export function deduplicateAccessRequests(
     } else {
       const existingTime = existing.resolvedAt || existing.requestedAt || '';
       const candidateTime = req.resolvedAt || req.requestedAt || '';
+      const existingResolved = existing.status !== 'pending';
+      const candidateResolved = req.status !== 'pending';
 
-      if (req.status === 'pending' && existing.status !== 'pending') {
-        map.set(normUser, req);
-      } else if (existing.status === 'pending' && req.status !== 'pending') {
-        // Keep existing pending
+      if (candidateResolved && !existingResolved) {
+        // Resolución prevalece salvo que la solicitud pendiente sea estrictamente más reciente
+        if (!existing.requestedAt || (req.resolvedAt || candidateTime) >= existing.requestedAt) {
+          map.set(normUser, req);
+        }
+      } else if (!candidateResolved && existingResolved) {
+        // Re-solicitud pendiente solo reemplaza a una resolución si fue creada después
+        if (req.requestedAt && req.requestedAt > existingTime) {
+          map.set(normUser, req);
+        }
       } else if (candidateTime >= existingTime) {
         map.set(normUser, req);
       }

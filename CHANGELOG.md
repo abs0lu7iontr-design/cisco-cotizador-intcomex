@@ -6,6 +6,36 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.11] - 2026-12-28
+
+### Corregido
+
+- **Seguridad Edge, Autenticación y Reglas (`send-2fa-otp.ts`, `session-auth.ts`, `cloud-db.ts`, `readServiceRecord.ts`, `passkey-auth.ts`, `ai-proxy.ts`, `partner-quote.ts`, `firestore.rules`, `LoginScreen.tsx`, `edgeSessionService.ts`, `AdminSecurityMasterPanel.tsx`):**
+  - Eliminado el bypass standalone de 2FA/Turnstile por contraseña en `generate_admin_override`; ahora exige sesión Edge de Administrador autenticada o secreto de servidor y bloquea auto-emisión.
+  - Vinculado criptográficamente el OTP Maestro de Seguridad del Administrador a la intención canónica (`set_security_policy` + `patch` o `admin_revoke_user_sessions` + `targetUsername`).
+  - `patchServiceRecord` ahora incluye `currentDocument.exists=true` por defecto (evita crear documentos fantasma en `users/` y devuelve `404` real si el usuario no existe).
+  - `cloud-db.ts` ahora protege las cuentas raíz `mskill`/`admin` contra degradación/desactivación, valida `role`/`is_active` y rota `sessionEpoch` únicamente cuando esos campos realmente cambian.
+  - `ai-proxy.ts`, `partner-quote.ts` y `get_security_policy` usan `readSecurityPolicyStrict` (fail-closed `503`); `rate.unavailable` devuelve `503` en vez de `429`/`403`; `passkey-auth.ts` evita sobrescribir `passkey-cid:*` de otro usuario (`409`); `session-auth.ts` exige `DESKTOP_BRIDGE_SECRET` en todos los hosts estrictos con anti-bot activo.
+  - `firestore.rules` alineado al modelo BFF (`sessionEpoch` documentado, `password_hash` opcional legacy y bloqueo de acceso cliente directo en `users/{userId}`).
+  - `LoginScreen.tsx` resetea Turnstile tras `requires2FA`, cancelación o `503`/`429`, propaga `twoFactorReason` y elimina el fallback muerto `authenticateCloudUser()`; `AdminSecurityMasterPanel.tsx` usa timestamps absolutos + `visibilitychange` en el contador OTP.
+- **Cloud Sync, Storage, Offline Queue y Feedback (`modernStorageEngine.ts`, `useEstimatesMirror.ts`, `healthService.ts`, `firestoreService.ts`, `sharedSkuCloudService.ts`, `offlineSyncQueue.ts`, `storePersistence.ts`, `store.tsx`, `types.ts`, `feedbackService.ts`):**
+  - Compactación de `localStorage` preserva todos los campos de gobernanza/manifiesto/estado (`allowedUsers`, `isRestricted`, `detailManifest`, `lastOperationId`, `isLocalOnly`); `mergeAndDeduplicateEstimates` prioriza IDB en empates y evita el latch irreversible de `isRestricted`.
+  - `repairStorageCache` reconoce `offline_queue` y `row_notes` completos al migrar `idb_fallback_*` y protege las cabeceras de estimates y reglas SKU.
+  - `getCloudEstimates` reconcilia contra `remoteMap` real; `getEstimateVersionInfo` usa el máximo `versionNumber` (`v0_RAW -> v1 -> v2`); `sharedSkuCloudService` limpia tombstones al republicar, elimina `deleteDoc` en lecturas y reporta `syncedToCloud` explícito para replay offline.
+  - `resetEstimateMirrorForAccountChange` notifica e hidrata IDB; `clearClientSessionArtifacts(true)` purga `cisco_estimates_history_v2`; `toggleEstimateRestriction` y `deleteCloudUser` verifican offline y confirman en servidor antes de mutar caché local; `feedbackService` respeta offline, filtra `delete_ticket` pendientes y limpia `resolvedAt` al reabrir.
+- **Finanzas, Comercial, Fechas y Excel (`dateUtils.ts`, `demandIntelligenceService.ts`, `fastTrackParser.ts`, `fastTrackAuditor.ts`, `calculations.ts`, `pipelineService.ts`, `forecastService.ts`, `ForecastView.tsx`, `boTrackingService.ts`, `DsvModal.tsx`, `ccwExcelGenerator.ts`, `excelEngine.ts`):**
+  - `parseDateBySource` soporta prefijo `Date:/Fecha:`, guiones y meses en inglés/español; `demandIntelligenceService` resuelve fechas con fallback encadenado y lee `processedAt` en CCW-R.
+  - `fastTrackParser` corrige parseo de miles US (`$1,250` -> `1250`); `fastTrackAuditor` evita redondeo prematuro mensual; `solveGoalSeekParameters` respeta `0%` global en `custom_lines`.
+  - `forecastService` y `ForecastView` persisten solo registros modificados/creados, completan el merge de las 36 columnas y clasifican correctamente Hardware/Servicios/Suscripciones/Meraki y bodega `E1`/`ED` desde Estimates.
+  - `pipelineService` usa `DD/MM/YYYY`, preserva `grupoVentas` en merge, deduplica `notas` e incluye avances `1%–99%` en KPIs y `50%–99%` en recordatorios.
+  - `boTrackingService` lee `ciscoStandardPartNumber`; `DsvModal` resetea `autoFilledPartnerIdRef` y agrega fallback `listPrice * (1 - dcto%)`; `ccwExcelGenerator` suma `extraTransceivers` al GPL total Madre; `excelEngine` restaura `parameterMode`/`lineCustomParams` en `snapshotParams`.
+- **UI, Minería, Preventa IA, Desktop Python y Build (`db_manager.py`, `InteractiveTable.tsx`, `MobileEstimateCardList.tsx`, `SummaryCards.tsx`, `MiningAlertModal.tsx`, `OfflineConflictModal.tsx`, `EstimatesHistoryView.tsx`, `App.tsx`, `ConfiguriatorView.tsx`, `generate_build_info.js`, `prepare_deploy.js`):**
+  - `db_manager.py` preserva columnas V005 al consolidar y evita `estimate_items` huérfanos; `InteractiveTable`, `MobileEstimateCardList` y `SummaryCards` ocultan costos/márgenes/minería en Modo Cliente.
+  - `MiningAlertModal` reemplaza `%5BNUMERO_DEAL%5D` URL-encoded; `OfflineConflictModal` bloquea doble clic durante el avance de 1.2s y limpia timers; `EstimatesHistoryView` invierte el modal solo si la nube confirma; `MobileEstimateCardList` deriva `selectedItem` por `rowIdx`.
+  - `App.tsx` incluye `'admin_security'` en `cloudOnlyViews`; `ConfiguriatorView` soporta `saveDesktopBinaryFile` en Netformx CSV y avisa cuando falta texto técnico con imagen/PDF; `desktop_app/frontend/version.json` queda sincronizado en compilación.
+
+---
+
 ## [v2.54.10] - 2026-12-27
 
 ### Corregido

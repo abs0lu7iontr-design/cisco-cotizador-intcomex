@@ -848,7 +848,7 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                         }`}
                       >
                         <div>{item.lineNumber}</div>
-                        {isMain && item.isCustomParamApplied && (
+                        {!isClientMode && isMain && item.isCustomParamApplied && (
                           <span
                             className="inline-block px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 mt-0.5"
                             title={`Bloque custom: ${item.effectiveInternacionPct}% Int / ${item.effectiveArancelPct}% Ar / ${item.effectiveMargenPct}% Mg`}
@@ -883,7 +883,7 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                               <MessageSquare className="w-3 h-3" />
                             </button>
                           )}
-                          {item.isFastTrackPromo && (
+                          {!isClientMode && item.isFastTrackPromo && (
                             <span
                               className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-amber-950 text-amber-300 border border-amber-600/50"
                               title={`Promo Fast Track aplicada: ${item.fastTrackDiscountPct?.toFixed(1)}% dcto`}
@@ -911,7 +911,7 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                         {!isMain && (
                           <div className="text-[10px] text-slate-500 font-sans flex items-center gap-1 mt-0.5">
                             <span>↳ Hereda de {item.inheritedFromMotherLine || getMotherLineKey(item.lineNumber)}</span>
-                            {item.isCustomParamApplied && (
+                            {!isClientMode && item.isCustomParamApplied && (
                               <span className="text-indigo-400 font-mono text-[9px]">
                                 ({item.isIntangible ? "0% Int/Ar" : `${item.effectiveInternacionPct}% Int`} • {item.effectiveMargenPct}% Mg)
                               </span>

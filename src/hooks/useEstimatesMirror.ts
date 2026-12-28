@@ -74,6 +74,12 @@ let cachedSnapshot: CloudEstimateRecord[] = [];
 export function resetEstimateMirrorForAccountChange(): void {
   cachedHash = null;
   cachedSnapshot = [];
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('cisco-estimates-mirror-updated'));
+    if (getStorageActor()) {
+      void hydrateEstimatesMirrorFromIdb().catch(() => {});
+    }
+  }
 }
 
 function accountEstimateRecords(records: CloudEstimateRecord[]): CloudEstimateRecord[] {
@@ -158,7 +164,7 @@ export function mergeAndDeduplicateEstimates(records: CloudEstimateRecord[]): Cl
       const candidateHasItems = (cleanRecord.items?.length || 0) > 0;
       const existingHasItems = (existing.items?.length || 0) > 0;
 
-      const currentAccess = candidateTime >= existingTime ? cleanRecord : existing;
+      const currentAccess = candidateTime > existingTime ? cleanRecord : existing;
 
       const mergedRequests = deduplicateAccessRequests([
         ...(existing.accessRequests || []),
@@ -170,14 +176,14 @@ export function mergeAndDeduplicateEstimates(records: CloudEstimateRecord[]): Cl
           ? cleanRecord
           : !candidateHasItems && existingHasItems
           ? existing
-          : candidateTime >= existingTime
+          : candidateTime > existingTime
           ? cleanRecord
           : existing;
 
       map.set(key, {
         ...winner,
         id: existing.id?.startsWith('est_') ? existing.id : winner.id,
-        isRestricted: Boolean(existing.isRestricted || cleanRecord.isRestricted),
+        isRestricted: Boolean(currentAccess.isRestricted),
         allowedUsers: currentAccess.allowedUsers,
         accessRequests: mergedRequests,
       });

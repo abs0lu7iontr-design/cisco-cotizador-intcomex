@@ -64,7 +64,7 @@ export function calculatePipelineStats(deals: PipelineDealRecord[]): PipelineSta
     if (avance === 100) {
       dealsGanadosCount++;
       dealsGanadosUsd += usd;
-    } else if (avance >= 20 && avance <= 70) {
+    } else if (avance > 0 && avance < 100) {
       dealsEnNegociacionCount++;
       dealsEnNegociacionUsd += usd;
     }
@@ -202,7 +202,7 @@ export function generatePipelineReminders(deals: PipelineDealRecord[], now = new
     }
 
     // 2. Urgent Deals in negotiation for current month
-    if ((deal.porcentajeAvance === 50 || deal.porcentajeAvance === 70) && deal.mesCierre) {
+    if (deal.porcentajeAvance >= 50 && deal.porcentajeAvance < 100 && deal.mesCierre) {
       const currentMonthName = MESES_ANO[now.getMonth()];
       if (deal.mesCierre.toLowerCase() === currentMonthName.toLowerCase()) {
         reminders.push({
@@ -335,7 +335,7 @@ export function extractPipelineDealFromEstimate(
   currentUser?: UserSession | null
 ): PipelineDealRecord {
   const now = new Date();
-  const dateFormatted = `${now.getMonth() + 1}/${now.getDate()}/${now.getFullYear()}`;
+  const dateFormatted = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
   const currentMonthName = MESES_ANO[now.getMonth()];
 
   let totalMeraki = 0;
@@ -716,7 +716,7 @@ export async function importPipelineFromExcel(
     const servicios = parseNum(getCol(row, 'servicios', 13));
     const meraki = parseNum(getCol(row, 'meraki', 14));
     const am = cleanStr(getCol(row, 'am', 15));
-    const grupoVentas = cleanStr(getCol(row, 'grupoVentas', 16)) || 'Enterprise';
+    const rawGrupoVentas = cleanStr(getCol(row, 'grupoVentas', 16));
     const notas = cleanStr(getCol(row, 'notas', 17));
     const priceProt = formatCommercialDate(rawPriceProt, cleanStr(rawPriceProt), date1904);
 
@@ -755,8 +755,14 @@ export async function importPipelineFromExcel(
           servicios: servicios > 0 ? servicios : existing.servicios,
           meraki: meraki > 0 ? meraki : existing.meraki,
           am: am || existing.am,
-          grupoVentas: grupoVentas || existing.grupoVentas,
-          notas: notas ? (existing.notas ? `${existing.notas} | ${notas}` : notas) : existing.notas,
+          grupoVentas: rawGrupoVentas || existing.grupoVentas,
+          notas: notas
+            ? existing.notas
+              ? existing.notas.includes(notas)
+                ? existing.notas
+                : `${existing.notas} | ${notas}`
+              : notas
+            : existing.notas,
           priceProtectionExpiryDate: priceProt || existing.priceProtectionExpiryDate,
           updatedAt: now,
         };
@@ -785,7 +791,7 @@ export async function importPipelineFromExcel(
         servicios,
         meraki,
         am,
-        grupoVentas,
+        grupoVentas: rawGrupoVentas || 'Enterprise',
         notas,
         priceProtectionExpiryDate: priceProt,
         createdAt: now,

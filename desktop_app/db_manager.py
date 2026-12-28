@@ -314,27 +314,45 @@ class DatabaseManager:
                                 src_cur.execute("SELECT * FROM estimates")
                                 for row in src_cur.fetchall():
                                     d = dict(row)
+                                    # Preservar columnas V005 si existen o generar scope único seguro para evitar colisiones con INSERT OR IGNORE
+                                    est_id_val = d.get("id")
+                                    cisco_id = d.get("estimate_id_cisco") or ""
+                                    deal_id = d.get("deal_id") or ""
+                                    scope_key = d.get("commercial_scope_key") or f"migrated:{est_id_val}:{cisco_id}:{deal_id}"
+                                    ver_tag = d.get("version_tag") or "v1"
+                                    ver_num = d.get("version_number") if d.get("version_number") is not None else 1
+                                    is_active = d.get("is_active_version") if d.get("is_active_version") is not None else 1
+                                    base_v0 = d.get("baseline_v0_amount") if d.get("baseline_v0_amount") is not None else (d.get("net_cisco_total") or 0)
+                                    idem_key = d.get("idempotency_key")
+                                    dup_of = d.get("legacy_duplicate_of")
                                     target_cur.execute("""
                                         INSERT OR IGNORE INTO estimates (
                                             id, user_id, estimate_id_cisco, deal_id, partner_name,
                                             client_final_name, original_filename, stored_filepath,
                                             net_cisco_total, total_cotizado_intcomex, recargo_reglas_usd,
-                                            ganancia_intcomex_usd, items_count, created_at
-                                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                            ganancia_intcomex_usd, items_count, created_at,
+                                            commercial_scope_key, version_tag, version_number,
+                                            is_active_version, baseline_v0_amount, idempotency_key,
+                                            legacy_duplicate_of
+                                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                                     """, (
-                                        d["id"], d["user_id"], d["estimate_id_cisco"], d["deal_id"],
+                                        est_id_val, d["user_id"], cisco_id, deal_id,
                                         d["partner_name"], d["client_final_name"], d["original_filename"],
                                         d["stored_filepath"], d["net_cisco_total"], d["total_cotizado_intcomex"],
                                         d["recargo_reglas_usd"], d["ganancia_intcomex_usd"], d["items_count"],
-                                        d["created_at"]
+                                        d["created_at"], scope_key, ver_tag, ver_num, is_active, base_v0, idem_key, dup_of
                                     ))
                             except Exception:
                                 pass
 
                             try:
+                                target_cur.execute("SELECT id FROM estimates")
+                                valid_estimate_ids = {r[0] for r in target_cur.fetchall()}
                                 src_cur.execute("SELECT * FROM estimate_items")
                                 for row in src_cur.fetchall():
                                     d = dict(row)
+                                    if d.get("estimate_id") not in valid_estimate_ids:
+                                        continue
                                     target_cur.execute("""
                                         INSERT OR IGNORE INTO estimate_items (
                                             id, estimate_id, line_number, part_number, description, qty,

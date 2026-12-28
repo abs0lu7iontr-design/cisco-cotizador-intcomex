@@ -481,16 +481,23 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
     };
   }
 
-  // 8. Spanish textual date (e.g. "12 oct 2026", "12 de octubre de 2026 14:30")
-  const spanishTextMatch = s
+  // 8. Spanish or English textual date (e.g. "12 oct 2026", "18-Aug-2026", "Date: 18-Aug-2026", "12 de octubre de 2026 14:30")
+  const cleanedTextDate = s.replace(/^(?:date|fecha)\s*:\s*/i, '').trim();
+  const englishMonthMap: Record<string, number> = {
+    jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+    may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8,
+    sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11,
+    dec: 12, december: 12,
+  };
+  const spanishTextMatch = cleanedTextDate
     .toLowerCase()
     .match(
-      /^(\d{1,2})\s*(?:de\s+)?([a-záéíóú]+)\.?\s*(?:de\s+|del\s+|,\s*)?(\d{4})(?:[\s,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
+      /^(\d{1,2})[\s/-]*(?:de[\s/-]+)?([a-záéíóú]+)\.?[\s/-]*(?:de[\s/-]+|del[\s/-]+|,[\s]*)?(\d{4})(?:[\s,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
     );
   if (spanishTextMatch) {
     const day = parseInt(spanishTextMatch[1], 10);
     const monthName = spanishTextMatch[2];
-    const month = SPANISH_MONTHS[monthName] || 0;
+    const month = SPANISH_MONTHS[monthName] || englishMonthMap[monthName] || 0;
     const year = parseInt(spanishTextMatch[3], 10);
     const hasTime = spanishTextMatch[4] !== undefined;
     const hour = hasTime ? parseInt(spanishTextMatch[4], 10) : 12;

@@ -208,6 +208,12 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     const env = (context.env || {}) as EdgeEnv;
     const ip = context.request.headers.get('CF-Connecting-IP') || '0.0.0.0';
     const rate = await checkEdgeRateLimit(`passkey:${ip}`, 25, 300, env, { useKv: true });
+    if (rate.unavailable) {
+      return Response.json(
+        { success: false, error: 'Servicio de control temporalmente no disponible.' },
+        { status: 503, headers: corsHeaders }
+      );
+    }
     if (!rate.allowed) {
       return Response.json(
         { success: false, error: 'Demasiadas solicitudes Passkey. Intenta en unos minutos.' },
@@ -544,6 +550,19 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       // Hash credentialId so KV key length stays strictly <= 120 bytes (Workers KV limit: 512 bytes)
       // Also store reverse credentialId -> username index for passwordless discoverable logins
       const regCredHash = await sha256Hex(credentialId);
+      const existingOwner = await env.EDGE_SECURITY_KV.get(`passkey-cid:${regCredHash}`);
+      if (existingOwner && existingOwner !== session.username) {
+        let isRevokedSentinel = false;
+        try {
+          isRevokedSentinel = JSON.parse(existingOwner)?.revoked === true;
+        } catch {}
+        if (!isRevokedSentinel) {
+          return Response.json(
+            { success: false, error: 'Esta credencial Passkey ya se encuentra registrada en otra cuenta.' },
+            { status: 409, headers: corsHeaders }
+          );
+        }
+      }
       await Promise.all([
         env.EDGE_SECURITY_KV.put(
           `passkey:${session.username}:${regCredHash}`,

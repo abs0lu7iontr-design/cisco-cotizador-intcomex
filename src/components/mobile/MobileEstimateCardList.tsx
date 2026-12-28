@@ -22,10 +22,12 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
   isClientMode = false,
   onSetRule,
 }) => {
-  const [selectedItem, setSelectedItem] = useState<EstimateLineItem | null>(null);
+  const [selectedRowIdx, setSelectedRowIdx] = useState<number | null>(null);
+  const selectedItem =
+    selectedRowIdx !== null ? items.find((i) => i.rowIdx === selectedRowIdx) ?? null : null;
   const { dialogProps, titleId } = useAccessibleModal({
     isOpen: Boolean(selectedItem),
-    onClose: () => setSelectedItem(null),
+    onClose: () => setSelectedRowIdx(null),
   });
 
   const getRuleBadge = (item: EstimateLineItem) => {
@@ -65,11 +67,11 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
               key={item.rowIdx}
               role="button"
               tabIndex={0}
-              onClick={() => setSelectedItem(item)}
+              onClick={() => setSelectedRowIdx(item.rowIdx)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  setSelectedItem(item);
+                  setSelectedRowIdx(item.rowIdx);
                 }
               }}
               className={`p-3.5 rounded-2xl border transition-all cursor-pointer active:scale-[0.99] select-none focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
@@ -97,18 +99,18 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
                 </div>
               </div>
 
-              {/* Hierarchy & Custom Line Parameters */}
+              {/* Hierarchy & Custom Line Parameters (oculto en Modo Cliente) */}
               {!isMain && (
                 <div className="text-[10px] text-slate-500 font-sans flex items-center gap-1 mb-1.5">
                   <span>↳ Hereda de {item.inheritedFromMotherLine || (item.lineNumber ? `${item.lineNumber.split('.')[0]}.0` : '1.0')}</span>
-                  {item.isCustomParamApplied && (
+                  {!isClientMode && item.isCustomParamApplied && (
                     <span className="text-indigo-400 font-mono text-[9px]">
                       ({item.isIntangible ? '0% Int/Ar' : `${item.effectiveInternacionPct}% Int`} • {item.effectiveMargenPct}% Mg)
                     </span>
                   )}
                 </div>
               )}
-              {isMain && item.isCustomParamApplied && (
+              {!isClientMode && isMain && item.isCustomParamApplied && (
                 <div className="text-[10px] text-indigo-300 font-mono flex items-center gap-1 mb-1.5">
                   <span className="px-1.5 py-0.2 rounded bg-indigo-500/20 border border-indigo-500/30 text-[9px] font-bold">
                     Bloque Custom: {item.effectiveInternacionPct}% Int &bull; {item.effectiveMargenPct}% Mg
@@ -164,7 +166,7 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
         <div className="fixed inset-0 z-50 flex flex-col justify-end">
           <div
             className="fixed inset-0 bg-black/70 backdrop-blur-sm"
-            onClick={() => setSelectedItem(null)}
+            onClick={() => setSelectedRowIdx(null)}
           />
 
           <div
@@ -190,7 +192,7 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
               <button
                 type="button"
                 aria-label="Cerrar detalle de línea"
-                onClick={() => setSelectedItem(null)}
+                onClick={() => setSelectedRowIdx(null)}
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-slate-800 text-slate-400 hover:text-white shrink-0 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -254,7 +256,6 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
                       type="button"
                       onClick={() => {
                         onSetRule(selectedItem.rowIdx, 'equipo', selectedItem.partNumber);
-                        setSelectedItem({ ...selectedItem, appliedRule: 'equipo', isIntangible: false, llevaArancel: false });
                       }}
                       className={`min-h-[44px] py-2 px-2 rounded-xl text-center text-[10px] font-bold border transition-colors cursor-pointer ${
                         selectedItem.appliedRule === 'equipo' || (!selectedItem.isIntangible && !selectedItem.llevaArancel)
@@ -269,7 +270,6 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
                       type="button"
                       onClick={() => {
                         onSetRule(selectedItem.rowIdx, 'intangible', selectedItem.partNumber);
-                        setSelectedItem({ ...selectedItem, appliedRule: 'intangible', isIntangible: true, llevaArancel: false });
                       }}
                       className={`min-h-[44px] py-2 px-2 rounded-xl text-center text-[10px] font-bold border transition-colors cursor-pointer ${
                         selectedItem.appliedRule === 'intangible' || selectedItem.isIntangible
@@ -284,7 +284,6 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
                       type="button"
                       onClick={() => {
                         onSetRule(selectedItem.rowIdx, 'arancel', selectedItem.partNumber);
-                        setSelectedItem({ ...selectedItem, appliedRule: 'arancel', isIntangible: false, llevaArancel: true });
                       }}
                       className={`min-h-[44px] py-2 px-2 rounded-xl text-center text-[10px] font-bold border transition-colors cursor-pointer ${
                         selectedItem.appliedRule === 'arancel' || selectedItem.llevaArancel

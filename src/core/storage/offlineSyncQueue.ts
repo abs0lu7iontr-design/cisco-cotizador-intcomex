@@ -550,6 +550,9 @@ async function executeQueuedItem(item: OfflineQueueItem): Promise<QueueResult> {
         role: 'pm',
       };
       const res = await publishSharedSkuRules([ruleRec], author);
+      if (res.syncedToCloud === false) {
+        return { ok: false, error: res.error || 'No se pudo confirmar la regla SKU en la nube' };
+      }
       if (res.error && res.error.includes('almacenamiento local')) {
         return { ok: false, error: res.error };
       }

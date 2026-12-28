@@ -2368,10 +2368,11 @@ export async function getEstimateVersionInfo(
   }
 
   const activeVer = existing.activeVersion ?? 1;
-  const vCount =
-    existing.versionsCount ??
-    (existing.versionsSummary?.length || (activeVer > 0 ? activeVer : 1));
-  const nextVer = Math.max(activeVer, vCount) + 1;
+  const maxSummaryVer = (existing.versionsSummary || []).reduce(
+    (max, v) => Math.max(max, Number(v?.versionNumber) || 0),
+    0
+  );
+  const nextVer = Math.max(activeVer, maxSummaryVer) + 1;
 
   return {
     exists: true,
@@ -2384,7 +2385,9 @@ export async function getEstimateVersionInfo(
       existing.baselineV0Amount ?? existing.financialSummary?.totalNetCisco ?? 0,
     currentAmount:
       existing.currentAmount ?? existing.financialSummary?.totalCotizadoIntcomex ?? 0,
-    versionsCount: vCount,
+    versionsCount:
+      existing.versionsCount ??
+      (existing.versionsSummary?.length || (activeVer > 0 ? activeVer : 1)),
     versionsSummary: existing.versionsSummary || [],
     docId,
   };
@@ -3018,12 +3021,25 @@ export async function getCloudEstimates(
       await runScopedQueries();
     }
 
-    // Deduplicate remote list by estimateId (keep newest / deterministic docId first)
+    // Mapa separado con los documentos realmente devueltos por Firestore (para reconciliación precisa)
+    const remoteMap = new Map<string, CloudEstimateRecord>();
     for (const r of remoteList) {
       const key =
         r.estimateId && r.estimateId !== 'NA'
           ? `EST:${r.estimateId.trim().toUpperCase()}`
           : `ID:${r.id}`;
+      const prevRemote = remoteMap.get(key);
+      if (!prevRemote) {
+        remoteMap.set(key, r);
+      } else {
+        const prevVer = prevRemote.activeVersion ?? 1;
+        const candVer = r.activeVersion ?? 1;
+        const prevTime = prevRemote.updatedAt || prevRemote.createdAt || '';
+        const candTime = r.updatedAt || r.createdAt || '';
+        if (candVer > prevVer || (candVer === prevVer && candTime > prevTime)) {
+          remoteMap.set(key, r);
+        }
+      }
       const existing = dedupMap.get(key);
       if (!existing) {
         dedupMap.set(key, r);
@@ -3088,7 +3104,7 @@ export async function getCloudEstimates(
             r.versionsCount || 1
           ),
           versionsSummary: mergedSummaries,
-          isRestricted: Boolean(existing.isRestricted || r.isRestricted),
+          isRestricted: Boolean(winner.isRestricted),
           allowedUsers: r.allowedUsers,
           accessRequests: mergedRequests,
         });
@@ -3106,7 +3122,7 @@ export async function getCloudEstimates(
       const isStrictlyLocal = Boolean(
         l.isLocalOnly || l.storageScope === 'local_only' || l.privacyLevel === 'local_only'
       );
-      const remoteExisting = dedupMap.get(key);
+      const remoteExisting = remoteMap.get(key);
 
       if (!remoteExisting) {
         if (isStrictlyLocal) {
@@ -3330,17 +3346,12 @@ export async function toggleEstimateRestriction(
   isRestricted: boolean
 ): Promise<{ success: boolean; error?: string }> {
   const nowIso = new Date().toISOString();
+  const previousLocalList = getLocalEstimatesCache();
   try {
-    // 1. Update local cache immediately
-    const localList = getLocalEstimatesCache().map((item) => {
-      if (item.id === docId || (estimateId && estimateId !== 'NA' && item.estimateId === estimateId)) {
-        return { ...item, isRestricted, updatedAt: nowIso };
-      }
-      return item;
-    });
-    saveLocalEstimatesCache(localList);
-
-    // 2. Update Firestore
+    if (isAppOffline()) {
+      return { success: false, error: 'Se requiere conexión activa para modificar la visibilidad de la cotización.' };
+    }
+    // 1. Update Firestore first (avoid stale local state on rejection)
     const { db, isReady } = getFirestoreInstance();
     if (isReady && db) {
       const targetDocId = docId.startsWith('cloud-est-')
@@ -3361,8 +3372,18 @@ export async function toggleEstimateRestriction(
       );
     }
 
+    // 2. Update local cache after confirmation
+    const localList = previousLocalList.map((item) => {
+      if (item.id === docId || (estimateId && estimateId !== 'NA' && item.estimateId === estimateId)) {
+        return { ...item, isRestricted, updatedAt: nowIso };
+      }
+      return item;
+    });
+    saveLocalEstimatesCache(localList);
+
     return { success: true };
   } catch (err: any) {
+    saveLocalEstimatesCache(previousLocalList);
     console.warn('[Firestore Cloud Warning - toggleEstimateRestriction]:', err);
     return { success: false, error: err?.message || 'Error actualizando visibilidad' };
   }
@@ -4691,14 +4712,13 @@ export async function purgeDuplicateCloudUserDoc(
 export async function deleteCloudUser(
   username: string
 ): Promise<{ success: boolean; error?: string }> {
+  const previousUsers = getLocalUsersCache();
   try {
-    const clean = username.trim().toLowerCase();
-    const localList = getLocalUsersCache().filter((u) => u.username.toLowerCase() !== clean);
-    saveLocalUsersCache(localList);
-
-    if (!isAppOffline()) {
-      await ensureFirebaseAuthSession().catch(() => false);
+    if (isAppOffline()) {
+      return { success: false, error: 'Se requiere conexión activa para desactivar una cuenta de usuario.' };
     }
+    const clean = username.trim().toLowerCase();
+    await ensureFirebaseAuthSession().catch(() => false);
     const { db, isReady } = getFirestoreInstance();
     if (isReady && db) {
       // Las reglas de Firestore prohíben borrado físico de users (`allow delete: if false;`),
@@ -4709,12 +4729,15 @@ export async function deleteCloudUser(
           is_active: 0,
           updated_at: new Date().toISOString(),
         }),
-        2000
+        4000
       );
     }
+    const localList = previousUsers.filter((u) => u.username.toLowerCase() !== clean);
+    saveLocalUsersCache(localList);
 
     return { success: true };
   } catch (err: any) {
+    saveLocalUsersCache(previousUsers);
     console.warn('[Firestore Cloud Warning - deleteCloudUser]:', err);
     return { success: false, error: err?.message || 'Error eliminando usuario' };
   }

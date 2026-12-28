@@ -266,7 +266,7 @@ export async function persistProcessedEstimateHistory(
       ganancia_intcomex_usd: gananciaUsd,
       items_count: result.items.length,
       created_at: new Date().toISOString(),
-      username: currentUser?.username || 'mskill',
+      username: currentUser?.username || 'local',
     };
 
     const updatedHist = [

@@ -769,21 +769,24 @@ export async function repairStorageCache(): Promise<{ clearedKeys: number; freed
           try {
             const parsed = JSON.parse(val);
             const rest = key.slice('idb_fallback_'.length);
-            const sepIdx = rest.indexOf('_');
-            if (sepIdx > 0) {
-              const targetStore = rest.slice(0, sepIdx) as any;
-              const targetKey = rest.slice(sepIdx + 1);
-              if (targetStore && targetKey) {
-                const ok = await idbSet(targetStore, targetKey, parsed);
+            const knownStores = [STORES.ESTIMATES, STORES.ROW_NOTES, STORES.OFFLINE_QUEUE, STORES.KEYVAL];
+            const matchedStore = knownStores.find((s) => rest.startsWith(`${s}_`));
+            if (matchedStore) {
+              const targetKey = rest.slice(matchedStore.length + 1);
+              if (targetKey) {
+                const ok = await idbSet(matchedStore, targetKey, parsed);
                 if (ok) keysToClear.push(key);
               }
             }
           } catch {}
         }
         // 2. Claves de catálogo masivo o bóvedas pesadas (> 6 KB) que deben migrarse a IndexedDB
-        // (protegiendo claves de lectura síncrona crítica y colas pendientes)
+        // (protegiendo claves de lectura síncrona crítica, cabeceras de estimates y colas pendientes)
         else if (
+          !key.startsWith('cisco_cloud_estimates_cache_v2') &&
           !key.includes('cisco_sku_overrides_v2') &&
+          !key.includes('cisco_shared_sku_rules') &&
+          !key.includes('cisco_automated_backup_pending_sync_v1') &&
           !key.includes('cisco_partners_xcl_pending_writes_v1') &&
           !key.includes('cisco_local_platform_config_v1') &&
           !key.includes('tombstones') &&

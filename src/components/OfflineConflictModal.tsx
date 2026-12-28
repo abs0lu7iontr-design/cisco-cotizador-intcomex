@@ -45,17 +45,33 @@ export const OfflineConflictModal: React.FC<OfflineConflictModalProps> = ({
     }
   }, [isOpen, conflicts.length, currentConflict, onAllResolved]);
 
+  const advanceTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (advanceTimerRef.current) {
+        clearTimeout(advanceTimerRef.current);
+        advanceTimerRef.current = null;
+      }
+    };
+  }, []);
+
   if (!isOpen || conflicts.length === 0 || !currentConflict) return null;
 
   const handleResolve = async (mode: ConflictResolutionMode) => {
+    if (isResolving || advanceTimerRef.current) return;
     setIsResolving(true);
     setResolutionFeedback(null);
+    let scheduledAdvance = false;
     try {
       const res = await resolveOfflineConflict(currentConflict, mode);
       if (res.success) {
         setResolutionFeedback(res.message);
-        setTimeout(() => {
+        scheduledAdvance = true;
+        advanceTimerRef.current = setTimeout(() => {
+          advanceTimerRef.current = null;
           setResolutionFeedback(null);
+          setIsResolving(false);
           if (currentIndex + 1 < conflicts.length) {
             setCurrentIndex((prev) => prev + 1);
           } else {
@@ -66,7 +82,9 @@ export const OfflineConflictModal: React.FC<OfflineConflictModalProps> = ({
         setResolutionFeedback(`❌ ${res.message}`);
       }
     } finally {
-      setIsResolving(false);
+      if (!scheduledAdvance) {
+        setIsResolving(false);
+      }
     }
   };
 
