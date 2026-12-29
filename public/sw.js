@@ -7,7 +7,7 @@
 // 4. Explicit PURGE_CACHES message support for logout / lost-device wipe
 // ============================================================================
 
-const CACHE_NAME = 'cisco-automated-shell-v2.55.1';
+const CACHE_NAME = 'cisco-automated-shell-v2.55.2';
 
 const PRECACHE_ASSETS = [
   '/',

@@ -6,6 +6,18 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.55.2] - 2026-12-29
+
+### Mejorado
+
+- **Generador moderno de Informes Comerciales (`.xlsx`) con hidratación completa de equipos y valores finales (`endCustomerReportExporter.ts`, `EndCustomerReportModal.tsx`):**
+  - **Corrección de equipos faltantes / contaminación de Partner y Cliente Final:** hidratación en 4 niveles (*ítems inline → SQLite/IndexedDB local con 0 lecturas Cloud → versión activa y bloques → documento raíz histórico y respaldo `v0_RAW`*). Si un registro antiguo no tiene ítems guardados, el respaldo limpia nombres de Partner/Cliente/archivos y solo extrae SKUs Cisco reales o indica limpiamente que no hay detalle disponible.
+  - **Filtros avanzados:** Cliente Final (con chips frecuentes), Partner / Reseller, Ejecutivo / PM, Periodo (Todo el histórico, Mes actual, Trimestres Q1–Q4, mes específico o **Rango de fechas Desde/Hasta**), Equipo/SKU, **Valor Final Mínimo (USD)** y filtro **Solo equipos principales** (oculta cables, brackets, tapas y líneas `$0`).
+  - **Columnas configurables y Valores Finales (USD):** incluye por defecto `Valor Unit. Final (USD)` y `Valor Total Final (USD)` (sin exponer costos Net Cisco ni márgenes internos), más selectores opcionales para Partner, Estimate/Deal y Ejecutivo/PM.
+  - **Diseño Excel Ejecutivo de 2 hojas:** *Resumen Ejecutivo* (banner corporativo, 5 tarjetas KPI y tabla *Top Equipos/SKUs Cotizados*) + *Detalle Cotizado* (encabezado congelado, AutoFilter, formatos `$#,##0.00` y fila *TOTAL GENERAL* con fórmulas `SUM` en vivo).
+
+---
+
 ## [v2.55.1] - 2026-12-29
 
 ### Seguridad

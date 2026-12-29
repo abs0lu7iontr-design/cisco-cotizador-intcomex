@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.55.2',
+    date: '2026-12-29',
+    commit: 'feat-v2.55.2-modern-executive-report-filters-values-and-sku-hydration',
+    title: 'Informe Comercial Excel moderno: más filtros, valores finales USD y recuperación limpia de equipos',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Hidratación de equipos en 4 niveles (inline, SQLite/IDB local, subcolección versions y documento raíz histórico/v0_RAW) + filtro anti-contaminación para que jamás aparezcan nombres de Partner o Cliente Final en lugar de los equipos cotizados.',
+      'Nuevos filtros: Partner, Ejecutivo/PM, rango de fechas personalizado (Desde/Hasta), búsqueda por SKU/Equipo, Valor Final mínimo USD y toggle "Solo equipos principales" (sin cables ni brackets).',
+      'Nuevo diseño Excel de 2 hojas: "Resumen Ejecutivo" (tarjetas KPI + Top Equipos/SKUs) y "Detalle Cotizado" con Valores Finales USD, columnas configurables y fila TOTAL GENERAL con fórmulas SUM.',
+    ],
+  },
+  {
     version: '2.55.1',
     date: '2026-12-29',
     commit: 'security-v2.55.1-strip-preauth-recon-legends',
     title: 'Endurecimiento anti-reconocimiento en pantalla de Login pre-autenticación',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Eliminadas las leyendas "Paso 1 de 2 · Identificación", "Sin guardado automático", el badge de versión exacta y el texto "SSO Corporativo habilitado" de la pantalla pública de login.',

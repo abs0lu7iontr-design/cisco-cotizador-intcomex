@@ -6,21 +6,47 @@ import {
   buildEndCustomerReportFilename,
   buildEndCustomerReportRows,
   buildEndCustomerReportWorkbook,
+  DEFAULT_REPORT_FILTERS,
+  extractCleanEquipmentFallback,
+  filterEstimatesForReport,
+  isAuxiliaryEquipmentItem,
   matchesEndCustomerQuery,
   sanitizeExcelCellText,
 } from '../../src/modules/cloud/endCustomerReportExporter';
-import type { CloudEstimateRecord } from '../../src/modules/cloud/types';
+import type { CloudEstimateItem, CloudEstimateRecord } from '../../src/modules/cloud/types';
 
 const rootDir = path.resolve(__dirname, '..', '..');
 
+function makeItem(overrides: Partial<CloudEstimateItem> = {}): CloudEstimateItem {
+  return {
+    rowIdx: 1,
+    lineNumber: '1.0',
+    partNumber: 'C9200L-48P-4X-E',
+    description: 'Catalyst 9200L 48-port PoE+',
+    qty: 4,
+    unitListPrice: 5000,
+    netCiscoUnit: 2500,
+    discPct: 50,
+    transformedLeadTime: '28 días',
+    isIntangible: false,
+    llevaArancel: false,
+    costoInternacion: 0,
+    costoArancel: 0,
+    costoTotalUnitario: 2500,
+    precioVentaUnitario: 3000,
+    precioVentaExtendido: 12000,
+    ...overrides,
+  };
+}
+
 function makeEstimate(overrides: Partial<CloudEstimateRecord> = {}): CloudEstimateRecord {
   return {
-    id: 'est-1',
+    id: 'est_1',
     dealId: 'DEAL-1',
     estimateId: 'EST-1',
     partnerName: 'Supplyline',
     clientFinalName: 'Codelco',
-    originalFileName: 'codelco_switch.xlsx',
+    originalFileName: 'Supplyline_Codelco_Estimate_PK999.xlsx',
     createdAt: '2026-12-28T15:30:00.000Z',
     creator: { username: 'mskill', fullName: 'Mauricio Skill', role: 'admin' },
     financialSummary: {
@@ -34,93 +60,152 @@ function makeEstimate(overrides: Partial<CloudEstimateRecord> = {}): CloudEstima
     headerInfo: {} as any,
     itemsCount: 2,
     items: [
-      {
-        rowIdx: 1,
-        lineNumber: '1.0',
-        partNumber: 'C9200L-48P-4X-E',
-        description: 'Catalyst 9200L 48-port PoE+',
-        qty: 4,
-        unitListPrice: 5000,
-        netCiscoUnit: 2500,
-        discPct: 50,
-        transformedLeadTime: '28 días',
-        isIntangible: false,
-        llevaArancel: false,
-        costoInternacion: 0,
-        costoArancel: 0,
-        costoTotalUnitario: 2500,
-        precioVentaUnitario: 3000,
-        precioVentaExtendido: 12000,
-      },
-      {
+      makeItem(),
+      makeItem({
         rowIdx: 2,
+        partNumber: 'CAB-TA-NA',
+        description: 'North America AC Type A Power Cable',
+        qty: 4,
+        unitListPrice: 0,
+        netCiscoUnit: 0,
+        precioVentaUnitario: 0,
+        precioVentaExtendido: 0,
+      }),
+      makeItem({
+        rowIdx: 3,
         lineNumber: '',
         partNumber: '',
         description: 'Nota informativa interna',
         qty: 0,
         unitListPrice: 0,
         netCiscoUnit: 0,
-        discPct: 0,
-        transformedLeadTime: '',
-        isIntangible: true,
-        llevaArancel: false,
-        costoInternacion: 0,
-        costoArancel: 0,
-        costoTotalUnitario: 0,
         precioVentaUnitario: 0,
         precioVentaExtendido: 0,
         isInfoRow: true,
-      },
+      }),
     ],
     customOverrideMap: {},
     ...overrides,
   };
 }
 
-describe('Informe por Cliente Final (.xlsx) (v2.54.16)', () => {
-  it('filtra cliente final sin distinguir mayúsculas ni acentos y neutraliza fórmulas Excel', () => {
-    expect(matchesEndCustomerQuery('CODELCO CHILE - División El Teniente', 'codelco')).toBe(true);
-    expect(matchesEndCustomerQuery('Codelco', 'CODELCO')).toBe(true);
-    expect(matchesEndCustomerQuery('AES Andes', 'codelco')).toBe(false);
-    expect(sanitizeExcelCellText('=SUM(A1:A2)')).toBe("'=SUM(A1:A2)");
-    expect(buildEndCustomerReportFilename('Codelco Chile')).toMatch(/^Informe_codelco_chile_\d{4}-\d{2}-\d{2}\.xlsx$/);
-  });
-
-  it('genera únicamente 3 columnas (Cliente Final, Lo que Cotizó, Cuándo se Cotizó) en modos per_item y per_quote', async () => {
-    const est1 = makeEstimate();
-    const est2 = makeEstimate({
-      id: 'est-2',
-      estimateId: 'EST-2',
-      clientFinalName: 'Codelco Chuquicamata',
-      createdAt: '2026-11-10T14:00:00.000Z',
-      modelName: 'Renovación Firewall Firepower',
+describe('Informe Ejecutivo Comercial por Cliente Final (.xlsx) (v2.55.2)', () => {
+  it('jamás filtra el nombre del Partner o Cliente Final en la columna de equipos cuando faltan ítems', () => {
+    const pollutedLegacy = makeEstimate({
+      id: 'est_legacy_1',
+      partnerName: 'Supplyline',
+      clientFinalName: 'Codelco',
+      modelName: 'Supplyline - Codelco',
+      originalFileName: 'Supplyline_Codelco_Estimate_PK169990070MV.xlsx',
+      itemsCount: 12,
       items: [],
     });
+    const fallback = extractCleanEquipmentFallback(pollutedLegacy);
+    expect(fallback.toLowerCase()).not.toContain('supplyline');
+    expect(fallback.toLowerCase()).not.toContain('codelco');
+    expect(fallback).toContain('12 ítems');
 
-    const rowsPerItem = buildEndCustomerReportRows([est2, est1], {}, 'per_item');
-    expect(rowsPerItem).toHaveLength(2);
-    expect(rowsPerItem[0].clientFinal).toBe('Codelco');
-    expect(rowsPerItem[0].quotedWhat).toBe('4x C9200L-48P-4X-E — Catalyst 9200L 48-port PoE+');
-    expect(rowsPerItem[0].quotedAt).toMatch(/28[-/]12[-/]2026/);
-    expect(rowsPerItem[1].clientFinal).toBe('Codelco Chuquicamata');
-    expect(rowsPerItem[1].quotedWhat).toBe('Renovación Firewall Firepower');
+    // Si el archivo sí contiene un SKU real de Cisco, lo extrae limpio sin Partner ni Cliente
+    const skuNamedFile = makeEstimate({
+      id: 'est_legacy_2',
+      partnerName: 'Sisdef',
+      clientFinalName: 'Armada',
+      modelName: '',
+      originalFileName: 'sisdef_armada_19xC9200L_Estimate_PK169990070MV.xlsx',
+      items: [],
+    });
+    const extracted = extractCleanEquipmentFallback(skuNamedFile);
+    expect(extracted).toContain('19xC9200L');
+    expect(extracted.toLowerCase()).not.toContain('sisdef');
+  });
 
-    const bytes = await buildEndCustomerReportWorkbook(rowsPerItem);
+  it('aplica filtros combinados (Cliente, Partner, PM, Rango Fechas, Monto Mínimo, SKU y Solo Equipos Principales)', () => {
+    expect(matchesEndCustomerQuery('CODELCO CHILE - División El Teniente', 'codelco')).toBe(true);
+    expect(sanitizeExcelCellText('=SUM(A1:A2)')).toBe("'=SUM(A1:A2)");
+    expect(buildEndCustomerReportFilename('Codelco Chile')).toMatch(/^Informe_codelco_chile_\d{4}-\d{2}-\d{2}\.xlsx$/);
+
+    const e1 = makeEstimate({ id: 'est_a', partnerName: 'Supplyline', createdAt: '2026-12-20T15:00:00.000Z' });
+    const e2 = makeEstimate({
+      id: 'est_b',
+      partnerName: 'Siemens',
+      creator: { username: 'jmiranda', fullName: 'Johana Miranda', role: 'standard' },
+      createdAt: '2026-10-05T15:00:00.000Z',
+      financialSummary: { ...e1.financialSummary, totalCotizadoIntcomex: 3000 },
+    });
+
+    const byPartnerAndRange = filterEstimatesForReport([e1, e2], {
+      ...DEFAULT_REPORT_FILTERS,
+      customerQuery: 'codelco',
+      partnerFilter: 'Supplyline',
+      periodFilter: 'custom',
+      dateFrom: '2026-12-01',
+      dateTo: '2026-12-31',
+      minAmountUsd: 5000,
+    });
+    expect(byPartnerAndRange.map((x) => x.id)).toEqual(['est_a']);
+
+    // Solo equipos principales oculta CAB-TA-NA y deja C9200L-48P-4X-E
+    expect(isAuxiliaryEquipmentItem(e1.items[1])).toBe(true);
+    expect(isAuxiliaryEquipmentItem(e1.items[0])).toBe(false);
+
+    const mainOnlyRows = buildEndCustomerReportRows([e1], {}, 'per_item', {
+      onlyMainEquipment: true,
+      skuQuery: 'C9200L',
+    });
+    expect(mainOnlyRows).toHaveLength(1);
+    expect(mainOnlyRows[0].sku).toBe('C9200L-48P-4X-E');
+    expect(mainOnlyRows[0].unitFinalUsd).toBe(3000);
+    expect(mainOnlyRows[0].totalFinalUsd).toBe(12000);
+  });
+
+  it('genera Excel moderno de 2 hojas (Resumen Ejecutivo + Detalle Cotizado) con valores finales USD y fórmula SUM', async () => {
+    const est1 = makeEstimate();
+    const rows = buildEndCustomerReportRows([est1], {}, 'per_item', { onlyMainEquipment: true });
+
+    const bytes = await buildEndCustomerReportWorkbook(rows, {
+      titleFilterLabel: 'Codelco',
+      filterSummary: 'Cliente: Codelco | Todo el histórico',
+      rowMode: 'per_item',
+      columns: {
+        includeFinalValues: true,
+        includePartner: false,
+        includeEstimateRef: false,
+        includeCreator: false,
+      },
+    });
+
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-    const sheet = wb.getWorksheet('Informe Cliente Final');
-    expect(sheet).toBeDefined();
-    expect(sheet!.columnCount).toBe(3);
-    expect(sheet!.getRow(1).values).toEqual([undefined, 'Cliente Final', 'Lo que Cotizó', 'Cuándo se Cotizó']);
-    expect(sheet!.rowCount).toBe(3);
+
+    const summarySheet = wb.getWorksheet('Resumen Ejecutivo');
+    const detailSheet = wb.getWorksheet('Detalle Cotizado');
+    expect(summarySheet).toBeDefined();
+    expect(detailSheet).toBeDefined();
+
+    // Encabezados exactos sin columnas internas de costo/margen
+    expect(detailSheet!.getRow(1).values).toEqual([
+      undefined,
+      'Cliente Final',
+      'SKU / Equipo',
+      'Descripción del Equipo',
+      'Cant.',
+      'Valor Unit. Final (USD)',
+      'Valor Total Final (USD)',
+      'Cuándo se Cotizó',
+    ]);
+    // Fila de total general con fórmula SUM
+    const totalRow = detailSheet!.getRow(3);
+    expect(String(totalRow.getCell(1).value)).toContain('TOTAL GENERAL');
+    expect((totalRow.getCell(6).value as any)?.formula).toBe('SUM(F2:F2)');
   });
 
   it('integra el botón y modal en EstimatesHistoryView respetando privacidad y sin exponer proveedores', () => {
     const historySrc = fs.readFileSync(path.join(rootDir, 'src/components/EstimatesHistoryView.tsx'), 'utf8');
     const modalSrc = fs.readFileSync(path.join(rootDir, 'src/components/EndCustomerReportModal.tsx'), 'utf8');
     expect(historySrc).toContain('EndCustomerReportModal');
-    expect(historySrc).toContain('Informe Cliente Final (.xlsx)');
     expect(historySrc).toContain('accessibleEstimatesForReport');
+    expect(modalSrc).toContain('Valores Finales (USD)');
+    expect(modalSrc).toContain('Solo equipos principales');
     expect(modalSrc).not.toMatch(/Firestore|Firebase|Cloudflare/i);
   });
 });
