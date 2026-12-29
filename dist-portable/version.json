@@ -1,10 +1,10 @@
 {
   "name": "cisco-automated",
-  "version": "2.54.15",
-  "git_commit": "e13c288",
+  "version": "2.54.16",
+  "git_commit": "09bd93c",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-29T00:58:02.217Z",
-  "release_notes": "• Hora real de reinicio de cuota diaria Base Cloud y diagnóstico claro en Login (`functions/lib/cloudReadQuota.ts`, `functions/api/session-auth.ts`, `HealthDashboardView.tsx`):\n• Corregida la zona horaria del medidor diario `50K`: la cuota diaria sin costo se reinicia a las `00:00 PT` (`America/Los_Angeles` = `05:00 CL` en horario de verano / `03:00 CL` en invierno), no a las `00:00 UTC` (`21:00 CL`).\n• `session-auth.ts` ahora distingue `httpStatus === 429` (`code: 'QUOTA_EXCEEDED'`) de otras caídas de directorio (`DIRECTORY_UNAVAILABLE`), informando con precisión la hora de reinicio y la opción de Modo Offline cuando se agota la cuota diaria.",
+  "build_timestamp": "2026-12-29T10:54:09.638Z",
+  "release_notes": "• Informe descargable por Cliente Final en Excel (`.xlsx`) (`endCustomerReportExporter.ts`, `EndCustomerReportModal.tsx`, `EstimatesHistoryView.tsx`):\n• Nuevo botón Informe Cliente Final (.xlsx) en *Historial Estimates* para filtrar cualquier Cliente Final (ej. *Codelco*) sobre todo el histórico o un mes específico y descargar un Excel limpio con únicamente 3 columnas: `Cliente Final`, `Lo que Cotizó` y `Cuándo se Cotizó` (sin precios, márgenes ni datos internos).\n• Hidrata automáticamente los bloques de detalle (`detail_blocks`) faltantes en lotes de 4, soporta vista 1 fila por ítem o 1 fila por cotización, protege contra inyección de fórmulas Excel y funciona tanto en navegador Web/Móvil como en la App Desktop.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop"

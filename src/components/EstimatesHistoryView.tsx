@@ -29,6 +29,9 @@ import {
 const FirebaseConfigModal = lazy(() =>
   import('../modules/cloud/FirebaseConfigModal').then((m) => ({ default: m.FirebaseConfigModal }))
 );
+const EndCustomerReportModal = lazy(() =>
+  import('./EndCustomerReportModal').then((m) => ({ default: m.EndCustomerReportModal }))
+);
 import { useCiscoAutomatedStore } from '../core/store';
 import { canUserAccessEstimate, canWrite, isAdminRole } from '../utils/accessControl';
 import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
@@ -230,6 +233,12 @@ export function EstimatesHistoryView() {
   const [permissionsModalEstimate, setPermissionsModalEstimate] =
     useState<CloudEstimateRecord | null>(null);
   const [isFirebaseModalOpen, setIsFirebaseModalOpen] = useState(false);
+  const [isEndCustomerReportOpen, setIsEndCustomerReportOpen] = useState(false);
+
+  const accessibleEstimatesForReport = useMemo(
+    () => estimates.filter((e) => canUserAccessEstimate(e, currentUser)),
+    [estimates, currentUser]
+  );
 
   // Version Selection & Concurrency Controller for selectedEstimateDetail (Item 2)
   const versionControllerRef = useRef(createVersionSelectionController());
@@ -1015,6 +1024,16 @@ export function EstimatesHistoryView() {
 
         {/* Action Buttons */}
         <div className="flex items-center flex-wrap gap-2.5">
+          <button
+            type="button"
+            onClick={() => setIsEndCustomerReportOpen(true)}
+            className="inline-flex items-center space-x-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2.5 rounded-xl shadow-lg shadow-emerald-600/25 transition-all cursor-pointer"
+            title="Descargar informe Excel por Cliente Final (Cliente Final, Lo que Cotizó y Fecha)"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>Informe Cliente Final (.xlsx)</span>
+          </button>
+
           {isAdminRole(currentUser) && (
             <button
               onClick={() => setIsFirebaseModalOpen(true)}
@@ -2862,6 +2881,21 @@ export function EstimatesHistoryView() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* End Customer Report Export Modal (3 columns only: Cliente Final, Lo que Cotizó, Cuándo se Cotizó) */}
+      {isEndCustomerReportOpen && (
+        <Suspense fallback={null}>
+          <EndCustomerReportModal
+            isOpen={isEndCustomerReportOpen}
+            onClose={() => setIsEndCustomerReportOpen(false)}
+            accessibleEstimates={accessibleEstimatesForReport}
+            initialQuery={searchTerm}
+            availableMonths={availableMonths}
+            onExportSuccess={(msg) => showToast(msg, 'success')}
+            onExportError={(msg) => showToast(msg, 'error')}
+          />
+        </Suspense>
       )}
 
               {/* Firebase Cloud Configuration Modal (Admin only) */}

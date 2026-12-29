@@ -6,6 +6,16 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.16] - 2026-12-29
+
+### Agregado
+
+- **Informe descargable por Cliente Final en Excel (`.xlsx`) (`endCustomerReportExporter.ts`, `EndCustomerReportModal.tsx`, `EstimatesHistoryView.tsx`):**
+  - Nuevo botón **Informe Cliente Final (.xlsx)** en *Historial Estimates* para filtrar cualquier Cliente Final (ej. *Codelco*) sobre todo el histórico o un mes específico y descargar un Excel limpio con **únicamente 3 columnas**: `Cliente Final`, `Lo que Cotizó` y `Cuándo se Cotizó` (sin precios, márgenes ni datos internos).
+  - Hidrata automáticamente los bloques de detalle (`detail_blocks`) faltantes en lotes de 4, soporta vista **1 fila por ítem** o **1 fila por cotización**, protege contra inyección de fórmulas Excel y funciona tanto en navegador Web/Móvil como en la App Desktop.
+
+---
+
 ## [v2.54.15] - 2026-12-28
 
 ### Corregido

@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.16',
+    date: '2026-12-29',
+    commit: 'feat-v2.54.16-end-customer-excel-report-exporter',
+    title: 'Nuevo Informe descargable por Cliente Final (.xlsx) en Historial Estimates',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Botón "Informe Cliente Final (.xlsx)" en Historial Estimates para filtrar por cliente final (ej. Codelco) en todo el histórico o por mes y descargar un Excel limpio.',
+      'Contiene exclusivamente las 3 columnas solicitadas: Cliente Final, Lo que Cotizó y Cuándo se Cotizó (sin precios, márgenes ni datos internos), con opción de 1 fila por ítem o 1 fila por cotización.',
+      'Hidrata automáticamente el detalle de ítems desde la nube cuando corresponde y soporta descarga Web, Móvil y Desktop.',
+    ],
+  },
+  {
     version: '2.54.15',
     date: '2026-12-28',
     commit: 'fix-v2.54.15-pt-quota-reset-and-429-login-code',
     title: 'Corrección de hora real de reinicio de cuota (00:00 PT / 05:00 CL) y diagnóstico 429 en Login',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Alineado el contador diario 50K en Salud del Sistema al reinicio real de medianoche Hora del Pacífico (00:00 PT = 05:00 CL verano / 03:00 CL invierno).',
