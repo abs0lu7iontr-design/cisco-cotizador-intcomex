@@ -1,7 +1,7 @@
 // ============================================================================
 // CLOUDFLARE PAGES FUNCTIONS: Daily Cloud DB Read Quota Estimator (50K/day)
-// Tracks estimated document reads per UTC day (resets 00:00 UTC / 21:00 CL summer,
-// 20:00 CL winter) using in-isolate batching + infrequent KV flushes so the
+// Tracks estimated document reads per Pacific Time day (matches Base Cloud
+// Spark reset at 00:00 PT = 08:00 UTC / 05:00 CL summer, 07:00 UTC / 03:00 CL winter)
 // meter itself never burns Cloud DB reads or KV write quota.
 // ============================================================================
 
@@ -34,21 +34,73 @@ interface QuotaBucketState {
 }
 
 let state: QuotaBucketState = {
-  dateKey: getUtcDateKey(),
+  dateKey: getPacificDateKey(),
   pendingReads: 0,
   pendingByCollection: {},
   lastFlushMs: Date.now(),
   flushing: null,
 };
 
-export function getUtcDateKey(nowMs = Date.now()): string {
-  return new Date(nowMs).toISOString().slice(0, 10);
+function getTimeZoneDateParts(nowMs: number, timeZone: string): { year: number; month: number; day: number; hour: number; minute: number; second: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(nowMs));
+  const map: Record<string, number> = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = Number(p.value) || 0;
+  }
+  return {
+    year: map.year,
+    month: map.month,
+    day: map.day,
+    hour: map.hour === 24 ? 0 : map.hour,
+    minute: map.minute,
+    second: map.second,
+  };
 }
 
-export function getNextUtcResetInfo(nowMs = Date.now()): { resetAtUtcIso: string; resetAtChileLabel: string } {
-  const now = new Date(nowMs);
-  const nextMidnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0));
-  let chileHour = '21:00';
+function pacificOffsetMsAt(utcMs: number): number {
+  const p = getTimeZoneDateParts(utcMs, 'America/Los_Angeles');
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return asUtc - utcMs;
+}
+
+export function getPacificDateKey(nowMs = Date.now()): string {
+  try {
+    const p = getTimeZoneDateParts(nowMs, 'America/Los_Angeles');
+    return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+  } catch {
+    return new Date(nowMs).toISOString().slice(0, 10);
+  }
+}
+
+export function getNextPacificResetInfo(nowMs = Date.now()): { resetAtUtcIso: string; resetAtChileLabel: string } {
+  let nextMidnightUtcMs = Date.UTC(
+    new Date(nowMs).getUTCFullYear(),
+    new Date(nowMs).getUTCMonth(),
+    new Date(nowMs).getUTCDate() + 1,
+    8,
+    0,
+    0,
+    0
+  );
+  try {
+    const p = getTimeZoneDateParts(nowMs, 'America/Los_Angeles');
+    const approxUtc = Date.UTC(p.year, p.month - 1, p.day + 1, 0, 0, 0, 0);
+    const offset1 = pacificOffsetMsAt(approxUtc);
+    const candidate = approxUtc - offset1;
+    const offset2 = pacificOffsetMsAt(candidate);
+    nextMidnightUtcMs = approxUtc - offset2;
+  } catch {}
+  const nextMidnight = new Date(nextMidnightUtcMs);
+  let chileHour = '05:00';
   try {
     chileHour = new Intl.DateTimeFormat('es-CL', {
       timeZone: 'America/Santiago',
@@ -59,12 +111,12 @@ export function getNextUtcResetInfo(nowMs = Date.now()): { resetAtUtcIso: string
   } catch {}
   return {
     resetAtUtcIso: nextMidnight.toISOString(),
-    resetAtChileLabel: `${chileHour} CL (00:00 UTC)`,
+    resetAtChileLabel: `${chileHour} CL (00:00 PT)`,
   };
 }
 
 function ensureCurrentDay(nowMs = Date.now()): string {
-  const today = getUtcDateKey(nowMs);
+  const today = getPacificDateKey(nowMs);
   if (state.dateKey !== today) {
     state = {
       dateKey: today,
@@ -93,7 +145,7 @@ function addIntoMap(target: Record<string, number>, key: string, count: number):
 
 export function resetDailyReadQuotaStateForTests(): void {
   state = {
-    dateKey: getUtcDateKey(),
+    dateKey: getPacificDateKey(),
     pendingReads: 0,
     pendingByCollection: {},
     lastFlushMs: Date.now(),
@@ -223,7 +275,7 @@ export async function getDailyReadQuotaStats(
   }
 
   const pct = Math.min(999, Math.round((readsUsed / DAILY_READ_QUOTA_LIMIT) * 1000) / 10);
-  const { resetAtUtcIso, resetAtChileLabel } = getNextUtcResetInfo(nowMs);
+  const { resetAtUtcIso, resetAtChileLabel } = getNextPacificResetInfo(nowMs);
 
   // Keep only top 8 collections sorted descending to keep payload compact
   const topEntries = Object.entries(combinedCols)
@@ -240,6 +292,6 @@ export async function getDailyReadQuotaStats(
     resetAtUtcIso,
     resetAtChileLabel,
     byCollection,
-    scopeNote: `Estimación operativa diaria UTC (reinicio ${resetAtChileLabel}).`,
+    scopeNote: `Estimación operativa diaria PT (reinicio ${resetAtChileLabel}).`,
   };
 }

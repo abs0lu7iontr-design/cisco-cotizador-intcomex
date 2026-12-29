@@ -866,10 +866,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       context.env.FIREBASE_SERVICE_ACCOUNT_JSON
     );
     if (credCheck.status === 'backend_error') {
+      const isQuotaExceeded = credCheck.httpStatus === 429;
       return new Response(
         JSON.stringify({
           success: false,
-          error: 'Servicio de directorio de usuarios no disponible temporalmente.',
+          code: isQuotaExceeded ? 'QUOTA_EXCEEDED' : 'DIRECTORY_UNAVAILABLE',
+          error: isQuotaExceeded
+            ? 'Cuota diaria de Base Cloud alcanzada. Se reinicia a las 00:00 PT (aprox. 05:00 CL). Usa Modo Offline si ya ingresaste antes en este equipo o contacta al Administrador.'
+            : 'Servicio de directorio de usuarios no disponible temporalmente.',
         }),
         { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
       );

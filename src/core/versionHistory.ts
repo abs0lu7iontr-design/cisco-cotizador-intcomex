@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.54.15',
+    date: '2026-12-28',
+    commit: 'fix-v2.54.15-pt-quota-reset-and-429-login-code',
+    title: 'Corrección de hora real de reinicio de cuota (00:00 PT / 05:00 CL) y diagnóstico 429 en Login',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Alineado el contador diario 50K en Salud del Sistema al reinicio real de medianoche Hora del Pacífico (00:00 PT = 05:00 CL verano / 03:00 CL invierno).',
+      'Login ahora distingue cuota diaria agotada (QUOTA_EXCEEDED, indicando reinicio 05:00 CL y opción Modo Offline) de fallas genéricas de directorio.',
+    ],
+  },
+  {
     version: '2.54.14',
     date: '2026-12-28',
     commit: 'feat-v2.54.14-admin-daily-read-quota-and-read-optimizations',
     title: 'Medidor diario 50K lecturas (solo Admin) en Salud del Sistema y optimización de polling/diagnóstico',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Nueva tarjeta solo para Administrador en Salud del Sistema: Cuota Diaria Base Cloud (50K lecturas), semáforo (verde/ámbar/rojo), hora de reinicio en Chile/UTC y desglose por colección.',

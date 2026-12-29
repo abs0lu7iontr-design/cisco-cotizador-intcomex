@@ -38,7 +38,11 @@ describe('Medidor diario 50K lecturas y optimizaciones de lectura (v2.54.14)', (
     expect(midStats.pct).toBe(0.3);
     expect(midStats.byCollection.estimates).toBe(100);
     expect(midStats.byCollection.cisco_forecast_records).toBe(50);
-    expect(midStats.resetAtChileLabel).toContain('CL (00:00 UTC)');
+    expect(midStats.resetAtChileLabel).toContain('CL (00:00 PT)');
+
+    const sessionAuthSrc = fs.readFileSync(path.join(rootDir, 'functions/api/session-auth.ts'), 'utf8');
+    expect(sessionAuthSrc).toContain("'QUOTA_EXCEEDED'");
+    expect(sessionAuthSrc).toContain('00:00 PT');
 
     // Al consultar como Admin con flushIfPositive, persiste delta una sola vez en KV
     const flushedStats = await getDailyReadQuotaStats(fakeEnv, { flushIfPositive: true });

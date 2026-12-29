@@ -6,6 +6,16 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.54.15] - 2026-12-28
+
+### Corregido
+
+- **Hora real de reinicio de cuota diaria Base Cloud y diagnóstico claro en Login (`functions/lib/cloudReadQuota.ts`, `functions/api/session-auth.ts`, `HealthDashboardView.tsx`):**
+  - Corregida la zona horaria del medidor diario `50K`: la cuota diaria sin costo se reinicia a las **`00:00 PT` (`America/Los_Angeles` = `05:00 CL` en horario de verano / `03:00 CL` en invierno)**, no a las `00:00 UTC` (`21:00 CL`).
+  - `session-auth.ts` ahora distingue `httpStatus === 429` (`code: 'QUOTA_EXCEEDED'`) de otras caídas de directorio (`DIRECTORY_UNAVAILABLE`), informando con precisión la hora de reinicio y la opción de **Modo Offline** cuando se agota la cuota diaria.
+
+---
+
 ## [v2.54.14] - 2026-12-28
 
 ### Agregado

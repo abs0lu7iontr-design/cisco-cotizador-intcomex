@@ -342,7 +342,7 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-400">
-                    Reinicio: <span className="text-slate-200 font-semibold">{q.resetAtChileLabel}</span> • Fecha UTC:{' '}
+                    Reinicio: <span className="text-slate-200 font-semibold">{q.resetAtChileLabel}</span> • Fecha PT:{' '}
                     <span className="font-mono text-slate-300">{q.dateKey}</span>
                   </p>
                 </div>
