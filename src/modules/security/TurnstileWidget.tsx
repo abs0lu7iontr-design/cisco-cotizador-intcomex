@@ -76,7 +76,6 @@ export function TurnstileWidget({
 
   const [isVerified, setIsVerified] = useState(false);
   const [widgetError, setWidgetError] = useState<string | null>(null);
-  const [lastErrorCode, setLastErrorCode] = useState<string | null>(null);
   const [scriptReloadSeq, setScriptReloadSeq] = useState(0);
 
   useEffect(() => {
@@ -111,25 +110,12 @@ export function TurnstileWidget({
             if (!isSubscribed) return;
             setIsVerified(true);
             setWidgetError(null);
-            setLastErrorCode(null);
             emitSuccess(token);
           },
           'error-callback': (errorCode: string) => {
             if (!isSubscribed) return;
-            console.warn('[Security Widget Error Callback - Code]:', errorCode);
             setIsVerified(false);
-            setLastErrorCode(errorCode || 'unknown');
-
-            let explanation = 'Desafío de seguridad no superado.';
-            if (errorCode === '110600' || errorCode === '600000') {
-              explanation = 'Dominio no autorizado para la verificación de seguridad (Error 110600).';
-            } else if (errorCode === '110200') {
-              explanation = 'Clave de verificación no válida o inactiva (Error 110200).';
-            } else if (errorCode === '300030') {
-              explanation = 'Fallo de red o conexión bloqueada (Error 300030).';
-            }
-
-            setWidgetError(`[Verificación ${errorCode || 'N/A'}] ${explanation}`);
+            setWidgetError('No se pudo completar la verificación de seguridad. Intenta nuevamente.');
             emitError(errorCode);
           },
           'expired-callback': () => {
@@ -141,10 +127,9 @@ export function TurnstileWidget({
         });
 
         widgetIdRef.current = id;
-      } catch (err: any) {
-        console.warn('[Security Widget Render Error]:', err);
+      } catch {
         if (isSubscribed) {
-          setWidgetError(`Error al inicializar verificación de seguridad: ${err?.message || err}`);
+          setWidgetError('No se pudo inicializar la verificación de seguridad.');
         }
       }
     };
@@ -161,8 +146,7 @@ export function TurnstileWidget({
       if (!isSubscribed) return;
       clearLoadTimers();
       setIsVerified(false);
-      setLastErrorCode('300030');
-      setWidgetError('[Verificación 300030] No se pudo cargar el módulo de verificación de seguridad.');
+      setWidgetError('No se pudo cargar la verificación de seguridad. Intenta nuevamente.');
       emitError('300030');
     };
 
@@ -204,7 +188,6 @@ export function TurnstileWidget({
     if (!resetSignal) return;
     setIsVerified(false);
     setWidgetError(null);
-    setLastErrorCode(null);
     if (widgetIdRef.current && window.turnstile) {
       try {
         window.turnstile.reset(widgetIdRef.current);
@@ -217,7 +200,6 @@ export function TurnstileWidget({
 
   const handleManualRetry = () => {
     setWidgetError(null);
-    setLastErrorCode(null);
     setIsVerified(false);
     if (widgetIdRef.current && window.turnstile) {
       try {
@@ -259,12 +241,7 @@ export function TurnstileWidget({
           <div className="flex items-start space-x-2">
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
             <div className="leading-snug">
-              <span className="font-mono">{widgetError}</span>
-              {lastErrorCode && (
-                <div className="mt-1 text-[10px] text-rose-300/80 font-mono">
-                  Error Code: <span className="font-bold text-rose-100">{lastErrorCode}</span>
-                </div>
-              )}
+              <span>{widgetError}</span>
             </div>
           </div>
           <button

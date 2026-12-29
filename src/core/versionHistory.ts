@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.55.1',
+    date: '2026-12-29',
+    commit: 'security-v2.55.1-strip-preauth-recon-legends',
+    title: 'Endurecimiento anti-reconocimiento en pantalla de Login pre-autenticación',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Eliminadas las leyendas "Paso 1 de 2 · Identificación", "Sin guardado automático", el badge de versión exacta y el texto "SSO Corporativo habilitado" de la pantalla pública de login.',
+      'Neutralizados los tooltips con detalles de protocolo (WebAuthn FIDO2 / YubiKey), la mención a cuentas administradoras en modo mantención y los códigos crudos del widget anti-bot en el DOM público.',
+    ],
+  },
+  {
     version: '2.55.0',
     date: '2026-12-29',
     commit: 'feat-v2.55.0-identifier-first-login-with-admin-toggle',
     title: 'Inicio de Sesión en Dos Pasos (Identifier-First) configurable por Administrador',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Nuevo flujo Identifier-First (activo por defecto): Paso 1 pide solo el usuario sin pre-rellenar ni guardar credenciales en el dispositivo (anti-enumeración) y Paso 2 ofrece Passkey-First o contraseña limpia con botón Cambiar.',

@@ -42,15 +42,26 @@ describe('Inicio de Sesión en Dos Pasos (Identifier-First) con Selector Admin (
     expect(masterPanel).toContain('Inicio de Sesión en Dos Pasos (Identifier-First)');
     expect(masterPanel).toContain('saveLocalPlatformConfig({ identifierFirstLogin: res.policy.identifierFirstLogin })');
 
-    // LoginScreen implementa Paso 1 / Paso 2 sin pre-guardar ni montar password en Paso 1 + fallback clásico
+    // LoginScreen implementa Paso 1 / Paso 2 sin leyendas de reconocimiento pre-auth + fallback clásico
     expect(loginScreen).toContain('serverIdentifierFirst');
     expect(loginScreen).toContain("loginStep === 'identifier'");
-    expect(loginScreen).toContain('Paso 1 de 2 · Identificación');
-    expect(loginScreen).toContain('Paso 2 de 2 · Verificación');
     expect(loginScreen).toContain('handleContinueToCredentials');
     expect(loginScreen).toContain('handleBackToIdentifier');
     expect(loginScreen).toContain('Verificar con Passkey (Biometría / PIN)');
     expect(loginScreen).toContain('Recordar usuario en este computador');
+
+    // Sin leyendas de reconocimiento para atacantes en pantalla de login pre-autenticación
+    expect(loginScreen).not.toContain('Paso 1 de 2');
+    expect(loginScreen).not.toContain('Paso 2 de 2');
+    expect(loginScreen).not.toContain('Sin guardado automático');
+    expect(loginScreen).not.toContain('getFormattedAppVersion');
+    expect(loginScreen).not.toContain('Solo cuentas administradoras pueden iniciar sesión');
+    expect(loginScreen).not.toContain('SSO Corporativo habilitado');
+    expect(loginScreen).not.toContain('WebAuthn FIDO2');
+
+    const turnstileWidget = readSrc('src/modules/security/TurnstileWidget.tsx');
+    expect(turnstileWidget).not.toContain('Error Code:');
+    expect(turnstileWidget).not.toContain('Error 110600');
 
     // Mantiene oscuridad de infraestructura en Panel Maestro (sin etiquetas visibles de proveedores)
     expect(masterPanel).not.toContain('Firestore');

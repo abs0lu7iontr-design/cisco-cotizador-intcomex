@@ -1,10 +1,10 @@
 {
   "name": "cisco-automated",
-  "version": "2.55.0",
-  "git_commit": "0bb8726",
+  "version": "2.55.1",
+  "git_commit": "0a79de5",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-29T19:37:42.773Z",
-  "release_notes": "• Inicio de Sesión en Dos Pasos (*Identifier-First*) con Selector en Panel Maestro del Administrador (`securityPolicy.ts`, `session-auth.ts`, `edgeSessionService.ts`, `localPlatformConfig.ts`, `AdminSecurityMasterPanel.tsx`, `LoginScreen.tsx`):\n• Modo Dos Pasos (activo por defecto):\n• *Paso 1 (Identificación):* solicita únicamente el usuario sin pre-rellenar ni guardar credenciales en el navegador (el campo de contraseña no existe en el DOM en el Paso 1) y avanza de forma uniforme sin enumerar cuentas (OWASP / NIST SP 800-63B).\n• *Paso 2 (Verificación):* muestra la cuenta ingresada con opción Cambiar, promueve Passkey (Biometría / PIN) como método principal y solicita la contraseña limpia (`autoComplete=\"new-password\"`, sin guardar usuario/clave en `localStorage`).\n• Selector para Administrador (*Panel Maestro de Seguridad*): nuevo control `Inicio de Sesión en Dos Pasos (Identifier-First)` para alternar entre el nuevo flujo de 2 pasos y el login clásico de 1 paso (desactivarlo para volver al modo clásico requiere código OTP de 6 dígitos enviado al correo del Administrador; reactivarlo es en 1 clic).",
+  "build_timestamp": "2026-12-29T19:45:58.172Z",
+  "release_notes": "• Endurecimiento anti-reconocimiento en pantalla de Login pre-autenticación (`LoginScreen.tsx`, `TurnstileWidget.tsx`):\n• Eliminada la barra `Paso 1 de 2 · Identificación / Sin guardado automático` que exponía el flujo interno y política de almacenamiento antes de autenticarse.\n• Ocultada la etiqueta exacta de versión (`v2.x.x`) en la pantalla de login pública (se mantiene visible una vez dentro de la sesión).\n• Eliminados tooltips con protocolos específicos (`WebAuthn FIDO2`, `YubiKey`), la leyenda `SSO Corporativo habilitado.`, la pista de cuentas administradoras en el aviso de mantención y los códigos internos de error del widget anti-bot (`Error Code: 110600`, etc.) en el DOM público.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop"

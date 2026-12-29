@@ -6,6 +6,17 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.55.1] - 2026-12-29
+
+### Seguridad
+
+- **Endurecimiento anti-reconocimiento en pantalla de Login pre-autenticación (`LoginScreen.tsx`, `TurnstileWidget.tsx`):**
+  - Eliminada la barra `Paso 1 de 2 · Identificación / Sin guardado automático` que exponía el flujo interno y política de almacenamiento antes de autenticarse.
+  - Ocultada la etiqueta exacta de versión (`v2.x.x`) en la pantalla de login pública (se mantiene visible una vez dentro de la sesión).
+  - Eliminados tooltips con protocolos específicos (`WebAuthn FIDO2`, `YubiKey`), la leyenda `SSO Corporativo habilitado.`, la pista de cuentas administradoras en el aviso de mantención y los códigos internos de error del widget anti-bot (`Error Code: 110600`, etc.) en el DOM público.
+
+---
+
 ## [v2.55.0] - 2026-12-29
 
 ### Agregado
