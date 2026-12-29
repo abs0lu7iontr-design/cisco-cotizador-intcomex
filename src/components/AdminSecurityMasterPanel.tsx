@@ -29,6 +29,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { useCiscoAutomatedStore } from '../core/store';
+import { saveLocalPlatformConfig } from '../core/storage/localPlatformConfig';
 import { isAdminRole } from '../utils/accessControl';
 import { useAccessibleModal } from '../utils/useAccessibleModal';
 import {
@@ -66,6 +67,17 @@ interface SecurityControlMeta {
 }
 
 const SECURITY_CONTROLS: SecurityControlMeta[] = [
+  {
+    key: 'identifierFirstLogin',
+    title: 'Inicio de Sesión en Dos Pasos (Identifier-First)',
+    description:
+      'Activo (Seguro): solicita primero el usuario sin guardar ni pre-rellenar credenciales, luego pide Passkey o contraseña en el Paso 2 (anti-enumeración). Desactivado: usa el login clásico de 1 paso con usuario y contraseña juntos.',
+    group: 'auth',
+    icon: Shield,
+    warningWhenInsecure:
+      'Modo clásico de 1 paso activo: el formulario muestra usuario y contraseña juntos y permite recordar el último usuario en el computador.',
+    otpHint: 'Cambiar al modo clásico de 1 paso requiere código enviado a tu correo',
+  },
   {
     key: 'turnstileEnabled',
     title: 'Verificación Anti-Bot en Inicio de Sesión',
@@ -177,6 +189,7 @@ function requiresAdminEmailOtp(
     'partnerPortalEnabled',
     'aiProxyEnabled',
     'strictLoginRateLimit',
+    'identifierFirstLogin',
   ];
   for (const key of disableKeys) {
     if (patch[key] === false && current[key] !== false) {
@@ -516,9 +529,10 @@ export const AdminSecurityMasterPanel: React.FC<AdminSecurityMasterPanelProps> =
 
   const posture = useMemo(() => {
     if (!policy) {
-      return { activeCount: 0, totalCore: 8, isReduced: false, isMaintenance: false };
+      return { activeCount: 0, totalCore: 9, isReduced: false, isMaintenance: false };
     }
     const coreChecks = [
+      policy.identifierFirstLogin,
       policy.global2FAEnabled,
       policy.require2FAOutsideChile,
       policy.turnstileEnabled,
@@ -530,6 +544,7 @@ export const AdminSecurityMasterPanel: React.FC<AdminSecurityMasterPanelProps> =
     ];
     const activeCount = coreChecks.filter(Boolean).length;
     const isReduced =
+      !policy.identifierFirstLogin ||
       !policy.global2FAEnabled ||
       !policy.require2FAOutsideChile ||
       !policy.turnstileEnabled ||
@@ -545,6 +560,7 @@ export const AdminSecurityMasterPanel: React.FC<AdminSecurityMasterPanelProps> =
   const needsSafeRestore = useMemo(() => {
     if (!policy) return false;
     return (
+      !policy.identifierFirstLogin ||
       !policy.global2FAEnabled ||
       !policy.require2FAOutsideChile ||
       !policy.turnstileEnabled ||
@@ -584,6 +600,7 @@ export const AdminSecurityMasterPanel: React.FC<AdminSecurityMasterPanelProps> =
       return;
     }
     setPolicy(res.policy);
+    saveLocalPlatformConfig({ identifierFirstLogin: res.policy.identifierFirstLogin });
     setStatusMsg(successMessage);
   };
 
@@ -619,6 +636,7 @@ export const AdminSecurityMasterPanel: React.FC<AdminSecurityMasterPanelProps> =
     // Solo endurece controles (jamás desactiva require2FAForAdminsInChile si el admin lo encendió),
     // por lo que el servidor lo permite en 1 clic sin requerir OTP.
     const safePatch: Partial<Record<AdminSecurityPolicyBooleanKey, boolean>> = {
+      identifierFirstLogin: true,
       global2FAEnabled: true,
       require2FAOutsideChile: true,
       turnstileEnabled: true,
@@ -667,6 +685,7 @@ export const AdminSecurityMasterPanel: React.FC<AdminSecurityMasterPanelProps> =
         return { ok: false, error: res.error || 'No se pudo aplicar el cambio de seguridad.' };
       }
       setPolicy(res.policy);
+      saveLocalPlatformConfig({ identifierFirstLogin: res.policy.identifierFirstLogin });
       setStatusMsg(`Cambio maestro autorizado por correo y aplicado: ${action.title}.`);
       return { ok: true };
     }

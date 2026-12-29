@@ -23,6 +23,7 @@ export interface SecurityPolicy {
   partnerPortalEnabled: boolean;
   aiProxyEnabled: boolean;
   strictLoginRateLimit: boolean;
+  identifierFirstLogin: boolean;
   maintenanceMode: boolean;
   updatedAt: string | null;
   updatedBy: string | null;
@@ -37,6 +38,7 @@ export type SecurityPolicyBooleanKey =
   | 'partnerPortalEnabled'
   | 'aiProxyEnabled'
   | 'strictLoginRateLimit'
+  | 'identifierFirstLogin'
   | 'maintenanceMode';
 
 export const SECURITY_POLICY_BOOLEAN_KEYS: readonly SecurityPolicyBooleanKey[] = [
@@ -48,6 +50,7 @@ export const SECURITY_POLICY_BOOLEAN_KEYS: readonly SecurityPolicyBooleanKey[] =
   'partnerPortalEnabled',
   'aiProxyEnabled',
   'strictLoginRateLimit',
+  'identifierFirstLogin',
   'maintenanceMode',
 ] as const;
 
@@ -60,6 +63,7 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
   partnerPortalEnabled: true,
   aiProxyEnabled: true,
   strictLoginRateLimit: true,
+  identifierFirstLogin: true,
   maintenanceMode: false,
   updatedAt: null,
   updatedBy: null,
@@ -82,6 +86,7 @@ export function doesPolicyPatchRequireEmailOtp(
     'partnerPortalEnabled',
     'aiProxyEnabled',
     'strictLoginRateLimit',
+    'identifierFirstLogin',
   ];
   for (const key of disableKeys) {
     if (patch[key] === false && current[key] !== false) {
@@ -113,6 +118,7 @@ function normalizePolicy(raw: Record<string, unknown> | null | undefined): Secur
     partnerPortalEnabled: typeof raw.partnerPortalEnabled === 'boolean' ? raw.partnerPortalEnabled : DEFAULT_SECURITY_POLICY.partnerPortalEnabled,
     aiProxyEnabled: typeof raw.aiProxyEnabled === 'boolean' ? raw.aiProxyEnabled : DEFAULT_SECURITY_POLICY.aiProxyEnabled,
     strictLoginRateLimit: typeof raw.strictLoginRateLimit === 'boolean' ? raw.strictLoginRateLimit : DEFAULT_SECURITY_POLICY.strictLoginRateLimit,
+    identifierFirstLogin: typeof raw.identifierFirstLogin === 'boolean' ? raw.identifierFirstLogin : DEFAULT_SECURITY_POLICY.identifierFirstLogin,
     maintenanceMode: typeof raw.maintenanceMode === 'boolean' ? raw.maintenanceMode : DEFAULT_SECURITY_POLICY.maintenanceMode,
     updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt.trim() ? raw.updatedAt : null,
     updatedBy: typeof raw.updatedBy === 'string' && raw.updatedBy.trim() ? raw.updatedBy : null,
@@ -197,6 +203,7 @@ export async function writeSecurityPolicy(
     partnerPortalEnabled: typeof patch.partnerPortalEnabled === 'boolean' ? patch.partnerPortalEnabled : currentRes.policy.partnerPortalEnabled,
     aiProxyEnabled: typeof patch.aiProxyEnabled === 'boolean' ? patch.aiProxyEnabled : currentRes.policy.aiProxyEnabled,
     strictLoginRateLimit: typeof patch.strictLoginRateLimit === 'boolean' ? patch.strictLoginRateLimit : currentRes.policy.strictLoginRateLimit,
+    identifierFirstLogin: typeof patch.identifierFirstLogin === 'boolean' ? patch.identifierFirstLogin : currentRes.policy.identifierFirstLogin,
     maintenanceMode: typeof patch.maintenanceMode === 'boolean' ? patch.maintenanceMode : currentRes.policy.maintenanceMode,
     updatedAt: patchKeys.updatedAt as string,
     updatedBy: patchKeys.updatedBy as string,

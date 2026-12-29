@@ -260,6 +260,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           success: true,
           turnstileEnabled: Boolean(policy.turnstileEnabled && (hasTurnstileSecret || isProdHost)),
           passkeyAuthEnabled: policy.passkeyAuthEnabled,
+          identifierFirstLogin: policy.identifierFirstLogin,
           maintenanceMode: policy.maintenanceMode,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
@@ -514,6 +515,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           (!result.policy.global2FAEnabled ||
             !result.policy.turnstileEnabled ||
             !result.policy.strictLoginRateLimit ||
+            !result.policy.identifierFirstLogin ||
             result.policy.maintenanceMode)
       );
       context.waitUntil?.(

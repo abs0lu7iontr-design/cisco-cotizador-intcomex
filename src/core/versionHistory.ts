@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.55.0',
+    date: '2026-12-29',
+    commit: 'feat-v2.55.0-identifier-first-login-with-admin-toggle',
+    title: 'Inicio de Sesión en Dos Pasos (Identifier-First) configurable por Administrador',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Nuevo flujo Identifier-First (activo por defecto): Paso 1 pide solo el usuario sin pre-rellenar ni guardar credenciales en el dispositivo (anti-enumeración) y Paso 2 ofrece Passkey-First o contraseña limpia con botón Cambiar.',
+      'Selector en Panel Maestro de Seguridad (Solo Admin): permite elegir entre el nuevo modo de 2 pasos o volver al login clásico de 1 paso (con confirmación obligatoria mediante código OTP al correo del Administrador).',
+      'Caché local del modo de login para evitar parpadeos al cargar y respetar la política incluso en Modo Offline.',
+    ],
+  },
+  {
     version: '2.54.16',
     date: '2026-12-29',
     commit: 'feat-v2.54.16-end-customer-excel-report-exporter',
     title: 'Nuevo Informe descargable por Cliente Final (.xlsx) en Historial Estimates',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Botón "Informe Cliente Final (.xlsx)" en Historial Estimates para filtrar por cliente final (ej. Codelco) en todo el histórico o por mes y descargar un Excel limpio.',

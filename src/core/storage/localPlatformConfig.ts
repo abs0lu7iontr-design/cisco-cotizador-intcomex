@@ -28,6 +28,7 @@ export interface LocalPlatformConfig {
   };
   rememberLastUser: boolean;
   lastUsername: string;
+  identifierFirstLogin?: boolean;
   isClientMode: boolean;
   activeQuoterTab: 'excel' | 'table' | 'calculator';
   navSidebarOpen: boolean;
@@ -49,6 +50,7 @@ export const FACTORY_DEFAULT_PLATFORM_CONFIG: LocalPlatformConfig = {
   },
   rememberLastUser: true,
   lastUsername: '',
+  identifierFirstLogin: true,
   isClientMode: false,
   activeQuoterTab: 'excel',
   navSidebarOpen: true,

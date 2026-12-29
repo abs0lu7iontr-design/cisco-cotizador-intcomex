@@ -6,6 +6,18 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.55.0] - 2026-12-29
+
+### Agregado
+
+- **Inicio de Sesión en Dos Pasos (*Identifier-First*) con Selector en Panel Maestro del Administrador (`securityPolicy.ts`, `session-auth.ts`, `edgeSessionService.ts`, `localPlatformConfig.ts`, `AdminSecurityMasterPanel.tsx`, `LoginScreen.tsx`):**
+  - **Modo Dos Pasos (activo por defecto):**
+    - *Paso 1 (Identificación):* solicita únicamente el usuario sin pre-rellenar ni guardar credenciales en el navegador (el campo de contraseña no existe en el DOM en el Paso 1) y avanza de forma uniforme sin enumerar cuentas (OWASP / NIST SP 800-63B).
+    - *Paso 2 (Verificación):* muestra la cuenta ingresada con opción **Cambiar**, promueve **Passkey (Biometría / PIN)** como método principal y solicita la contraseña limpia (`autoComplete="new-password"`, sin guardar usuario/clave en `localStorage`).
+  - **Selector para Administrador (*Panel Maestro de Seguridad*):** nuevo control `Inicio de Sesión en Dos Pasos (Identifier-First)` para alternar entre el nuevo flujo de 2 pasos y el login clásico de 1 paso (desactivarlo para volver al modo clásico requiere código OTP de 6 dígitos enviado al correo del Administrador; reactivarlo es en 1 clic).
+
+---
+
 ## [v2.54.16] - 2026-12-29
 
 ### Agregado

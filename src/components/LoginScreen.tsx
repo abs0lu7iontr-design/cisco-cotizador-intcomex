@@ -9,9 +9,11 @@ import {
   User,
   Lock,
   ArrowRight,
+  ArrowLeft,
   AlertCircle,
   Loader2,
   ShieldAlert,
+  ShieldCheck,
   Eye,
   EyeOff,
   Clock,
@@ -132,8 +134,15 @@ function saveSecurityState(state: SecurityState) {
 export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const { isOffline, isManualOffline } = useOfflineMode();
   const localConfig = getLocalPlatformConfig();
+  const initialIdentifierFirst = localConfig.identifierFirstLogin !== false;
+
+  const [serverIdentifierFirst, setServerIdentifierFirst] = useState<boolean>(() => initialIdentifierFirst);
+  const [loginStep, setLoginStep] = useState<'identifier' | 'credentials'>('identifier');
+  const usernameInputRef = useRef<HTMLInputElement | null>(null);
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
 
   const [username, setUsername] = useState(() => {
+    if (initialIdentifierFirst) return '';
     if (!localConfig.rememberLastUser) return '';
     const rawUser = (localConfig.lastUsername || '').trim();
     // Jamás autocompletar con 'pm_cisco' por defecto; solo mostrar si es un usuario legítimo guardado por el usuario
@@ -270,7 +279,16 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             if (!cancelled && loginSecurityReqIdRef.current === reqId) {
               setServerTurnstileEnabled(cfg.turnstileEnabled);
               setServerPasskeyEnabled(cfg.passkeyAuthEnabled);
+              setServerIdentifierFirst((prev) => {
+                if (!prev && cfg.identifierFirstLogin) {
+                  setLoginStep('identifier');
+                  setUsername('');
+                  setPassword('');
+                }
+                return cfg.identifierFirstLogin;
+              });
               setServerMaintenanceMode(cfg.maintenanceMode);
+              saveLocalPlatformConfig({ identifierFirstLogin: cfg.identifierFirstLogin });
             }
             return cfg.turnstileEnabled;
           })
@@ -405,6 +423,76 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
+  const handleContinueToCredentials = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isLocked || isLoading) return;
+    const cleanUser = username.trim();
+    if (!cleanUser) {
+      setErrorMsg('Por favor ingrese su usuario de sistema para continuar.');
+      usernameInputRef.current?.focus();
+      return;
+    }
+    if (!/^[a-zA-Z0-9._@-]{2,64}$/.test(cleanUser)) {
+      setErrorMsg('Formato de usuario inválido. Verifica que no contenga espacios ni caracteres especiales.');
+      usernameInputRef.current?.focus();
+      return;
+    }
+    // Anti-enumeración (OWASP / NIST SP 800-63B): avanza siempre al Paso 2 sin consultar ni revelar si la cuenta existe
+    setErrorMsg(null);
+    setPassword('');
+    setShowPassword(false);
+    triggerTurnstileLoad();
+    setLoginStep('credentials');
+    window.setTimeout(() => {
+      passwordInputRef.current?.focus();
+    }, 30);
+  };
+
+  const handleBackToIdentifier = () => {
+    if (isLoading) return;
+    setPassword('');
+    setShowPassword(false);
+    setErrorMsg(null);
+    setLoginStep('identifier');
+    window.setTimeout(() => {
+      usernameInputRef.current?.focus();
+    }, 30);
+  };
+
+  const handlePasskeySignIn = async () => {
+    setErrorMsg(null);
+    setIsLoading(true);
+    try {
+      const res = await loginWithPasskey(username.trim());
+      if (res.success && res.user) {
+        if (res.token) {
+          setEdgeSessionToken(
+            res.token,
+            res.expiresAt || Date.now() + 12 * 60 * 60 * 1000,
+            res.user.username,
+            res.user.role
+          );
+        }
+        if (serverIdentifierFirst) {
+          saveLocalPlatformConfig({ rememberLastUser: false, lastUsername: '' });
+          try {
+            if (typeof localStorage !== 'undefined') localStorage.removeItem(SAVED_PASSWORD_STORAGE_KEY);
+          } catch {}
+        }
+        onLoginSuccess({
+          username: res.user.username,
+          full_name: res.user.full_name,
+          role: res.user.role as any,
+          email: res.user.email || '',
+        });
+      } else {
+        setErrorMsg(res.error || 'No se pudo autenticar con Passkey.');
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLoading || submittingRef.current) return;
@@ -487,7 +575,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             lastAttemptTime: now,
             recentRequestTimestamps: [],
           });
-          if (rememberUser && cleanUser) {
+          if (!serverIdentifierFirst && rememberUser && cleanUser) {
             saveLocalPlatformConfig({
               rememberLastUser: true,
               lastUsername: cleanUser,
@@ -745,7 +833,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
       });
       setFailedCount(0);
 
-      if (rememberUser && cleanUser) {
+      if (!serverIdentifierFirst && rememberUser && cleanUser) {
         saveLocalPlatformConfig({
           rememberLastUser: true,
           lastUsername: cleanUser,
@@ -1022,177 +1110,451 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           </button>
         </div>
 
-        {/* Formulario de Login (Integrado con el Gestor de Contraseñas del Navegador) */}
+        {/* Formulario de Login: Dos Pasos (Identifier-First Seguro) o Clásico (configurable por Administrador) */}
         <form
-          onSubmit={handleLogin}
+          onSubmit={serverIdentifierFirst && loginStep === 'identifier' ? handleContinueToCredentials : handleLogin}
           onFocusCapture={triggerTurnstileLoad}
           onPointerDown={triggerTurnstileLoad}
-          autoComplete="on"
+          autoComplete={serverIdentifierFirst ? 'off' : 'on'}
           className="space-y-3.5 relative z-10"
         >
-          <div>
-            <label htmlFor="username" className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
-              Usuario de Sistema
-            </label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                <User className="w-4 h-4" aria-hidden="true" />
-              </div>
-              <input
-                id="username"
-                name="username"
-                type="text"
-                value={username}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setUsername(val);
-                  // Si el usuario borra o cambia el username y había contraseña guardada, limpiarla
-                  if (!val.trim() && password) {
-                    setPassword('');
-                    try {
-                      localStorage.removeItem(SAVED_PASSWORD_STORAGE_KEY);
-                    } catch {}
-                  }
-                }}
-                placeholder="Ingrese su usuario..."
-                autoComplete="username webauthn"
-                enterKeyHint="next"
-                spellCheck="false"
-                autoCorrect="off"
-                autoCapitalize="none"
-                disabled={isLocked || isLoading}
-                className="w-full min-h-[44px] bg-slate-950/85 border border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-base sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="password" className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
-              Contraseña
-            </label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                <Lock className="w-4 h-4" aria-hidden="true" />
-              </div>
-              <input
-                id="password"
-                name="password"
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
-                autoComplete="current-password"
-                enterKeyHint="go"
-                spellCheck="false"
-                disabled={isLocked || isLoading}
-                className="w-full min-h-[44px] bg-slate-950/85 border border-slate-700 rounded-xl pl-10 pr-12 py-2.5 text-base sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                aria-pressed={showPassword}
-                title={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-300 hover:text-white focus:outline-none focus:text-indigo-300 transition-colors cursor-pointer"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Remember User Checkbox on this Device */}
-          <div className="flex items-center justify-between pt-0.5">
-            <label className="flex items-center space-x-2.5 min-h-[44px] text-xs text-slate-200 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={rememberUser}
-                onChange={(e) => {
-                  const val = e.target.checked;
-                  setRememberUser(val);
-                  if (val) {
-                    saveLocalPlatformConfig({
-                      rememberLastUser: true,
-                      lastUsername: username.trim(),
-                    });
-                    encodePasswordToken(password);
-                  } else {
-                    saveLocalPlatformConfig({
-                      rememberLastUser: false,
-                      lastUsername: '',
-                    });
-                    try {
-                      localStorage.removeItem(SAVED_PASSWORD_STORAGE_KEY);
-                    } catch {}
-                  }
-                }}
-                className="w-4 h-4 rounded border-slate-600 bg-slate-950 text-indigo-500 focus:ring-2 focus:ring-indigo-400 cursor-pointer"
-              />
-              <span className="text-xs text-slate-200 font-medium">Recordar usuario en este computador</span>
-            </label>
-          </div>
-
-          {showTurnstileWidget && shouldLoadTurnstile && (
-            <TurnstileWidget
-              theme="dark"
-              resetSignal={turnstileResetSeq}
-              onSuccess={(tok) => {
-                turnstileTokenRef.current = tok;
-                turnstileUnavailableRef.current = false;
-                setTurnstileToken(tok);
-                setTurnstileUnavailable(false);
-                resolveTurnstileWaiters({ token: tok, unavailable: false });
-              }}
-              onExpire={() => {
-                turnstileTokenRef.current = '';
-                setTurnstileToken('');
-              }}
-              onError={(errCode) => {
-                turnstileTokenRef.current = '';
-                setTurnstileToken('');
-                const isNetworkUnavailable = errCode === '110600' || errCode === '300030';
-                if (isNetworkUnavailable) {
-                  turnstileUnavailableRef.current = true;
-                  setTurnstileUnavailable(true);
-                }
-                resolveTurnstileWaiters({
-                  token: '',
-                  unavailable: isNetworkUnavailable,
-                  error: errCode,
-                });
-              }}
-            />
-          )}
-
-          <button
-            type="submit"
-            disabled={isLocked || isLoading || !username.trim() || !password}
-            className={`w-full mt-2 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer focus:outline-none focus:ring-2 ${
-              isChristmasTheme
-                ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-500 hover:via-teal-500 hover:to-indigo-500 shadow-emerald-900/40 focus:ring-emerald-300 border border-amber-300/20'
-                : 'bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 shadow-indigo-600/30 focus:ring-indigo-300'
-            }`}
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin text-white" aria-hidden="true" />
-                <span>
-                  {isWaitingTurnstile
-                    ? 'Completando verificación de seguridad...'
-                    : 'Verificando Credenciales...'}
+          {serverIdentifierFirst ? (
+            <>
+              {/* Indicador de progreso seguro de 2 pasos */}
+              <div className="flex items-center justify-between text-[11px] px-1">
+                <span className="font-bold text-indigo-300 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                  <span>
+                    {loginStep === 'identifier' ? 'Paso 1 de 2 · Identificación' : 'Paso 2 de 2 · Verificación'}
+                  </span>
                 </span>
-              </>
-            ) : isLocked ? (
-              <>
-                <ShieldAlert className="w-4 h-4 text-rose-300" aria-hidden="true" />
-                <span>Bloqueo Activo ({formatCountdown(remainingLockSeconds)})</span>
-              </>
-            ) : (
-              <>
-                <span>Iniciar Sesión</span>
-                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
-              </>
-            )}
-          </button>
+                <span className="text-[10px] font-semibold text-slate-400">
+                  Sin guardado automático
+                </span>
+              </div>
+
+              {loginStep === 'identifier' ? (
+                <>
+                  <div>
+                    <label htmlFor="username" className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                      Usuario de Sistema
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <User className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <input
+                        ref={usernameInputRef}
+                        id="username"
+                        name="login_identifier_step1"
+                        type="text"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        placeholder="Ingrese su usuario..."
+                        autoComplete="off"
+                        enterKeyHint="next"
+                        spellCheck="false"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        disabled={isLocked || isLoading}
+                        className="w-full min-h-[44px] bg-slate-950/85 border border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-base sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                      />
+                    </div>
+                  </div>
+
+                  {showTurnstileWidget && shouldLoadTurnstile && (
+                    <TurnstileWidget
+                      theme="dark"
+                      resetSignal={turnstileResetSeq}
+                      onSuccess={(tok) => {
+                        turnstileTokenRef.current = tok;
+                        turnstileUnavailableRef.current = false;
+                        setTurnstileToken(tok);
+                        setTurnstileUnavailable(false);
+                        resolveTurnstileWaiters({ token: tok, unavailable: false });
+                      }}
+                      onExpire={() => {
+                        turnstileTokenRef.current = '';
+                        setTurnstileToken('');
+                      }}
+                      onError={(errCode) => {
+                        turnstileTokenRef.current = '';
+                        setTurnstileToken('');
+                        const isNetworkUnavailable = errCode === '110600' || errCode === '300030';
+                        if (isNetworkUnavailable) {
+                          turnstileUnavailableRef.current = true;
+                          setTurnstileUnavailable(true);
+                        }
+                        resolveTurnstileWaiters({
+                          token: '',
+                          unavailable: isNetworkUnavailable,
+                          error: errCode,
+                        });
+                      }}
+                    />
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={isLocked || isLoading || !username.trim()}
+                    className={`w-full mt-2 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer focus:outline-none focus:ring-2 ${
+                      isChristmasTheme
+                        ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-500 hover:via-teal-500 hover:to-indigo-500 shadow-emerald-900/40 focus:ring-emerald-300 border border-amber-300/20'
+                        : 'bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 shadow-indigo-600/30 focus:ring-indigo-300'
+                    }`}
+                  >
+                    {isLocked ? (
+                      <>
+                        <ShieldAlert className="w-4 h-4 text-rose-300" aria-hidden="true" />
+                        <span>Bloqueo Activo ({formatCountdown(remainingLockSeconds)})</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Continuar</span>
+                        <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
+                      </>
+                    )}
+                  </button>
+
+                  {!isOffline && serverPasskeyEnabled && isWebAuthnSupported() && !(window as any).pywebview?.api && (
+                    <button
+                      type="button"
+                      disabled={isLocked || isLoading}
+                      onClick={() => void handlePasskeySignIn()}
+                      className="w-full mt-2 py-2.5 px-4 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-indigo-500/40 text-indigo-200 font-bold text-xs flex items-center justify-center space-x-2 transition-all cursor-pointer disabled:opacity-50"
+                      title="Iniciar sesión sin contraseña con Windows Hello, TouchID o llave de seguridad (FIDO2)"
+                    >
+                      <Fingerprint className="w-4 h-4 text-indigo-400" aria-hidden="true" />
+                      <span>Ingresar con Passkey (Biometría / PIN)</span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  {/* Identidad confirmada en Paso 1 + botón Cambiar cuenta */}
+                  <div className="px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-indigo-500/35 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-7 h-7 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300 shrink-0">
+                        <User className="w-3.5 h-3.5" aria-hidden="true" />
+                      </div>
+                      <span className="font-mono text-xs font-bold text-white truncate">
+                        {username.trim()}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleBackToIdentifier}
+                      disabled={isLoading}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+                    >
+                      <ArrowLeft className="w-3 h-3" aria-hidden="true" />
+                      <span>Cambiar</span>
+                    </button>
+                  </div>
+
+                  {/* Passkey-First (FIDO2) promovido en Paso 2 */}
+                  {!isOffline && serverPasskeyEnabled && isWebAuthnSupported() && !(window as any).pywebview?.api && (
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        disabled={isLocked || isLoading}
+                        onClick={() => void handlePasskeySignIn()}
+                        className="w-full py-2.5 px-4 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-400/50 text-indigo-100 font-bold text-xs flex items-center justify-center space-x-2 transition-all cursor-pointer disabled:opacity-50"
+                        title="Iniciar sesión sin contraseña con Windows Hello, TouchID o llave de seguridad (FIDO2)"
+                      >
+                        <Fingerprint className="w-4 h-4 text-indigo-300" aria-hidden="true" />
+                        <span>Verificar con Passkey (Biometría / PIN)</span>
+                      </button>
+                      <div className="flex items-center gap-2 text-[10px] text-slate-500 uppercase tracking-wider">
+                        <div className="flex-1 h-px bg-slate-800" />
+                        <span>o ingresa tu contraseña</span>
+                        <div className="flex-1 h-px bg-slate-800" />
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label htmlFor="password" className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                      Contraseña
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <Lock className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <input
+                        ref={passwordInputRef}
+                        id="password"
+                        name="login_secret_step2"
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••••••"
+                        autoComplete="new-password"
+                        enterKeyHint="go"
+                        spellCheck="false"
+                        disabled={isLocked || isLoading}
+                        className="w-full min-h-[44px] bg-slate-950/85 border border-slate-700 rounded-xl pl-10 pr-12 py-2.5 text-base sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                        aria-pressed={showPassword}
+                        title={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                        className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-300 hover:text-white focus:outline-none focus:text-indigo-300 transition-colors cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {showTurnstileWidget && shouldLoadTurnstile && (
+                    <TurnstileWidget
+                      theme="dark"
+                      resetSignal={turnstileResetSeq}
+                      onSuccess={(tok) => {
+                        turnstileTokenRef.current = tok;
+                        turnstileUnavailableRef.current = false;
+                        setTurnstileToken(tok);
+                        setTurnstileUnavailable(false);
+                        resolveTurnstileWaiters({ token: tok, unavailable: false });
+                      }}
+                      onExpire={() => {
+                        turnstileTokenRef.current = '';
+                        setTurnstileToken('');
+                      }}
+                      onError={(errCode) => {
+                        turnstileTokenRef.current = '';
+                        setTurnstileToken('');
+                        const isNetworkUnavailable = errCode === '110600' || errCode === '300030';
+                        if (isNetworkUnavailable) {
+                          turnstileUnavailableRef.current = true;
+                          setTurnstileUnavailable(true);
+                        }
+                        resolveTurnstileWaiters({
+                          token: '',
+                          unavailable: isNetworkUnavailable,
+                          error: errCode,
+                        });
+                      }}
+                    />
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={isLocked || isLoading || !username.trim() || !password}
+                    className={`w-full mt-2 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer focus:outline-none focus:ring-2 ${
+                      isChristmasTheme
+                        ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-500 hover:via-teal-500 hover:to-indigo-500 shadow-emerald-900/40 focus:ring-emerald-300 border border-amber-300/20'
+                        : 'bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 shadow-indigo-600/30 focus:ring-indigo-300'
+                    }`}
+                  >
+                    {isLoading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-white" aria-hidden="true" />
+                        <span>
+                          {isWaitingTurnstile
+                            ? 'Completando verificación de seguridad...'
+                            : 'Verificando Credenciales...'}
+                        </span>
+                      </>
+                    ) : isLocked ? (
+                      <>
+                        <ShieldAlert className="w-4 h-4 text-rose-300" aria-hidden="true" />
+                        <span>Bloqueo Activo ({formatCountdown(remainingLockSeconds)})</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Iniciar Sesión</span>
+                        <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
+                      </>
+                    )}
+                  </button>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <div>
+                <label htmlFor="username" className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                  Usuario de Sistema
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <User className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                  <input
+                    ref={usernameInputRef}
+                    id="username"
+                    name="username"
+                    type="text"
+                    value={username}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setUsername(val);
+                      // Si el usuario borra o cambia el username y había contraseña guardada, limpiarla
+                      if (!val.trim() && password) {
+                        setPassword('');
+                        try {
+                          localStorage.removeItem(SAVED_PASSWORD_STORAGE_KEY);
+                        } catch {}
+                      }
+                    }}
+                    placeholder="Ingrese su usuario..."
+                    autoComplete="username webauthn"
+                    enterKeyHint="next"
+                    spellCheck="false"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    disabled={isLocked || isLoading}
+                    className="w-full min-h-[44px] bg-slate-950/85 border border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-base sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="password" className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                  Contraseña
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <Lock className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                  <input
+                    ref={passwordInputRef}
+                    id="password"
+                    name="password"
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    autoComplete="current-password"
+                    enterKeyHint="go"
+                    spellCheck="false"
+                    disabled={isLocked || isLoading}
+                    className="w-full min-h-[44px] bg-slate-950/85 border border-slate-700 rounded-xl pl-10 pr-12 py-2.5 text-base sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    aria-pressed={showPassword}
+                    title={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-300 hover:text-white focus:outline-none focus:text-indigo-300 transition-colors cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Remember User Checkbox on this Device */}
+              <div className="flex items-center justify-between pt-0.5">
+                <label className="flex items-center space-x-2.5 min-h-[44px] text-xs text-slate-200 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={rememberUser}
+                    onChange={(e) => {
+                      const val = e.target.checked;
+                      setRememberUser(val);
+                      if (val) {
+                        saveLocalPlatformConfig({
+                          rememberLastUser: true,
+                          lastUsername: username.trim(),
+                        });
+                        encodePasswordToken(password);
+                      } else {
+                        saveLocalPlatformConfig({
+                          rememberLastUser: false,
+                          lastUsername: '',
+                        });
+                        try {
+                          localStorage.removeItem(SAVED_PASSWORD_STORAGE_KEY);
+                        } catch {}
+                      }
+                    }}
+                    className="w-4 h-4 rounded border-slate-600 bg-slate-950 text-indigo-500 focus:ring-2 focus:ring-indigo-400 cursor-pointer"
+                  />
+                  <span className="text-xs text-slate-200 font-medium">Recordar usuario en este computador</span>
+                </label>
+              </div>
+
+              {showTurnstileWidget && shouldLoadTurnstile && (
+                <TurnstileWidget
+                  theme="dark"
+                  resetSignal={turnstileResetSeq}
+                  onSuccess={(tok) => {
+                    turnstileTokenRef.current = tok;
+                    turnstileUnavailableRef.current = false;
+                    setTurnstileToken(tok);
+                    setTurnstileUnavailable(false);
+                    resolveTurnstileWaiters({ token: tok, unavailable: false });
+                  }}
+                  onExpire={() => {
+                    turnstileTokenRef.current = '';
+                    setTurnstileToken('');
+                  }}
+                  onError={(errCode) => {
+                    turnstileTokenRef.current = '';
+                    setTurnstileToken('');
+                    const isNetworkUnavailable = errCode === '110600' || errCode === '300030';
+                    if (isNetworkUnavailable) {
+                      turnstileUnavailableRef.current = true;
+                      setTurnstileUnavailable(true);
+                    }
+                    resolveTurnstileWaiters({
+                      token: '',
+                      unavailable: isNetworkUnavailable,
+                      error: errCode,
+                    });
+                  }}
+                />
+              )}
+
+              <button
+                type="submit"
+                disabled={isLocked || isLoading || !username.trim() || !password}
+                className={`w-full mt-2 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer focus:outline-none focus:ring-2 ${
+                  isChristmasTheme
+                    ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-500 hover:via-teal-500 hover:to-indigo-500 shadow-emerald-900/40 focus:ring-emerald-300 border border-amber-300/20'
+                    : 'bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 shadow-indigo-600/30 focus:ring-indigo-300'
+                }`}
+              >
+                {isLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-white" aria-hidden="true" />
+                    <span>
+                      {isWaitingTurnstile
+                        ? 'Completando verificación de seguridad...'
+                        : 'Verificando Credenciales...'}
+                    </span>
+                  </>
+                ) : isLocked ? (
+                  <>
+                    <ShieldAlert className="w-4 h-4 text-rose-300" aria-hidden="true" />
+                    <span>Bloqueo Activo ({formatCountdown(remainingLockSeconds)})</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Iniciar Sesión</span>
+                    <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
+                  </>
+                )}
+              </button>
+
+              {!isOffline && serverPasskeyEnabled && isWebAuthnSupported() && !(window as any).pywebview?.api && (
+                <button
+                  type="button"
+                  disabled={isLocked || isLoading}
+                  onClick={() => void handlePasskeySignIn()}
+                  className="w-full mt-2 py-2.5 px-4 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-indigo-500/40 text-indigo-200 font-bold text-xs flex items-center justify-center space-x-2 transition-all cursor-pointer disabled:opacity-50"
+                  title="Iniciar sesión sin contraseña con Windows Hello, TouchID o YubiKey (WebAuthn FIDO2)"
+                >
+                  <Fingerprint className="w-4 h-4 text-indigo-400" aria-hidden="true" />
+                  <span>Ingresar con Passkey (Biometría / PIN)</span>
+                </button>
+              )}
+            </>
+          )}
 
           {serverMaintenanceMode && !isOffline && (
             <div
@@ -1204,45 +1566,6 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                 <strong>Modo mantenimiento activo.</strong> Solo cuentas administradoras pueden iniciar sesión temporalmente.
               </span>
             </div>
-          )}
-
-          {!isOffline && serverPasskeyEnabled && isWebAuthnSupported() && !(window as any).pywebview?.api && (
-            <button
-              type="button"
-              disabled={isLocked || isLoading}
-              onClick={async () => {
-                setErrorMsg(null);
-                setIsLoading(true);
-                try {
-                  const res = await loginWithPasskey(username.trim());
-                  if (res.success && res.user) {
-                    if (res.token) {
-                      setEdgeSessionToken(
-                        res.token,
-                        res.expiresAt || Date.now() + 12 * 60 * 60 * 1000,
-                        res.user.username,
-                        res.user.role
-                      );
-                    }
-                    onLoginSuccess({
-                      username: res.user.username,
-                      full_name: res.user.full_name,
-                      role: res.user.role as any,
-                      email: res.user.email || '',
-                    });
-                  } else {
-                    setErrorMsg(res.error || 'No se pudo autenticar con Passkey.');
-                  }
-                } finally {
-                  setIsLoading(false);
-                }
-              }}
-              className="w-full mt-2 py-2.5 px-4 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-indigo-500/40 text-indigo-200 font-bold text-xs flex items-center justify-center space-x-2 transition-all cursor-pointer disabled:opacity-50"
-              title="Iniciar sesión sin contraseña con Windows Hello, TouchID o YubiKey (WebAuthn FIDO2)"
-            >
-              <Fingerprint className="w-4 h-4 text-indigo-400" aria-hidden="true" />
-              <span>Ingresar con Passkey (Biometría / PIN)</span>
-            </button>
           )}
 
           {!isOffline && isCorporateSsoEnabled() && (
