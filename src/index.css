@@ -66,9 +66,151 @@ input:-webkit-autofill:focus {
   will-change: transform, opacity;
 }
 
+/* ============================================================================
+   LOGIN SUMMER EDITION (SOL, COSTA, OLAS TURQUESA & ATARDECER TROPICAL)
+   ============================================================================ */
+@keyframes loginSummerSunPulse {
+  0%, 100% {
+    transform: translate(-50%, 0) scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate(-50%, -6px) scale(1.07);
+    opacity: 1;
+  }
+}
+
+@keyframes loginSummerRaysSpin {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes loginSummerWaveDriftA {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-4%, 6px, 0);
+  }
+}
+
+@keyframes loginSummerWaveDriftB {
+  0%, 100% {
+    transform: translate3d(-3%, 4px, 0);
+  }
+  50% {
+    transform: translate3d(3%, -5px, 0);
+  }
+}
+
+@keyframes loginSummerMoteFloat {
+  0% {
+    transform: translate3d(0, 102vh, 0) scale(0.75);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(18px, 48vh, 0) scale(1.1);
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(-12px, -8vh, 0) scale(0.8);
+    opacity: 0;
+  }
+}
+
+@keyframes loginPalmSwayLeft {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(3.2deg);
+  }
+}
+
+@keyframes loginPalmSwayRight {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-3.2deg);
+  }
+}
+
+.login-summer-sun-orb {
+  animation: loginSummerSunPulse 7s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.login-summer-sunbeams {
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(253, 224, 71, 0.14) 0deg 10deg,
+    transparent 10deg 26deg,
+    rgba(251, 146, 60, 0.10) 26deg 34deg,
+    transparent 34deg 52deg
+  );
+  animation: loginSummerRaysSpin 48s linear infinite;
+  will-change: transform;
+}
+
+.login-summer-wave-1 {
+  animation: loginSummerWaveDriftA 11s ease-in-out infinite;
+  will-change: transform;
+}
+
+.login-summer-wave-2 {
+  animation: loginSummerWaveDriftB 15s ease-in-out infinite;
+  will-change: transform;
+}
+
+.login-summer-wave-3 {
+  animation: loginSummerWaveDriftA 8.5s ease-in-out infinite reverse;
+  will-change: transform;
+}
+
+.login-summer-mote {
+  animation-name: loginSummerMoteFloat;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.login-palm-sway-left {
+  transform-origin: bottom left;
+  animation: loginPalmSwayLeft 8.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.login-palm-sway-right {
+  transform-origin: bottom right;
+  animation: loginPalmSwayRight 9.5s ease-in-out infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .login-snowflake {
+  .login-snowflake,
+  .login-summer-sun-orb,
+  .login-summer-sunbeams,
+  .login-summer-wave-1,
+  .login-summer-wave-2,
+  .login-summer-wave-3,
+  .login-summer-mote,
+  .login-palm-sway-left,
+  .login-palm-sway-right {
     animation: none !important;
+  }
+  .login-snowflake,
+  .login-summer-mote {
     opacity: 0.18 !important;
   }
 }
@@ -244,6 +386,24 @@ html[data-theme="cisco-pride"] #btn-mobile-upload-file:disabled {
   );
   animation: cisco-pride-laser-spin 14s linear infinite;
   will-change: transform;
+}
+
+.login-summer-laser-shell .login-pride-laser-glow::before,
+.login-summer-laser-shell .login-pride-laser-border::before {
+  background: conic-gradient(
+    from 0deg,
+    rgba(6, 182, 212, 0.22) 0deg,
+    rgba(20, 184, 166, 0.35) 95deg,
+    #22d3ee 150deg,
+    #2dd4bf 195deg,
+    #fde047 245deg,
+    #f59e0b 285deg,
+    #fb923c 315deg,
+    #fb7185 340deg,
+    #fef08a 354deg,
+    rgba(6, 182, 212, 0.22) 360deg
+  );
+  animation: cisco-pride-laser-spin 10s linear infinite;
 }
 
 @layer utilities {

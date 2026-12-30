@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.56.0',
+    date: '2026-12-30',
+    commit: 'feat-v2.56.0-summer-login-theme-sol-y-costa',
+    title: 'Edición Verano (Sol & Costa) en pantalla de inicio reemplazando el tema navideño',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Nueva escena veraniega inmersiva en el login: cielo atardecer tropical, orbe solar con rayos giratorios, 3 capas de olas turquesa animadas, palmeras balanceándose y destellos solares flotantes.',
+      'Tarjeta glassmórfica con perímetro láser giratorio en espectro dorado-coral-turquesa, emblema solar con ola turquesa y botones en degradado atardecer de alto contraste.',
+      'Calendario estacional Chile actualizado: Verano activo automáticamente del 27 de diciembre al final de febrero (y seleccionable con ?theme=verano|navidad|halloween|default).',
+    ],
+  },
+  {
     version: '2.55.3',
     date: '2026-12-30',
     commit: 'fix-v2.55.3-full-codebase-audit-remediation',
     title: 'Remediación integral de auditoría: seguridad ANCI/Edge, cuota 50K, informes, fechas y estabilidad',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Seguridad y Cuota 50K: cierre de bypass post-2FA, protección de cuentas raíz y sessionEpoch, batchGet en lotes de nube, respeto del intervalo de 60 min al volver de pestaña, caché de política de seguridad y purga completa ANCI (IndexedDB + OPFS SQLite + localStorage).',

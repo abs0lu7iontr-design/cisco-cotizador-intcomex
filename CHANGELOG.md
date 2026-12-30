@@ -6,6 +6,17 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.56.0] - 2026-12-30
+
+### Agregado
+
+- **Nuevo Tema Veraniego de Pantalla de Inicio (*Edición Verano • Sol & Costa*) (`brandingLogos.ts`, `LoginScreen.tsx`, `index.css`):**
+  - Reemplaza automáticamente el tema navideño a partir del 27 de diciembre y durante todo enero y febrero (calendario estacional Chile / Hemisferio Sur), con soporte de previsualización mediante `?theme=verano|navidad|halloween|default`.
+  - Escena inmersiva de atardecer tropical y costa: cielo degradado turquesa-coral, orbe solar pulsante con rayos giratorios suaves, 3 capas de olas oceánicas turquesa animadas en paralaje, siluetas de palmeras balanceándose con la brisa y partículas solares flotantes (100% CSS/SVG ligero con soporte `prefers-reduced-motion`).
+  - Tarjeta de acceso cristalizada con borde láser giratorio en espectro veraniego (sol dorado → coral → turquesa), emblema metálico con destello solar + ola turquesa + medalla solar, badge *Edición Verano • Sol & Costa* y botones de ingreso en degradado atardecer de alto contraste.
+
+---
+
 ## [v2.55.3] - 2026-12-30
 
 ### Corregido

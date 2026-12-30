@@ -20,6 +20,7 @@ import {
   WifiOff,
   HardDrive,
   Sparkles,
+  Sun,
   Fingerprint,
 } from 'lucide-react';
 import {
@@ -894,8 +895,32 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
   const seasonalTheme = getSeasonalTheme();
   const seasonalLogo = getSeasonalLoginLogo();
+  const isSummerTheme = seasonalTheme === 'summer';
   const isChristmasTheme = seasonalTheme === 'christmas';
   const isSeasonalFeatured = seasonalTheme !== 'default';
+
+  const submitButtonThemeClass = isSummerTheme
+    ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:via-orange-400 hover:to-rose-400 shadow-orange-600/40 focus:ring-amber-300 border border-amber-200/35'
+    : isChristmasTheme
+      ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-500 hover:via-teal-500 hover:to-indigo-500 shadow-emerald-900/40 focus:ring-emerald-300 border border-amber-300/20'
+      : 'bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 shadow-indigo-600/30 focus:ring-indigo-300';
+
+  const summerMotes = isSummerTheme
+    ? [
+        { left: '5%', size: 'w-2 h-2', color: 'bg-amber-300 shadow-[0_0_12px_#fcd34d]', delay: '0s', duration: '11s' },
+        { left: '12%', size: 'w-1.5 h-1.5', color: 'bg-cyan-300 shadow-[0_0_10px_#67e8f9]', delay: '-2.5s', duration: '14s' },
+        { left: '20%', size: 'w-2.5 h-2.5', color: 'bg-orange-300 shadow-[0_0_14px_#fdba74]', delay: '-5s', duration: '12s' },
+        { left: '29%', size: 'w-1.5 h-1.5', color: 'bg-yellow-200 shadow-[0_0_10px_#fef08a]', delay: '-8s', duration: '15s' },
+        { left: '38%', size: 'w-2 h-2', color: 'bg-rose-300 shadow-[0_0_12px_#fda4af]', delay: '-1.5s', duration: '13s' },
+        { left: '47%', size: 'w-1.5 h-1.5', color: 'bg-teal-300 shadow-[0_0_10px_#5eead4]', delay: '-6.5s', duration: '10.5s' },
+        { left: '56%', size: 'w-2.5 h-2.5', color: 'bg-amber-200 shadow-[0_0_14px_#fde68a]', delay: '-3.5s', duration: '13.5s' },
+        { left: '65%', size: 'w-1.5 h-1.5', color: 'bg-cyan-200 shadow-[0_0_10px_#a5f3fc]', delay: '-9s', duration: '12.5s' },
+        { left: '74%', size: 'w-2 h-2', color: 'bg-orange-400 shadow-[0_0_12px_#fb923c]', delay: '-4.2s', duration: '11.5s' },
+        { left: '83%', size: 'w-2.5 h-2.5', color: 'bg-yellow-300 shadow-[0_0_14px_#fde047]', delay: '-7.4s', duration: '14.5s' },
+        { left: '91%', size: 'w-1.5 h-1.5', color: 'bg-rose-300 shadow-[0_0_10px_#fda4af]', delay: '-2s', duration: '10s' },
+        { left: '96%', size: 'w-2 h-2', color: 'bg-cyan-300 shadow-[0_0_12px_#67e8f9]', delay: '-5.8s', duration: '13s' },
+      ]
+    : [];
 
   const festiveSnowflakes = isChristmasTheme
     ? [
@@ -914,16 +939,134 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
 
   return (
     <div
-      className={`min-h-dvh w-full flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] text-slate-100 selection:bg-indigo-500 selection:text-white relative overflow-x-hidden overflow-y-auto ${
-        isChristmasTheme
-          ? 'bg-gradient-to-br from-[#040b14] via-[#081726] to-[#1a0a12]'
-          : 'bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950/40'
+      className={`min-h-dvh w-full flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] text-slate-100 selection:bg-amber-500 selection:text-slate-950 relative overflow-x-hidden overflow-y-auto ${
+        isSummerTheme
+          ? 'bg-[radial-gradient(ellipse_at_top,_#164e63_0%,_#0c2a44_36%,_#24163b_70%,_#3d1329_100%)]'
+          : isChristmasTheme
+            ? 'bg-gradient-to-br from-[#040b14] via-[#081726] to-[#1a0a12]'
+            : 'bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950/40'
       }`}
     >
-      {/* Fondo Estacional Navideño Transparente + Nieve Sutil */}
+      {/* Fondo Estacional (Verano Sol & Costa / Navideño / Halloween) */}
       {isSeasonalFeatured && (
         <div className="fixed inset-0 pointer-events-none overflow-hidden select-none z-0" aria-hidden="true">
-          {/* Halo bokeh invernal de ambiente */}
+          {/* Escena Veraniega: Sol de atardecer, rayos, palmeras en brisa, olas turquesa y destellos dorados */}
+          {isSummerTheme && (
+            <>
+              {/* Halo de cielo y atardecer cálido */}
+              <div className="absolute -top-28 left-1/2 -translate-x-1/2 w-[560px] h-[560px] bg-gradient-to-b from-amber-400/30 via-orange-500/20 to-rose-500/10 rounded-full blur-3xl" />
+              <div className="absolute top-1/4 -left-24 w-96 h-96 bg-cyan-400/20 rounded-full blur-3xl" />
+              <div className="absolute top-1/3 -right-24 w-96 h-96 bg-rose-500/20 rounded-full blur-3xl" />
+              <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[900px] h-72 bg-teal-400/20 rounded-full blur-3xl" />
+
+              {/* Rayos solares giratorios suaves detrás del horizonte */}
+              <div className="login-summer-sunbeams fixed top-[14%] left-1/2 w-[920px] h-[920px] rounded-full opacity-55 [mask-image:radial-gradient(circle,black_12%,transparent_66%)]" />
+
+              {/* Orbe Solar Dorado-Coral vibrante */}
+              <div className="login-summer-sun-orb fixed top-[4%] sm:top-[6%] left-1/2 w-52 h-52 sm:w-72 sm:h-72 rounded-full bg-gradient-to-b from-yellow-200 via-amber-400 to-rose-500 opacity-35 blur-[2px] shadow-[0_0_120px_rgba(251,146,60,0.65)]" />
+
+              {/* Palmeras tropicales estilizadas en las esquinas inferiores */}
+              <svg
+                viewBox="0 0 260 320"
+                className="login-palm-sway-left fixed -bottom-6 -left-10 sm:-left-4 w-44 sm:w-64 h-auto text-[#041826]/75 drop-shadow-[0_0_18px_rgba(34,211,238,0.22)]"
+                fill="currentColor"
+              >
+                <path d="M52 320 C68 250 86 195 112 130 L124 134 C99 200 84 256 72 320 Z" />
+                <path d="M116 132 C74 96 32 94 4 114 C44 110 78 122 108 144 Z" />
+                <path d="M118 128 C96 74 58 50 18 50 C60 66 86 92 108 134 Z" />
+                <path d="M122 126 C128 68 106 28 74 8 C100 40 112 78 114 128 Z" />
+                <path d="M124 128 C156 76 194 56 238 62 C196 74 162 96 128 136 Z" />
+                <path d="M122 134 C166 110 212 114 252 138 C206 128 166 132 124 146 Z" />
+                <path d="M118 140 C150 144 184 164 206 196 C174 174 146 158 116 150 Z" />
+              </svg>
+
+              <svg
+                viewBox="0 0 260 320"
+                className="login-palm-sway-right fixed -bottom-6 -right-10 sm:-right-4 w-44 sm:w-64 h-auto text-[#041826]/75 drop-shadow-[0_0_18px_rgba(251,146,60,0.22)]"
+                fill="currentColor"
+              >
+                <path d="M208 320 C192 250 174 195 148 130 L136 134 C161 200 176 256 188 320 Z" />
+                <path d="M144 132 C186 96 228 94 256 114 C216 110 182 122 152 144 Z" />
+                <path d="M142 128 C164 74 202 50 242 50 C200 66 174 92 152 134 Z" />
+                <path d="M138 126 C132 68 154 28 186 8 C160 40 148 78 146 128 Z" />
+                <path d="M136 128 C104 76 66 56 22 62 C64 74 98 96 132 136 Z" />
+                <path d="M138 134 C94 110 48 114 8 138 C54 128 94 132 136 146 Z" />
+                <path d="M142 140 C110 144 76 164 54 196 C86 174 114 158 144 150 Z" />
+              </svg>
+
+              {/* Olas Oceánicas Turquesa animadas en 3 capas (paralaje suave) */}
+              <div className="fixed bottom-0 left-0 right-0 h-44 sm:h-52 overflow-hidden">
+                <svg
+                  viewBox="0 0 1440 220"
+                  preserveAspectRatio="none"
+                  className="login-summer-wave-2 absolute bottom-0 left-[-6%] w-[112%] h-40 sm:h-48 opacity-40"
+                >
+                  <defs>
+                    <linearGradient id="summerWaveGrad1" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#0891b2" />
+                      <stop offset="50%" stopColor="#2dd4bf" />
+                      <stop offset="100%" stopColor="#f59e0b" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    fill="url(#summerWaveGrad1)"
+                    d="M0,112 C180,48 360,176 580,122 C800,68 1020,164 1240,104 C1340,76 1400,90 1440,102 L1440,220 L0,220 Z"
+                  />
+                </svg>
+
+                <svg
+                  viewBox="0 0 1440 220"
+                  preserveAspectRatio="none"
+                  className="login-summer-wave-1 absolute bottom-0 left-[-6%] w-[112%] h-32 sm:h-40 opacity-50"
+                >
+                  <defs>
+                    <linearGradient id="summerWaveGrad2" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#06b6d4" />
+                      <stop offset="55%" stopColor="#0d9488" />
+                      <stop offset="100%" stopColor="#fb7185" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    fill="url(#summerWaveGrad2)"
+                    d="M0,132 C240,188 460,64 720,126 C980,188 1200,82 1440,128 L1440,220 L0,220 Z"
+                  />
+                </svg>
+
+                <svg
+                  viewBox="0 0 1440 220"
+                  preserveAspectRatio="none"
+                  className="login-summer-wave-3 absolute bottom-0 left-[-6%] w-[112%] h-24 sm:h-28 opacity-65"
+                >
+                  <defs>
+                    <linearGradient id="summerWaveGrad3" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#022c3a" />
+                      <stop offset="50%" stopColor="#0e7490" />
+                      <stop offset="100%" stopColor="#134e4a" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    fill="url(#summerWaveGrad3)"
+                    d="M0,148 C220,104 420,192 680,142 C940,92 1180,184 1440,136 L1440,220 L0,220 Z"
+                  />
+                </svg>
+              </div>
+
+              {/* Partículas luminosas solares flotantes */}
+              {summerMotes.map((mote, idx) => (
+                <span
+                  key={idx}
+                  className={`login-summer-mote fixed top-0 rounded-full ${mote.size} ${mote.color}`}
+                  style={{
+                    left: mote.left,
+                    animationDelay: mote.delay,
+                    animationDuration: mote.duration,
+                  }}
+                />
+              ))}
+            </>
+          )}
+
+          {/* Halo bokeh invernal de ambiente (Navidad) */}
           {isChristmasTheme && (
             <>
               <div className="absolute -top-32 left-1/4 w-96 h-96 bg-emerald-500/15 rounded-full blur-3xl" />
@@ -932,7 +1075,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             </>
           )}
 
-          {/* Logo Navideño / Estacional como marca de agua transparente centrada */}
+          {/* Logo Estacional como marca de agua transparente centrada */}
           <div className="absolute inset-0 flex items-center justify-center">
             <img
               src={seasonalLogo}
@@ -941,7 +1084,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                 e.currentTarget.style.display = 'none';
               }}
               className={`w-[440px] h-[440px] sm:w-[620px] sm:h-[620px] object-contain ${
-                isChristmasTheme ? 'opacity-[0.14]' : 'opacity-[0.10]'
+                isSummerTheme ? 'opacity-[0.07]' : isChristmasTheme ? 'opacity-[0.14]' : 'opacity-[0.10]'
               } [mask-image:radial-gradient(circle,black_22%,transparent_72%)]`}
             />
           </div>
@@ -963,59 +1106,132 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
         </div>
       )}
 
-      <div className="w-full max-w-md login-pride-laser-shell relative z-10">
-        {/* Halo luminoso y borde láser Cisco Pride girando lentamente por el rectángulo */}
+      <div className={`w-full max-w-md login-pride-laser-shell relative z-10 ${isSummerTheme ? 'login-summer-laser-shell' : ''}`}>
+        {/* Halo luminoso y borde láser girando lentamente por el rectángulo */}
         <div className="login-pride-laser-glow" aria-hidden="true" />
         <div
           className={`w-full rounded-3xl p-6 sm:p-7 shadow-2xl relative overflow-hidden z-10 ${
-            isChristmasTheme
-              ? 'bg-slate-900/72 backdrop-blur-2xl shadow-[0_24px_70px_-15px_rgba(16,185,129,0.22)]'
-              : 'bg-slate-900/90 backdrop-blur-xl'
+            isSummerTheme
+              ? 'bg-[#061826]/78 backdrop-blur-2xl shadow-[0_28px_80px_-14px_rgba(251,146,60,0.34)]'
+              : isChristmasTheme
+                ? 'bg-slate-900/72 backdrop-blur-2xl shadow-[0_24px_70px_-15px_rgba(16,185,129,0.22)]'
+                : 'bg-slate-900/90 backdrop-blur-xl'
           }`}
         >
 
         {/* Subtle Ambient Glow */}
         <div
-          className={`absolute -top-24 -left-24 w-48 h-48 rounded-full blur-3xl pointer-events-none ${
-            isChristmasTheme ? 'bg-emerald-500/20' : 'bg-indigo-600/20'
+          className={`absolute -top-24 -left-24 w-52 h-52 rounded-full blur-3xl pointer-events-none ${
+            isSummerTheme
+              ? 'bg-amber-400/25'
+              : isChristmasTheme
+                ? 'bg-emerald-500/20'
+                : 'bg-indigo-600/20'
           }`}
         />
         <div
-          className={`absolute -bottom-24 -right-24 w-48 h-48 rounded-full blur-3xl pointer-events-none ${
-            isChristmasTheme ? 'bg-rose-500/20' : 'bg-emerald-600/15'
+          className={`absolute -bottom-24 -right-24 w-52 h-52 rounded-full blur-3xl pointer-events-none ${
+            isSummerTheme
+              ? 'bg-cyan-400/22'
+              : isChristmasTheme
+                ? 'bg-rose-500/20'
+                : 'bg-emerald-600/15'
           }`}
         />
 
         {/* Official Intcomex Metallic Brand Logo & Header */}
         <div className="text-center mb-5 relative z-10">
-          <div
-            className={`inline-flex items-center justify-center rounded-2xl bg-slate-950/90 shadow-2xl mb-3 overflow-hidden hover:scale-105 transition-transform relative ${
-              isSeasonalFeatured
-                ? isChristmasTheme
-                  ? 'w-28 h-28 sm:w-32 sm:h-32 p-1 border-2 border-amber-300/45 ring-4 ring-emerald-500/15 shadow-[0_0_32px_rgba(16,185,129,0.28)]'
-                  : 'w-28 h-28 sm:w-32 sm:h-32 p-1 border-2 border-indigo-400/40 shadow-indigo-600/25'
-                : 'w-20 h-20 p-1.5 border-2 border-slate-700/80 shadow-indigo-600/20'
-            }`}
-          >
-            <img
-              src={seasonalLogo}
-              alt="Logo oficial de Cisco Automated"
-              onError={(e) => {
-                e.currentTarget.src = CISCO_AUTOMATED_SEAL_DATA_URI;
-              }}
-              className={`w-full h-full rounded-xl ${isSeasonalFeatured ? 'object-cover' : 'object-contain'}`}
-            />
+          <div className="inline-block relative mb-3">
+            {isSummerTheme && (
+              <div
+                className="absolute -inset-2 rounded-3xl bg-gradient-to-tr from-cyan-400/35 via-amber-400/40 to-rose-400/35 blur-md pointer-events-none"
+                aria-hidden="true"
+              />
+            )}
+            <div
+              className={`inline-flex items-center justify-center rounded-2xl bg-slate-950/90 shadow-2xl overflow-hidden hover:scale-105 transition-transform relative ${
+                isSeasonalFeatured
+                  ? isSummerTheme
+                    ? 'w-28 h-28 sm:w-32 sm:h-32 p-1.5 border-2 border-amber-300/65 ring-4 ring-cyan-400/20 shadow-[0_0_38px_rgba(251,146,60,0.42)]'
+                    : isChristmasTheme
+                      ? 'w-28 h-28 sm:w-32 sm:h-32 p-1 border-2 border-amber-300/45 ring-4 ring-emerald-500/15 shadow-[0_0_32px_rgba(16,185,129,0.28)]'
+                      : 'w-28 h-28 sm:w-32 sm:h-32 p-1 border-2 border-indigo-400/40 shadow-indigo-600/25'
+                  : 'w-20 h-20 p-1.5 border-2 border-slate-700/80 shadow-indigo-600/20'
+              }`}
+            >
+              <img
+                src={seasonalLogo}
+                alt="Logo oficial de Cisco Automated"
+                onError={(e) => {
+                  e.currentTarget.src = CISCO_AUTOMATED_SEAL_DATA_URI;
+                }}
+                className={`w-full h-full rounded-xl ${isSeasonalFeatured && !isSummerTheme ? 'object-cover' : 'object-contain'}`}
+              />
+              {/* Destello solar + ola turquesa sutil sobre el sello en Edición Verano */}
+              {isSummerTheme && (
+                <>
+                  <div
+                    className="absolute inset-0 bg-gradient-to-tr from-cyan-400/15 via-transparent to-amber-300/20 pointer-events-none rounded-xl"
+                    aria-hidden="true"
+                  />
+                  <svg
+                    viewBox="0 0 120 34"
+                    preserveAspectRatio="none"
+                    className="absolute bottom-0 left-0 right-0 w-full h-7 pointer-events-none opacity-85"
+                    aria-hidden="true"
+                  >
+                    <defs>
+                      <linearGradient id="badgeSummerWave" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.82" />
+                        <stop offset="55%" stopColor="#2dd4bf" stopOpacity="0.72" />
+                        <stop offset="100%" stopColor="#fbbf24" stopOpacity="0.65" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M0,18 C22,6 44,26 70,15 C92,6 108,18 120,13 L120,34 L0,34 Z"
+                      fill="url(#badgeSummerWave)"
+                    />
+                    <path
+                      d="M0,21 C24,11 46,28 72,18 C94,10 108,20 120,16"
+                      fill="none"
+                      stroke="#ecfeff"
+                      strokeWidth="1.5"
+                      strokeOpacity="0.75"
+                    />
+                  </svg>
+                </>
+              )}
+            </div>
+            {/* Sol radiante en esquina superior derecha del emblema en Edición Verano */}
+            {isSummerTheme && (
+              <div
+                className="absolute -top-2.5 -right-2.5 w-9 h-9 rounded-full bg-gradient-to-br from-yellow-200 via-amber-400 to-orange-500 border-2 border-amber-100/80 shadow-[0_0_20px_rgba(251,191,36,0.85)] flex items-center justify-center pointer-events-none"
+                aria-hidden="true"
+              >
+                <Sun className="w-5 h-5 text-amber-950 drop-shadow-sm" />
+              </div>
+            )}
           </div>
           <div className="flex items-center justify-center gap-2">
             <h1 className="text-2xl font-black tracking-tight text-white">Cisco Automated</h1>
           </div>
           <p
             className={`text-xs font-extrabold mt-1 uppercase tracking-widest ${
-              isChristmasTheme ? 'text-amber-200/90' : 'text-indigo-300'
+              isSummerTheme
+                ? 'text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-orange-200 to-cyan-200'
+                : isChristmasTheme
+                  ? 'text-amber-200/90'
+                  : 'text-indigo-300'
             }`}
           >
             Portal Corporativo &bull; Intcomex
           </p>
+          {isSummerTheme && (
+            <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-gradient-to-r from-amber-500/25 via-orange-500/25 to-cyan-500/25 border border-amber-300/50 text-[10px] font-extrabold text-amber-100 shadow-[0_0_16px_rgba(251,146,60,0.3)]">
+              <Sun className="w-3 h-3 text-amber-300" aria-hidden="true" />
+              <span>Edición Verano &bull; Sol &amp; Costa</span>
+            </div>
+          )}
           {isChristmasTheme && (
             <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-emerald-950/90 via-slate-900/90 to-rose-950/90 border border-amber-400/35 text-[10px] font-bold text-amber-200 shadow-sm">
               <Sparkles className="w-3 h-3 text-amber-300" aria-hidden="true" />
@@ -1150,11 +1366,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                   <button
                     type="submit"
                     disabled={isLocked || isLoading || !username.trim()}
-                    className={`w-full mt-2 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer focus:outline-none focus:ring-2 ${
-                      isChristmasTheme
-                        ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-500 hover:via-teal-500 hover:to-indigo-500 shadow-emerald-900/40 focus:ring-emerald-300 border border-amber-300/20'
-                        : 'bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 shadow-indigo-600/30 focus:ring-indigo-300'
-                    }`}
+                    className={`w-full mt-2 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer focus:outline-none focus:ring-2 ${submitButtonThemeClass}`}
                   >
                     {isLocked ? (
                       <>
@@ -1264,11 +1476,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                   <button
                     type="submit"
                     disabled={isLocked || isLoading || !username.trim() || !password}
-                    className={`w-full mt-2 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer focus:outline-none focus:ring-2 ${
-                      isChristmasTheme
-                        ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-500 hover:via-teal-500 hover:to-indigo-500 shadow-emerald-900/40 focus:ring-emerald-300 border border-amber-300/20'
-                        : 'bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 shadow-indigo-600/30 focus:ring-indigo-300'
-                    }`}
+                    className={`w-full mt-2 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer focus:outline-none focus:ring-2 ${submitButtonThemeClass}`}
                   >
                     {isLoading ? (
                       <>
@@ -1402,11 +1610,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
               <button
                 type="submit"
                 disabled={isLocked || isLoading || !username.trim() || !password}
-                className={`w-full mt-2 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer focus:outline-none focus:ring-2 ${
-                  isChristmasTheme
-                    ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-500 hover:via-teal-500 hover:to-indigo-500 shadow-emerald-900/40 focus:ring-emerald-300 border border-amber-300/20'
-                    : 'bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 shadow-indigo-600/30 focus:ring-indigo-300'
-                }`}
+                className={`w-full mt-2 text-white font-bold py-3 px-4 rounded-xl shadow-lg transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed group cursor-pointer focus:outline-none focus:ring-2 ${submitButtonThemeClass}`}
               >
                 {isLoading ? (
                   <>
