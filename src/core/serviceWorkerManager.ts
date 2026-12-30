@@ -97,8 +97,25 @@ export function registerServiceWorker(): void {
     navigator.serviceWorker
       .register('/sw.js', { updateViaCache: 'none' })
       .then((registration) => {
+        const trackWaitingWorker = (worker: ServiceWorker) => {
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'activated' || worker.state === 'redundant') {
+              if (waitingWorkerRef === worker) {
+                waitingWorkerRef = null;
+                notifyPendingUpdate(false);
+              }
+            }
+          });
+        };
+
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          waitingWorkerRef = null;
+          notifyPendingUpdate(false);
+        });
+
         if (registration.waiting && navigator.serviceWorker.controller) {
           waitingWorkerRef = registration.waiting;
+          trackWaitingWorker(registration.waiting);
           notifyPendingUpdate(true);
         }
 
@@ -126,6 +143,11 @@ export function registerServiceWorker(): void {
                   'info',
                   7000
                 );
+              } else if (newWorker.state === 'activated' || newWorker.state === 'redundant') {
+                if (waitingWorkerRef === newWorker) {
+                  waitingWorkerRef = null;
+                  notifyPendingUpdate(false);
+                }
               }
             });
           }

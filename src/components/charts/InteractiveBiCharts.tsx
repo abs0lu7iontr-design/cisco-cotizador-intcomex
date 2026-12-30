@@ -134,15 +134,21 @@ export const InteractiveBiCharts: React.FC<InteractiveBiChartsProps> = ({
 }) => {
   // 1. Monthly Revenue vs Net Cost vs Margin % (last 8 active months)
   const monthlySeries = useMemo(() => {
-    const byMonth = new Map<string, { quoted: number; net: number; count: number }>();
+    const byMonth = new Map<string, { quoted: number; net: number; profit: number; count: number }>();
     for (const est of allEstimates) {
       const ym = extractYearMonth(est.createdAt);
       if (!ym || ym.length !== 7) continue;
-      const cur = byMonth.get(ym) || { quoted: 0, net: 0, count: 0 };
+      const cur = byMonth.get(ym) || { quoted: 0, net: 0, profit: 0, count: 0 };
       const quoted = resolveEstimateQuotedUsd(est);
       const net = resolveEstimateNetUsd(est);
+      const rawProfit = est.financialSummary?.gananciaIntcomexUsd;
+      const profit =
+        rawProfit !== undefined && rawProfit !== null && Number.isFinite(Number(rawProfit))
+          ? Number(rawProfit)
+          : Math.max(0, quoted - net);
       cur.quoted += quoted;
       cur.net += net;
+      cur.profit += profit;
       cur.count += 1;
       byMonth.set(ym, cur);
     }
@@ -154,7 +160,7 @@ export const InteractiveBiCharts: React.FC<InteractiveBiChartsProps> = ({
       quoted: sorted.map(([, v]) => Math.round(v.quoted)),
       net: sorted.map(([, v]) => Math.round(v.net)),
       marginPct: sorted.map(([, v]) =>
-        v.quoted > 0 ? Number((((v.quoted - v.net) / v.quoted) * 100).toFixed(1)) : 0
+        v.quoted > 0 ? Number(((v.profit / v.quoted) * 100).toFixed(1)) : 0
       ),
     };
   }, [allEstimates]);

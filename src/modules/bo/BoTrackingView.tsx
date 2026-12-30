@@ -416,7 +416,12 @@ export function BoTrackingView() {
 
     const cleanPo = newOrderForm.clientPoNumber.trim();
     const estId = (newOrderForm.estimateId || 'OE-MANUAL').trim();
-    const trackingId = `BO-${cleanPo.replace(/[^A-Za-z0-9_-]/g, '')}-${estId}`;
+    const safeEstId = estId.replace(/[^A-Za-z0-9_-]/g, '') || 'OE-MANUAL';
+    const baseTrackingId = `BO-${cleanPo.replace(/[^A-Za-z0-9_-]/g, '')}-${safeEstId}`;
+    const existingIds = new Set(orders.map((o) => o.id));
+    const trackingId = existingIds.has(baseTrackingId)
+      ? `${baseTrackingId}-${Date.now().toString(36).toUpperCase().slice(-4)}`
+      : baseTrackingId;
     const nowIso = new Date().toISOString();
     const author = formatShortUserFirstName(currentUser?.full_name || currentUser?.username || 'Mauricio');
 

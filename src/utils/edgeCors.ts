@@ -51,6 +51,7 @@ function isOriginAllowedForRequest(origin: string | null | undefined, request?: 
   if (!origin || !isAllowedEdgeOrigin(origin)) return false;
   try {
     const parsedOrigin = new URL(origin);
+    if (isTauriOrigin(parsedOrigin)) return true;
     if (!isLocalHostname(parsedOrigin.hostname)) return true;
     if (!request?.url) return true;
     const reqHost = new URL(request.url).hostname;

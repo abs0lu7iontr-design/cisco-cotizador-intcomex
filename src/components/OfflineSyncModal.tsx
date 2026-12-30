@@ -75,9 +75,11 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
     },
   });
 
-  const loadSummary = async () => {
+  const loadSummary = async (options?: { preserveErrors?: boolean }) => {
     setIsLoadingSummary(true);
-    setErrors([]);
+    if (!options?.preserveErrors) {
+      setErrors([]);
+    }
     try {
       const summary = await getOfflineQueueSummary();
       setItems(summary.items);
@@ -195,7 +197,7 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
             ? result.errors
             : [`Quedaron ${result.remainingCount} cambios pendientes sin confirmar subida.`]
         );
-        await loadSummary();
+        await loadSummary({ preserveErrors: true });
         onSyncFinished?.({
           wentOnline: false,
           uploadedCount: result.successCount,

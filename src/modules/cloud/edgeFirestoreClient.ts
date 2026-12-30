@@ -728,6 +728,7 @@ export function onSnapshot<T = DocumentData>(
   let active = true;
   let inFlight = false;
   let seq = 0;
+  let lastPolledAt = 0;
   const pollMs = target.path.includes('/presence')
     ? 15000
     : target.path === 'partners_xcl'
@@ -746,6 +747,7 @@ export function onSnapshot<T = DocumentData>(
         target.type === 'document'
           ? await getDoc(target as DocumentReference<T>)
           : await getDocs(target as CollectionReference<T> | Query<T>);
+      lastPolledAt = Date.now();
       if (active && currentSeq === seq) {
         onNext(snap);
       }
@@ -762,7 +764,12 @@ export function onSnapshot<T = DocumentData>(
   const timer =
     typeof setInterval !== 'undefined' ? setInterval(() => void pollOnce(true), pollMs) : null;
   const onVisibilityChange = () => {
-    if (active && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    if (
+      active &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      Date.now() - lastPolledAt >= pollMs
+    ) {
       void pollOnce(false);
     }
   };

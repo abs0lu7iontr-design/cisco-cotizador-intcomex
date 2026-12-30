@@ -645,9 +645,11 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
           <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-3">
             <span className="text-[11px] font-medium text-slate-400 block">Hardware / SaaS</span>
             <div className="text-lg font-bold text-sky-400 mt-0.5 truncate">
-              ${stats.totalProductos.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+              ${(stats.totalProductos + stats.totalSuscripciones).toLocaleString('en-US', { maximumFractionDigits: 0 })}
             </div>
-            <span className="text-[10px] text-slate-500">Subtotal Productos</span>
+            <span className="text-[10px] text-slate-500">
+              Prod: ${stats.totalProductos.toLocaleString('en-US', { maximumFractionDigits: 0 })} | Suscr: ${stats.totalSuscripciones.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+            </span>
           </div>
 
           <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-3">
@@ -931,10 +933,10 @@ export function ForecastView({ onOpenPipeline }: ForecastViewProps = {}) {
                       <p className="text-xs text-slate-500">
                         Ajusta los filtros o haz clic en "Cruzar con Módulos" para auto-cargar datos desde CCW o BO.
                       </p>
-                      {Boolean(filters.periodoMes && records.length > 0) && (
+                      {Boolean(filters.periodoMes && filters.periodoMes !== 'ALL' && records.length > 0) && (
                         <button
                           type="button"
-                          onClick={() => setFilters((prev) => ({ ...prev, periodoMes: '' }))}
+                          onClick={() => setFilters((prev) => ({ ...prev, periodoMes: 'ALL' }))}
                           className="mt-2 px-3 py-1 bg-cyan-950/60 border border-cyan-700/60 hover:bg-cyan-900/60 text-cyan-300 rounded-lg text-xs font-medium transition cursor-pointer"
                         >
                           Ver todos los meses ({records.length} registros totales)

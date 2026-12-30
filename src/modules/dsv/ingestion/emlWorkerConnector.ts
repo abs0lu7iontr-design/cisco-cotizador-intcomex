@@ -119,6 +119,11 @@ function raceWorkerCall<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T
   });
 }
 
+function isEmlWorkerTransportError(err: unknown): boolean {
+  const msg = String(err instanceof Error ? err.message : err || '');
+  return /worker|timeout|messageerror|datacloneerror|postmessage|terminated|failed to fetch|script|mime/i.test(msg);
+}
+
 async function parseCiscoWithWorkerAndZod(content: string, fileName: string, signal?: AbortSignal): Promise<any> {
   if (signal?.aborted) throw new Error('Operación cancelada');
   const workerApi = getWorkerApi();
@@ -127,8 +132,10 @@ async function parseCiscoWithWorkerAndZod(content: string, fileName: string, sig
       return await raceWorkerCall(workerApi.processCiscoEmail(content, fileName), signal);
     } catch (workerErr) {
       if (signal?.aborted) throw workerErr;
-      emlWorkerDisabled = true;
-      terminateEmlWorker('EML Worker Cisco fallback');
+      if (isEmlWorkerTransportError(workerErr)) {
+        emlWorkerDisabled = true;
+        terminateEmlWorker('EML Worker Cisco fallback');
+      }
       console.warn('Fallo en worker para Cisco eml, usando fallback síncrono:', workerErr);
     }
   }
@@ -145,8 +152,10 @@ async function parseJorgeWithWorkerAndZod(content: string, fileName: string, sig
       return await raceWorkerCall(workerApi.processJorgeEmail(content, fileName), signal);
     } catch (workerErr) {
       if (signal?.aborted) throw workerErr;
-      emlWorkerDisabled = true;
-      terminateEmlWorker('EML Worker Jorge fallback');
+      if (isEmlWorkerTransportError(workerErr)) {
+        emlWorkerDisabled = true;
+        terminateEmlWorker('EML Worker Jorge fallback');
+      }
       console.warn('Fallo en worker para Jorge eml, usando fallback síncrono:', workerErr);
     }
   }
@@ -172,21 +181,24 @@ export async function processFilesFromInputDetailed(
     readArrayBuffer: () => file.arrayBuffer(),
   }));
 
+  const onAbort = () => {
+    terminateEmlWorker();
+  };
   if (options.signal) {
-    options.signal.addEventListener(
-      'abort',
-      () => {
-        terminateEmlWorker();
-      },
-      { once: true }
-    );
+    options.signal.addEventListener('abort', onAbort, { once: true });
   }
 
-  return executeDsvIngestionPipeline(entries, {
-    ...options,
-    parseCiscoEmailFn: options.parseCiscoEmailFn ?? ((c, f) => parseCiscoWithWorkerAndZod(c, f, options.signal)),
-    parseJorgeEmailFn: options.parseJorgeEmailFn ?? ((c, f) => parseJorgeWithWorkerAndZod(c, f, options.signal)),
-  });
+  try {
+    return await executeDsvIngestionPipeline(entries, {
+      ...options,
+      parseCiscoEmailFn: options.parseCiscoEmailFn ?? ((c, f) => parseCiscoWithWorkerAndZod(c, f, options.signal)),
+      parseJorgeEmailFn: options.parseJorgeEmailFn ?? ((c, f) => parseJorgeWithWorkerAndZod(c, f, options.signal)),
+    });
+  } finally {
+    if (options.signal) {
+      options.signal.removeEventListener('abort', onAbort);
+    }
+  }
 }
 
 /**

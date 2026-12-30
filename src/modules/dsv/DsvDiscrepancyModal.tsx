@@ -31,13 +31,16 @@ export const DsvDiscrepancyModal: React.FC<Props> = ({
   const effectiveItems: ReconciliationItem[] = React.useMemo(() => {
     if (items && items.length > 0) return items;
     if (discrepancies && discrepancies.length > 0) {
-      return discrepancies.map((d) => ({
-        sku: d.sku,
-        description: `Línea ${d.lineNumber} • Duración: ${d.durationMonths} meses`,
-        categoryTag: resolveCategoryBadge(d.sku),
-        theoreticalPrice: d.calculatedPrice,
-        officialPrice: d.bomReportedPrice,
-      }));
+      return discrepancies.map((d) => {
+        const qty = Number(d.qty) > 0 ? Number(d.qty) : 1;
+        return {
+          sku: d.sku,
+          description: `Línea ${d.lineNumber} • Cant: ${qty} • Duración: ${d.durationMonths} meses`,
+          categoryTag: resolveCategoryBadge(d.sku),
+          theoreticalPrice: Number((d.calculatedPrice * qty).toFixed(2)),
+          officialPrice: Number((d.bomReportedPrice * qty).toFixed(2)),
+        };
+      });
     }
     return [];
   }, [items, discrepancies]);

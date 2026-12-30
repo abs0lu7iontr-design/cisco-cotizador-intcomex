@@ -858,7 +858,10 @@ export async function parseEstimateWorkbook(
 
   // 2. Detect Columns
   const colMap = detectColumnMapping(worksheet, headerRowIndex);
+  const hasActiveOverrides = Boolean(overrides && Object.keys(overrides).length > 0);
+  const hasActivePromos = Boolean(promoNetPrices && Object.keys(promoNetPrices).length > 0);
   const preserveSavedPrices = isPreviouslyProcessed && !options?.forceParams &&
+    !hasActiveOverrides && !hasActivePromos &&
     colMap.colList < 0 && colMap.colNet > 0 && colMap.colExt > 0;
   if (!preserveSavedPrices) assertCommercialMargin(activeCalculationParams.margenPct);
   const savedLinePrices = new Map<number, { unit: number; extended: number }>();
@@ -1578,7 +1581,7 @@ export async function parseEstimateWorkbook(
         discPct,
         parentGroup,
         detectedDurationMonths: merakiResult.months,
-        realUnitCost: merakiResult.costoTotalUnitario,
+        realUnitCost: merakiResult.netCiscoUnitCalculated,
         isPeriodicSubscription: true,
         unitNetPriceCcw: rawNetCiscoUnit,
         extendedNetPriceCcw: rawExtCost,
@@ -2663,8 +2666,15 @@ export async function generateOptimizedWorkbook(
 
   const isOnlyLicensing = isPureLicensingQuote(items);
 
+  const hasActiveCustomLines = Boolean(
+    snapshotParams.parameterMode === 'custom_lines' &&
+    snapshotParams.lineCustomParams &&
+    Object.keys(snapshotParams.lineCustomParams).length > 0
+  );
+
   const isRecalculated = Boolean(
     ((!isOnlyLicensing && snapshotParams.internacionPct !== 7.0) || snapshotParams.margenPct !== 5.0) ||
+    hasActiveCustomLines ||
     (overrides && Object.keys(overrides).length > 0)
   );
 
@@ -3081,7 +3091,7 @@ export async function synthesizeOfficialEstimateWorkbook(
     EXPORT_HEADER_ROW,
     result.preserveSavedPrices
   );
-  const snapshotParams =
+  const snapshotParams: QuoteParameters =
     result.preserveSavedPrices && result.priorParameters
       ? {
           ...params,
@@ -3089,6 +3099,12 @@ export async function synthesizeOfficialEstimateWorkbook(
           margenPct: result.priorParameters.margin ?? params.margenPct,
           internacionPct: result.priorParameters.internacion ?? params.internacionPct,
           arancelPct: result.priorParameters.arancel ?? params.arancelPct,
+          ...(result.detectedAudit?.parameterMode === 'custom_lines'
+            ? {
+                parameterMode: 'custom_lines' as const,
+                lineCustomParams: result.detectedAudit.lineCustomParams,
+              }
+            : {}),
         }
       : params;
   await writeQuoteSnapshot(workbook, renderedItems, snapshotParams, overrides);

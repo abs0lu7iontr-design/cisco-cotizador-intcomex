@@ -248,6 +248,9 @@ export async function getDailyReadQuotaStats(
   const today = ensureCurrentDay(nowMs);
   const kv = env?.EDGE_SECURITY_KV;
 
+  if (state.flushing) {
+    await state.flushing.catch(() => {});
+  }
   if (options?.flushIfPositive && kv && state.pendingReads > 0) {
     await flushPendingToKv(env, today);
   }

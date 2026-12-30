@@ -36,12 +36,15 @@ export function calculateCcwrItemPricing(
     );
   }
 
-  const costoArancel = roundFinancial(netCiscoUnit * arancelRate);
-  const costoInternacion = roundFinancial(netCiscoUnit * internacionRate);
-  const costoTotalUnitario = roundFinancial(netCiscoUnit + costoArancel + costoInternacion);
+  const rawCostoArancel = netCiscoUnit * arancelRate;
+  const rawCostoInternacion = netCiscoUnit * internacionRate;
+  const rawCostoTotalUnitario = netCiscoUnit + rawCostoArancel + rawCostoInternacion;
+  const costoArancel = roundFinancial(rawCostoArancel);
+  const costoInternacion = roundFinancial(rawCostoInternacion);
+  const costoTotalUnitario = roundFinancial(rawCostoTotalUnitario);
 
-  // Fórmula estándar Intcomex: Precio Venta = Costo / (1 - Margen)
-  const rawSaleUnitPrice = marginRate < 1 ? costoTotalUnitario / (1 - marginRate) : costoTotalUnitario;
+  // Fórmula estándar Intcomex: Precio Venta = Costo sin redondeo prematuro / (1 - Margen)
+  const rawSaleUnitPrice = marginRate < 1 ? rawCostoTotalUnitario / (1 - marginRate) : rawCostoTotalUnitario;
   const precioVentaUnitario = roundFinancial(rawSaleUnitPrice);
   const precioVentaExtendido = roundFinancial(precioVentaUnitario * qty);
 

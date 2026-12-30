@@ -31,6 +31,7 @@ import {
   Shield,
 } from 'lucide-react';
 import type { EstimateExportGroupingOptions } from '../core/excelEngine';
+import { getMotherLineKey } from '../core/calculations';
 const ExecutiveSlideModal = lazy(() =>
   import('./ExecutiveSlideModal').then((m) => ({ default: m.ExecutiveSlideModal }))
 );
@@ -230,14 +231,19 @@ export function DownloadModal({
     };
   }, [processedResult, activeLineScope, params, clpExchangeRate]);
 
-  // Financial Safety Guardrails (< 4% margin or internacion — global, efectivo o por línea)
+  // Financial Safety Guardrails (< 4% margin or internacion — global, efectivo o por línea con hardware tangible)
   const hasCustomLowMargin =
     params.parameterMode === 'custom_lines' &&
     Object.values(params.lineCustomParams || {}).some((cfg) => cfg && Number(cfg.margenPct) < 4.0);
   const hasCustomLowInternacion =
     !isOnlyLicensing &&
     params.parameterMode === 'custom_lines' &&
-    Object.values(params.lineCustomParams || {}).some((cfg) => cfg && Number(cfg.internacionPct) < 4.0);
+    Object.entries(params.lineCustomParams || {}).some(([motherKey, cfg]) => {
+      if (!cfg || Number(cfg.internacionPct) >= 4.0) return false;
+      return (processedResult?.items || []).some(
+        (it) => !it.isInfoRow && !it.isIntangible && getMotherLineKey(it.lineNumber) === motherKey
+      );
+    });
   const isGuardrailTriggered =
     params.margenPct < 4.0 ||
     effectiveRates.marginPct < 4.0 ||

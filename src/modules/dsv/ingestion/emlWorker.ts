@@ -10,13 +10,17 @@ export const dsvEmlWorker = {
   processCiscoEmail: (rawEml: string, fileName: string) => {
     const rawParsed = parseCiscoEml(rawEml, fileName);
     const result = ParsedCiscoEmlSchema.safeParse(rawParsed);
-    return result.success ? result.data : rawParsed;
+    const payload = result.success ? result.data : rawParsed;
+    const buf = (payload as any)?.bomAttachment?.buffer;
+    return buf instanceof ArrayBuffer ? Comlink.transfer(payload, [buf]) : payload;
   },
 
   processJorgeEmail: (rawEml: string, fileName: string) => {
     const rawParsed = parseJorgeEml(rawEml, fileName);
     const result = ParsedJorgeEmlSchema.safeParse(rawParsed);
-    return result.success ? result.data : rawParsed;
+    const payload = result.success ? result.data : rawParsed;
+    const buf = (payload as any)?.bomAttachment?.buffer;
+    return buf instanceof ArrayBuffer ? Comlink.transfer(payload, [buf]) : payload;
   },
 };
 

@@ -24,6 +24,7 @@ import {
   deriveScopedEdgeSecret,
   EdgeEnv,
   escapeHtml,
+  extractVerifiedSessionJtiForLogout,
   fetchFirestoreUserRecordDetailed,
   invalidateEdgeUserStatusCache,
   mintEdgeSessionToken,
@@ -542,9 +543,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }
 
     if (action === 'logout') {
-      const current = await verifyEdgeSessionToken(context.request, context.env);
-      if (current.valid && current.jti && current.exp) {
-        await revokeEdgeSessionJti(current.jti, current.exp, context.env);
+      const logoutToken = await extractVerifiedSessionJtiForLogout(context.request, context.env);
+      if (logoutToken?.jti && logoutToken?.exp) {
+        await revokeEdgeSessionJti(logoutToken.jti, logoutToken.exp, context.env);
       }
       return new Response(JSON.stringify({ success: true }), {
         status: 200,
@@ -666,7 +667,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const liveUser = await fetchFirestoreUserRecordDetailed(
         projectId,
         current.username,
-        context.env.FIREBASE_SERVICE_ACCOUNT_JSON
+        context.env.FIREBASE_SERVICE_ACCOUNT_JSON,
+        { includeCredential: false }
       );
       if (liveUser.status === 'backend_error') {
         return new Response(

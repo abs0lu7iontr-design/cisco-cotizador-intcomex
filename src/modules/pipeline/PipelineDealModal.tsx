@@ -46,10 +46,11 @@ export function PipelineDealModal({
   useEffect(() => {
     if (isOpen) {
       const now = new Date();
-      const defaultDate = `${now.getMonth() + 1}/${now.getDate()}/${now.getFullYear()}`;
+      const defaultDate = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
       const defaultMonth = MESES_ANO[now.getMonth()];
 
       const initialRec: Partial<PipelineDealRecord> = {
+        ...initialDeal,
         id: initialDeal?.id || `deal_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         fechaLevantamiento: initialDeal?.fechaLevantamiento ? formatCommercialDate(initialDeal.fechaLevantamiento) : defaultDate,
         fechaCotizacion: initialDeal?.fechaCotizacion ? formatCommercialDate(initialDeal.fechaCotizacion) : defaultDate,
@@ -468,7 +469,7 @@ export function PipelineDealModal({
                 <Calendar className="w-4 h-4 text-amber-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  placeholder="MM/DD/YYYY"
+                  placeholder="DD/MM/YYYY"
                   value={formData.priceProtectionExpiryDate || ''}
                   onChange={(e) => handleChange('priceProtectionExpiryDate', e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:border-amber-500 outline-none font-mono"
@@ -485,7 +486,7 @@ export function PipelineDealModal({
               </label>
               <input
                 type="text"
-                placeholder="M/D/YYYY"
+                placeholder="DD/MM/YYYY"
                 value={formData.fechaLevantamiento || ''}
                 onChange={(e) => handleChange('fechaLevantamiento', e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-300 focus:border-indigo-500 outline-none"
@@ -497,7 +498,7 @@ export function PipelineDealModal({
               </label>
               <input
                 type="text"
-                placeholder="M/D/YYYY"
+                placeholder="DD/MM/YYYY"
                 value={formData.fechaCotizacion || ''}
                 onChange={(e) => handleChange('fechaCotizacion', e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-300 focus:border-indigo-500 outline-none"

@@ -151,6 +151,7 @@ export function joinEstimatePresence(
 
       const writeCloudHeartbeat = async () => {
         if (disposed || !cloudPresenceDocRef || isAppOffline()) return;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         try {
           await setDoc(cloudPresenceDocRef, {
             sessionId: tabSessionId,

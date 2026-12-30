@@ -848,12 +848,41 @@ export async function importBoSkuMappingsFromExcel(
   buffer: ArrayBuffer,
   user?: string
 ): Promise<{ success: boolean; importedCount: number; error?: string }> {
+  const extractCellText = (val: any): string => {
+    if (val === null || val === undefined) return '';
+    if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+      return String(val).trim();
+    }
+    if (typeof val === 'object') {
+      if (Array.isArray(val.richText)) {
+        return val.richText.map((part: any) => String(part?.text || '')).join('').trim();
+      }
+      if (val.result !== undefined && val.result !== null) return extractCellText(val.result);
+      if (typeof val.text === 'string') return val.text.trim();
+      if (typeof val.hyperlink === 'string') return val.hyperlink.trim();
+    }
+    return '';
+  };
+
   try {
     const { default: ExcelJS } = await import('exceljs');
     const workbook = new ExcelJS.Workbook();
-    const loadPayload = typeof Buffer !== 'undefined' && !(buffer instanceof Buffer)
-      ? Buffer.from(buffer)
-      : buffer;
+    let rawBytes = new Uint8Array(buffer);
+    // Detectar archivos binarios legacy .xls (BIFF8 OLE2) y convertir a .xlsx en memoria vía SheetJS
+    const isOle2Xls =
+      rawBytes.length >= 4 &&
+      rawBytes[0] === 0xd0 &&
+      rawBytes[1] === 0xcf &&
+      rawBytes[2] === 0x11 &&
+      rawBytes[3] === 0xe0;
+    if (isOle2Xls) {
+      const XLSX = await import('xlsx');
+      const legacyWb = XLSX.read(rawBytes, { type: 'array' });
+      const converted = XLSX.write(legacyWb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+      rawBytes = new Uint8Array(converted);
+    }
+    const loadPayload =
+      typeof Buffer !== 'undefined' ? Buffer.from(rawBytes) : rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength);
     await workbook.xlsx.load(loadPayload as any);
     const worksheet = workbook.worksheets[0];
     if (!worksheet) {
@@ -862,12 +891,12 @@ export async function importBoSkuMappingsFromExcel(
 
     let pnCol = -1;
     let skuCol = -1;
-    let headerRow = 1;
+    let headerRow = 0;
 
     for (let r = 1; r <= Math.min(worksheet.rowCount, 10); r++) {
       const row = worksheet.getRow(r);
       row.eachCell((cell, colNumber) => {
-        const val = String(cell.value || '').toLowerCase().trim();
+        const val = extractCellText(cell.value).toLowerCase();
         if (pnCol === -1 && (val.includes('part number') || val.includes('partnumber') || val === 'pn' || val === 'p/n' || val === 'part #')) {
           pnCol = colNumber;
         }
@@ -881,14 +910,14 @@ export async function importBoSkuMappingsFromExcel(
       }
     }
 
-    // Fallback si no hay cabeceras explícitas: Col 1 = PN, Col 2 = SKU
+    // Fallback si no hay cabeceras explícitas: Col 1 = PN, Col 2 = SKU (comenzando desde fila 1)
     if (pnCol === -1) pnCol = 1;
     if (skuCol === -1) skuCol = 2;
 
     const itemsToSave: Array<{ partNumber: string; sku: string }> = [];
     for (let r = headerRow + 1; r <= worksheet.rowCount; r++) {
-      const pn = String(worksheet.getCell(r, pnCol).value || '').trim();
-      const sku = String(worksheet.getCell(r, skuCol).value || '').trim();
+      const pn = extractCellText(worksheet.getCell(r, pnCol).value);
+      const sku = extractCellText(worksheet.getCell(r, skuCol).value);
       if (pn && sku && pn.length <= 50 && sku.length <= 35) {
         itemsToSave.push({ partNumber: pn, sku });
       }

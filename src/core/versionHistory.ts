@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.55.3',
+    date: '2026-12-30',
+    commit: 'fix-v2.55.3-full-codebase-audit-remediation',
+    title: 'Remediación integral de auditoría: seguridad ANCI/Edge, cuota 50K, informes, fechas y estabilidad',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Seguridad y Cuota 50K: cierre de bypass post-2FA, protección de cuentas raíz y sessionEpoch, batchGet en lotes de nube, respeto del intervalo de 60 min al volver de pestaña, caché de política de seguridad y purga completa ANCI (IndexedDB + OPFS SQLite + localStorage).',
+      'Comercial e Informes: hidratación local real desde Versions Vault en Informes Excel (SUBTOTAL + fecha Chile), estandarización DD/MM/YYYY en Pipeline/Historial, IDs únicos sin colisión en Forecast, gráficos de Demanda resilientes y margen real en BI/Historial.',
+      'Motores y Desktop: guardrails exactos por línea madre, importación .xls/richText en catálogo BO, workers resilientes sin congelar UI y corrección de deadlock de auto-actualización en App Desktop.',
+    ],
+  },
+  {
     version: '2.55.2',
     date: '2026-12-29',
     commit: 'feat-v2.55.2-modern-executive-report-filters-values-and-sku-hydration',
     title: 'Informe Comercial Excel moderno: más filtros, valores finales USD y recuperación limpia de equipos',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Hidratación de equipos en 4 niveles (inline, SQLite/IDB local, subcolección versions y documento raíz histórico/v0_RAW) + filtro anti-contaminación para que jamás aparezcan nombres de Partner o Cliente Final en lugar de los equipos cotizados.',

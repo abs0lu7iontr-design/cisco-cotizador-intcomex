@@ -296,7 +296,7 @@ export const DemandIntelligenceView: React.FC = () => {
 
           <button
             type="button"
-            disabled={isExportingExcel || !summary}
+            disabled={isExportingExcel || !summary?.stockPlanItems?.length}
             onClick={handleExportExcel}
             className="px-4 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black transition-all shadow-lg shadow-emerald-600/25 flex items-center space-x-2 cursor-pointer"
             title="Descargar propuesta de reposición de stock en formato Excel oficial para procurement"
@@ -598,6 +598,18 @@ export const DemandIntelligenceView: React.FC = () => {
                 )}
               </tbody>
             </table>
+            {filteredItems.length > visibleItems.length && (
+              <div className="px-4 py-3 bg-slate-950/70 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+                <span>Mostrando {visibleItems.length} de {filteredItems.length} productos</span>
+                <button
+                  type="button"
+                  onClick={() => setPageSize((p) => p + 50)}
+                  className="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/40 text-sky-300 border border-sky-500/40 font-bold cursor-pointer"
+                >
+                  Mostrar 50 más
+                </button>
+              </div>
+            )}
           </div>
         )}
 

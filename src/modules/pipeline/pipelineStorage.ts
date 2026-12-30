@@ -40,7 +40,7 @@ const LOCAL_PIPELINE_TOMBSTONES_KEY = 'cisco_pipeline_deals_tombstones_v1';
 const LOCAL_PIPELINE_SEEDED_KEY = 'cisco_pipeline_seed_initialized_v1';
 const IDB_PIPELINE_KEY_PREFIX = 'pipeline_deals_idb_v1::';
 
-const CLOUD_BATCH_CHUNK_SIZE = 80;
+const CLOUD_BATCH_CHUNK_SIZE = 40;
 
 let inMemoryPipelineCache: PipelineDealRecord[] = [];
 let inMemoryScopeKey = '';
@@ -518,6 +518,7 @@ export async function bulkSavePipelineDeals(
   );
 
   await persistDurableDeals(merged, projectScope);
+  lastPipelineSyncAt = 0;
   writeProjectScopedStorage(LOCAL_PIPELINE_SEEDED_KEY, 'true', projectScope);
 
   if (stampedBatch.length > 0) {

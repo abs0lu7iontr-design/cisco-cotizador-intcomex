@@ -25,6 +25,7 @@ import { ESTIMATES_HISTORY_BACKUP_KEY } from '../core/storage/modernStorageEngin
 import { hasCompleteEstimateDetail } from '../modules/cloud/estimateDetailBlocks';
 import { getStorageActor } from '../core/storage/storageActor';
 import { getActiveEdgeSessionUser } from '../modules/security/edgeSessionService';
+import { useQuoterActiveStore } from '../core/stores/quoterActiveStore';
 import { canUserAccessEstimate } from '../utils/accessControl';
 
 // ----------------------------------------------------------------------------
@@ -90,7 +91,14 @@ function accountEstimateRecords(records: CloudEstimateRecord[]): CloudEstimateRe
       return record.creator?.username?.toLowerCase() === username;
     }
     const edgeUser = getActiveEdgeSessionUser();
-    return canUserAccessEstimate({ ...record, isRestricted: true }, { username, role: edgeUser?.username === username ? edgeUser.role : 'standard' });
+    const localSession = useQuoterActiveStore.getState().currentUser;
+    const effectiveRole =
+      edgeUser?.username === username
+        ? edgeUser.role
+        : localSession?.username?.trim().toLowerCase() === username && localSession.role
+          ? localSession.role
+          : 'standard';
+    return canUserAccessEstimate({ ...record, isRestricted: true }, { username, role: effectiveRole });
   });
 }
 let lastMirrorStorageWarning: string | null = null;

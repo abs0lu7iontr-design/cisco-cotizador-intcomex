@@ -221,6 +221,21 @@ function countPopulatedFastTrackKeys(meta?: FastTrackMetadataSnapshot | null): n
   return Object.values(meta).filter((v) => v !== null && v !== undefined && String(v).trim() !== '').length;
 }
 
+export async function getPendingBackupSyncQueueAsync(): Promise<PendingSyncQueueItem[]> {
+  const syncItems = getPendingBackupSyncQueue();
+  if (syncItems.length > 0) return syncItems;
+  try {
+    const idbItems = await idbGet<PendingSyncQueueItem[]>(STORES.KEYVAL, PENDING_BACKUP_SYNC_QUEUE_KEY);
+    if (Array.isArray(idbItems) && idbItems.length > 0) {
+      inMemoryPendingQueue = idbItems;
+      return idbItems;
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+  return [...inMemoryPendingQueue];
+}
+
 export function getPendingBackupSyncQueue(): PendingSyncQueueItem[] {
   try {
     if (typeof localStorage !== 'undefined') {
@@ -1094,7 +1109,7 @@ export async function retryPendingBackupSync(options?: {
   collectionResults: Record<BackupCollectionName, CollectionRestoreSummary>;
 }> {
   const adapter = options?.cloudSyncAdapter || defaultFirestoreSyncAdapter;
-  const queue = getPendingBackupSyncQueue();
+  const queue = await getPendingBackupSyncQueueAsync();
 
   const collectionNames: BackupCollectionName[] = [
     'estimates',

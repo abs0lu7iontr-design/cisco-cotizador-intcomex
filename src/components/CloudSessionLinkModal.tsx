@@ -59,6 +59,7 @@ export const CloudSessionLinkModal: React.FC<CloudSessionLinkModalProps> = ({
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileUnavailable, setTurnstileUnavailable] = useState(false);
   const [serverTurnstileEnabled, setServerTurnstileEnabled] = useState(true);
+  const [serverPasskeyEnabled, setServerPasskeyEnabled] = useState(true);
   const [turnstileResetSeq, setTurnstileResetSeq] = useState(0);
 
   const [showTwoFactorModal, setShowTwoFactorModal] = useState(false);
@@ -91,7 +92,10 @@ export const CloudSessionLinkModal: React.FC<CloudSessionLinkModalProps> = ({
       let active = true;
       fetchLoginSecurityConfig()
         .then((cfg) => {
-          if (active) setServerTurnstileEnabled(cfg.turnstileEnabled);
+          if (active) {
+            setServerTurnstileEnabled(cfg.turnstileEnabled);
+            setServerPasskeyEnabled(cfg.passkeyAuthEnabled);
+          }
         })
         .catch(() => {});
       return () => {
@@ -162,8 +166,9 @@ export const CloudSessionLinkModal: React.FC<CloudSessionLinkModalProps> = ({
       }
 
       if (!edgeRes.success) {
-        if (showTurnstile && (edgeRes.status === 401 || edgeRes.status === 403)) {
+        if (showTurnstile) {
           setTurnstileToken('');
+          setTurnstileUnavailable(false);
           setTurnstileResetSeq((n) => n + 1);
         }
         setErrorMsg(
@@ -345,7 +350,7 @@ export const CloudSessionLinkModal: React.FC<CloudSessionLinkModalProps> = ({
               )}
             </button>
 
-            {!isLocalOrNativeHost() && isWebAuthnSupported() && (
+            {!isLocalOrNativeHost() && serverPasskeyEnabled && isWebAuthnSupported() && (
               <button
                 type="button"
                 disabled={isLoading || !username}
@@ -375,6 +380,11 @@ export const CloudSessionLinkModal: React.FC<CloudSessionLinkModalProps> = ({
             setShowTwoFactorModal(false);
             setPendingTwoFactorError(undefined);
             setPendingChallenge(undefined);
+            if (showTurnstile) {
+              setTurnstileToken('');
+              setTurnstileUnavailable(false);
+              setTurnstileResetSeq((n) => n + 1);
+            }
           }}
         />
       )}

@@ -244,9 +244,7 @@ export async function checkAndApplyUpdateOnLogout(): Promise<void> {
         if (isDesktopApp()) {
           await applyDesktopUpdate(checkRes.download_url, true);
         } else if (!isTauriRuntime() && typeof window !== 'undefined') {
-          const url = new URL(window.location.href);
-          url.searchParams.set('v_sync', Date.now().toString());
-          window.location.href = url.toString();
+          await applyUpdateNow();
         }
       }
     }

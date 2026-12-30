@@ -799,7 +799,14 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
       const cf = (context.request as any).cf || {};
       const hasCfCountry = Boolean(cf && cf.country && String(cf.country).trim().length > 0);
-      const isLocalHost = expectedRpId === 'localhost' || expectedRpId === '127.0.0.1';
+      const reqHost = (() => {
+        try {
+          return new URL(context.request.url).hostname.toLowerCase();
+        } catch {
+          return '';
+        }
+      })();
+      const isLocalHost = reqHost === 'localhost' || reqHost === '127.0.0.1';
       const country = hasCfCountry ? String(cf.country).toUpperCase().trim() : isLocalHost ? 'CL' : 'UNKNOWN';
       if (country !== 'CL' && policyRes.policy.global2FAEnabled && policyRes.policy.require2FAOutsideChile) {
         return Response.json(
@@ -824,22 +831,23 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       if (!validSig) {
         return Response.json({ success: false, error: 'Verificación criptográfica Passkey fallida.' }, { status: 403, headers: corsHeaders });
       }
-      if (!await consumeEdgeAuthorization(`pkc:${challengeObj.c}`, Number(challengeObj.exp), env)) {
-        return Response.json({ success: false, error: 'No se pudo consumir el desafío Passkey.' }, { status: 403, headers: corsHeaders });
-      }
 
-      // Persist updated signCount (and migrate legacy key to hashed KV key when needed)
-      if (newSignCount > prevSignCount || activeKvKey !== kvKey) {
-        await env.EDGE_SECURITY_KV.put(
-          kvKey,
-          JSON.stringify({ ...storedRecord, signCount: newSignCount, lastUsedAt: new Date().toISOString() }),
-          { expirationTtl: 60 * 60 * 24 * 365 }
-        );
-      }
-
-      // Lookup active user in Firestore
+      // Lookup active user in Firestore before consuming challenge so transient 503/429 doesn't burn the challenge
       const projectId = resolveFirebaseProjectId(env);
       const userLookup = await fetchFirestoreUserRecordDetailed(projectId, username, env.FIREBASE_SERVICE_ACCOUNT_JSON, { includeCredential: false });
+      if (userLookup.status === 'backend_error') {
+        const isQuota = userLookup.httpStatus === 429;
+        return Response.json(
+          {
+            success: false,
+            code: isQuota ? 'QUOTA_EXCEEDED' : 'BACKEND_UNAVAILABLE',
+            error: isQuota
+              ? 'Cuota diaria de base de datos agotada temporalmente. Intenta nuevamente más tarde.'
+              : 'Servicio de directorio de usuarios no disponible temporalmente.',
+          },
+          { status: 503, headers: corsHeaders }
+        );
+      }
       if (userLookup.status !== 'ok' || userLookup.user.is_active !== 1) {
         return Response.json({ success: false, error: 'Usuario inactivo o no encontrado.' }, { status: 403, headers: corsHeaders });
       }
@@ -851,6 +859,36 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           { success: false, error: 'La plataforma se encuentra en Modo Mantenimiento programado. Solo Administradores pueden ingresar.' },
           { status: 503, headers: corsHeaders }
         );
+      }
+      if (
+        normalizedRole === 'admin' &&
+        policyRes.policy.global2FAEnabled &&
+        policyRes.policy.require2FAForAdminsInChile
+      ) {
+        return Response.json(
+          {
+            success: false,
+            error: 'La política corporativa exige verificación 2FA por correo para Administradores. Inicia sesión con contraseña y código 2FA.',
+          },
+          { status: 403, headers: corsHeaders }
+        );
+      }
+
+      if (!await consumeEdgeAuthorization(`pkc:${challengeObj.c}`, Number(challengeObj.exp), env)) {
+        return Response.json({ success: false, error: 'No se pudo consumir el desafío Passkey.' }, { status: 403, headers: corsHeaders });
+      }
+
+      // Persist updated signCount (best-effort so KV daily write cap does not crash a verified login)
+      if (newSignCount > prevSignCount || activeKvKey !== kvKey) {
+        try {
+          await env.EDGE_SECURITY_KV.put(
+            kvKey,
+            JSON.stringify({ ...storedRecord, signCount: newSignCount, lastUsedAt: new Date().toISOString() }),
+            { expirationTtl: 60 * 60 * 24 * 365 }
+          );
+        } catch (kvErr) {
+          console.warn('[PasskeyAuth] No se pudo actualizar signCount en KV:', kvErr);
+        }
       }
       const session = await mintEdgeSessionToken(userLookup.user.username, normalizedRole, env, 43200, true, userLookup.user.sessionEpoch);
       if (!session) {

@@ -1285,7 +1285,7 @@ export function recalculateEstimateResult(
         ...item,
         lineNumber: normalizedLineNumber,
         netCiscoUnit: meraki.netCiscoUnitCalculated,
-        realUnitCost: meraki.costoTotalUnitario,
+        realUnitCost: meraki.netCiscoUnitCalculated,
         discPct: effectiveDisc,
         ...meraki,
         appliedRule: normalizeOverrideRule(override),

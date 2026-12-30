@@ -241,7 +241,7 @@ describe('Cisco Automated v2.46.0 — Etapa 1 BFF Edge Cloud DB (Sin Firebase Au
     expect(workerCode).toContain('async ping()');
     expect(workerCode).toContain('const exactBuf = toExactArrayBuffer(out.modifiedBuffer)');
     expect(workerClientCode).toContain('WORKER_STARTUP_TIMEOUT_MS = 4_000');
-    expect(workerClientCode).toContain('WORKER_OPERATION_TIMEOUT_MS = 15_000');
+    expect(workerClientCode).toContain('WORKER_OPERATION_TIMEOUT_MS = 45_000');
     expect(workerClientCode).toContain('getReadyExcelWorkerProxy');
     expect(downloadModalCode).toContain('rawWorkbookBuffer && rawWorkbookBuffer.byteLength > 0');
     expect(swCode).toContain('isUnexpectedHtmlAsset');

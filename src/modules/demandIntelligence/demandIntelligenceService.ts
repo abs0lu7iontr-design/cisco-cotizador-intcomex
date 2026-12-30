@@ -1443,8 +1443,11 @@ export async function generateDemandIntelligenceReport(
     const distinctDeals = entry.dealsSet.size || ordersCount;
     const distinctPartners = entry.partnersSet.size;
 
-    // Demanda cotizada efectiva amortiguada (winsorizada por deal/partner)
-    const effectiveQuotedUnits = winsorizedQuotedUnits || Math.round(entry.dampedQuotedUnits) || entry.quotedUnits;
+    // Demanda cotizada efectiva amortiguada (winsorizada por deal/partner — preservar 0 legítimo cuando ventas copan el tope)
+    const effectiveQuotedUnits =
+      entry.groupQtyMap.size > 0
+        ? winsorizedQuotedUnits
+        : Math.round(entry.dampedQuotedUnits) || entry.quotedUnits;
     const effectiveTotalUnits = winsorizedSoldUnits + effectiveQuotedUnits;
 
     // Detección de megadisparos aislados (tanto cotizados como vendidos sin recurrencia!)
@@ -1705,7 +1708,7 @@ export async function generateDemandIntelligenceReport(
       totalDemandUsd: totalUsd,
       conversionRatePct: wTotalCat > 0 ? Math.min(100, Math.round((wSoldCat / wTotalCat) * 100)) : 0,
     };
-  });
+  }).filter((entry) => entry.category !== 'accessory' || entry.totalDemandUnits > 0);
 
   const totalHardwareSoldUsd = topHardwareItems.reduce((acc, cur) => acc + cur.realSoldUsd, 0);
   const totalHardwareQuotedUsd = topHardwareItems.reduce((acc, cur) => acc + cur.quotedUsd, 0);

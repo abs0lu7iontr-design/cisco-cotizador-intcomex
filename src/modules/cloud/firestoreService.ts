@@ -4221,7 +4221,7 @@ export async function getCloudDsvs(
       return { success: true, data: getLocalDsvCache(), fromCacheOnly: true, error: error || undefined };
     }
 
-    const q = db.type === 'edge-bff' ? collection(db, DSV_COLLECTION) : query(collection(db, DSV_COLLECTION), orderBy('createdAt', 'desc'), limit(limitCount));
+    const q = query(collection(db, DSV_COLLECTION), orderBy('createdAt', 'desc'), limit(limitCount));
     const snapshot = await withTimeout(getDocs(q), 6000);
     if (!isProjectContextCurrent(ctx)) return { success: true, data: [], fromCacheOnly: true };
 

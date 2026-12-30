@@ -34,7 +34,7 @@ import { logTelemetry } from '../telemetryLogger';
 declare const __IS_SINGLE_FILE__: boolean | undefined;
 
 const WORKER_STARTUP_TIMEOUT_MS = 4_000;
-const WORKER_OPERATION_TIMEOUT_MS = 15_000;
+const WORKER_OPERATION_TIMEOUT_MS = 45_000;
 
 let workerInstance: Worker | null = null;
 let workerProxy: Comlink.Remote<ExcelWorkerApi> | null = null;
@@ -148,11 +148,16 @@ async function getReadyExcelWorkerProxy(): Promise<Comlink.Remote<ExcelWorkerApi
 function isWorkerTransportError(err: unknown): boolean {
   const msg = String(err instanceof Error ? err.message : err || '');
   const name = err instanceof Error ? err.name : '';
-  if (name === 'RangeError') return false;
+  if (name === 'RangeError' || name === 'SyntaxError') return false;
   if (/ccw-r|no contiene ninguna hoja|central directory|margen comercial inv[aá]lido|dsv|bom|encabezado/i.test(msg)) {
     return false;
   }
-  return /worker|timeout|messageerror|datacloneerror|clone|postmessage|network|import|script|terminated|mime|failed to fetch|syntaxerror|unexpected token|ping/i.test(msg);
+  return /worker|messageerror|datacloneerror|clone|postmessage|network|import|script|terminated|mime|failed to fetch|ping/i.test(msg);
+}
+
+function isWorkerTimeoutError(err: unknown): boolean {
+  const msg = String(err instanceof Error ? err.message : err || '');
+  return /timeout/i.test(msg);
 }
 
 export function terminateExcelWorker(reason?: string): void {
@@ -207,6 +212,12 @@ export async function parseEstimateOffThread(
       store.resetExcelWorkerProgress();
       return { ...res, engine: 'worker' };
     } catch (err) {
+      if (isWorkerTimeoutError(err)) {
+        logTelemetry('warn', 'ExcelWorker', 'Worker parse timed out; respawning worker instead of freezing main thread', err);
+        terminateExcelWorker('Excel Web Worker operation timeout');
+        store.resetExcelWorkerProgress();
+        throw err;
+      }
       if (!isWorkerTransportError(err)) {
         store.resetExcelWorkerProgress();
         throw err;
@@ -252,6 +263,12 @@ async function runOffThreadWithFallback<T>(
       store.resetExcelWorkerProgress();
       return out;
     } catch (err) {
+      if (isWorkerTimeoutError(err)) {
+        logTelemetry('warn', 'ExcelWorker', `Worker ${label} timed out; respawning worker`, err);
+        terminateExcelWorker(`Excel Web Worker ${label} timeout`);
+        store.resetExcelWorkerProgress();
+        throw err;
+      }
       if (!isWorkerTransportError(err)) {
         store.resetExcelWorkerProgress();
         throw err;
@@ -464,6 +481,12 @@ export async function generateOptimizedOffThread(
       store.resetExcelWorkerProgress();
       return out;
     } catch (err) {
+      if (isWorkerTimeoutError(err)) {
+        logTelemetry('warn', 'ExcelWorker', 'Worker export timed out; respawning worker instead of freezing main thread', err);
+        terminateExcelWorker('Excel Web Worker export timeout');
+        store.resetExcelWorkerProgress();
+        throw err;
+      }
       if (!isWorkerTransportError(err)) {
         store.resetExcelWorkerProgress();
         throw err;

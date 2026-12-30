@@ -292,16 +292,19 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
           const parsed = JSON.parse(raw);
           migratedOk = await idbSet(STORES.KEYVAL, key, parsed);
 
-          // Si es clave de Pipeline, Forecast o Bóveda de Versiones, persistir también bajo sus claves canónicas de IDB/SQLite respetando scope __proj_
-          const projSuffixIdx = key.indexOf('__proj_');
+          // Si es clave de Pipeline, Forecast o Bóveda de Versiones, persistir también bajo sus claves canónicas de IDB/SQLite respetando scope __proj_ y sufijo ::user:
+          const userSuffixIdx = key.indexOf('::user:');
+          const userSuffix = userSuffixIdx >= 0 ? key.slice(userSuffixIdx) : '';
+          const keyWithoutUser = userSuffixIdx >= 0 ? key.slice(0, userSuffixIdx) : key;
+          const projSuffixIdx = keyWithoutUser.indexOf('__proj_');
           const keyScope =
-            projSuffixIdx >= 0 ? key.slice(projSuffixIdx + '__proj_'.length) : 'default_local';
+            projSuffixIdx >= 0 ? keyWithoutUser.slice(projSuffixIdx + '__proj_'.length) : 'default_local';
           const targetScopes =
             keyScope === 'default_local' ? ['default_local', 'cisco_automated'] : [keyScope];
 
           if (migratedOk && key.includes('cisco_estimate_versions_vault_v1') && parsed && typeof parsed === 'object') {
             for (const targetScope of targetScopes) {
-              const targetKey = `estimate_versions_vault_idb_v1::${targetScope}`;
+              const targetKey = `estimate_versions_vault_idb_v1::${targetScope}${userSuffix}`;
               const existingVault = await idbGet<Record<string, Record<string, any>>>(STORES.KEYVAL, targetKey).catch(() => null);
               const mergedVault: Record<string, Record<string, any>> = {
                 ...(existingVault && typeof existingVault === 'object' ? existingVault : {}),

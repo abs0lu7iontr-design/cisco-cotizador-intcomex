@@ -483,6 +483,7 @@ function fallbackLocalStorageDelete(storeName: string, key: string): void {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(fbKey);
+      localStorage.removeItem(key);
     }
   } catch {}
   inMemoryFallback.delete(fbKey);

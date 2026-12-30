@@ -322,7 +322,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const userRecord = await fetchFirestoreUserRecord(
         projectId,
         username,
-        context.env.FIREBASE_SERVICE_ACCOUNT_JSON
+        context.env.FIREBASE_SERVICE_ACCOUNT_JSON,
+        { includeCredential: false }
       );
       if (!userRecord || userRecord.is_active !== 1 || !userRecord.email) {
         return new Response(
@@ -392,7 +393,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const userRecord = await fetchFirestoreUserRecord(
         projectId,
         username,
-        context.env.FIREBASE_SERVICE_ACCOUNT_JSON
+        context.env.FIREBASE_SERVICE_ACCOUNT_JSON,
+        { includeCredential: false }
       );
       if (!userRecord || userRecord.is_active !== 1) {
         return new Response(
@@ -435,7 +437,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         const rootAdmin = await fetchFirestoreUserRecord(
           projectId,
           'mskill',
-          context.env.FIREBASE_SERVICE_ACCOUNT_JSON
+          context.env.FIREBASE_SERVICE_ACCOUNT_JSON,
+          { includeCredential: false }
         ).catch(() => null);
         adminEmail = String(rootAdmin?.email || 'mauricio.skill@mayor.cl').trim();
       }
@@ -500,7 +503,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const userRecordForVerify = await fetchFirestoreUserRecord(
         projectId,
         username,
-        context.env.FIREBASE_SERVICE_ACCOUNT_JSON
+        context.env.FIREBASE_SERVICE_ACCOUNT_JSON,
+        { includeCredential: false }
       );
       if (!userRecordForVerify || userRecordForVerify.is_active !== 1) {
         return new Response(

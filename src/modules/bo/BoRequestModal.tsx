@@ -146,10 +146,10 @@ export const BoRequestModal: React.FC<Props> = ({
       setMemorizedSkuCount(count);
 
       // Auto-rellenar SKU si no viene definido y asignar bodega por línea (LIC-CW-* siempre ED)
-      const filledActive = activeLines.map((line, idx) => {
+      const filledActive = activeLines.map((line) => {
         const matched = !line.sku ? findSkuInCatalog(line.partNumber, catalog) : line.sku;
         const isSvcOrLic = isBoServiceOrLicense(line.partNumber, undefined, line.isHardware);
-        const resolvedLineNumber = line.lineNumber || estimateResult?.items?.[idx]?.lineNumber || '1.0';
+        const resolvedLineNumber = line.lineNumber || '1.0';
         const resolvedMotherLine = line.motherLine || (resolvedLineNumber ? getMotherLineKey(resolvedLineNumber) : '1.0');
         return {
           ...line,

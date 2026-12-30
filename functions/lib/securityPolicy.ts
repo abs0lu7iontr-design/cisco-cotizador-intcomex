@@ -8,11 +8,15 @@
 
 import type { EdgeEnv } from './edgeAuth';
 import { createServiceRecord, patchServiceRecord, readServiceRecordDetailed } from './readServiceRecord';
+import { recordCloudDbReads } from './cloudReadQuota';
 
 export const SECURITY_POLICY_COLLECTION = 'system_security_policy';
 export const SECURITY_POLICY_DOC_ID = 'default';
 const SECURITY_POLICY_KV_KEY = 'sec-policy:default:v1';
 const SECURITY_POLICY_KV_TTL_SECONDS = 60;
+const SECURITY_POLICY_MEM_TTL_MS = 30_000;
+
+let policyMemCache: { policy: SecurityPolicy; found: boolean; expiresAt: number } | null = null;
 
 export interface SecurityPolicy {
   global2FAEnabled: boolean;
@@ -130,11 +134,20 @@ export async function readSecurityPolicyStrict(
   env: EdgeEnv,
   options?: { bypassCache?: boolean }
 ): Promise<{ ok: true; policy: SecurityPolicy; found: boolean } | { ok: false; policy: SecurityPolicy }> {
+  const nowMs = Date.now();
+  if (!options?.bypassCache && policyMemCache && nowMs < policyMemCache.expiresAt) {
+    return { ok: true, policy: { ...policyMemCache.policy }, found: policyMemCache.found };
+  }
   if (!options?.bypassCache && env?.EDGE_SECURITY_KV) {
     try {
       const cached = await env.EDGE_SECURITY_KV.get(SECURITY_POLICY_KV_KEY);
       if (cached) {
-        return { ok: true, policy: normalizePolicy(JSON.parse(cached) as Record<string, unknown>), found: true };
+        const parsed = JSON.parse(cached) as Record<string, unknown>;
+        const isEnvelope = typeof parsed?.found === 'boolean' && parsed?.policy && typeof parsed.policy === 'object';
+        const policy = normalizePolicy(isEnvelope ? (parsed.policy as Record<string, unknown>) : parsed);
+        const found = isEnvelope ? Boolean(parsed.found) : true;
+        policyMemCache = { policy, found, expiresAt: nowMs + SECURITY_POLICY_MEM_TTL_MS };
+        return { ok: true, policy, found };
       }
     } catch {}
   }
@@ -144,15 +157,30 @@ export async function readSecurityPolicyStrict(
     if (result.status === 'unavailable') {
       return { ok: false, policy: { ...DEFAULT_SECURITY_POLICY } };
     }
+    recordCloudDbReads(SECURITY_POLICY_COLLECTION, 1, env);
     if (result.status === 'not_found') {
-      return { ok: true, policy: { ...DEFAULT_SECURITY_POLICY }, found: false };
+      const fallbackPolicy = { ...DEFAULT_SECURITY_POLICY };
+      policyMemCache = { policy: fallbackPolicy, found: false, expiresAt: Date.now() + SECURITY_POLICY_MEM_TTL_MS };
+      if (env?.EDGE_SECURITY_KV) {
+        try {
+          await env.EDGE_SECURITY_KV.put(
+            SECURITY_POLICY_KV_KEY,
+            JSON.stringify({ found: false, policy: fallbackPolicy }),
+            { expirationTtl: SECURITY_POLICY_KV_TTL_SECONDS }
+          );
+        } catch {}
+      }
+      return { ok: true, policy: fallbackPolicy, found: false };
     }
     const normalized = normalizePolicy(result.data);
+    policyMemCache = { policy: normalized, found: true, expiresAt: Date.now() + SECURITY_POLICY_MEM_TTL_MS };
     if (env?.EDGE_SECURITY_KV) {
       try {
-        await env.EDGE_SECURITY_KV.put(SECURITY_POLICY_KV_KEY, JSON.stringify(normalized), {
-          expirationTtl: SECURITY_POLICY_KV_TTL_SECONDS,
-        });
+        await env.EDGE_SECURITY_KV.put(
+          SECURITY_POLICY_KV_KEY,
+          JSON.stringify({ found: true, policy: normalized }),
+          { expirationTtl: SECURITY_POLICY_KV_TTL_SECONDS }
+        );
       } catch {}
     }
     return { ok: true, policy: normalized, found: true };
@@ -231,11 +259,14 @@ export async function writeSecurityPolicy(
     return { ok: false };
   }
 
+  policyMemCache = { policy: next, found: true, expiresAt: Date.now() + SECURITY_POLICY_MEM_TTL_MS };
   if (env?.EDGE_SECURITY_KV) {
     try {
-      await env.EDGE_SECURITY_KV.put(SECURITY_POLICY_KV_KEY, JSON.stringify(next), {
-        expirationTtl: SECURITY_POLICY_KV_TTL_SECONDS,
-      });
+      await env.EDGE_SECURITY_KV.put(
+        SECURITY_POLICY_KV_KEY,
+        JSON.stringify({ found: true, policy: next }),
+        { expirationTtl: SECURITY_POLICY_KV_TTL_SECONDS }
+      );
     } catch {}
   }
 

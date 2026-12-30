@@ -235,6 +235,7 @@ const SecurityMasterOtpModal: React.FC<SecurityMasterOtpModalProps> = ({
   const [resendCooldown, setResendCooldown] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const otpReqSeqRef = useRef(0);
 
   const buildIntent = (action: PendingMasterAction): AdminSecurityOtpIntent | undefined => {
     if (action.kind === 'policy_patch' && action.patch) {
@@ -247,10 +248,12 @@ const SecurityMasterOtpModal: React.FC<SecurityMasterOtpModalProps> = ({
   };
 
   const sendOtp = useCallback(async (action: PendingMasterAction) => {
+    const reqSeq = ++otpReqSeqRef.current;
     setSending(true);
     setErrorMsg('');
     setCode('');
     const res = await requestAdminSecurityChangeOtp(action.changeSummary, buildIntent(action));
+    if (otpReqSeqRef.current !== reqSeq) return;
     setSending(false);
     if (!res.success || !res.challenge) {
       setChallenge(null);
@@ -268,6 +271,8 @@ const SecurityMasterOtpModal: React.FC<SecurityMasterOtpModalProps> = ({
 
   useEffect(() => {
     if (!pendingAction) {
+      otpReqSeqRef.current += 1;
+      setSending(false);
       setChallenge(null);
       setCode('');
       setErrorMsg('');

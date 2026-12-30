@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   CloudEstimateRecord,
+  deduplicateAccessRequests,
   getCloudEstimates,
   getMirrorLastSyncTimestamp,
   requestEstimateAccess,
@@ -176,7 +177,7 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false
           (est.allowedUsers || []).some((u) => String(u || '').trim().toLowerCase() === myUsername)
       );
       const hasAccess = canUserAccessEstimate(est, currentUser);
-      const myRequest = (est.accessRequests || []).find(
+      const myRequest = deduplicateAccessRequests(est.accessRequests).find(
         (r) => (r.username || '').trim().toLowerCase() === myUsername
       );
       return { hasAccess, isOwner, isAdmin, isAllowed, myRequest };
@@ -283,8 +284,11 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false
 
   // Count how many records exist in current month vs today (for helpful hint when today = 0)
   const currentMonthCount = useMemo(() => {
-    return mirrorEstimates.filter((e) => matchesTimePeriod(e.createdAt, 'month')).length;
-  }, [mirrorEstimates, matchesTimePeriod]);
+    return mirrorEstimates.filter((e) => {
+      const createdAtIso = normalizeIsoTimestamp(e.createdAt);
+      return Boolean(createdAtIso && extractYearMonth(createdAtIso) === currentMonthStr);
+    }).length;
+  }, [mirrorEstimates, currentMonthStr]);
 
   // 3. Filtered Dataset in Memory (<1ms from Mirror Snapshot)
   const filteredEstimates = useMemo(() => {
@@ -379,9 +383,11 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false
         Number(est.currentAmount ?? est.financialSummary?.totalCotizadoIntcomex) || 0;
       const net =
         Number(est.baselineV0Amount ?? est.financialSummary?.totalNetCisco) || 0;
+      const rawProf = est.financialSummary?.gananciaIntcomexUsd;
       const prof =
-        Number(est.financialSummary?.gananciaIntcomexUsd) ||
-        Math.max(0, rev - net);
+        rawProf !== undefined && rawProf !== null && Number.isFinite(Number(rawProf))
+          ? Number(rawProf)
+          : Math.max(0, rev - net);
       const items = Number(est.itemsCount || est.items?.length) || 0;
       const mPct = Number(est.financialSummary?.margenPct) || 5.0;
 
@@ -828,7 +834,10 @@ export function DashboardView({ onOpenQuoter, onOpenUpload, isClientMode = false
           <div className="flex items-center flex-wrap gap-2 shrink-0">
             {periodFilter !== 'month' && currentMonthCount > 0 && (
               <button
-                onClick={() => setPeriodFilter('month')}
+                onClick={() => {
+                  setSelectedMonth(currentMonthStr);
+                  setPeriodFilter('month');
+                }}
                 className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] cursor-pointer transition-colors"
               >
                 Ver Mes Actual ({currentMonthCount})

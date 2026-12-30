@@ -51,8 +51,10 @@ export function ForecastModal({
       const now = new Date();
       const defaultDate = `${String(now.getDate()).padStart(2, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`;
 
+      const uniqueSuffix = `${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
       const rec = {
-        id: initialRecord?.id || `FC-${Date.now().toString().slice(-4)}`,
+        ...initialRecord,
+        id: initialRecord?.id || `FC-${uniqueSuffix}`,
         fechaLevantamiento: initialRecord?.fechaLevantamiento ? formatCommercialDateHyphen(initialRecord.fechaLevantamiento) : defaultDate,
         fechaCotizacion: initialRecord?.fechaCotizacion ? formatCommercialDateHyphen(initialRecord.fechaCotizacion) : defaultDate,
         marca: initialRecord?.marca || 'CISCO',

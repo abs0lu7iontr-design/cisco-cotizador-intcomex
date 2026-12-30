@@ -93,7 +93,14 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setCustomerQuery(initialQuery || '');
+      setPartnerFilter('all');
+      setCreatorFilter('all');
       setPeriodFilter('all');
+      setDateFrom('');
+      setDateTo('');
+      setSkuQuery('');
+      setOnlyMainEquipment(false);
+      setMinAmountInput('');
       setErrorMsg(null);
       setProgressText(null);
     }

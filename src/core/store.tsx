@@ -1361,6 +1361,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     rawV0SnapshotRef.current = null;
     const currentLoadSeq = ++loadSeqRef.current;
     setRawWorkbookBuffer(null);
+    setParams(DEFAULT_PARAMS);
     setCustomOverrideMap({});
     setFastTrackPromoMap({});
     setDetectedAudit(null);
@@ -1432,7 +1433,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         }
       }
     } catch {}
-  }, [setCustomOverrideMap, setCurrentView, setActiveQuoterTab]);
+  }, [setParams, setCustomOverrideMap, setCurrentView, setActiveQuoterTab]);
 
   const saveCurrentEstimateToCloud = useCallback(
     async (options?: SaveEstimateCloudOptions) => {
@@ -1715,13 +1716,14 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     };
     setParams(cleanParams);
     setCustomOverrideMap({});
+    setFastTrackPromoMap({});
     setIsRecalculated(false);
     setIsDetectedAuditModalOpen(false);
 
     if ((!processedResult || !processedResult.items?.length) && rawWorkbookBuffer) {
-      await recompute(rawWorkbookBuffer, cleanParams, currentFileName, {}, fastTrackPromoMap);
+      await recompute(rawWorkbookBuffer, cleanParams, currentFileName, {}, {});
     }
-  }, [processedResult, rawWorkbookBuffer, currentFileName, fastTrackPromoMap, recompute, setParams, setCustomOverrideMap]);
+  }, [processedResult, rawWorkbookBuffer, currentFileName, recompute, setParams, setCustomOverrideMap]);
 
   const setParameterMode = useCallback((mode: PricingParameterMode) => {
     setParams((prev) => ({
@@ -1828,7 +1830,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       sessionStorage.removeItem('cisco_fedex_track_session_secrets_v1');
       for (let i = sessionStorage.length - 1; i >= 0; i--) {
         const key = sessionStorage.key(i);
-        if (key && key.startsWith('cisco_psirt_')) {
+        if (key && (key.startsWith('cisco_psirt_') || (wipeLocalDevice && (key.startsWith('cisco_') || key.startsWith('idb_fallback_'))))) {
           sessionStorage.removeItem(key);
         }
       }
@@ -1838,15 +1840,17 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       localStorage.removeItem('cisco_fedex_track_client_vault_v1');
       localStorage.removeItem('cisco_fedex_live_cache_v1');
       localStorage.removeItem('cisco_automated_eox_v5_cache_v1');
-      if (wipeLocalDevice) {
-        localStorage.removeItem('cisco_estimates_history_v2');
-      }
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i);
-        if (key && key.startsWith('cisco_fedex_track_client_vault_v1::')) {
+        if (!key) continue;
+        if (key.startsWith('cisco_fedex_track_client_vault_v1::')) {
           localStorage.removeItem(key);
+          continue;
         }
-        if (wipeLocalDevice && key && (key.startsWith('cisco_psirt_') || key.startsWith('cisco_automated_saved_password'))) {
+        if (
+          wipeLocalDevice &&
+          (key.startsWith('cisco_') || key.startsWith('idb_fallback_') || key.includes('estimate_versions_vault'))
+        ) {
           localStorage.removeItem(key);
         }
       }
@@ -1858,6 +1862,38 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       await import('../core/serviceWorkerManager')
         .then((m) => m.purgeServiceWorkerCaches())
         .catch(() => {});
+      // ANCI / Ley N° 21.719: purga física de IndexedDB y OPFS SQLite en dispositivo extraviado o cierre seguro
+      await import('../modules/storage/indexedDbCollectionStore')
+        .then((m) => m.closeCollectionsDb?.())
+        .catch(() => {});
+      if (typeof indexedDB !== 'undefined' && typeof indexedDB.deleteDatabase === 'function') {
+        const dbNames = ['CiscoAutomatedDB', 'CiscoAppCollectionsDB', 'CiscoSqliteFallbackDB'];
+        await Promise.allSettled(
+          dbNames.map(
+            (name) =>
+              new Promise<void>((resolve) => {
+                try {
+                  const req = indexedDB.deleteDatabase(name);
+                  req.onsuccess = () => resolve();
+                  req.onerror = () => resolve();
+                  req.onblocked = () => resolve();
+                  setTimeout(resolve, 1500);
+                } catch {
+                  resolve();
+                }
+              })
+          )
+        );
+      }
+      try {
+        const storageObj = typeof navigator !== 'undefined' ? (navigator as any).storage : null;
+        if (storageObj && typeof storageObj.getDirectory === 'function') {
+          const rootDir = await storageObj.getDirectory();
+          for (const fname of ['cisco_automated.sqlite', 'cisco_automated_incremental.wal.ndjson']) {
+            await rootDir.removeEntry(fname).catch(() => {});
+          }
+        }
+      } catch {}
     }
     clearEstimate();
   }, [clearEstimate]);

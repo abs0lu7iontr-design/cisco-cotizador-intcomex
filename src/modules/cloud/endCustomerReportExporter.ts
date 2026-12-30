@@ -13,11 +13,16 @@
 
 import type { CloudEstimateItem, CloudEstimateRecord } from './types';
 import { hasCompleteEstimateDetail } from './estimateDetailBlocks';
-import { buildEstimateDocId, loadEstimateVersionDetail } from './firestoreService';
+import {
+  buildEstimateDocId,
+  getLocalEstimatesCache,
+  getLocalEstimateVersionDetail,
+  hydrateEstimateVersionsVaultFromIdb,
+  loadEstimateVersionDetail,
+} from './firestoreService';
 import { readFirestoreEstimateBlocks } from './firestoreEstimateBlocks';
 import { doc, getDoc, recordCommercialFileEvent } from './edgeFirestoreClient';
 import { getFirestoreInstance } from './firebaseConfig';
-import { idbGetAll, STORES } from '../../core/storage/indexedDbStorage';
 import { isCiscoAccessorySku } from '../../core/ciscoAccessoriesCatalog';
 import { formatPartnerName } from '../../utils/partnerDbUtils';
 import {
@@ -300,10 +305,13 @@ export function extractCleanEquipmentFallback(est: CloudEstimateRecord): string 
     return false;
   };
 
-  // 1. Check modelName first (ignore if it only repeats partner/client/filename boilerplate)
+  // 1. Check modelName first (strip noise tokens while preserving hyphens inside SKUs)
   const rawModel = String(est.modelName || '').trim();
-  if (rawModel && !isNoiseToken(rawModel)) {
-    const modelTokens = rawModel.split(/[\s_/|\\-]+/).filter((tok) => !isNoiseToken(tok));
+  if (rawModel) {
+    const modelTokens = rawModel
+      .split(/[\s_/|\\]+/)
+      .map((tok) => tok.replace(/^[-–—]+|[-–—]+$/g, ''))
+      .filter((tok) => tok && !isNoiseToken(tok));
     if (modelTokens.length > 0) {
       return modelTokens.join(' ').slice(0, 120);
     }
@@ -327,23 +335,29 @@ export function extractCleanEquipmentFallback(est: CloudEstimateRecord): string 
     : 'Detalle de equipos no disponible en archivo histórico';
 }
 
+function parseOptionalNonNegNumber(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 function getItemUnitFinalUsd(item: CloudEstimateItem): number | null {
-  const unit = Number(item.precioVentaUnitario);
-  if (Number.isFinite(unit) && unit >= 0) return Math.round(unit * 100) / 100;
+  const unit = parseOptionalNonNegNumber(item.precioVentaUnitario);
+  if (unit !== null) return Math.round(unit * 100) / 100;
   const qty = Number(item.qty);
-  const ext = Number(item.precioVentaExtendido);
-  if (Number.isFinite(ext) && Number.isFinite(qty) && qty > 0) {
+  const ext = parseOptionalNonNegNumber(item.precioVentaExtendido);
+  if (ext !== null && Number.isFinite(qty) && qty > 0) {
     return Math.round((ext / qty) * 100) / 100;
   }
   return null;
 }
 
 function getItemTotalFinalUsd(item: CloudEstimateItem): number | null {
-  const ext = Number(item.precioVentaExtendido);
-  if (Number.isFinite(ext) && ext >= 0) return Math.round(ext * 100) / 100;
+  const ext = parseOptionalNonNegNumber(item.precioVentaExtendido);
+  if (ext !== null) return Math.round(ext * 100) / 100;
   const qty = Number(item.qty);
-  const unit = Number(item.precioVentaUnitario);
-  if (Number.isFinite(unit) && Number.isFinite(qty) && qty > 0) {
+  const unit = parseOptionalNonNegNumber(item.precioVentaUnitario);
+  if (unit !== null && Number.isFinite(qty) && qty > 0) {
     return Math.round(unit * qty * 100) / 100;
   }
   return null;
@@ -355,10 +369,11 @@ function formatSingleQuotedItem(item: CloudEstimateItem): { sku: string; descrip
   const qty = Number(item.qty);
   const safeQty = Number.isFinite(qty) && qty > 0 ? qty : 0;
 
-  // Skip informational / note rows without an actual SKU
+  // Skip informational / note rows without an actual SKU or zero-quantity zero-value rows
   if (item.isInfoRow && !part) return null;
   if (!part && !desc) return null;
-  if (!part && safeQty === 0 && (Number(item.precioVentaExtendido) || 0) <= 0) return null;
+  const extVal = parseOptionalNonNegNumber(item.precioVentaExtendido) ?? 0;
+  if (safeQty === 0 && extVal <= 0) return null;
 
   const qtyPrefix = safeQty > 0 ? `${safeQty}x ` : '';
   const cleanDesc = desc && desc.toLowerCase() !== part.toLowerCase() ? desc : '';
@@ -371,7 +386,7 @@ function formatSingleQuotedItem(item: CloudEstimateItem): { sku: string; descrip
   return {
     sku: part || '—',
     description: cleanDesc || desc || part,
-    qty: safeQty || 1,
+    qty: safeQty,
     label,
   };
 }
@@ -485,7 +500,13 @@ export function buildEndCustomerReportRows(
         partner,
         estimateRef,
         creator,
-      });
+        itemsBreakdown: filteredItems.map(({ item, formatted }) => ({
+          sku: formatted.sku,
+          description: formatted.description,
+          qty: formatted.qty,
+          totalFinalUsd: getItemTotalFinalUsd(item) || 0,
+        })),
+      } as EndCustomerReportRow);
     } else {
       for (const { item, formatted } of filteredItems) {
         rows.push({
@@ -528,7 +549,30 @@ export function computeEndCustomerReportSummary(rows: EndCustomerReportRow[]): E
     totalUnits += Number(row.qty) || 0;
     totalFinalUsd += Number(row.totalFinalUsd) || 0;
 
-    if (!row.isFallbackRow && row.sku && row.sku !== '—' && row.sku !== 'Varios' && !row.sku.includes(', ')) {
+    const breakdown = (row as EndCustomerReportRow & {
+      itemsBreakdown?: Array<{ sku: string; description: string; qty: number; totalFinalUsd: number }>;
+    }).itemsBreakdown;
+
+    if (Array.isArray(breakdown) && breakdown.length > 0) {
+      for (const sub of breakdown) {
+        if (!sub.sku || sub.sku === '—' || sub.sku === 'Varios') continue;
+        const k = sub.sku.toUpperCase();
+        const prev = skuAgg.get(k);
+        if (prev) {
+          prev.quotes.add(row.estimateKey);
+          prev.totalQty += Number(sub.qty) || 0;
+          prev.totalFinalUsd += Number(sub.totalFinalUsd) || 0;
+        } else {
+          skuAgg.set(k, {
+            sku: sub.sku,
+            description: sub.description,
+            quotes: new Set([row.estimateKey]),
+            totalQty: Number(sub.qty) || 0,
+            totalFinalUsd: Number(sub.totalFinalUsd) || 0,
+          });
+        }
+      }
+    } else if (!row.isFallbackRow && row.sku && row.sku !== '—' && row.sku !== 'Varios' && !row.sku.includes(', ')) {
       const k = row.sku.toUpperCase();
       const prev = skuAgg.get(k);
       if (prev) {
@@ -582,18 +626,27 @@ export async function hydrateEstimatesForEndCustomerReport(
 ): Promise<HydratedEstimateItemsMap> {
   const map: HydratedEstimateItemsMap = {};
 
-  // Tier 1 & 2: Check local SQLite/IndexedDB mirror before making any remote calls
+  // Tier 1 & 2: Check local Versions Vault & local estimates cache before making any remote calls
   const localIndex = new Map<string, CloudEstimateRecord>();
+  const isPlaceholderEstimateId = (val?: string) => {
+    const clean = String(val || '').trim().toUpperCase();
+    return !clean || clean === 'NA' || clean === 'N/A' || clean === '—' || clean === '-';
+  };
   try {
-    const idbRecords = await idbGetAll<CloudEstimateRecord>(STORES.ESTIMATES);
-    for (const rec of idbRecords || []) {
+    await hydrateEstimateVersionsVaultFromIdb();
+  } catch {
+    // Non-fatal if IndexedDB unavailable
+  }
+  try {
+    const cachedRecords = getLocalEstimatesCache();
+    for (const rec of cachedRecords || []) {
       if (Array.isArray(rec?.items) && rec.items.length > 0) {
         if (rec.id) localIndex.set(String(rec.id), rec);
-        if (rec.estimateId) localIndex.set(String(rec.estimateId), rec);
+        if (!isPlaceholderEstimateId(rec.estimateId)) localIndex.set(String(rec.estimateId), rec);
       }
     }
   } catch {
-    // Non-fatal if IndexedDB/SQLite unavailable
+    // Non-fatal
   }
 
   const toHydrate: CloudEstimateRecord[] = [];
@@ -602,9 +655,34 @@ export async function hydrateEstimatesForEndCustomerReport(
     const hasInline = Array.isArray(est.items) && est.items.length > 0 && hasCompleteEstimateDetail(est);
     if (hasInline) continue;
 
+    // Tier 2a: Local Versions Vault (complete BOMs stored offline/cached by version tag)
+    const docId =
+      est.id && String(est.id).startsWith('est_')
+        ? String(est.id)
+        : buildEstimateDocId(est.estimateId, est.dealId, est.originalFileName);
+    const activeTag = est.activeVersionTag || (est.activeVersion ? `v${est.activeVersion}` : 'v1');
+    const localVersion =
+      (docId && getLocalEstimateVersionDetail(docId, activeTag)) ||
+      (docId && activeTag !== 'v1' ? getLocalEstimateVersionDetail(docId, 'v1') : null) ||
+      (docId ? getLocalEstimateVersionDetail(docId, 'v0_RAW') : null);
+    const manifestGen = est.detailManifest?.generation;
+    const localGen = (localVersion as any)?.detailManifest?.generation ?? (localVersion as any)?.detailGeneration;
+    const versionMatchesGen = !manifestGen || !localGen || localGen === manifestGen;
+    if (
+      localVersion &&
+      Array.isArray(localVersion.items) &&
+      localVersion.items.length > 0 &&
+      versionMatchesGen &&
+      hasCompleteEstimateDetail(localVersion as any)
+    ) {
+      map[key] = localVersion.items;
+      continue;
+    }
+
+    // Tier 2b: Local estimates mirror cache
     const localHit =
       (est.id ? localIndex.get(String(est.id)) : undefined) ||
-      (est.estimateId ? localIndex.get(String(est.estimateId)) : undefined);
+      (!isPlaceholderEstimateId(est.estimateId) ? localIndex.get(String(est.estimateId)) : undefined);
     if (localHit && Array.isArray(localHit.items) && localHit.items.length > 0 && hasCompleteEstimateDetail(localHit)) {
       map[key] = localHit.items;
       continue;
@@ -819,7 +897,7 @@ export async function buildEndCustomerReportWorkbook(
       cell.alignment = { vertical: 'middle', horizontal: i >= 2 ? 'center' : 'left', indent: i < 2 ? 1 : 0 };
     });
 
-    const totalTopUnits = summary.topEquipment.reduce((a, e) => a + e.totalQty, 0) || 1;
+    const totalAllUnits = summary.totalUnits || 1;
     summary.topEquipment.forEach((item, idx) => {
       const r = summarySheet.getRow(9 + idx);
       r.height = 20;
@@ -831,7 +909,7 @@ export async function buildEndCustomerReportWorkbook(
         r.getCell(5).value = item.totalFinalUsd;
         r.getCell(5).numFmt = '$#,##0.00';
       } else {
-        r.getCell(5).value = item.totalQty / totalTopUnits;
+        r.getCell(5).value = item.totalQty / totalAllUnits;
         r.getCell(5).numFmt = '0.0%';
       }
       r.getCell(3).numFmt = '#,##0';
@@ -995,7 +1073,7 @@ export async function buildEndCustomerReportWorkbook(
         cell.value = `TOTAL GENERAL (${rows.length} línea${rows.length === 1 ? '' : 's'})`;
       } else if (spec.sumFooter) {
         const colLetter = columnNumberToLetter(cIdx + 1);
-        cell.value = { formula: `SUM(${colLetter}${firstDataRow}:${colLetter}${lastDataRow})` };
+        cell.value = { formula: `SUBTOTAL(9,${colLetter}${firstDataRow}:${colLetter}${lastDataRow})` };
         if (spec.numFmt) cell.numFmt = spec.numFmt;
       }
       cell.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF0F172A' } };
@@ -1012,7 +1090,7 @@ export async function buildEndCustomerReportWorkbook(
 
   detailSheet.autoFilter = {
     from: { row: 1, column: 1 },
-    to: { row: 1, column: colSpecs.length },
+    to: { row: Math.max(1, rows.length + 1), column: colSpecs.length },
   };
 
   const buffer = await workbook.xlsx.writeBuffer();
@@ -1024,7 +1102,13 @@ export function buildEndCustomerReportFilename(customerQuery: string): string {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 32);
-  const dateStamp = new Date().toISOString().slice(0, 10);
+  const chileParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: CHILE_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const dateStamp = /^\d{4}-\d{2}-\d{2}$/.test(chileParts) ? chileParts : new Date().toISOString().slice(0, 10);
   return `Informe_${slug || 'Clientes_Finales'}_${dateStamp}.xlsx`;
 }
 

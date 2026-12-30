@@ -183,6 +183,10 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const [serverTurnstileEnabled, setServerTurnstileEnabled] = useState<boolean>(true);
   const [serverPasskeyEnabled, setServerPasskeyEnabled] = useState<boolean>(true);
   const [serverMaintenanceMode, setServerMaintenanceMode] = useState<boolean>(false);
+  const serverIdentifierFirstRef = useRef<boolean>(serverIdentifierFirst);
+  useEffect(() => {
+    serverIdentifierFirstRef.current = serverIdentifierFirst;
+  }, [serverIdentifierFirst]);
   const [loginSecurityChecked, setLoginSecurityChecked] = useState<boolean>(() => isLocalOrDesktopLogin() || isOffline);
   const loginSecurityPromiseRef = useRef<Promise<boolean> | null>(null);
   const loginSecurityReqIdRef = useRef<number>(0);
@@ -199,7 +203,9 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const showTurnstileWidget = !isOffline && !isLocalOrDesktopLogin() && serverTurnstileEnabled;
   const resetTurnstileToken = () => {
     turnstileTokenRef.current = '';
+    turnstileUnavailableRef.current = false;
     setTurnstileToken('');
+    setTurnstileUnavailable(false);
     setTurnstileResetSeq((n) => n + 1);
   };
   const triggerTurnstileLoad = () => {
@@ -276,14 +282,13 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             if (!cancelled && loginSecurityReqIdRef.current === reqId) {
               setServerTurnstileEnabled(cfg.turnstileEnabled);
               setServerPasskeyEnabled(cfg.passkeyAuthEnabled);
-              setServerIdentifierFirst((prev) => {
-                if (!prev && cfg.identifierFirstLogin) {
-                  setLoginStep('identifier');
-                  setUsername('');
-                  setPassword('');
-                }
-                return cfg.identifierFirstLogin;
-              });
+              if (cfg.identifierFirstLogin && !serverIdentifierFirstRef.current) {
+                setLoginStep('identifier');
+                setUsername('');
+                setPassword('');
+              }
+              serverIdentifierFirstRef.current = cfg.identifierFirstLogin;
+              setServerIdentifierFirst(cfg.identifierFirstLogin);
               setServerMaintenanceMode(cfg.maintenanceMode);
               saveLocalPlatformConfig({ identifierFirstLogin: cfg.identifierFirstLogin });
             }
@@ -372,28 +377,33 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     setPendingTwoFactorChallenge(undefined);
 
     if (sessionToComplete) {
-      if (!isOffline && challengePass && twoFactorProof) {
-        const edgeRes = await requestEdgeSessionToken(sessionToComplete.username, challengePass, {
-          twoFactorProof,
-        }).catch(() => ({ success: false, error: 'Error completando sesión Edge tras 2FA.' }));
-        if (!edgeRes?.success) {
-          clearEdgeSessionToken();
-          setPendingUserSession(null);
-          if (showTurnstileWidget) resetTurnstileToken();
-          setErrorMsg(
-            (edgeRes as any)?.error ||
-              'La verificación 2FA se completó, pero no se pudo emitir la sesión segura en el servidor. Intenta iniciar sesión nuevamente.'
-          );
-          return;
-        }
-        if (challengePass) {
-          void enrollDeviceOfflineVerifier(
-            sessionToComplete.username,
-            challengePass,
-            sessionToComplete
-          ).catch(() => {});
-        }
+      if (isOffline || !challengePass || !twoFactorProof) {
+        clearEdgeSessionToken();
+        setPendingUserSession(null);
+        if (showTurnstileWidget) resetTurnstileToken();
+        setErrorMsg(
+          'Falta la confirmación segura 2FA o se perdió la conexión para emitir la sesión en el servidor. Intenta iniciar sesión nuevamente.'
+        );
+        return;
       }
+      const edgeRes = await requestEdgeSessionToken(sessionToComplete.username, challengePass, {
+        twoFactorProof,
+      }).catch(() => ({ success: false, error: 'Error completando sesión Edge tras 2FA.' }));
+      if (!edgeRes?.success) {
+        clearEdgeSessionToken();
+        setPendingUserSession(null);
+        if (showTurnstileWidget) resetTurnstileToken();
+        setErrorMsg(
+          (edgeRes as any)?.error ||
+            'La verificación 2FA se completó, pero no se pudo emitir la sesión segura en el servidor. Intenta iniciar sesión nuevamente.'
+        );
+        return;
+      }
+      void enrollDeviceOfflineVerifier(
+        sessionToComplete.username,
+        challengePass,
+        sessionToComplete
+      ).catch(() => {});
       onLoginSuccess(sessionToComplete);
       setPendingUserSession(null);
     }
@@ -1137,38 +1147,6 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                     </div>
                   </div>
 
-                  {showTurnstileWidget && shouldLoadTurnstile && (
-                    <TurnstileWidget
-                      theme="dark"
-                      resetSignal={turnstileResetSeq}
-                      onSuccess={(tok) => {
-                        turnstileTokenRef.current = tok;
-                        turnstileUnavailableRef.current = false;
-                        setTurnstileToken(tok);
-                        setTurnstileUnavailable(false);
-                        resolveTurnstileWaiters({ token: tok, unavailable: false });
-                      }}
-                      onExpire={() => {
-                        turnstileTokenRef.current = '';
-                        setTurnstileToken('');
-                      }}
-                      onError={(errCode) => {
-                        turnstileTokenRef.current = '';
-                        setTurnstileToken('');
-                        const isNetworkUnavailable = errCode === '110600' || errCode === '300030';
-                        if (isNetworkUnavailable) {
-                          turnstileUnavailableRef.current = true;
-                          setTurnstileUnavailable(true);
-                        }
-                        resolveTurnstileWaiters({
-                          token: '',
-                          unavailable: isNetworkUnavailable,
-                          error: errCode,
-                        });
-                      }}
-                    />
-                  )}
-
                   <button
                     type="submit"
                     disabled={isLocked || isLoading || !username.trim()}
@@ -1282,38 +1260,6 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                       </button>
                     </div>
                   </div>
-
-                  {showTurnstileWidget && shouldLoadTurnstile && (
-                    <TurnstileWidget
-                      theme="dark"
-                      resetSignal={turnstileResetSeq}
-                      onSuccess={(tok) => {
-                        turnstileTokenRef.current = tok;
-                        turnstileUnavailableRef.current = false;
-                        setTurnstileToken(tok);
-                        setTurnstileUnavailable(false);
-                        resolveTurnstileWaiters({ token: tok, unavailable: false });
-                      }}
-                      onExpire={() => {
-                        turnstileTokenRef.current = '';
-                        setTurnstileToken('');
-                      }}
-                      onError={(errCode) => {
-                        turnstileTokenRef.current = '';
-                        setTurnstileToken('');
-                        const isNetworkUnavailable = errCode === '110600' || errCode === '300030';
-                        if (isNetworkUnavailable) {
-                          turnstileUnavailableRef.current = true;
-                          setTurnstileUnavailable(true);
-                        }
-                        resolveTurnstileWaiters({
-                          token: '',
-                          unavailable: isNetworkUnavailable,
-                          error: errCode,
-                        });
-                      }}
-                    />
-                  )}
 
                   <button
                     type="submit"
@@ -1453,38 +1399,6 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                 </label>
               </div>
 
-              {showTurnstileWidget && shouldLoadTurnstile && (
-                <TurnstileWidget
-                  theme="dark"
-                  resetSignal={turnstileResetSeq}
-                  onSuccess={(tok) => {
-                    turnstileTokenRef.current = tok;
-                    turnstileUnavailableRef.current = false;
-                    setTurnstileToken(tok);
-                    setTurnstileUnavailable(false);
-                    resolveTurnstileWaiters({ token: tok, unavailable: false });
-                  }}
-                  onExpire={() => {
-                    turnstileTokenRef.current = '';
-                    setTurnstileToken('');
-                  }}
-                  onError={(errCode) => {
-                    turnstileTokenRef.current = '';
-                    setTurnstileToken('');
-                    const isNetworkUnavailable = errCode === '110600' || errCode === '300030';
-                    if (isNetworkUnavailable) {
-                      turnstileUnavailableRef.current = true;
-                      setTurnstileUnavailable(true);
-                    }
-                    resolveTurnstileWaiters({
-                      token: '',
-                      unavailable: isNetworkUnavailable,
-                      error: errCode,
-                    });
-                  }}
-                />
-              )}
-
               <button
                 type="submit"
                 disabled={isLocked || isLoading || !username.trim() || !password}
@@ -1529,6 +1443,38 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                 </button>
               )}
             </>
+          )}
+
+          {showTurnstileWidget && shouldLoadTurnstile && (
+            <TurnstileWidget
+              theme="dark"
+              resetSignal={turnstileResetSeq}
+              onSuccess={(tok) => {
+                turnstileTokenRef.current = tok;
+                turnstileUnavailableRef.current = false;
+                setTurnstileToken(tok);
+                setTurnstileUnavailable(false);
+                resolveTurnstileWaiters({ token: tok, unavailable: false });
+              }}
+              onExpire={() => {
+                turnstileTokenRef.current = '';
+                setTurnstileToken('');
+              }}
+              onError={(errCode) => {
+                turnstileTokenRef.current = '';
+                setTurnstileToken('');
+                const isNetworkUnavailable = errCode === '110600' || errCode === '300030';
+                if (isNetworkUnavailable) {
+                  turnstileUnavailableRef.current = true;
+                  setTurnstileUnavailable(true);
+                }
+                resolveTurnstileWaiters({
+                  token: '',
+                  unavailable: isNetworkUnavailable,
+                  error: errCode,
+                });
+              }}
+            />
           )}
 
           {serverMaintenanceMode && !isOffline && (

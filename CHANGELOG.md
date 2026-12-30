@@ -6,6 +6,26 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.55.3] - 2026-12-30
+
+### Corregido
+
+- **Seguridad, Edge BFF, Autenticación y Cuota 50K (`LoginScreen.tsx`, `cloud-db.ts`, `edgeAuth.ts`, `session-auth.ts`, `passkey-auth.ts`, `securityPolicy.ts`, `edgeFirestoreClient.ts`, `cloudReadQuota.ts`, `edgeCors.ts`):**
+  - Bloqueo estricto de bypass de emisión de sesión Edge tras 2FA si falta `twoFactorProof`, `challengePass` o conexión online; instancia única de `TurnstileWidget` sin remontaje entre Paso 1 y Paso 2; verificación de consumo previo en `verifyTwoFactorProofToken(..., false)` y revocación de `jti` en `logout` incluso ante 429/503.
+  - Protección de cuentas raíz (`mskill`/`admin`) contra sobrescrituras destructivas en `cloud-db.ts`, preservación de `sessionEpoch`, soporte de rol `user`, normalización lowercase en `user_credentials/*` y `deal_reminders`, y pre-carga `documents:batchGet` en `commit_ops` (+ chunks de 40 en Pipeline/Forecast) para no exceder 50 subrequests.
+  - Control de cuota Firestore 50K/día: `onVisibilityChange` respeta `pollMs` (60 min en `partners_xcl`), `getCloudDsvs()` aplica `orderBy`/`limit`, `securityPolicy.ts` cachea `not_found` en KV y memoria del isolate, `send-2fa-otp.ts`/`firebase_token` evitan lecturas duplicadas de `user_credentials/*`, y `cloudReadQuota.ts` espera `state.flushing` antes de leer KV.
+  - Cumplimiento Passkey (`require2FAForAdminsInChile`, manejo 503/429 sin quemar challenge ni caer en 500 por KV), permiso CORS `tauri://localhost`, guardia de orden en OTP del Panel Maestro Admin y reinicio de Turnstile/Passkey en `CloudSessionLinkModal`.
+- **Informes Comerciales, Historial, Forecast, Pipeline, Demanda y BI (`endCustomerReportExporter.ts`, `EndCustomerReportModal.tsx`, `EstimatesHistoryView.tsx`, `ForecastModal.tsx`, `forecastService.ts`, `ForecastView.tsx`, `PipelineDealModal.tsx`, `pipelineService.ts`, `PipelineView.tsx`, `DemandChartsPanel.tsx`, `demandIntelligenceService.ts`, `DashboardView.tsx`, `InteractiveBiCharts.tsx`):**
+  - Hidratación local Nivel 2 del Informe Comercial migrada al Versions Vault real (`hydrateEstimateVersionsVaultFromIdb` + `getLocalEstimateVersionDetail` + caché local), corrección de `null`/`""` como `$0`, `qty = 0`, `Top Equipos` en modo `per_quote`, `SUBTOTAL(9, ...)` con rango AutoFilter acotado y fecha Chile en nombre de archivo.
+  - Estandarización de fechas `DD/MM/YYYY` en `PipelineDealModal` y `handleSendToPipeline` (evitando inversión día/mes), hidratación de ítems y preservación de vínculos/IDs únicos no colisionables en `ForecastModal` y `PipelineDealModal`.
+  - Corrección de utilidad/margen real en Historial, Dashboard (`0%`) y `InteractiveBiCharts`, gráficos ECharts con callback ref en `DemandChartsPanel`, `effectiveQuotedUnits` sin fallback falsy `||`, paginación en `quotesOnly` y anti-duplicación/columnas completas en CSV de Forecast y Excel de Pipeline.
+- **Finanzas, Excel, DSV, BO, CCW-R y Workers (`guardrails.ts`, `DownloadModal.tsx`, `calculations.ts`, `excelEngine.ts`, `estimateExportHelper.ts`, `ccwrPricingEngine.ts`, `dsvEngine.ts`, `DsvView.tsx`, `DsvModal.tsx`, `DsvDiscrepancyModal.tsx`, `boTrackingService.ts`, `BoTrackingView.tsx`, `boSkuCatalogService.ts`, `excelWorkerClient.ts`, `emlWorkerConnector.ts`, `emlWorker.ts`):**
+  - Guardrail de líneas personalizadas con match exacto por línea madre (`1.0` vs `10.0`), `realUnitCost` consistente en suscripciones periódicas, preservación de `custom_lines` y overrides en `excelEngine.ts`, cálculo sin redondeo prematuro en `ccwrPricingEngine.ts`, discrepancias DSV extendidas por `qty`, importador `.xls`/richText de SKUs BO, sanitización de `trackingId`, y workers sin congelar UI ni matar lotes por 1 archivo corrupto.
+- **ANCI Wipe, Sync Offline, Almacenamiento, Salud y Desktop `.exe` (`store.tsx`, `OfflineSyncModal.tsx`, `databaseBackupManager.ts`, `modernStorageEngine.ts`, `estimatePresenceService.ts`, `healthService.ts`, `HealthDashboardView.tsx`, `App.tsx`, `useEstimatesMirror.ts`, `indexedDbStorage.ts`, `serviceWorkerManager.ts`, `autoUpdateManager.ts`, `desktop_window.py`):**
+  - Purga completa ANCI (`wipeLocalDevice`) incluyendo las 3 bases IndexedDB, archivos OPFS SQLite y claves comerciales en `localStorage`/`sessionStorage`; pausa de heartbeat de presencia en pestañas ocultas; preservación de `::user:<actor>` en migración de bóveda; visibilidad Admin offline en `useEstimatesMirror`; cola de backup >50 KB en IDB; resolución de deadlock de actualización SemVer y URI `file:///` codificada en `desktop_window.py`.
+
+---
+
 ## [v2.55.2] - 2026-12-29
 
 ### Mejorado

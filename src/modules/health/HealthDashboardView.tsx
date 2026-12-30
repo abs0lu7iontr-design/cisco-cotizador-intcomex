@@ -78,9 +78,11 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
     });
   }, []);
 
-  const executeDiagnostics = useCallback(async () => {
+  const executeDiagnostics = useCallback(async (options?: { preserveFeedback?: boolean }) => {
     setIsLoading(true);
-    setRepairFeedback(null);
+    if (!options?.preserveFeedback) {
+      setRepairFeedback(null);
+    }
     try {
       const data = await runAllHealthChecks({ includeMasterCatalog: true });
       setReport(data);
@@ -138,7 +140,7 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
         ? `✨ Almacenamiento optimizado: ${res.clearedKeys} elementos consolidados en SQLite y ${freedText} liberados de LocalStorage.`
         : '✨ Motor de base de datos SQLite y LocalStorage al 100% optimizados.'
     );
-    await executeDiagnostics();
+    await executeDiagnostics({ preserveFeedback: true });
     setIsLoading(false);
   };
 
@@ -171,7 +173,7 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
     } else {
       setRepairFeedback('✨ Base de datos SQLite optimizada.');
     }
-    await executeDiagnostics();
+    await executeDiagnostics({ preserveFeedback: true });
     setIsLoading(false);
   };
 
@@ -264,7 +266,7 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
           <button
             type="button"
             disabled={isLoading}
-            onClick={executeDiagnostics}
+            onClick={() => void executeDiagnostics()}
             className="px-3.5 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-lg shadow-indigo-600/25 flex items-center space-x-2 cursor-pointer"
             title="Ejecutar prueba de diagnóstico en tiempo real"
           >
@@ -893,8 +895,8 @@ export const HealthDashboardView: React.FC<HealthDashboardViewProps> = ({ onOpen
               onClick={() => {
                 const res = purgeAppPerformanceCaches();
                 setRepairFeedback(`Memoria optimizada con éxito (${res.freedKb} KB liberados).`);
-                setTimeout(() => setRepairFeedback(null), 3000);
-                executeDiagnostics();
+                setTimeout(() => setRepairFeedback(null), 4000);
+                void executeDiagnostics({ preserveFeedback: true });
               }}
               className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-[11px] font-bold transition-all cursor-pointer flex items-center space-x-1"
               title="Limpiar cachés volátiles de telemetría y recolectar memoria"

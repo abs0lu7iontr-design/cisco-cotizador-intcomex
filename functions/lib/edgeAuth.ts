@@ -577,9 +577,10 @@ export async function fetchFirestoreUserRecordDetailed(
 export async function fetchFirestoreUserRecord(
   projectId: string,
   username: string,
-  serviceAccountJson?: string
+  serviceAccountJson?: string,
+  options?: { includeCredential?: boolean }
 ): Promise<FirestoreUserInfo | null> {
-  const result = await fetchFirestoreUserRecordDetailed(projectId, username, serviceAccountJson);
+  const result = await fetchFirestoreUserRecordDetailed(projectId, username, serviceAccountJson, options);
   return result.status === 'ok' ? result.user : null;
 }
 
@@ -828,6 +829,26 @@ export async function revokeEdgeSessionJti(
   }
 }
 
+/** Checks whether a one-use authorization has already been consumed in Firestore. */
+export async function isEdgeAuthorizationConsumed(id: string, env: EdgeEnv): Promise<boolean> {
+  if (!id) return true;
+  const accessToken = await getFirebaseAdminAccessToken(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+  if (!accessToken) return true;
+  const project = encodeURIComponent(resolveFirebaseProjectId(env));
+  const key = await sha256Hex(id);
+  const response = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/edge_authorizations/${key}`,
+    {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(5000),
+    }
+  ).catch(() => null);
+  if (!response) return true;
+  if (response.status === 404) return false;
+  return true;
+}
+
 /** Stores a one-use authorization by creating its unique record through Firestore. */
 export async function consumeEdgeAuthorization(id: string, expiration: number, env: EdgeEnv): Promise<boolean> {
   if (!id || expiration <= Math.floor(Date.now() / 1000)) return false;
@@ -1060,11 +1081,42 @@ export async function verifyTwoFactorProofToken(
 
     const nonce = String(parsed?.n || '').trim();
     if (!nonce) return false;
-    if (!consume) return true;
     const consumeKey = `pf1:${nonce}:${parsed.u}`;
+    if (!consume) {
+      return !(await isEdgeAuthorizationConsumed(consumeKey, env));
+    }
     return consumeEdgeAuthorization(consumeKey, Number(parsed.exp), env);
   } catch {
     return false;
+  }
+}
+
+/**
+ * Verifies HMAC signature and extracts jti/exp from an Edge session token WITHOUT
+ * querying Firestore, so logout can always revoke the JTI even during a 429/503 outage.
+ */
+export async function extractVerifiedSessionJtiForLogout(
+  request: Request,
+  env: EdgeEnv
+): Promise<{ jti: string; exp: number } | null> {
+  const signingKey = await deriveScopedEdgeSecret(env, 'edge-session-v1', 'EDGE_SESSION_SECRET');
+  if (!signingKey) return null;
+  const rawToken = extractEdgeTokenFromRequest(request);
+  if (!rawToken) return null;
+  const parts = rawToken.split('.');
+  if (parts.length !== 3 || parts[0] !== 'v1') return null;
+  const [, encodedPayload, providedSig] = parts;
+  if (!encodedPayload || !/^[0-9a-f]{64}$/i.test(providedSig)) return null;
+  const expectedSig = await createHmacSignature(encodedPayload, signingKey);
+  if (!timingSafeEqualStr(providedSig.toLowerCase(), expectedSig.toLowerCase())) return null;
+  try {
+    const parsed = JSON.parse(fromBase64Url(encodedPayload)) as EdgeSessionPayload;
+    const exp = Number(parsed?.exp);
+    const jti = typeof parsed?.jti === 'string' ? parsed.jti.trim() : '';
+    if (!jti || !Number.isFinite(exp) || exp <= Math.floor(Date.now() / 1000)) return null;
+    return { jti, exp };
+  } catch {
+    return null;
   }
 }
 

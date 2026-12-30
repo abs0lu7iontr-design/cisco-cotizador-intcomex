@@ -612,7 +612,7 @@ function AuthenticatedApp() {
   }, [isBoModalOpen]);
 
   const handleToggleOfflineMode = () => {
-    if (!isManualOffline) {
+    if (!isOffline) {
       setManualOfflineMode(true);
       const cloudOnlyViews = ['configuriator', 'feedback', 'users', 'audit', 'health', 'admin_security'];
       if (cloudOnlyViews.includes(currentView)) {

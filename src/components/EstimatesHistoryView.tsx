@@ -20,6 +20,7 @@ import {
   resolveEstimateAccessRequest,
   getEstimateVersions,
   loadEstimateVersionDetail,
+  buildEstimateDocId,
   EstimateVersionSummary,
   EstimateVersionDetail,
   createVersionSelectionController,
@@ -756,24 +757,38 @@ export function EstimatesHistoryView() {
     try {
       const now = new Date();
       const currentMonth = MESES_ANO[now.getMonth()];
-      const dateFormatted = `${now.getMonth() + 1}/${now.getDate()}/${now.getFullYear()}`;
+      const dateFormatted = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+
+      let sourceItems = Array.isArray(est.items) ? est.items : [];
+      if (sourceItems.length === 0) {
+        try {
+          const docId =
+            est.id && String(est.id).startsWith('est_')
+              ? String(est.id)
+              : buildEstimateDocId(est.estimateId, est.dealId, est.originalFileName);
+          const tag = est.activeVersionTag || (est.activeVersion ? `v${est.activeVersion}` : 'v1');
+          const verRes = await loadEstimateVersionDetail(docId, tag);
+          if (verRes.success && Array.isArray(verRes.data?.items) && verRes.data.items.length > 0) {
+            sourceItems = verRes.data.items;
+          }
+        } catch {}
+      }
 
       let totalMeraki = 0;
       let totalServicios = 0;
       let totalProdSub = 0;
 
-      if (Array.isArray(est.items)) {
-        for (const item of est.items) {
-          const pn = (item.partNumber || '').trim().toUpperCase();
-          const desc = (item.description || '').toLowerCase();
-          const lineExt = Number(item.precioVentaExtendido) || 0;
-          if (/^(?:MR|MS|MX|MV|MT|MG|CW91|LIC-ENT|LIC-SEC|LIC-MR|LIC-MS|LIC-MX)/i.test(pn) || desc.includes('meraki')) {
-            totalMeraki += lineExt;
-          } else if (/^(?:CON-|SVS-|CX-|SNTC)/i.test(pn) || (item.isIntangible && (desc.includes('smartnet') || desc.includes('sntc') || desc.includes('service')))) {
-            totalServicios += lineExt;
-          } else {
-            totalProdSub += lineExt;
-          }
+      for (const item of sourceItems) {
+        if (item.isInfoRow) continue;
+        const pn = (item.partNumber || '').trim().toUpperCase();
+        const desc = (item.description || '').toLowerCase();
+        const lineExt = Number(item.precioVentaExtendido) || 0;
+        if (/^(?:MR|MS|MX|MV|MT|MG|CW91|LIC-ENT|LIC-SEC|LIC-MR|LIC-MS|LIC-MX)/i.test(pn) || desc.includes('meraki')) {
+          totalMeraki += lineExt;
+        } else if (/^(?:CON-|SVS-|CX-|SNTC)/i.test(pn) || (item.isIntangible && (desc.includes('smartnet') || desc.includes('sntc') || desc.includes('service')))) {
+          totalServicios += lineExt;
+        } else {
+          totalProdSub += lineExt;
         }
       }
 
@@ -806,7 +821,7 @@ export function EstimatesHistoryView() {
         notas: `Vinculado desde Historial Estimates #${est.estimateId}`,
         priceProtectionExpiryDate: '',
         sourceEstimateId: est.id || est.estimateId,
-        sourceEstimateVersion: 'v0',
+        sourceEstimateVersion: est.activeVersionTag || (est.activeVersion ? `v${est.activeVersion}` : 'v1'),
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
       };
@@ -1994,21 +2009,24 @@ export function EstimatesHistoryView() {
                       </td>
 
                       <td className={`${cellPaddingClass} text-right text-[10px] 2xl:text-[11px] whitespace-nowrap`}>
-                        {dsv.createdAt ? (
-                          <div className="flex flex-col items-end leading-tight">
-                            <span className="font-mono text-slate-300 font-semibold">
-                              {new Date(normalizeIsoTimestamp(dsv.createdAt)).toLocaleDateString('es-CL')}
-                            </span>
-                            <span className="text-[9px] 2xl:text-[10px] text-slate-500 font-mono">
-                              {new Date(normalizeIsoTimestamp(dsv.createdAt)).toLocaleTimeString('es-CL', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </span>
-                          </div>
-                        ) : (
-                          '—'
-                        )}
+                        {(() => {
+                          const validIso = normalizeIsoTimestamp(dsv.createdAt);
+                          const parsed = validIso ? new Date(validIso) : null;
+                          if (!parsed || Number.isNaN(parsed.getTime())) return '—';
+                          return (
+                            <div className="flex flex-col items-end leading-tight">
+                              <span className="font-mono text-slate-300 font-semibold">
+                                {parsed.toLocaleDateString('es-CL')}
+                              </span>
+                              <span className="text-[9px] 2xl:text-[10px] text-slate-500 font-mono">
+                                {parsed.toLocaleTimeString('es-CL', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className={`${cellPaddingClass} text-center`}>
@@ -2210,17 +2228,20 @@ export function EstimatesHistoryView() {
               </div>
 
               {/* Access Requests List */}
+              {(() => {
+                const dedupedReqs = deduplicateAccessRequests(permissionsModalEstimate.accessRequests);
+                return (
               <div className="space-y-2">
                 <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Solicitudes de Permiso ({(permissionsModalEstimate.accessRequests || []).length})
+                  Solicitudes de Permiso ({dedupedReqs.length})
                 </h4>
-                {(permissionsModalEstimate.accessRequests || []).length === 0 ? (
+                {dedupedReqs.length === 0 ? (
                   <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800/80 text-center text-slate-500 text-[11px]">
                     Ningún usuario ha solicitado permiso especial todavía.
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {(permissionsModalEstimate.accessRequests || []).map((req, idx) => (
+                    {dedupedReqs.map((req, idx) => (
                       <div
                         key={idx}
                         className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-slate-800"
@@ -2283,6 +2304,8 @@ export function EstimatesHistoryView() {
                   </div>
                 )}
               </div>
+                );
+              })()}
             </div>
 
             <div className="p-4 bg-slate-950 border-t border-slate-800 flex justify-end">
@@ -2371,12 +2394,23 @@ export function EstimatesHistoryView() {
                         selectedEstimateDetail.financialSummary?.totalCotizadoIntcomex ??
                         baseV0Amt
                     );
+                const versionTotalCost = activeVersionDetail && Array.isArray(activeVersionDetail.items) && activeVersionDetail.items.length > 0
+                  ? activeVersionDetail.items.reduce((acc, it) => {
+                      if (it.isInfoRow) return acc;
+                      const qty = Number(it.qty) || 0;
+                      const unitCost = Number(it.costoTotalUnitario);
+                      if (Number.isFinite(unitCost) && unitCost > 0) return acc + unitCost * qty;
+                      return acc + (Number(it.netCiscoUnit) || 0) * qty;
+                    }, 0)
+                  : null;
                 const dispProfit = isViewingV0
                   ? 0
                   : activeVersionDetail
                   ? Math.max(
                       0,
-                      activeVersionDetail.totalAmount - activeVersionDetail.netCiscoTotal
+                      versionTotalCost !== null
+                        ? activeVersionDetail.totalAmount - versionTotalCost
+                        : Number(selectedEstimateDetail.financialSummary?.gananciaIntcomexUsd ?? 0)
                     )
                   : Number(
                       selectedEstimateDetail.financialSummary?.gananciaIntcomexUsd ?? 0
@@ -2746,7 +2780,16 @@ export function EstimatesHistoryView() {
                               totalCotizadoIntcomex: activeVersionDetail.totalAmount,
                               gananciaIntcomexUsd: Math.max(
                                 0,
-                                activeVersionDetail.totalAmount - activeVersionDetail.netCiscoTotal
+                                Array.isArray(activeVersionDetail.items) && activeVersionDetail.items.length > 0
+                                  ? activeVersionDetail.totalAmount -
+                                      activeVersionDetail.items.reduce((acc, it) => {
+                                        if (it.isInfoRow) return acc;
+                                        const qty = Number(it.qty) || 0;
+                                        const unitCost = Number(it.costoTotalUnitario);
+                                        if (Number.isFinite(unitCost) && unitCost > 0) return acc + unitCost * qty;
+                                        return acc + (Number(it.netCiscoUnit) || 0) * qty;
+                                      }, 0)
+                                  : Number(selectedEstimateDetail.financialSummary?.gananciaIntcomexUsd ?? 0)
                               ),
                               margenPct: activeVersionDetail.marginPct,
                               currency: 'USD',

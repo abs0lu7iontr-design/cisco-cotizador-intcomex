@@ -6,7 +6,7 @@
 // 3. Auditoría de Inflación Top 10: Base Recurrente vs Excedente Recortado
 // ============================================================================
 
-import React, { useEffect, useEffectEvent, useMemo, useRef } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
@@ -76,16 +76,15 @@ function useDemandEChart(
   option: echarts.EChartsCoreOption,
   onClick?: (params: any) => void
 ) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [containerEl, setContainerEl] = useState<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const handleChartClick = useEffectEvent((params: any) => {
     onClick?.(params);
   });
 
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const instance = echarts.init(el, undefined, { renderer: 'canvas' });
+    if (!containerEl) return;
+    const instance = echarts.init(containerEl, undefined, { renderer: 'canvas' });
     chartRef.current = instance;
 
     instance.on('click', (params) => {
@@ -103,7 +102,7 @@ function useDemandEChart(
             });
           })
         : null;
-    ro?.observe(el);
+    ro?.observe(containerEl);
 
     return () => {
       if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
@@ -111,13 +110,13 @@ function useDemandEChart(
       instance.dispose();
       chartRef.current = null;
     };
-  }, []);
+  }, [containerEl]);
 
   useEffect(() => {
     chartRef.current?.setOption(option, { notMerge: true });
-  }, [option]);
+  }, [option, containerEl]);
 
-  return containerRef;
+  return setContainerEl;
 }
 
 export const DemandChartsPanel: React.FC<DemandChartsPanelProps> = ({

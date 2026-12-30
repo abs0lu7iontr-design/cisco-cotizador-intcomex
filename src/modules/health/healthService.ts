@@ -221,7 +221,39 @@ export function evaluateCdnVersionHealth(
 export async function checkCloudflareCdnHealth(): Promise<HealthCheckResult> {
   const start = performance.now();
   try {
-    const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+    const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
+    if (pyApi && typeof pyApi.check_for_updates === 'function') {
+      const updateInfo = await pyApi.check_for_updates();
+      const latencyMs = Math.round(performance.now() - start);
+      if (updateInfo?.error) {
+        return {
+          id: 'cdn',
+          name: 'Servicio Web Cloud & Artefactos',
+          category: 'cloud',
+          status: isAppOffline() ? 'degraded' : 'critical',
+          latencyMs,
+          message: isAppOffline()
+            ? 'Modo Offline activo: No se consulta servicio remoto.'
+            : `No se pudo consultar actualización remota: ${updateInfo.error}`,
+          details: { error: updateInfo.error },
+          lastChecked: new Date().toISOString(),
+        };
+      }
+      return evaluateCdnVersionHealth(
+        {
+          version: updateInfo?.latest_version || updateInfo?.current_version || APP_VERSION,
+          git_commit: updateInfo?.remote_commit || updateInfo?.local_commit,
+        },
+        latencyMs
+      );
+    }
+    const isTauriEnv =
+      typeof window !== 'undefined' &&
+      (Boolean((window as any).__TAURI_INTERNALS__) || window.location.protocol === 'tauri:');
+    const versionUrl = isTauriEnv
+      ? `https://cisco-automated.pages.dev/version.json?t=${Date.now()}`
+      : `./version.json?t=${Date.now()}`;
+    const res = await fetch(versionUrl, { cache: 'no-store' });
     const latencyMs = Math.round(performance.now() - start);
 
     if (!res.ok) {
@@ -313,7 +345,7 @@ export async function checkStorageHealth(): Promise<{
     indexedDbSupported: idbSupported,
     indexedDbReady: idbReady,
     offlineQueueCount: queueSummary.total,
-    offlineQueueFailedCount: 0,
+    offlineQueueFailedCount: queueSummary.items.filter((i) => (Number(i.retryCount) || 0) >= 5).length,
     tombstonesCount,
   };
 
@@ -824,16 +856,19 @@ export async function repairStorageCache(): Promise<{ clearedKeys: number; freed
           try {
             const parsed = JSON.parse(val);
             const migratedKeyOk = await idbSet(STORES.KEYVAL, key, parsed);
-            const projSuffixIdx = key.indexOf('__proj_');
+            const userSuffixIdx = key.indexOf('::user:');
+            const userSuffix = userSuffixIdx >= 0 ? key.slice(userSuffixIdx) : '';
+            const keyWithoutUser = userSuffixIdx >= 0 ? key.slice(0, userSuffixIdx) : key;
+            const projSuffixIdx = keyWithoutUser.indexOf('__proj_');
             const keyScope =
-              projSuffixIdx >= 0 ? key.slice(projSuffixIdx + '__proj_'.length) : 'default_local';
+              projSuffixIdx >= 0 ? keyWithoutUser.slice(projSuffixIdx + '__proj_'.length) : 'default_local';
             const targetScopes =
               keyScope === 'default_local' ? ['default_local', 'cisco_automated'] : [keyScope];
 
             let secondaryOk = true;
             if (key.includes('cisco_estimate_versions_vault_v1') && parsed && typeof parsed === 'object') {
               for (const scope of targetScopes) {
-                const vaultKey = `estimate_versions_vault_idb_v1::${scope}`;
+                const vaultKey = `estimate_versions_vault_idb_v1::${scope}${userSuffix}`;
                 const existingVault = (await idbGet<Record<string, any>>(STORES.KEYVAL, vaultKey).catch(() => null)) || {};
                 const mergedVault = { ...existingVault };
                 for (const [docId, vers] of Object.entries(parsed)) {

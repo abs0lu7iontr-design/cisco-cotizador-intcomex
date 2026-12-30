@@ -1137,13 +1137,8 @@ export function parseCsvToForecastRecords(
 
     if (!partner && !deal && !so && usd === 0) continue;
 
-    // Deduplication check against existing pool
-    const knownDeal = normalizeMatchKey(deal);
-    const candidates = [...pool.values()].filter((record) => {
-      const recordDeal = normalizeMatchKey(record.deal);
-      return knownDeal.length < 4 || recordDeal.length < 4 || recordDeal === knownDeal;
-    });
-    const existingMatch = findMatchingForecastRecord(candidates, {
+    // Deduplication check against full existing pool (same as importForecastFromExcel)
+    const existingMatch = findMatchingForecastRecord([...pool.values()], {
       dealId: deal,
       so,
       numeroVenta: nv,
@@ -1158,11 +1153,27 @@ export function parseCsvToForecastRecords(
 
     if (existingMatch) {
       duplicateCount++;
-      const next = { ...existingMatch, deal: deal || existingMatch.deal, so: so || existingMatch.so,
-        po: po || existingMatch.po, oc: oc || existingMatch.oc, numeroVenta: nv || existingMatch.numeroVenta,
-        usdIntcomex: usd > 0 ? usd : existingMatch.usdIntcomex, mesFacturacion: mesFact || existingMatch.mesFacturacion,
+      const nextFechaLev = getVal('fechaLevantamiento') ? formatCommercialDateHyphen(getVal('fechaLevantamiento')) : '';
+      const nextFechaCot = fechaCot ? formatCommercialDateHyphen(fechaCot) : '';
+      const nextMesFact = mesFact ? formatCommercialDateHyphen(mesFact) : '';
+      const nextSubmitted = getVal('submittedDate') ? formatCommercialDateHyphen(getVal('submittedDate')) : '';
+      const nextPriceProt = getVal('priceProtectionExpiryDate') ? formatCommercialDateHyphen(getVal('priceProtectionExpiryDate')) : '';
+      const next = {
+        ...existingMatch,
+        fechaLevantamiento: nextFechaLev || existingMatch.fechaLevantamiento,
+        fechaCotizacion: nextFechaCot || existingMatch.fechaCotizacion,
+        deal: deal || existingMatch.deal,
+        so: so || existingMatch.so,
+        po: po || existingMatch.po,
+        oc: oc || existingMatch.oc,
+        numeroVenta: nv || existingMatch.numeroVenta,
+        usdIntcomex: usd > 0 ? usd : existingMatch.usdIntcomex,
+        mesFacturacion: nextMesFact || existingMatch.mesFacturacion,
         pmResponsable: getVal('pmResponsable') || existingMatch.pmResponsable,
         ejecutivoPartner: getVal('ejecutivoPartner') || existingMatch.ejecutivoPartner,
+        emailEjecutivoPartner: getVal('emailEjecutivoPartner') || existingMatch.emailEjecutivoPartner,
+        emailClienteFinal: getVal('emailClienteFinal') || existingMatch.emailClienteFinal,
+        detalleProductos: getVal('detalleProductos') || existingMatch.detalleProductos,
         productos: getNum('productos') || existingMatch.productos,
         suscripciones: getNum('suscripciones') || existingMatch.suscripciones,
         servicios: getNum('servicios') || existingMatch.servicios,
@@ -1172,6 +1183,16 @@ export function parseCsvToForecastRecords(
         bodega: getVal('bodega') || existingMatch.bodega,
         credit: getVal('credit') || existingMatch.credit,
         observacion: getVal('observacion') || existingMatch.observacion,
+        dsvSubmission: getVal('dsvSubmission') || existingMatch.dsvSubmission,
+        submittedDate: nextSubmitted || existingMatch.submittedDate,
+        clienteCisco: getVal('clienteCisco') || existingMatch.clienteCisco,
+        promotionAuthorizationNumber: getVal('promotionAuthorizationNumber') || existingMatch.promotionAuthorizationNumber,
+        endCustomerName: getVal('endCustomerName') || existingMatch.endCustomerName,
+        endCustomerAddress1: getVal('endCustomerAddress1') || existingMatch.endCustomerAddress1,
+        caso: getVal('caso') || existingMatch.caso,
+        priceProtectionExpiryDate: nextPriceProt || existingMatch.priceProtectionExpiryDate,
+        nuevoCaso: getVal('nuevoCaso') || existingMatch.nuevoCaso,
+        confirmacionCredito: getVal('confirmacionCredito') || existingMatch.confirmacionCredito,
       };
       if (Object.entries(next).some(([key, value]) => value !== existingMatch[key as keyof ForecastRecord])) {
         next.updatedAt = nowIso;

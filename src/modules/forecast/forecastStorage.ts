@@ -38,7 +38,7 @@ const LOCAL_FORECAST_TOMBSTONES_KEY = 'cisco_forecast_records_tombstones_v1';
 const LOCAL_FORECAST_SEEDED_KEY = 'cisco_forecast_seed_initialized_v1';
 const IDB_FORECAST_KEY_PREFIX = 'forecast_records_idb_v1::';
 
-const CLOUD_BATCH_CHUNK_SIZE = 80;
+const CLOUD_BATCH_CHUNK_SIZE = 40;
 
 let inMemoryForecastCache: ForecastRecord[] = [];
 let inMemoryScopeKey = '';
@@ -528,6 +528,7 @@ export async function bulkSaveForecastRecords(
   );
 
   await persistDurableRecords(merged, projectScope);
+  lastForecastSyncAt = 0;
   writeProjectScopedStorage(LOCAL_FORECAST_SEEDED_KEY, 'true', projectScope);
 
   if (stampedBatch.length > 0) {

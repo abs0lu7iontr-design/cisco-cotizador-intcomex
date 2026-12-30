@@ -96,16 +96,18 @@ export function categorizeEstimateItems(
     });
   }
 
-  // Agrupación por Línea Madre
+  // Agrupación por Línea Madre (buffering leading info rows until first product line)
   const motherMap = new Map<string, EstimateLineItem[]>();
-  let currentMotherKey = '1.0';
+  const pendingLeadingInfoRows: EstimateLineItem[] = [];
+  let currentMotherKey: string | null = null;
 
   for (const it of activeItems) {
     if (it.isInfoRow) {
-      if (!motherMap.has(currentMotherKey)) {
-        motherMap.set(currentMotherKey, []);
+      if (currentMotherKey === null) {
+        pendingLeadingInfoRows.push(it);
+      } else {
+        motherMap.get(currentMotherKey)!.push(it);
       }
-      motherMap.get(currentMotherKey)!.push(it);
       continue;
     }
 
@@ -113,6 +115,9 @@ export function categorizeEstimateItems(
     currentMotherKey = mKey;
     if (!motherMap.has(mKey)) {
       motherMap.set(mKey, []);
+    }
+    if (pendingLeadingInfoRows.length > 0) {
+      motherMap.get(mKey)!.push(...pendingLeadingInfoRows.splice(0));
     }
     motherMap.get(mKey)!.push(it);
 

@@ -835,7 +835,8 @@ export function PipelineView({ onOpenBoTracking, onOpenForecast }: PipelineViewP
             filters.pmResponsable !== 'ALL' ||
             filters.grupoVentas !== 'ALL' ||
             filters.mesCierre !== 'ALL' ||
-            filters.porcentajeAvance !== 'ALL') && (
+            filters.porcentajeAvance !== 'ALL' ||
+            filters.onlyWithReminders) && (
             <button
               onClick={() =>
                 setFilters({
@@ -846,6 +847,7 @@ export function PipelineView({ onOpenBoTracking, onOpenForecast }: PipelineViewP
                   am: 'ALL',
                   porcentajeAvance: 'ALL',
                   partner: 'ALL',
+                  onlyWithReminders: false,
                 })
               }
               className="text-[11px] text-rose-400 hover:text-rose-300 px-2 py-1 rounded-lg transition-colors cursor-pointer"
@@ -1187,10 +1189,10 @@ export function PipelineView({ onOpenBoTracking, onOpenForecast }: PipelineViewP
           {filteredDeals.length === 0 && (
             <div className="text-center py-16 text-slate-500 text-xs flex flex-col items-center justify-center space-y-2">
               <p>No se encontraron oportunidades con los filtros seleccionados.</p>
-              {Boolean(filters.mesCierre && deals.length > 0) && (
+              {Boolean(filters.mesCierre && filters.mesCierre !== 'ALL' && deals.length > 0) && (
                 <button
                   type="button"
-                  onClick={() => setFilters((prev) => ({ ...prev, mesCierre: '' }))}
+                  onClick={() => setFilters((prev) => ({ ...prev, mesCierre: 'ALL' }))}
                   className="px-3 py-1 bg-cyan-950/60 border border-cyan-700/60 hover:bg-cyan-900/60 text-cyan-300 rounded-lg text-xs font-medium transition cursor-pointer"
                 >
                   Ver todos los meses ({deals.length} deals totales)

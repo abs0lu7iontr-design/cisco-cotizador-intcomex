@@ -123,6 +123,7 @@ export function getDsvDiscountRate(sku: string, defaultRate: number = 42): numbe
 export interface DsvDiscrepancy {
   sku: string;
   lineNumber: string;
+  qty?: number;
   durationMonths: number;
   calculatedPrice: number;   // Opción 1: List * (1 - Disc)
   bomReportedPrice: number;  // Opción 2: Columna AE
@@ -236,6 +237,7 @@ export function calculateDsvPrices(
       discrepancy = {
         sku: partNumber,
         lineNumber: lineNumber,
+        qty: bomQty,
         durationMonths,
         calculatedPrice: option1_MathNet,
         bomReportedPrice: option2_BomNet,

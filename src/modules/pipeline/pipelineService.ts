@@ -69,10 +69,10 @@ export function calculatePipelineStats(deals: PipelineDealRecord[]): PipelineSta
       dealsEnNegociacionUsd += usd;
     }
 
-    // Comprobar alertas de Price Protection
+    // Comprobar alertas de Price Protection (misma ventana <= 14 días que generatePipelineReminders)
     if (deal.priceProtectionExpiryDate) {
       const daysLeft = getPriceProtectionDaysLeft(deal.priceProtectionExpiryDate, now);
-      if (daysLeft !== null && daysLeft <= 30) dealsPriceProtectionAlertsCount++;
+      if (daysLeft !== null && daysLeft <= 14) dealsPriceProtectionAlertsCount++;
     }
   }
 
@@ -621,6 +621,7 @@ export async function importPipelineFromExcel(
         };
         if (headerText.includes('levantamiento')) setIfMissing('fechaLevantamiento');
         else if (headerText.includes('cotizacion')) setIfMissing('fechaCotizacion');
+        else if (headerText.includes('registro') || headerText.includes('deal') || headerText.includes('oportunidad')) setIfMissing('dealId');
         else if (headerText.includes('marca')) setIfMissing('marca');
         else if (headerText.includes('pm') || headerText.includes('responsable')) setIfMissing('pmResponsable');
         else if (headerText.includes('ejecutivo') && headerText.includes('partner')) setIfMissing('ejecutivoPartner');
@@ -649,7 +650,6 @@ export async function importPipelineFromExcel(
         ) setIfMissing('usd');
         else if (headerText.includes('cierre')) setIfMissing('mesCierre');
         else if (headerText.includes('facturacion')) setIfMissing('mesFacturacion');
-        else if (headerText.includes('registro') || headerText.includes('deal') || headerText.includes('oportunidad')) setIfMissing('dealId');
         else if (headerText.includes('producto') || headerText.includes('suscrip')) setIfMissing('productosSuscripciones');
         else if (headerText.includes('servicio') || headerText.includes('smartnet')) setIfMissing('servicios');
         else if (headerText.includes('meraki')) setIfMissing('meraki');
@@ -668,9 +668,9 @@ export async function importPipelineFromExcel(
     );
   }
 
-  const getCol = (row: any[], key: string, fallbackIdx: number): any => {
-    const idx = colMap[key] !== undefined ? colMap[key] : fallbackIdx;
-    return row[idx];
+  const getCol = (row: any[], key: string, _fallbackIdx?: number): any => {
+    const idx = colMap[key];
+    return idx !== undefined ? row[idx] : '';
   };
 
   const existingDeals = await getPipelineDeals();

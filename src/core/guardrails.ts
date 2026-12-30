@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { EstimateLineItem, QuoteParameters } from './types';
+import { getMotherLineKey } from './calculations';
 
 /** Margen comercial mínimo recomendado por la gerencia de Intcomex */
 export const MIN_RECOMMENDED_MARGIN_PCT = 4.0;
@@ -89,12 +90,12 @@ export function validateQuoteGuardrails(
         custom.internacionPct !== undefined &&
         custom.internacionPct < MIN_RECOMMENDED_INTERNACION_PCT
       ) {
-        // Verificar si la línea madre tiene ítems tangibles
+        // Verificar si la línea madre tiene ítems tangibles (match exacto de madre, sin falsos prefijos 1 vs 10)
         const lineHasTangible = items.some(
           (it) =>
             !it.isIntangible &&
             !it.isInfoRow &&
-            it.lineNumber?.startsWith(motherKey.replace('.0', ''))
+            getMotherLineKey(it.lineNumber) === motherKey
         );
         if (lineHasTangible) {
           issues.push({

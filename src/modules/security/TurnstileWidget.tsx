@@ -195,6 +195,10 @@ export function TurnstileWidget({
         widgetIdRef.current = null;
         renderWidgetRef.current?.();
       }
+    } else if (window.turnstile) {
+      renderWidgetRef.current?.();
+    } else {
+      setScriptReloadSeq((s) => s + 1);
     }
   }, [resetSignal]);
 

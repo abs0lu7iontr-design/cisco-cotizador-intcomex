@@ -178,8 +178,10 @@ export const DsvModal: React.FC<DsvModalProps> = ({
     const forceSet = forceIncludedLines || new Set<string>();
     return rawBom.items.reduce((sum, item) => {
       if (manualExcludedRows?.has(item.rowIdx)) return sum;
-      if (isDefaultExcludedFromDsv(item) && !forceSet.has(item.lineNumber)) return sum;
-      const qty = Math.max(1, Number(item.qty || 1));
+      if (isDefaultExcludedFromDsv(item) && !forceSet.has(String(item.lineNumber || '').trim())) return sum;
+      const rawQty = Number(item.qty);
+      const qty = Number.isFinite(rawQty) ? Math.max(0, rawQty) : 1;
+      if (qty === 0) return sum;
       const fallbackNet =
         Number(item.listPrice) > 0 && Number(item.distiDiscountPct) >= 0 && Number(item.distiDiscountPct) < 100
           ? Number(item.listPrice) * (1 - Number(item.distiDiscountPct) / 100) * qty
@@ -516,7 +518,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
               </div>
               <div className="max-h-40 overflow-y-auto space-y-1.5 custom-scrollbar divide-y divide-slate-800/40">
                 {rawBom?.items
-                  .filter((it) => !manualExcludedRows?.has(it.rowIdx) && isDefaultExcludedFromDsv(it) && !forceIncludedLines?.has(it.lineNumber))
+                  .filter((it) => !manualExcludedRows?.has(it.rowIdx) && isDefaultExcludedFromDsv(it) && !forceIncludedLines?.has(String(it.lineNumber || '').trim()))
                   .map((it, idx) => {
                     const reason = getDsvExclusionReason(it);
                     const isSaasReason = reason.code === 'SAAS_NOT_ELIGIBLE';

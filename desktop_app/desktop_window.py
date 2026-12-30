@@ -10,7 +10,7 @@ import webview
 from datetime import datetime
 from typing import Dict, Any, Optional
 
-APP_VERSION = "2.55.2"
+APP_VERSION = "2.55.3"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -828,10 +828,12 @@ class DesktopBridge:
             return {"success": False, "error": str(e), "results": []}
 
     def _get_local_version_metadata(self) -> dict:
-        """Reads local version.json metadata to determine current build commit and date."""
+        """Reads local version.json metadata selecting the highest SemVer candidate matching the active bundle."""
         exe_dir = os.path.dirname(os.path.abspath(sys.executable))
         current_file_dir = os.path.dirname(os.path.abspath(__file__))
+        active_html_dir = os.path.dirname(os.path.abspath(get_index_html_path()))
         candidates = [
+            os.path.join(active_html_dir, "version.json"),
             os.path.join(_get_persistent_bundle_dir(), "version.json"),
             os.path.join(exe_dir, "_internal", "version.json"),
             os.path.join(exe_dir, "version.json"),
@@ -840,18 +842,28 @@ class DesktopBridge:
             os.path.join(os.getcwd(), "dist", "version.json"),
             os.path.join(os.getcwd(), "public", "version.json"),
         ]
+        best_data = None
+        best_ver = (0, 0, 0)
         for c in candidates:
             if os.path.exists(c):
                 try:
                     with open(c, "r", encoding="utf-8") as f:
                         data = json.load(f)
                         if isinstance(data, dict) and data.get("git_commit"):
-                            return data
+                            ver = _release_version(str(data.get("version") or "0.0.0"))
+                            if best_data is None or ver > best_ver:
+                                best_data = data
+                                best_ver = ver
                 except Exception:
                     pass
+        if best_data is not None:
+            if _release_version(APP_VERSION) > best_ver:
+                best_data = dict(best_data)
+                best_data["version"] = APP_VERSION
+            return best_data
         return {
             "name": "cisco-automated",
-            "version": "2.55.2",
+            "version": "2.55.3",
             "git_commit": "12379f3",
             "git_branch": "develop",
             "build_timestamp": "2026-10-15T00:00:00.000Z",
@@ -867,7 +879,7 @@ class DesktopBridge:
         Compares git_commit, build_timestamp, and version.
         """
         local_meta = self._get_local_version_metadata()
-        current_version = local_meta.get("version", "2.55.2")
+        current_version = local_meta.get("version", "2.55.3")
         current_commit = str(local_meta.get("git_commit", "12379f3"))
         current_timestamp = str(local_meta.get("build_timestamp", ""))
 
@@ -2043,7 +2055,7 @@ def launch_desktop_app():
     """Launches the PyWebView desktop application with full dist/index.html UI."""
     try:
         html_path = get_index_html_path()
-        file_url = f"file:///{os.path.abspath(html_path).replace(os.sep, '/')}"
+        file_url = pathlib.Path(os.path.abspath(html_path)).as_uri()
         bridge = DesktopBridge()
         if bridge._db.needs_local_admin_setup():
             import tkinter as tk

@@ -209,12 +209,84 @@ const healthProbeMemoryCache = new Map<
   { latencyMs: number; collections: Record<string, 'ok' | 'denied' | 'error'>; expiresAt: number }
 >();
 
+type FetchedFirestoreDoc = {
+  exists: boolean;
+  data: Record<string, any> | null;
+  updateTime?: string;
+  error?: { status: number; code: string; message: string };
+};
+
+async function batchPrefetchFirestoreDocs(
+  projectId: string,
+  adminToken: string,
+  docPaths: string[],
+  cache: Map<string, FetchedFirestoreDoc>,
+  transaction?: string,
+  env?: EdgeEnv,
+  waitUntil?: (p: Promise<unknown>) => void
+): Promise<void> {
+  const uniquePaths = Array.from(new Set(docPaths.filter((p) => p && !cache.has(p))));
+  if (uniquePaths.length === 0) return;
+
+  const baseName = `projects/${projectId}/databases/(default)/documents`;
+  const url = `https://firestore.googleapis.com/v1/${baseName}:batchGet`;
+  const CHUNK_SIZE = 100;
+  for (let i = 0; i < uniquePaths.length; i += CHUNK_SIZE) {
+    const chunk = uniquePaths.slice(i, i + CHUNK_SIZE);
+    const body: Record<string, unknown> = {
+      documents: chunk.map((p) => `${baseName}/${p}`),
+    };
+    if (transaction) body.transaction = transaction;
+
+    const res = await fetch(url, {
+      method: 'POST',
+      signal: AbortSignal.timeout(12000),
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify(body),
+    }).catch(() => null);
+
+    if (!res || !res.ok) return;
+    const rows: any = await res.json().catch(() => null);
+    if (!Array.isArray(rows)) return;
+
+    const readsByCollection = new Map<string, number>();
+    for (const row of rows) {
+      if (row?.found?.name) {
+        const rel = extractRelativePathFromResourceName(projectId, String(row.found.name));
+        cache.set(rel, {
+          exists: true,
+          data: row.found.fields ? decodeFirestoreFields(row.found.fields) : {},
+          updateTime: typeof row.found.updateTime === 'string' ? row.found.updateTime : undefined,
+        });
+        const col = rel.split('/')[0] || 'unknown';
+        readsByCollection.set(col, (readsByCollection.get(col) || 0) + 1);
+      } else if (typeof row?.missing === 'string') {
+        const rel = extractRelativePathFromResourceName(projectId, row.missing);
+        cache.set(rel, { exists: false, data: null });
+        const col = rel.split('/')[0] || 'unknown';
+        readsByCollection.set(col, (readsByCollection.get(col) || 0) + 1);
+      }
+    }
+    for (const [col, cnt] of readsByCollection.entries()) {
+      recordCloudDbReads(col, cnt, env, waitUntil);
+    }
+  }
+}
+
 async function fetchExistingFirestoreDoc(
   projectId: string,
   adminToken: string,
   docPath: string,
-  transaction?: string
-): Promise<{ exists: boolean; data: Record<string, any> | null; updateTime?: string; error?: { status: number; code: string; message: string } }> {
+  transaction?: string,
+  cache?: Map<string, FetchedFirestoreDoc>
+): Promise<FetchedFirestoreDoc> {
+  if (cache && cache.has(docPath)) {
+    return cache.get(docPath)!;
+  }
   const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     projectId
   )}/databases/(default)/documents/${docPath.split('/').map(encodeURIComponent).join('/')}${
@@ -229,7 +301,9 @@ async function fetchExistingFirestoreDoc(
     },
   });
   if (res.status === 404) {
-    return { exists: false, data: null };
+    const result: FetchedFirestoreDoc = { exists: false, data: null };
+    if (cache) cache.set(docPath, result);
+    return result;
   }
   if (!res.ok) {
     const text = await res.text().catch(() => '');
@@ -237,11 +311,13 @@ async function fetchExistingFirestoreDoc(
     return { exists: false, data: null, error: { status: res.status, ...parsed } };
   }
   const docJson: any = await res.json().catch(() => null);
-  return {
+  const result: FetchedFirestoreDoc = {
     exists: Boolean(docJson?.name),
     data: docJson?.fields ? decodeFirestoreFields(docJson.fields) : {},
     updateTime: typeof docJson?.updateTime === 'string' ? docJson.updateTime : undefined,
   };
+  if (cache) cache.set(docPath, result);
+  return result;
 }
 
 async function authorizeCollectionRead(
@@ -288,6 +364,7 @@ async function authorizeWriteOp(
   transaction?: string,
   newEstimateRoots = new Set<string>(),
   allOps: SerializedWriteOp[] = [],
+  docCache?: Map<string, FetchedFirestoreDoc>,
 ): Promise<{ ok: true; normalizedPath: string } | { ok: false; status: number; code: string; error: string }> {
   const pathRes = normalizeSafeFirestorePath(op.path, 'document');
   if (!pathRes.ok) {
@@ -462,9 +539,29 @@ async function authorizeWriteOp(
       // Protección estricta de cuentas root (mskill y admin) y validación de valores RBAC
       const isRootAccount = targetUsername === 'mskill' || targetUsername === 'admin';
       const touched = touchedFields(op);
-      if (touched.includes('role') && op.data?.role !== undefined) {
+      const isFullOverwrite = op.type === 'set' && !op.merge && !op.mergeFields?.length;
+      const isDeleteFieldSentinel = (v: unknown) =>
+        Boolean(v && typeof v === 'object' && (v as any).__edgeType === 'deleteField');
+
+      if (isRootAccount) {
+        if (isFullOverwrite && (op.data?.role === undefined || op.data?.is_active === undefined)) {
+          return {
+            ok: false,
+            status: 403,
+            code: 'permission-denied',
+            error: 'Las cuentas raíz requieren role e is_active explícitos en operaciones de sobrescritura completa.',
+          };
+        }
+        if (touched.includes('role') && (op.data?.role === undefined || isDeleteFieldSentinel(op.data?.role))) {
+          return { ok: false, status: 403, code: 'permission-denied', error: 'No se puede eliminar el rol de una cuenta raíz del sistema.' };
+        }
+        if (touched.includes('is_active') && (op.data?.is_active === undefined || isDeleteFieldSentinel(op.data?.is_active))) {
+          return { ok: false, status: 403, code: 'permission-denied', error: 'No se puede eliminar is_active de una cuenta raíz del sistema.' };
+        }
+      }
+      if (touched.includes('role') && op.data?.role !== undefined && !isDeleteFieldSentinel(op.data?.role)) {
         const nextRole = String(op.data.role || '').trim().toLowerCase();
-        const allowedRoles = new Set(['admin', 'administrador', 'pm', 'standard', 'preventa', 'viewer']);
+        const allowedRoles = new Set(['admin', 'administrador', 'pm', 'standard', 'user', 'preventa', 'viewer']);
         if (!allowedRoles.has(nextRole)) {
           return { ok: false, status: 400, code: 'invalid-argument', error: 'Rol de usuario no válido.' };
         }
@@ -472,7 +569,7 @@ async function authorizeWriteOp(
           return { ok: false, status: 403, code: 'permission-denied', error: 'No se puede degradar el rol de las cuentas raíz del sistema.' };
         }
       }
-      if (touched.includes('is_active') && op.data?.is_active !== undefined) {
+      if (touched.includes('is_active') && op.data?.is_active !== undefined && !isDeleteFieldSentinel(op.data?.is_active)) {
         const nextActive = Number(op.data.is_active);
         if (nextActive !== 0 && nextActive !== 1) {
           return { ok: false, status: 400, code: 'invalid-argument', error: 'Estado is_active inválido (solo 0 o 1).' };
@@ -503,7 +600,7 @@ async function authorizeWriteOp(
     if (op.type !== 'update' && (op.type !== 'set' || (!op.merge && !op.mergeFields?.length))) {
       return denyWrite('Usa una actualización parcial para los registros de cartera.');
     }
-    const portfolio = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    const portfolio = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction, docCache);
     if (portfolio.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo comprobar la cartera.' };
     if (portfolio.exists && commercialOwner(top, portfolio.data) !== actor.username) {
       return denyWrite('Solo el responsable de la cartera puede modificar este registro.');
@@ -516,7 +613,7 @@ async function authorizeWriteOp(
     if (portfolio.updateTime) op.updateTime = portfolio.updateTime;
   }
   if (top === 'dsv_records' && !actor.isAdmin) {
-    const dsv = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    const dsv = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction, docCache);
     if (dsv.error || (dsv.exists && commercialOwner(top, dsv.data) !== actor.username)) {
       return denyWrite('Solo el propietario puede modificar este registro DSV.');
     }
@@ -534,8 +631,11 @@ async function authorizeWriteOp(
     if (dsv.updateTime) op.updateTime = dsv.updateTime;
   }
   if (top === 'deal_reminders' && !actor.isAdmin && op.type !== 'delete') {
-    const reminder = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
-    if (reminder.error || (reminder.exists && reminder.data?.createdBy !== actor.username)) {
+    const reminder = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction, docCache);
+    if (
+      reminder.error ||
+      (reminder.exists && String(reminder.data?.createdBy || '').trim().toLowerCase() !== actor.username)
+    ) {
       return denyWrite('Solo el responsable del Deal puede modificar el recordatorio.');
     }
     op.data = { ...op.data, createdBy: actor.username };
@@ -564,7 +664,7 @@ async function authorizeWriteOp(
         error: 'Solo administradores pueden modificar parámetros globales.',
       };
     }
-    const existingParam = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    const existingParam = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction, docCache);
     if (existingParam.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo verificar el parámetro.' };
     if (existingParam.exists && String(existingParam.data?.scope || '').trim().toLowerCase() === 'global') {
       return {
@@ -580,7 +680,7 @@ async function authorizeWriteOp(
   if (top === 'estimates') {
     const docId = segments[1];
     const parentPath = `estimates/${docId}`;
-    const savedRoot = await fetchExistingFirestoreDoc(projectId, adminToken, parentPath, transaction);
+    const savedRoot = await fetchExistingFirestoreDoc(projectId, adminToken, parentPath, transaction, docCache);
     if (savedRoot.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudieron comprobar los permisos de la cotización.' };
     const owner = actor.isAdmin || commercialOwner('estimates', savedRoot.data) === actor.username;
     if (!savedRoot.exists && !newEstimateRoots.has(parentPath) && segments.length > 2) {
@@ -1480,11 +1580,42 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
 
       const txId = typeof body.transaction === 'string' && body.transaction.trim() ? body.transaction.trim() : undefined;
+      const docCache = new Map<string, FetchedFirestoreDoc>();
+      if (ops.length > 1) {
+        const prefetchPaths: string[] = [];
+        for (const op of ops) {
+          const parsed = normalizeSafeFirestorePath(String(op?.path || ''), 'document');
+          if (!parsed.ok) continue;
+          const segs = parsed.segments;
+          const topCol = segs[0];
+          if (
+            MANAGED_PORTFOLIO_COLLECTIONS.has(topCol) ||
+            topCol === 'dsv_records' ||
+            topCol === 'deal_reminders' ||
+            topCol === 'users' ||
+            topCol === 'partner_custom_params'
+          ) {
+            prefetchPaths.push(parsed.path);
+          } else if (topCol === 'estimates' && segs.length >= 2) {
+            prefetchPaths.push(`estimates/${segs[1]}`);
+          }
+        }
+        await batchPrefetchFirestoreDocs(
+          projectId,
+          adminToken,
+          prefetchPaths,
+          docCache,
+          txId,
+          context.env,
+          typeof context.waitUntil === 'function' ? context.waitUntil.bind(context) : undefined
+        );
+      }
+
       const newEstimateRoots = new Set<string>();
       const pathDepth = (op: SerializedWriteOp) => String(op?.path || '').split('/').length;
       for (const op of [...ops].sort((a, b) => pathDepth(a) - pathDepth(b))) {
         if (!op || typeof op !== 'object') return jsonResponse({ success: false, error: 'Operación inválida.' }, 400, corsHeaders);
-        const authz = await authorizeWriteOp(op, actor, projectId, adminToken, txId, newEstimateRoots, ops);
+        const authz = await authorizeWriteOp(op, actor, projectId, adminToken, txId, newEstimateRoots, ops, docCache);
         if (!authz.ok) {
           const requested = normalizeSafeFirestorePath(op.path, 'document');
           if (requested.ok) audit(requested.path, 'denied');
@@ -1498,13 +1629,16 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         if (!op.path.startsWith('users/') || op.type === 'delete') continue;
         const hash = op.data?.password_hash;
         const securityFields = ['role', 'is_active', 'email', 'password_hash'];
-        if (touchedFields(op).some((field) => securityFields.includes(field))) {
+        const isFullOverwrite = op.type === 'set' && !op.merge && !op.mergeFields?.length;
+        const touchesSecurity = touchedFields(op).some((field) => securityFields.includes(field));
+        if (touchesSecurity || isFullOverwrite) {
           let shouldRotateEpoch = hash !== undefined;
+          let existingUserDoc: FetchedFirestoreDoc | null = null;
           if (!shouldRotateEpoch) {
-            const existingUserDoc = await fetchExistingFirestoreDoc(projectId, adminToken, op.path, txId);
+            existingUserDoc = await fetchExistingFirestoreDoc(projectId, adminToken, op.path, txId, docCache);
             if (!existingUserDoc.exists) {
               shouldRotateEpoch = true;
-            } else {
+            } else if (touchesSecurity) {
               const prev = existingUserDoc.data || {};
               const nextRole = op.data?.role !== undefined ? String(op.data.role).trim().toLowerCase() : undefined;
               const prevRole = prev.role !== undefined ? String(prev.role).trim().toLowerCase() : undefined;
@@ -1521,13 +1655,20 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           if (shouldRotateEpoch) {
             op.data = { ...op.data, sessionEpoch: crypto.randomUUID() };
             if (op.mergeFields && !op.mergeFields.includes('sessionEpoch')) op.mergeFields.push('sessionEpoch');
+          } else if (
+            isFullOverwrite &&
+            existingUserDoc?.exists &&
+            existingUserDoc.data?.sessionEpoch &&
+            op.data?.sessionEpoch === undefined
+          ) {
+            op.data = { ...op.data, sessionEpoch: existingUserDoc.data.sessionEpoch };
           }
         }
         if (hash === undefined) continue;
         if (typeof hash !== 'string' || !/^(?:[a-f0-9]{64}|pbkdf2\$(?:[1-9][0-9]{3,6}\$)?[a-f0-9]{32,128}\$[a-f0-9]{64,128})$/i.test(hash)) {
           return jsonResponse({ success: false, error: 'Verificador de cuenta inválido.' }, 400, corsHeaders);
         }
-        const userId = op.path.split('/')[1];
+        const userId = String(op.path.split('/')[1] || '').trim().toLowerCase();
         accountSecrets.push({ type: 'set', path: `user_credentials/${userId}`,
           data: { password_hash: hash }, merge: true });
         op.data = { ...op.data, password_hash: { __edgeType: 'deleteField' }, passwordHash: { __edgeType: 'deleteField' } };

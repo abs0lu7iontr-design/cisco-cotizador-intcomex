@@ -293,7 +293,7 @@ export const DsvView: React.FC = () => {
     setForceIncludedLines((prev) => {
       const next = new Set(prev);
       rawBom.items.forEach((item) => {
-        if (isDefaultExcludedFromDsv(item)) {
+        if (!manualExcludedRows.has(item.rowIdx) && isDefaultExcludedFromDsv(item)) {
           next.add(sanitizeTrim(item.lineNumber));
         }
       });
@@ -306,12 +306,23 @@ export const DsvView: React.FC = () => {
   };
 
   const toggleManualExclusion = (rowIdx: number) => {
+    const targetItem = rawBom?.items.find((it) => it.rowIdx === rowIdx);
+    const willExclude = !manualExcludedRows.has(rowIdx);
     setManualExcludedRows((previous) => {
       const next = new Set(previous);
       if (next.has(rowIdx)) next.delete(rowIdx);
       else next.add(rowIdx);
       return next;
     });
+    if (willExclude && targetItem?.lineNumber) {
+      const lineKey = sanitizeTrim(targetItem.lineNumber);
+      setForceIncludedLines((prev) => {
+        if (!prev.has(lineKey)) return prev;
+        const next = new Set(prev);
+        next.delete(lineKey);
+        return next;
+      });
+    }
     setExportNotification(null);
   };
 
@@ -419,7 +430,7 @@ export const DsvView: React.FC = () => {
         dealId: dealVal,
         soNumber: 'SO-PENDING',
         poNumber: 'PO-PENDING',
-        partnerId: partnerVal,
+        partnerId: /^XCL[A-Z0-9]+$/i.test(partnerVal) ? partnerVal.toUpperCase() : '',
         resellerName: partnerVal,
         endCustomerName: customerVal,
         endCustomerAddress: 'Chile',

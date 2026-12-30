@@ -193,10 +193,10 @@ describe('Informe Ejecutivo Comercial por Cliente Final (.xlsx) (v2.55.2)', () =
       'Valor Total Final (USD)',
       'Cuándo se Cotizó',
     ]);
-    // Fila de total general con fórmula SUM
+    // Fila de total general con fórmula SUBTOTAL(9, ...) compatible con AutoFilter
     const totalRow = detailSheet!.getRow(3);
     expect(String(totalRow.getCell(1).value)).toContain('TOTAL GENERAL');
-    expect((totalRow.getCell(6).value as any)?.formula).toBe('SUM(F2:F2)');
+    expect((totalRow.getCell(6).value as any)?.formula).toBe('SUBTOTAL(9,F2:F2)');
   });
 
   it('integra el botón y modal en EstimatesHistoryView respetando privacidad y sin exponer proveedores', () => {
