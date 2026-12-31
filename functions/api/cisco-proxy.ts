@@ -23,18 +23,44 @@ function allowedCorporateRead(target: URL, method: string, raw: unknown): boolea
     const lowerDecoded = decodedPath.toLowerCase();
     if (
       lowerRaw.includes('%25') ||
+      lowerRaw.includes('%2e') ||
+      lowerRaw.includes('%5c') ||
+      lowerRaw.includes('%00') ||
       lowerDecoded.includes('%') ||
       lowerDecoded.includes('..') ||
       lowerDecoded.includes('\\') ||
-      /[\r\n\0?#;]/.test(decodedPath) ||
-      decodedPath.split('/').length !== target.pathname.split('/').length
+      lowerDecoded.includes('://') ||
+      /[\r\n\0?#;]/.test(decodedPath)
     ) {
       return false;
     }
-    const eoxPrefix = '/supporttools/eox/rest/5/EOXByProductID/1/';
-    if (target.pathname.startsWith(eoxPrefix)) {
-      const rest = target.pathname.slice(eoxPrefix.length);
-      return Boolean(rest && /^(?:[A-Za-z0-9._,+-]|%(?:20|2B|2C|3D))+$/i.test(rest));
+    const eoxMatch = /^\/supporttools\/eox\/rest\/5\/EOXByProductID\/([1-9][0-9]{0,3})\/([^/]+)$/.exec(target.pathname);
+    if (eoxMatch) {
+      const rest = eoxMatch[2];
+      // Permite %2F únicamente dentro del segmento de Product ID de EoX (ej. ISR4331%2FK9),
+      // bloqueando traversal, doble codificación, barras iniciales/finales o consecutivas.
+      if (!/^(?:[A-Za-z0-9._,+-]|%(?:20|2B|2C|2F|3D))+$/i.test(rest)) return false;
+      if (/^%2f|%2f$|%2f%2f/i.test(rest)) return false;
+      let decodedRest: string;
+      try {
+        decodedRest = decodeURIComponent(rest);
+      } catch {
+        return false;
+      }
+      const productIds = decodedRest.split(',');
+      if (productIds.length === 0 || productIds.length > 50) return false;
+      return productIds.every((pid) => {
+        const trimmed = pid.trim();
+        if (!trimmed || trimmed.length > 100) return false;
+        const slashParts = trimmed.split('/');
+        return slashParts.length <= 3 && slashParts.every((part) => part.length > 0 && part !== '.' && part !== '..');
+      });
+    }
+    if (
+      lowerRaw.includes('%2f') ||
+      decodedPath.split('/').length !== target.pathname.split('/').length
+    ) {
+      return false;
     }
     return /^\/(?:security\/advisories\/v2\/(?:latest\/[0-9]+|product)|hellocommerce\/v1\/?|cs\/api\/v2\/(?:inventory\/hardware|contracts\/contract-details|product-alerts\/hardware-eol|customer-info\/customer-details))$/.test(target.pathname);
   }

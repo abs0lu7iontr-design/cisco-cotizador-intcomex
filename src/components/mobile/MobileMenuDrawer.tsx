@@ -27,6 +27,8 @@ import {
   Eye,
   Trash2,
   RefreshCw,
+  KeyRound,
+  Network,
 } from 'lucide-react';
 import { NavViewId } from '../../core/store';
 import { UserSession } from '../../core/types';
@@ -42,7 +44,7 @@ import {
 import { PrivacyNoticeModal } from '../PrivacyNoticeModal';
 import { MobileIncidentReportModal } from '../MobileIncidentReportModal';
 
-const CLOUD_ONLY_VIEWS = new Set<NavViewId>(['configuriator', 'feedback', 'users', 'audit']);
+const CLOUD_ONLY_VIEWS = new Set<NavViewId>(['configuriator', 'feedback', 'users', 'audit', 'admin_security']);
 
 function formatRoleLabel(role?: string): string {
   const norm = String(role || '').trim().toLowerCase();
@@ -463,6 +465,19 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
                   <>
                     <button
                       type="button"
+                      onClick={() => handleNav('admin_security')}
+                      disabled={isOffline}
+                      className={`${rowBase} ${currentView === 'admin_security' ? 'bg-indigo-600 text-white font-bold' : 'text-slate-300 hover:bg-slate-800/60'}`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <KeyRound className="w-4 h-4 text-rose-400" />
+                        <span>Panel Maestro de Seguridad</span>
+                      </div>
+                      {isOffline && <WifiOff className="w-3.5 h-3.5 text-amber-400" />}
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => handleNav('users')}
                       disabled={isOffline}
                       className={`${rowBase} ${currentView === 'users' ? 'bg-indigo-600 text-white font-bold' : 'text-slate-300 hover:bg-slate-800/60'}`}
@@ -485,6 +500,17 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
                         <span>Auditoría & Logs de Seguridad</span>
                       </div>
                       {isOffline && <WifiOff className="w-3.5 h-3.5 text-amber-400" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleNav('topology')}
+                      className={`${rowBase} ${currentView === 'topology' ? 'bg-indigo-600 text-white font-bold' : 'text-slate-300 hover:bg-slate-800/60'}`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Network className="w-4 h-4 text-cyan-400" />
+                        <span>Topología del Sistema</span>
+                      </div>
                     </button>
 
                     <button

@@ -406,8 +406,9 @@ async function authorizeWriteOp(
         op.data = { ...op.data, [grantsField]: [...new Set(grants.map((value: string) => value.trim().toLowerCase()))] };
       }
     }
-    if (MANAGED_PORTFOLIO_COLLECTIONS.has(top) && Object.hasOwn(op.data || {}, 'governanceOwner') &&
-        (typeof op.data!.governanceOwner !== 'string' || !op.data!.governanceOwner.trim() || op.data!.governanceOwner.length > 100)) {
+    if (MANAGED_PORTFOLIO_COLLECTIONS.has(top) &&
+        (Object.hasOwn(op.data || {}, 'governanceOwner') || (op.mergeFields || []).map((f) => f.split('.')[0]).includes('governanceOwner')) &&
+        (typeof op.data?.governanceOwner !== 'string' || !op.data.governanceOwner.trim() || op.data.governanceOwner.length > 100)) {
       return denyWrite('El responsable de cartera no es válido.');
     }
     if (MANAGED_PORTFOLIO_COLLECTIONS.has(top) && typeof op.data?.governanceOwner === 'string') {
@@ -416,7 +417,18 @@ async function authorizeWriteOp(
   }
   if (top === 'governance_cases') {
     if (!actor.isAdmin || op.type === 'delete') return denyWrite('Solo administración puede gestionar casos sin borrado físico.');
-    const { type, status, owner, dueAt, extended, earlyWarningAt, technicalUpdateAt, finalReportAt, summary } = op.data || {};
+    const {
+      type,
+      status,
+      owner,
+      dueAt,
+      extended,
+      detectedAt,
+      earlyWarningAt,
+      technicalUpdateAt,
+      finalReportAt,
+      summary,
+    } = op.data || {};
     if (typeof type !== 'string' || !['rights', 'incident'].includes(type) ||
         typeof status !== 'string' || !['open', 'investigating', 'closed'].includes(status) ||
         typeof owner !== 'string' || !/^[a-z0-9_.@-]{1,100}$/.test(owner) ||
@@ -424,41 +436,69 @@ async function authorizeWriteOp(
         !Number.isFinite(Date.parse(dueAt)) || new Date(dueAt).toISOString().slice(0, 10) !== dueAt) {
       return denyWrite('Indica categoría, responsable, estado y fecha de seguimiento válidos.');
     }
-    const saved = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    const saved = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction, docCache);
     if (saved.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo verificar el caso.' };
     if (saved.exists && saved.data?.type !== type) return denyWrite('Conserva la categoría del caso registrado.');
     const now = new Date().toISOString();
-    const safeSummary = typeof summary === 'string' ? summary.trim().slice(0, 300) : saved.data?.summary || '';
+    const hasSummaryField = Object.hasOwn(op.data || {}, 'summary');
+    const safeSummary = hasSummaryField
+      ? (typeof summary === 'string' ? summary.trim().slice(0, 300) : '')
+      : (typeof saved.data?.summary === 'string' ? saved.data.summary : '');
+    const hasProvidedDetectedAt = detectedAt !== undefined && detectedAt !== null && detectedAt !== '';
+    const validDetectedAt = sanitizeAnciTimestamp(detectedAt);
+    if (type === 'incident' && hasProvidedDetectedAt && !validDetectedAt) {
+      return denyWrite('Fecha de detección ANCI inválida.');
+    }
+    const hasProvidedEarly = earlyWarningAt !== undefined && earlyWarningAt !== null && earlyWarningAt !== '';
+    const hasProvidedTech = technicalUpdateAt !== undefined && technicalUpdateAt !== null && technicalUpdateAt !== '';
+    const hasProvidedFinal = finalReportAt !== undefined && finalReportAt !== null && finalReportAt !== '';
     const validEarlyWarningAt = sanitizeAnciTimestamp(earlyWarningAt);
     const validTechnicalUpdateAt = sanitizeAnciTimestamp(technicalUpdateAt);
     const validFinalReportAt = sanitizeAnciTimestamp(finalReportAt);
+    if (
+      type === 'incident' &&
+      ((hasProvidedEarly && !validEarlyWarningAt) ||
+        (hasProvidedTech && !validTechnicalUpdateAt) ||
+        (hasProvidedFinal && !validFinalReportAt))
+    ) {
+      return denyWrite('Uno o más hitos temporales ANCI son inválidos.');
+    }
+    const existingDetectedAt = saved.exists ? sanitizeAnciTimestamp(saved.data?.detectedAt) : undefined;
+    const resolvedDetectedAt = validDetectedAt || existingDetectedAt || now;
+    const detectedAtChanged = Boolean(
+      validDetectedAt &&
+      saved.exists &&
+      existingDetectedAt &&
+      validDetectedAt !== existingDetectedAt
+    );
+    const recomputedAnci = type === 'incident' ? computeAnciDeadlines(resolvedDetectedAt) : null;
+    const resolvedEarlyWarningAt =
+      validEarlyWarningAt ||
+      (detectedAtChanged ? recomputedAnci!.earlyWarningAt : sanitizeAnciTimestamp(saved.data?.earlyWarningAt)) ||
+      recomputedAnci?.earlyWarningAt;
+    const resolvedTechnicalUpdateAt =
+      validTechnicalUpdateAt ||
+      (detectedAtChanged ? recomputedAnci!.technicalUpdateAt : sanitizeAnciTimestamp(saved.data?.technicalUpdateAt)) ||
+      recomputedAnci?.technicalUpdateAt;
+    const resolvedFinalReportAt =
+      validFinalReportAt ||
+      (detectedAtChanged ? recomputedAnci!.finalReportAt : sanitizeAnciTimestamp(saved.data?.finalReportAt)) ||
+      recomputedAnci?.finalReportAt;
     const extraAnci = type === 'incident'
       ? {
           ...(saved.data?.reporter ? { reporter: saved.data.reporter } : {}),
           ...(saved.data?.category ? { category: saved.data.category } : {}),
           ...(saved.data?.source ? { source: saved.data.source } : {}),
-          ...(saved.data?.detectedAt ? { detectedAt: saved.data.detectedAt } : {}),
-          ...(saved.data?.earlyWarningAt
-            ? { earlyWarningAt: saved.data.earlyWarningAt }
-            : validEarlyWarningAt
-              ? { earlyWarningAt: validEarlyWarningAt }
-              : {}),
-          ...(saved.data?.technicalUpdateAt
-            ? { technicalUpdateAt: saved.data.technicalUpdateAt }
-            : validTechnicalUpdateAt
-              ? { technicalUpdateAt: validTechnicalUpdateAt }
-              : {}),
-          ...(saved.data?.finalReportAt
-            ? { finalReportAt: saved.data.finalReportAt }
-            : validFinalReportAt
-              ? { finalReportAt: validFinalReportAt }
-              : {}),
+          detectedAt: resolvedDetectedAt,
+          ...(resolvedEarlyWarningAt ? { earlyWarningAt: resolvedEarlyWarningAt } : {}),
+          ...(resolvedTechnicalUpdateAt ? { technicalUpdateAt: resolvedTechnicalUpdateAt } : {}),
+          ...(resolvedFinalReportAt ? { finalReportAt: resolvedFinalReportAt } : {}),
         }
       : { extended: typeof extended === 'boolean' ? extended : Boolean(saved.data?.extended) };
     op.data = {
       type, status, owner, dueAt, updatedAt: now, updatedBy: actor.username,
       openedAt: saved.data?.openedAt || now, openedBy: saved.data?.openedBy || actor.username,
-      ...(safeSummary ? { summary: safeSummary } : {}),
+      ...(hasSummaryField ? { summary: safeSummary } : safeSummary ? { summary: safeSummary } : {}),
       ...extraAnci,
     };
     op.mergeFields = undefined;
@@ -488,14 +528,15 @@ async function authorizeWriteOp(
     if (op.type === 'delete') {
       const targetDocId = String(segments[1] || '').trim();
       if (actor.isAdmin && targetDocId) {
-        const targetDoc = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+        const targetDoc = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction, docCache);
         const canonicalUsername = String(targetDoc.data?.username || '').trim().toLowerCase();
         if (targetDoc.exists && canonicalUsername && targetDocId !== canonicalUsername) {
           const canonicalDoc = await fetchExistingFirestoreDoc(
             projectId,
             adminToken,
             `users/${canonicalUsername}`,
-            transaction
+            transaction,
+            docCache
           );
           if (canonicalDoc.exists) {
             return { ok: true, normalizedPath: pathRes.path };
@@ -542,9 +583,22 @@ async function authorizeWriteOp(
       const isFullOverwrite = op.type === 'set' && !op.merge && !op.mergeFields?.length;
       const isDeleteFieldSentinel = (v: unknown) =>
         Boolean(v && typeof v === 'object' && (v as any).__edgeType === 'deleteField');
+      const isDeletingField = (field: string) =>
+        touched.includes(field) &&
+        (!Object.hasOwn(op.data || {}, field) ||
+          op.data?.[field] === undefined ||
+          isDeleteFieldSentinel(op.data?.[field]));
 
       if (isRootAccount) {
-        if (isFullOverwrite && (op.data?.role === undefined || op.data?.is_active === undefined)) {
+        if (
+          isFullOverwrite &&
+          (!Object.hasOwn(op.data || {}, 'role') ||
+            !Object.hasOwn(op.data || {}, 'is_active') ||
+            op.data?.role === undefined ||
+            op.data?.is_active === undefined ||
+            isDeleteFieldSentinel(op.data?.role) ||
+            isDeleteFieldSentinel(op.data?.is_active))
+        ) {
           return {
             ok: false,
             status: 403,
@@ -552,15 +606,24 @@ async function authorizeWriteOp(
             error: 'Las cuentas raíz requieren role e is_active explícitos en operaciones de sobrescritura completa.',
           };
         }
-        if (touched.includes('role') && (op.data?.role === undefined || isDeleteFieldSentinel(op.data?.role))) {
+        if (isDeletingField('role')) {
           return { ok: false, status: 403, code: 'permission-denied', error: 'No se puede eliminar el rol de una cuenta raíz del sistema.' };
         }
-        if (touched.includes('is_active') && (op.data?.is_active === undefined || isDeleteFieldSentinel(op.data?.is_active))) {
+        if (isDeletingField('is_active')) {
           return { ok: false, status: 403, code: 'permission-denied', error: 'No se puede eliminar is_active de una cuenta raíz del sistema.' };
         }
       }
-      if (touched.includes('role') && op.data?.role !== undefined && !isDeleteFieldSentinel(op.data?.role)) {
-        const nextRole = String(op.data.role || '').trim().toLowerCase();
+      if (isDeletingField('role')) {
+        return { ok: false, status: 400, code: 'invalid-argument', error: 'No se puede eliminar el campo obligatorio role.' };
+      }
+      if (isDeletingField('is_active')) {
+        return { ok: false, status: 400, code: 'invalid-argument', error: 'No se puede eliminar el campo obligatorio is_active.' };
+      }
+      if (touched.includes('role')) {
+        if (typeof op.data?.role !== 'string') {
+          return { ok: false, status: 400, code: 'invalid-argument', error: 'Rol de usuario inválido (debe ser texto).' };
+        }
+        const nextRole = op.data.role.trim().toLowerCase();
         const allowedRoles = new Set(['admin', 'administrador', 'pm', 'standard', 'user', 'preventa', 'viewer']);
         if (!allowedRoles.has(nextRole)) {
           return { ok: false, status: 400, code: 'invalid-argument', error: 'Rol de usuario no válido.' };
@@ -569,12 +632,11 @@ async function authorizeWriteOp(
           return { ok: false, status: 403, code: 'permission-denied', error: 'No se puede degradar el rol de las cuentas raíz del sistema.' };
         }
       }
-      if (touched.includes('is_active') && op.data?.is_active !== undefined && !isDeleteFieldSentinel(op.data?.is_active)) {
-        const nextActive = Number(op.data.is_active);
-        if (nextActive !== 0 && nextActive !== 1) {
-          return { ok: false, status: 400, code: 'invalid-argument', error: 'Estado is_active inválido (solo 0 o 1).' };
+      if (touched.includes('is_active')) {
+        if (typeof op.data?.is_active !== 'number' || (op.data.is_active !== 0 && op.data.is_active !== 1)) {
+          return { ok: false, status: 400, code: 'invalid-argument', error: 'Estado is_active inválido (solo número 0 o 1).' };
         }
-        if (isRootAccount && nextActive !== 1) {
+        if (isRootAccount && op.data.is_active !== 1) {
           return { ok: false, status: 403, code: 'permission-denied', error: 'No se puede desactivar una cuenta raíz del sistema.' };
         }
       }
@@ -587,7 +649,7 @@ async function authorizeWriteOp(
   }
   // Retención legal y tributaria de 6 años (Código Tributario / Ley N° 21.713)
   if (op.type === 'delete' && RETENTION_PROTECTED_COLLECTIONS.has(top) && top !== 'estimates' && segments.length === 2) {
-    const heldDoc = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction);
+    const heldDoc = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction, docCache);
     if (heldDoc.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo verificar la retención legal.' };
     if (heldDoc.exists && isUnderLegalHold(heldDoc.data)) {
       return denyWrite('Registro protegido por retención legal/tributaria vigente (6 años — Código Tributario / Ley N° 21.713).');
@@ -1540,6 +1602,18 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     // 5. SINGLE WRITE / BATCH / TRANSACTION COMMIT
     // ------------------------------------------------------------------
     if (action === 'set_doc' || action === 'update_doc' || action === 'delete_doc' || action === 'commit_ops') {
+      if (actor.isViewer) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'permission-denied',
+            error: 'Perfil Solo Lectura (Viewer) no tiene permisos de escritura en la nube.',
+          },
+          403,
+          corsHeaders
+        );
+      }
+
       const ops: SerializedWriteOp[] =
         action === 'commit_ops'
           ? Array.isArray(body.ops)
@@ -1582,22 +1656,43 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const txId = typeof body.transaction === 'string' && body.transaction.trim() ? body.transaction.trim() : undefined;
       const docCache = new Map<string, FetchedFirestoreDoc>();
       if (ops.length > 1) {
+        const userSecurityFields = ['role', 'is_active', 'email', 'password_hash'];
         const prefetchPaths: string[] = [];
         for (const op of ops) {
-          const parsed = normalizeSafeFirestorePath(String(op?.path || ''), 'document');
+          if (!op || typeof op !== 'object') continue;
+          const parsed = normalizeSafeFirestorePath(String(op.path || ''), 'document');
           if (!parsed.ok) continue;
           const segs = parsed.segments;
+          if (!isAllowedPathSegments(segs)) continue;
           const topCol = segs[0];
-          if (
-            MANAGED_PORTFOLIO_COLLECTIONS.has(topCol) ||
-            topCol === 'dsv_records' ||
-            topCol === 'deal_reminders' ||
-            topCol === 'users' ||
-            topCol === 'partner_custom_params'
-          ) {
-            prefetchPaths.push(parsed.path);
-          } else if (topCol === 'estimates' && segs.length >= 2) {
+          if (topCol === 'estimates' && segs.length >= 2) {
             prefetchPaths.push(`estimates/${segs[1]}`);
+            continue;
+          }
+          if (segs.length !== 2) continue;
+          if (topCol === 'governance_cases') {
+            if (actor.isAdmin && op.type !== 'delete') prefetchPaths.push(parsed.path);
+          } else if (op.type === 'delete' && RETENTION_PROTECTED_COLLECTIONS.has(topCol)) {
+            if (actor.isAdmin || !ADMIN_ONLY_DELETE_COLLECTIONS.has(topCol)) {
+              prefetchPaths.push(parsed.path);
+            }
+          } else if (topCol === 'users') {
+            if (actor.isAdmin) {
+              const isFullOverwrite = op.type === 'set' && !op.merge && !op.mergeFields?.length;
+              const touchesSecurity = touchedFields(op).some((field) => userSecurityFields.includes(field));
+              if (op.type === 'delete' || ((touchesSecurity || isFullOverwrite) && op.data?.password_hash === undefined)) {
+                prefetchPaths.push(parsed.path);
+              }
+            }
+          } else if (!actor.isAdmin) {
+            if (
+              (MANAGED_PORTFOLIO_COLLECTIONS.has(topCol) && op.type !== 'delete') ||
+              topCol === 'dsv_records' ||
+              (topCol === 'deal_reminders' && op.type !== 'delete') ||
+              (topCol === 'partner_custom_params' && op.type !== 'delete' && segs[1] !== '__GLOBAL_PARAMS__')
+            ) {
+              prefetchPaths.push(parsed.path);
+            }
           }
         }
         await batchPrefetchFirestoreDocs(
@@ -1636,17 +1731,43 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           let existingUserDoc: FetchedFirestoreDoc | null = null;
           if (!shouldRotateEpoch) {
             existingUserDoc = await fetchExistingFirestoreDoc(projectId, adminToken, op.path, txId, docCache);
+            if (existingUserDoc.error) {
+              return jsonResponse(
+                {
+                  success: false,
+                  code: 'unavailable',
+                  error: 'No se pudo verificar el estado de seguridad de la cuenta de usuario.',
+                },
+                503,
+                corsHeaders
+              );
+            }
             if (!existingUserDoc.exists) {
               shouldRotateEpoch = true;
-            } else if (touchesSecurity) {
+            } else if (touchesSecurity || isFullOverwrite) {
               const prev = existingUserDoc.data || {};
-              const nextRole = op.data?.role !== undefined ? String(op.data.role).trim().toLowerCase() : undefined;
-              const prevRole = prev.role !== undefined ? String(prev.role).trim().toLowerCase() : undefined;
-              const nextEmail = op.data?.email !== undefined ? String(op.data.email).trim().toLowerCase() : undefined;
+              const isDeleteSentinel = (v: unknown) =>
+                Boolean(v && typeof v === 'object' && (v as any).__edgeType === 'deleteField');
+              const mergeSet = new Set((op.mergeFields || []).map((field) => field.split('.')[0]));
+              const isFieldDeleted = (field: string) =>
+                (mergeSet.has(field) && (!Object.hasOwn(op.data || {}, field) || op.data?.[field] === undefined)) ||
+                isDeleteSentinel(op.data?.[field]) ||
+                (isFullOverwrite && prev[field] !== undefined && !Object.hasOwn(op.data || {}, field));
+
+              const roleDeleted = isFieldDeleted('role');
+              const emailDeleted = isFieldDeleted('email');
+              const activeDeleted = isFieldDeleted('is_active');
+
+              const nextRole = !roleDeleted && op.data?.role !== undefined ? normalizeRoleName(String(op.data.role)) : undefined;
+              const prevRole = prev.role !== undefined ? normalizeRoleName(String(prev.role)) : undefined;
+              const nextEmail = !emailDeleted && op.data?.email !== undefined ? String(op.data.email).trim().toLowerCase() : undefined;
               const prevEmail = prev.email !== undefined ? String(prev.email).trim().toLowerCase() : undefined;
-              const nextActive = op.data?.is_active !== undefined ? Number(op.data.is_active) : undefined;
+              const nextActive = !activeDeleted && op.data?.is_active !== undefined ? Number(op.data.is_active) : undefined;
               const prevActive = prev.is_active !== undefined ? Number(prev.is_active) : undefined;
               shouldRotateEpoch =
+                roleDeleted ||
+                emailDeleted ||
+                activeDeleted ||
                 (nextRole !== undefined && nextRole !== prevRole) ||
                 (nextEmail !== undefined && nextEmail !== prevEmail) ||
                 (nextActive !== undefined && nextActive !== prevActive);

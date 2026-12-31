@@ -527,9 +527,13 @@ export async function buildAssembledCcwRows(
           estimateReferencePriceUsd(containerChildModel ? targetSku : rule.parentSku, true);
 
       const parentUnitUsd = isVirtualContainer ? 0 : rawChassisGpl;
-      const effectiveParentDisc = hasExplicitItemDiscount
+      const isParentServiceSku = rule.parentSku.trim().toUpperCase().startsWith('CON-');
+      const rawEffectiveParentDisc = hasExplicitItemDiscount
         ? itemDiscountPct
         : safePct(ftMatch?.distributorDiscount || 0);
+      const effectiveParentDisc = isParentServiceSku
+        ? Math.min(rawEffectiveParentDisc, 22.65)
+        : rawEffectiveParentDisc;
       const parentUnitNet = Number((parentUnitUsd * (1 - effectiveParentDisc / 100)).toFixed(2));
 
       let childrenUnitGplSum = 0;
@@ -612,7 +616,7 @@ export async function buildAssembledCcwRows(
         quantity: qty,
         durationMonths: isRenewalRow ? renewalMonths : '',
         listPrice: item.unitListPriceUsd && item.unitListPriceUsd > 0 ? item.unitListPriceUsd : '',
-        discountPct: hasExplicitItemDiscount ? itemDiscountPct : '',
+        discountPct: hasExplicitItemDiscount ? effectiveParentDisc : '',
         initialTerm: isRenewalRow ? renewalMonths : '',
         autoRenewTerm: '',
         billingModel: isRenewalRow ? 'Prepaid Term' : '',
@@ -634,7 +638,7 @@ export async function buildAssembledCcwRows(
         unitChassisGplUsd: rawChassisGpl,
         unitSolutionGplUsd,
         totalSolutionGplUsd,
-        clientDiscountPct: hasExplicitItemDiscount ? itemDiscountPct : undefined,
+        clientDiscountPct: hasExplicitItemDiscount ? effectiveParentDisc : undefined,
         estimatedUnitNetUsd: parentUnitNet,
         estimatedTotalNetUsd: parentUnitNet * qty,
       });
@@ -646,9 +650,13 @@ export async function buildAssembledCcwRows(
         (item.unitListPriceUsd && item.unitListPriceUsd > 0 ? item.unitListPriceUsd : undefined) ||
         ftMatch?.listPrice ||
         estimateReferencePriceUsd(targetSku, true);
-      const effectiveParentDisc = hasExplicitItemDiscount
+      const isFallbackParentService = targetSku.trim().toUpperCase().startsWith('CON-');
+      const rawEffectiveParentDisc = hasExplicitItemDiscount
         ? itemDiscountPct
         : safePct(ftMatch?.distributorDiscount || 0);
+      const effectiveParentDisc = isFallbackParentService
+        ? Math.min(rawEffectiveParentDisc, 22.65)
+        : rawEffectiveParentDisc;
       const parentUnitNet = Number((parentUnitUsd * (1 - effectiveParentDisc / 100)).toFixed(2));
 
       const fallbackSubs = resolveFallbackSubItems(
@@ -669,14 +677,16 @@ export async function buildAssembledCcwRows(
             ? sub.unitListPriceUsd
             : undefined) ?? estimateReferencePriceUsd(sub.partNumber, false);
         const isFallbackServiceSub = sub.partNumber.trim().toUpperCase().startsWith('CON-');
-        const childDiscPct =
+        const rawFallbackChildDisc = safePct(
           sub.discountPct !== undefined
             ? sub.discountPct
             : hasExplicitItemDiscount
-              ? isFallbackServiceSub
-                ? Math.min(itemDiscountPct, 22.65)
-                : itemDiscountPct
-              : 0;
+              ? itemDiscountPct
+              : 0
+        );
+        const childDiscPct = isFallbackServiceSub
+          ? Math.min(rawFallbackChildDisc, 22.65)
+          : rawFallbackChildDisc;
         const childUnitNet = Number((childUnitUsd * (1 - childDiscPct / 100)).toFixed(2));
 
         childrenUnitGplSum += childUnitUsd * sub.qtyMultiplier;
@@ -760,7 +770,7 @@ export async function buildAssembledCcwRows(
         quantity: qty,
         durationMonths: fallbackMonths,
         listPrice: item.unitListPriceUsd && item.unitListPriceUsd > 0 ? item.unitListPriceUsd : '',
-        discountPct: hasExplicitItemDiscount ? itemDiscountPct : '',
+        discountPct: hasExplicitItemDiscount ? effectiveParentDisc : '',
         initialTerm: fallbackMonths,
         autoRenewTerm: '',
         billingModel: isFallbackLicense ? 'Prepaid Term' : '',
@@ -778,7 +788,7 @@ export async function buildAssembledCcwRows(
         unitChassisGplUsd: parentUnitUsd,
         unitSolutionGplUsd,
         totalSolutionGplUsd,
-        clientDiscountPct: hasExplicitItemDiscount ? itemDiscountPct : undefined,
+        clientDiscountPct: hasExplicitItemDiscount ? effectiveParentDisc : undefined,
         estimatedUnitNetUsd: parentUnitNet,
         estimatedTotalNetUsd: parentUnitNet * qty,
       });
@@ -971,13 +981,20 @@ export async function generateProposalsComparisonWorkbook(params: {
       });
 
     proposals.forEach((prop) => {
+      const isSmartNetProp = prop.recommendedSku.trim().toUpperCase().startsWith('CON-');
       const rawDisc = Number(prop.bestDiscountPct ?? prop.estimatedDiscountPct) || 0;
-      const effectiveDisc = pureGplMode ? 0 : rawDisc;
+      const cappedDisc = isSmartNetProp ? Math.min(rawDisc, 22.65) : rawDisc;
+      const effectiveDisc = pureGplMode ? 0 : cappedDisc;
       const gplSolutionTotal = Number(prop.totalSolutionGplUsd) || 0;
       const estNetTotal =
-        Number(prop.totalEstimatedNetUsd ?? prop.estimatedTotalNetUsd) || 0;
+        cappedDisc !== rawDisc
+          ? Number((gplSolutionTotal * (1 - cappedDisc / 100)).toFixed(2))
+          : Number(prop.totalEstimatedNetUsd ?? prop.estimatedTotalNetUsd) || 0;
       const effectiveNetTotal = pureGplMode ? gplSolutionTotal : estNetTotal;
-      const estSavings = Number(prop.totalSavingsUsd ?? prop.estimatedSavingsUsd) || 0;
+      const estSavings =
+        cappedDisc !== rawDisc
+          ? Number(Math.max(0, gplSolutionTotal - estNetTotal).toFixed(2))
+          : Number(prop.totalSavingsUsd ?? prop.estimatedSavingsUsd) || 0;
       const effectiveSavings = pureGplMode ? 0 : estSavings;
       const subList = prop.subItemsSummary || prop.subItemsBreakdown || [];
 

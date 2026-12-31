@@ -54,9 +54,11 @@ export function SharedSkuManagerModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const fetchCloudRules = async () => {
+  const fetchCloudRules = async (options?: { preserveStatus?: boolean }) => {
     setIsLoading(true);
-    setStatusMsg(null);
+    if (!options?.preserveStatus) {
+      setStatusMsg(null);
+    }
     try {
       const res = await getSharedSkuRules();
       if (res.success && res.data) {
@@ -126,7 +128,7 @@ export function SharedSkuManagerModal({
         text: `¡${records.length} regla(s) de SKU publicadas en la nube exitosamente bajo tu nombre!`,
         type: 'success',
       });
-      fetchCloudRules();
+      await fetchCloudRules({ preserveStatus: true });
     } else {
       setStatusMsg({
         text: `Error al publicar: ${res.error || 'Fallo de red'}`,
@@ -137,6 +139,10 @@ export function SharedSkuManagerModal({
 
   // Handle Cloud Sync (Find rules created by others not yet in local or differing)
   const handleSyncFromCloud = () => {
+    if (!canMutateSku) {
+      setStatusMsg({ text: 'Perfil Solo Lectura no autorizado para sincronizar o modificar reglas.', type: 'error' });
+      return;
+    }
     if (cloudRules.length === 0) {
       setStatusMsg({ text: 'No hay reglas compartidas en la nube.', type: 'error' });
       return;
@@ -199,6 +205,11 @@ export function SharedSkuManagerModal({
 
   // Handle Import Local JSON
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canMutateSku) {
+      setStatusMsg({ text: 'Perfil Solo Lectura no autorizado para importar reglas.', type: 'error' });
+      e.target.value = '';
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -335,9 +346,13 @@ export function SharedSkuManagerModal({
               <button
                 type="button"
                 onClick={handlePublishToCloud}
-                disabled={isLoading || localRuleEntries.length === 0}
-                className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 disabled:opacity-50 rounded-xl shadow-md transition-all cursor-pointer"
-                title="Publicar mis reclasificaciones para que mis colegas puedan autorizarlas"
+                disabled={!canMutateSku || isLoading || localRuleEntries.length === 0}
+                className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl shadow-md transition-all cursor-pointer"
+                title={
+                  !canMutateSku
+                    ? 'Perfil Solo Lectura (Viewer) no autorizado para publicar reglas'
+                    : 'Publicar mis reclasificaciones para que mis colegas puedan autorizarlas'
+                }
               >
                 <UploadCloud className="w-4 h-4" />
                 <span>Publicar a la Nube ({localRuleEntries.length})</span>
@@ -346,9 +361,13 @@ export function SharedSkuManagerModal({
               <button
                 type="button"
                 onClick={handleSyncFromCloud}
-                disabled={isLoading}
-                className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 rounded-xl shadow-md transition-all cursor-pointer"
-                title="Buscar y autorizar nuevas reglas publicadas por otros PMs"
+                disabled={!canMutateSku || isLoading}
+                className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl shadow-md transition-all cursor-pointer"
+                title={
+                  !canMutateSku
+                    ? 'Perfil Solo Lectura (Viewer) no autorizado para modificar reglas'
+                    : 'Buscar y autorizar nuevas reglas publicadas por otros PMs'
+                }
               >
                 <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
                 <span>Sincronizar de la Nube</span>
@@ -365,9 +384,14 @@ export function SharedSkuManagerModal({
               />
               <button
                 type="button"
+                disabled={!canMutateSku || isLoading}
                 onClick={() => fileInputRef.current?.click()}
-                className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl transition-colors cursor-pointer"
-                title="Cargar archivo .json exportado por otro usuario"
+                className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed border border-slate-700 rounded-xl transition-colors cursor-pointer"
+                title={
+                  !canMutateSku
+                    ? 'Perfil Solo Lectura (Viewer) no autorizado para importar reglas'
+                    : 'Cargar archivo .json exportado por otro usuario'
+                }
               >
                 <FileCode className="w-3.5 h-3.5 text-amber-400" />
                 <span>Importar JSON</span>
@@ -474,18 +498,27 @@ export function SharedSkuManagerModal({
                             {r.author?.fullName || r.author?.username || 'PM'}
                           </td>
                           <td className="py-2 px-3 text-right">
-                            {(isAdmin || (canMutateSku && currentUser?.username && r.author?.username === currentUser.username)) && (
+                            {isAdmin && (
                               <button
                                 type="button"
                                 onClick={async () => {
+                                  if (!isAdmin) return;
                                   const res = await deleteSharedSkuRule(r.sku, currentUser);
-                                  if (!res.success && res.error) {
-                                    setStatusMsg({ text: res.error, type: 'error' });
+                                  if (res.success) {
+                                    setStatusMsg({
+                                      text: `Regla '${r.sku}' eliminada de la nube.`,
+                                      type: 'success',
+                                    });
+                                    await fetchCloudRules({ preserveStatus: true });
+                                  } else {
+                                    setStatusMsg({
+                                      text: res.error || 'No se pudo eliminar la regla de la nube.',
+                                      type: 'error',
+                                    });
                                   }
-                                  fetchCloudRules();
                                 }}
                                 className="p-1 text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 rounded transition-colors cursor-pointer"
-                                title="Eliminar de la nube"
+                                title="Eliminar de la nube (solo Administrador)"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>

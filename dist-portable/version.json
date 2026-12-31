@@ -1,10 +1,10 @@
 {
   "name": "cisco-automated",
-  "version": "2.56.0",
-  "git_commit": "20cf889",
+  "version": "2.57.0",
+  "git_commit": "471b7f7",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-30T15:15:43.424Z",
-  "release_notes": "• Nuevo Tema Veraniego de Pantalla de Inicio (*Edición Verano • Sol & Costa*) (`brandingLogos.ts`, `LoginScreen.tsx`, `index.css`):\n• Reemplaza automáticamente el tema navideño a partir del 27 de diciembre y durante todo enero y febrero (calendario estacional Chile / Hemisferio Sur), con soporte de previsualización mediante `?theme=verano|navidad|halloween|default`.\n• Escena inmersiva de atardecer tropical y costa: cielo degradado turquesa-coral, orbe solar pulsante con rayos giratorios suaves, 3 capas de olas oceánicas turquesa animadas en paralaje, siluetas de palmeras balanceándose con la brisa y partículas solares flotantes (100% CSS/SVG ligero con soporte `prefers-reduced-motion`).\n• Tarjeta de acceso cristalizada con borde láser giratorio en espectro veraniego (sol dorado → coral → turquesa), emblema metálico con destello solar + ola turquesa + medalla solar, badge *Edición Verano • Sol & Costa* y botones de ingreso en degradado atardecer de alto contraste.",
+  "build_timestamp": "2026-12-31T04:34:19.558Z",
+  "release_notes": "• Temas Veraniegos Aleatorios por Continente en Pantalla de Inicio (`brandingLogos.ts`, `LoginScreen.tsx`, `index.css`):\n• 6 escenas veraniegas únicas seleccionadas al azar en cada carga de página (evitando repetir el continente inmediato anterior, con cambio manual al hacer clic en la insignia y soporte `?continent=america|europa|asia|africa|oceania|antartida`):\n• América (Caribe & Pacífico): atardecer tropical turquesa-coral, palmeras en brisa y olas oceánicas.\n• Europa (Costa Mediterránea): azul egeo y sol limón, cúpulas costeras tipo Santorini y cipreses mediterráneos.\n• Asia (Sol Naciente & Índico): crepúsculo carmesí-violeta, portal Torii sobre el agua, bambú y destellos de linterna.\n• África (Sabana Dorada): horizonte terracota-ámbar, acacias africanas de copa plana y dunas cálidas en 3 capas.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop"

@@ -62,6 +62,15 @@ let memoryConfigCache: LocalPlatformConfig | null = null;
 let configVersion = 0;
 const configListeners = new Set<() => void>();
 
+const WATCHED_PLATFORM_STORAGE_KEYS = new Set<string>([
+  LOCAL_PLATFORM_CONFIG_STORAGE_KEY,
+  'cisco_manual_offline_mode_v1',
+  'cisco_active_theme_id',
+  'cisco_app_theme',
+  'cisco_ui_experience_mode',
+  'cisco_client_presentation_mode',
+]);
+
 function notifyConfigChanged(): void {
   configVersion += 1;
   for (const listener of Array.from(configListeners)) {
@@ -69,6 +78,29 @@ function notifyConfigChanged(): void {
       listener();
     } catch {}
   }
+}
+
+/**
+ * Limpia el caché en memoria de la configuración local (usado por ANCI `wipeLocalDevice` y sincronización cross-tab).
+ */
+export function resetPlatformConfigMemoryCache(): void {
+  memoryConfigCache = null;
+  notifyConfigChanged();
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (e: StorageEvent) => {
+    if (e.key === null || WATCHED_PLATFORM_STORAGE_KEYS.has(e.key)) {
+      memoryConfigCache = null;
+      const refreshed = getLocalPlatformConfig();
+      try {
+        window.dispatchEvent(
+          new CustomEvent(LOCAL_PLATFORM_CONFIG_CHANGED_EVENT, { detail: refreshed })
+        );
+      } catch {}
+      notifyConfigChanged();
+    }
+  });
 }
 
 /**

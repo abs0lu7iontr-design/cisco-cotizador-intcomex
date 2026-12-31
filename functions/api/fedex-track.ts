@@ -7,7 +7,7 @@
 // ============================================================================
 
 import { buildEdgeCorsHeaders, verifyEdgeCsrfOrigin } from '../../src/utils/edgeCors';
-import { checkEdgeRateLimit, EdgeEnv, readBoundedJson, sha256Hex, verifyEdgeSessionToken } from '../lib/edgeAuth';
+import { checkEdgeRateLimit, EdgeEnv, normalizeRoleName, readBoundedJson, sha256Hex, verifyEdgeSessionToken } from '../lib/edgeAuth';
 import { readServiceRecord } from '../lib/readServiceRecord';
 import { canReadCommercialRecord } from '../lib/commercialAccess';
 
@@ -16,10 +16,18 @@ const FEDEX_BASE_URLS = {
   SANDBOX: 'https://apis-sandbox.fedex.com',
 } as const;
 
+interface FedExTrackBatchItem {
+  trackingNumber?: string;
+  orderId?: string;
+  orderIds?: string[];
+}
+
 interface FedExRequestPayload {
   action?: 'status' | 'test' | 'track';
   trackingNumbers?: string[];
-  orderIds?: string[];
+  orderId?: string;
+  orderIds?: Array<string | string[]>;
+  items?: FedExTrackBatchItem[];
   environment?: 'PROD' | 'SANDBOX';
   apiKey?: string;
   secretKey?: string;
@@ -444,26 +452,78 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
+    const normalizeTracking = (n: unknown) =>
+      String(n || '').replace(/[^a-zA-Z0-9]/g, '').trim().toUpperCase();
+    const batchItems = Array.isArray(body.items) ? body.items.slice(0, 30) : [];
+    const rawTrackingInputs: unknown[] = [
+      ...(Array.isArray(body.trackingNumbers) ? body.trackingNumbers : []),
+      ...batchItems.map((item) => item?.trackingNumber),
+    ];
     let cleanNumbers = Array.from(
       new Set(
-        (Array.isArray(body.trackingNumbers) ? body.trackingNumbers : [])
-          .map((n) => String(n || '').replace(/[^a-zA-Z0-9]/g, '').trim().toUpperCase())
+        rawTrackingInputs
+          .map(normalizeTracking)
           .filter((n) => n.length >= 8 && n.length <= 34)
       )
     ).slice(0, 30);
     if (usingServerCreds && cleanNumbers.length > 0) {
-      const orderIds = Array.isArray(body.orderIds) ? body.orderIds.slice(0, 30) : [];
-      const trustedOrders = await Promise.all(orderIds.map((id: unknown) =>
-        typeof id === 'string' && /^[A-Za-z0-9_%.:-]{1,180}$/.test(id) ? readServiceRecord(env, `bo_order_tracking/${id}`) : null));
+      const safeOrderIdRe = /^[A-Za-z0-9_%.:-]{1,180}$/;
+      const extractIds = (raw: unknown): string[] => {
+        if (typeof raw === 'string') return safeOrderIdRe.test(raw) ? [raw] : [];
+        if (Array.isArray(raw)) {
+          return raw.flatMap((entry) => extractIds(entry));
+        }
+        return [];
+      };
+      const allCandidateOrderIds = Array.from(
+        new Set([
+          ...extractIds(body.orderId),
+          ...extractIds(body.orderIds),
+          ...batchItems.flatMap((item) => [
+            ...extractIds(item?.orderId),
+            ...extractIds(item?.orderIds),
+          ]),
+        ])
+      ).slice(0, 90);
+
+      const fetchedEntries = await Promise.all(
+        allCandidateOrderIds.map(async (id) => [id, await readServiceRecord(env, `bo_order_tracking/${id}`)] as const)
+      );
+      const orderById = new Map<string, Record<string, any> | null>(fetchedEntries);
       const actor = {
         username: String(session.username || '').trim().toLowerCase(),
-        role: String(session.role || ''),
-        isAdmin: session.role === 'admin',
+        role: normalizeRoleName(session.role),
+        isAdmin: normalizeRoleName(session.role) === 'admin',
       };
-      const allowed = new Set(trustedOrders.flatMap((order) =>
-        order?.courierTrackingNumber && !order?.archived && canReadCommercialRecord('bo_order_tracking', order, actor)
-          ? [String(order.courierTrackingNumber).replace(/[^a-zA-Z0-9]/g, '').toUpperCase()]
-          : []));
+      const isAuthorizedMatch = (order: Record<string, any> | null | undefined, trackingNumber: string): boolean => {
+        if (!order || order.archived || !order.courierTrackingNumber) return false;
+        if (!canReadCommercialRecord('bo_order_tracking', order, actor)) return false;
+        return normalizeTracking(order.courierTrackingNumber) === trackingNumber;
+      };
+
+      const itemCandidateMap = new Map<string, Set<string>>();
+      for (const item of batchItems) {
+        const tn = normalizeTracking(item?.trackingNumber);
+        if (tn.length < 8 || tn.length > 34) continue;
+        const ids = [...extractIds(item?.orderId), ...extractIds(item?.orderIds)];
+        if (ids.length > 0) {
+          const set = itemCandidateMap.get(tn) || new Set<string>();
+          for (const id of ids) set.add(id);
+          itemCandidateMap.set(tn, set);
+        }
+      }
+      const topLevelIds = [...extractIds(body.orderId), ...extractIds(body.orderIds)];
+
+      const allowed = new Set<string>();
+      for (const number of cleanNumbers) {
+        const specificIds = itemCandidateMap.get(number);
+        const candidates = specificIds && specificIds.size > 0
+          ? Array.from(new Set([...specificIds, ...topLevelIds]))
+          : allCandidateOrderIds;
+        if (candidates.some((id) => isAuthorizedMatch(orderById.get(id), number))) {
+          allowed.add(number);
+        }
+      }
       if (cleanNumbers.some((number) => !allowed.has(number))) {
         return Response.json({ success: false, error: 'La guía no está vinculada a una orden BO activa autorizada.' }, { status: 403, headers: jsonHeaders });
       }

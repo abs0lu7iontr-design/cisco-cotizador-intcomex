@@ -59,6 +59,8 @@ const FEDEX_SECRETS_SESSION_KEY = 'cisco_fedex_track_session_secrets_v1';
 const FEDEX_PERSISTENT_VAULT_KEY = 'cisco_fedex_track_client_vault_v1';
 const FEDEX_LIVE_CACHE_STORAGE_KEY = 'cisco_fedex_live_cache_v1';
 
+// OAuth secretKey vive estrictamente en memoria (nunca se persiste en localStorage ni sessionStorage)
+let memoryFedExSecretKey = '';
 let memoryFedExLiveCache: Record<string, FedExCachedLiveStatus> = {};
 
 function getFedExVaultStorageKey(): string {
@@ -104,7 +106,6 @@ export function loadFedExConfig(activeUsername?: string | null): FedExApiClientC
   let environment: FedExEnvironment = 'PROD';
   let autoSyncEnabled = true;
   let apiKey = '';
-  let secretKey = '';
 
   try {
     if (typeof localStorage !== 'undefined') {
@@ -119,39 +120,59 @@ export function loadFedExConfig(activeUsername?: string | null): FedExApiClientC
         }
       }
 
-      const rawVault =
-        localStorage.getItem(getFedExVaultStorageKey()) ||
-        localStorage.getItem(FEDEX_PERSISTENT_VAULT_KEY);
-      if (rawVault) {
-        const parsed = JSON.parse(rawVault);
-        const candidateKey = String(parsed.apiKey || '').trim();
-        const candidateSecret = String(parsed.secretKey || '').trim();
-        if (!isAutofilledUsernamePollutingFedEx(candidateKey, activeUsername)) {
-          apiKey = candidateKey;
-          secretKey = candidateSecret;
+      const scopedVaultKey = getFedExVaultStorageKey();
+      for (const vaultKey of Array.from(new Set([scopedVaultKey, FEDEX_PERSISTENT_VAULT_KEY]))) {
+        const rawVault = localStorage.getItem(vaultKey);
+        if (!rawVault) continue;
+        try {
+          const parsed = JSON.parse(rawVault);
+          const candidateKey = String(parsed.apiKey || '').trim();
+          const hasLegacySecret = typeof parsed.secretKey === 'string' && parsed.secretKey.trim().length > 0;
+          if (!apiKey && candidateKey && !isAutofilledUsernamePollutingFedEx(candidateKey, activeUsername)) {
+            apiKey = candidateKey;
+          }
+          // Purgar inmediatamente cualquier secretKey legado persistido en localStorage
+          if (hasLegacySecret || Object.prototype.hasOwnProperty.call(parsed, 'secretKey')) {
+            if (candidateKey && !isAutofilledUsernamePollutingFedEx(candidateKey, activeUsername)) {
+              localStorage.setItem(
+                scopedVaultKey,
+                JSON.stringify({
+                  apiKey: candidateKey,
+                  updatedAt: parsed.updatedAt || new Date().toISOString(),
+                })
+              );
+            } else {
+              localStorage.removeItem(vaultKey);
+            }
+            if (vaultKey !== scopedVaultKey) {
+              localStorage.removeItem(vaultKey);
+            }
+          }
+        } catch {
+          localStorage.removeItem(vaultKey);
         }
       }
     }
   } catch {}
 
-  if (!apiKey && !secretKey) {
-    try {
-      if (typeof sessionStorage !== 'undefined') {
-        const rawSec = sessionStorage.getItem(FEDEX_SECRETS_SESSION_KEY);
-        if (rawSec) {
+  // Purgar cualquier secretKey legado en sessionStorage
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const rawSec = sessionStorage.getItem(FEDEX_SECRETS_SESSION_KEY);
+      if (rawSec) {
+        try {
           const parsed = JSON.parse(rawSec);
           const candidateKey = String(parsed.apiKey || '').trim();
-          const candidateSecret = String(parsed.secretKey || '').trim();
-          if (!isAutofilledUsernamePollutingFedEx(candidateKey, activeUsername)) {
+          if (!apiKey && candidateKey && !isAutofilledUsernamePollutingFedEx(candidateKey, activeUsername)) {
             apiKey = candidateKey;
-            secretKey = candidateSecret;
           }
-        }
+        } catch {}
+        sessionStorage.removeItem(FEDEX_SECRETS_SESSION_KEY);
       }
-    } catch {}
-  }
+    }
+  } catch {}
 
-  return { apiKey, secretKey, environment, autoSyncEnabled };
+  return { apiKey, secretKey: memoryFedExSecretKey, environment, autoSyncEnabled };
 }
 
 export function saveFedExConfig(
@@ -163,11 +184,15 @@ export function saveFedExConfig(
   const nextSecretKey = partial.secretKey !== undefined ? String(partial.secretKey || '').trim() : current.secretKey;
 
   const isPolluted = isAutofilledUsernamePollutingFedEx(nextApiKey, activeUsername);
+  const sanitizedApiKey = isPolluted ? '' : nextApiKey;
+  const sanitizedSecretKey = isPolluted ? '' : nextSecretKey;
+  memoryFedExSecretKey = sanitizedSecretKey;
+
   const next: FedExApiClientConfig = {
     ...current,
     ...partial,
-    apiKey: isPolluted ? '' : nextApiKey,
-    secretKey: isPolluted ? '' : nextSecretKey,
+    apiKey: sanitizedApiKey,
+    secretKey: sanitizedSecretKey,
   };
 
   try {
@@ -179,17 +204,19 @@ export function saveFedExConfig(
           autoSyncEnabled: next.autoSyncEnabled,
         })
       );
-      if (next.apiKey || next.secretKey) {
+      // Nunca persistir secretKey en localStorage (solo apiKey no-secreta si el usuario la ingresó)
+      if (next.apiKey) {
         localStorage.setItem(
           getFedExVaultStorageKey(),
           JSON.stringify({
             apiKey: next.apiKey,
-            secretKey: next.secretKey,
             updatedAt: new Date().toISOString(),
           })
         );
       } else {
         localStorage.removeItem(getFedExVaultStorageKey());
+      }
+      if (getFedExVaultStorageKey() !== FEDEX_PERSISTENT_VAULT_KEY) {
         localStorage.removeItem(FEDEX_PERSISTENT_VAULT_KEY);
       }
     }
@@ -197,17 +224,7 @@ export function saveFedExConfig(
 
   try {
     if (typeof sessionStorage !== 'undefined') {
-      if (next.apiKey || next.secretKey) {
-        sessionStorage.setItem(
-          FEDEX_SECRETS_SESSION_KEY,
-          JSON.stringify({
-            apiKey: next.apiKey,
-            secretKey: next.secretKey,
-          })
-        );
-      } else {
-        sessionStorage.removeItem(FEDEX_SECRETS_SESSION_KEY);
-      }
+      sessionStorage.removeItem(FEDEX_SECRETS_SESSION_KEY);
     }
   } catch {}
 
@@ -215,7 +232,19 @@ export function saveFedExConfig(
 }
 
 export function clearFedExClientCredentials(): void {
+  memoryFedExSecretKey = '';
   saveFedExConfig({ apiKey: '', secretKey: '' });
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(getFedExVaultStorageKey());
+      localStorage.removeItem(FEDEX_PERSISTENT_VAULT_KEY);
+    }
+  } catch {}
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(FEDEX_SECRETS_SESSION_KEY);
+    }
+  } catch {}
 }
 
 export function getCachedFedExStatuses(): Record<string, FedExCachedLiveStatus> {
@@ -284,19 +313,32 @@ export function mapFedExTrackResultToBoStage(track: FedExTrackResult): BoStage {
       state === 'FL' ||
       loc.includes('MIAMI'));
 
-  const isDelivered = code === 'DL' || desc.includes('DELIVERED') || desc.includes('ENTREGADO');
-  const isCustoms =
+  const isDelivered =
+    code === 'DL' ||
+    (!/(?:UN|NOT\s+)DELIVERED/i.test(desc) && /\bDELIVERED\b/i.test(desc)) ||
+    (!/\bNO\s+ENTREGAD[OA]\b/i.test(desc) && /\bENTREGAD[OA]\b/i.test(desc));
+
+  const isExportOrOriginCustoms =
+    /\bEXPORT\b/i.test(desc) ||
+    /\bEXPORTACI[OÓ]N\b/i.test(desc) ||
+    country === 'US' ||
+    isInMiamiHub;
+
+  const isCustomsScan =
     code === 'CD' ||
     code === 'CC' ||
-    desc.includes('CUSTOMS') ||
-    desc.includes('ADUANA') ||
-    desc.includes('CLEARANCE') ||
-    desc.includes('DESADUAN');
+    /\bCUSTOMS\b/i.test(desc) ||
+    /\bADUANA\b/i.test(desc) ||
+    /\bCLEARANCE\b/i.test(desc) ||
+    /\bDESADUAN/i.test(desc);
+
+  // Solo promover a CUSTOMS_CLEARANCE (Aduana Chile) si está en Chile o es liberación de importación fuera de EE.UU.
+  const isChileImportCustoms = isCustomsScan && (isInChile || !isExportOrOriginCustoms);
 
   if (isDelivered) {
     return isInChile ? 'INTCOMEX_WAREHOUSE' : 'MIAMI_FORWARDER';
   }
-  if (isInChile || isCustoms) {
+  if (isInChile || isChileImportCustoms) {
     return 'CUSTOMS_CLEARANCE';
   }
   if (isInMiamiHub) {
@@ -516,14 +558,46 @@ export async function syncFedExTrackingsForOrders(
     new Set(targetOrders.map((o) => normalizeFedExTrackingNumber(o.courierTrackingNumber)))
   );
 
+  // Agrupar todos los orderIds asociados a cada número de guía y construir lotes respetando el tope de 30 guías / 30 orderIds
+  const orderIdsByTrack = new Map<string, string[]>();
+  for (const order of targetOrders) {
+    const key = normalizeFedExTrackingNumber(order.courierTrackingNumber);
+    if (!key || !order.id) continue;
+    const list = orderIdsByTrack.get(key) || [];
+    if (!list.includes(order.id)) list.push(order.id);
+    orderIdsByTrack.set(key, list);
+  }
+
+  const trackBatches: Array<{ trackingNumbers: string[]; orderIds: string[] }> = [];
+  let currentNumbers: string[] = [];
+  let currentOrderIds: string[] = [];
+  for (const tn of uniqueTrackNumbers) {
+    const tnOrders = orderIdsByTrack.get(tn) || [];
+    const newUniqueOrders = tnOrders.filter((id) => !currentOrderIds.includes(id));
+    if (
+      currentNumbers.length > 0 &&
+      (currentNumbers.length >= 30 || currentOrderIds.length + newUniqueOrders.length > 30)
+    ) {
+      trackBatches.push({ trackingNumbers: currentNumbers, orderIds: currentOrderIds });
+      currentNumbers = [];
+      currentOrderIds = [];
+    }
+    currentNumbers.push(tn);
+    for (const id of tnOrders) {
+      if (!currentOrderIds.includes(id)) currentOrderIds.push(id);
+    }
+  }
+  if (currentNumbers.length > 0) {
+    trackBatches.push({ trackingNumbers: currentNumbers, orderIds: currentOrderIds });
+  }
+
   const trackMap = new Map<string, FedExTrackResult>();
-  for (let i = 0; i < uniqueTrackNumbers.length; i += 30) {
-    const chunk = uniqueTrackNumbers.slice(i, i + 30);
+  for (const batch of trackBatches) {
     const { ok, status, data: payload } = await postFedExEndpoint({
       action: 'track',
-      trackingNumbers: chunk,
-      orderIds: chunk.map((number) => targetOrders.find((order) =>
-        normalizeFedExTrackingNumber(order.courierTrackingNumber) === number)?.id),
+      trackingNumbers: batch.trackingNumbers,
+      orderIds: batch.orderIds,
+      ...(batch.orderIds[0] ? { orderId: batch.orderIds[0] } : {}),
       environment: cfg.environment,
       ...(cfg.apiKey && cfg.secretKey ? { apiKey: cfg.apiKey, secretKey: cfg.secretKey } : {}),
     });

@@ -9,13 +9,13 @@ import { getFirestoreInstance, ensureFirebaseAuthSession } from '../../cloud/fir
 import { getPartnerDocId } from '../../../utils/partnerDbUtils';
 import { useCurrentUserSession } from '../../../core/stores/quoterActiveStore';
 import { isAdminRole } from '../../../utils/accessControl';
+import { mergeAndPersistUploadedPartners } from '../../../hooks/usePartnerDatabase';
 
 interface PartnerItem {
   resellerName: string;
   xclCode: string;
+  updatedAt: number;
 }
-
-const LOCAL_STORAGE_PARTNERS_KEY = 'cisco_partners_xcl_cache_v1';
 
 export interface DsvPartnerUploaderProps {
   onUploadSuccess?: (count: number) => void;
@@ -57,13 +57,15 @@ export const DsvPartnerUploader: React.FC<DsvPartnerUploaderProps> = ({
         throw new Error('El archivo debe ser un arreglo JSON válido.');
       }
 
-      // 1. Filtrar registros válidos
+      // 1. Filtrar registros válidos con timestamp actualizado
+      const uploadTimestamp = Date.now();
       const validItems: PartnerItem[] = [];
       parsedData.forEach((item) => {
         if (item && item.resellerName && item.xclCode) {
           validItems.push({
             resellerName: String(item.resellerName).trim(),
             xclCode: String(item.xclCode).trim().toUpperCase(),
+            updatedAt: uploadTimestamp,
           });
         }
       });
@@ -72,23 +74,14 @@ export const DsvPartnerUploader: React.FC<DsvPartnerUploaderProps> = ({
         throw new Error('No se encontraron registros con resellerName y xclCode válidos.');
       }
 
-      // 2. Persistencia Inmediata Local-First en LocalStorage
+      // 2. Persistencia Inmediata Local-First vía vía canónica (scoped storage + IndexedDB + updatedAt)
       try {
-        let existing: PartnerItem[] = [];
-        const cached = localStorage.getItem(LOCAL_STORAGE_PARTNERS_KEY);
-        if (cached) {
-          existing = JSON.parse(cached);
-        }
-        const map = new Map<string, PartnerItem>();
-        existing.forEach((p) => map.set(p.resellerName.toUpperCase(), p));
-        validItems.forEach((p) => map.set(p.resellerName.toUpperCase(), p));
-        const merged = Array.from(map.values());
-        localStorage.setItem(LOCAL_STORAGE_PARTNERS_KEY, JSON.stringify(merged));
+        await mergeAndPersistUploadedPartners(validItems);
 
-        // Disparar evento para que usePartnerDatabase se actualice si escucha
+        // Disparar evento para que usePartnerDatabase se actualice tras confirmar IDB + storage
         window.dispatchEvent(new Event('cisco_partners_updated'));
       } catch (localErr) {
-        console.warn('[DsvPartnerUploader Note]: LocalStorage cache error:', localErr);
+        console.warn('[DsvPartnerUploader Note]: Local persistence error:', localErr);
       }
 
       // 3. Sincronización asíncrona por bloques con Cloud Firestore
@@ -123,7 +116,7 @@ export const DsvPartnerUploader: React.FC<DsvPartnerUploaderProps> = ({
               {
                 resellerName: item.resellerName.trim(),
                 xclCode: item.xclCode.trim().toUpperCase(),
-                updatedAt: Date.now(),
+                updatedAt: item.updatedAt,
               },
               { merge: true }
             );

@@ -73,13 +73,16 @@ export function mapCiscoStatusToBoStage(ciscoStatus: string): BoStage {
     return 'OC_RECEIVED';
   }
 
-  // 1. Entregado / Completado
+  // 1. Entregado / Cerrado en fábrica o hub Cisco -> mantener como despachado/en tránsito hacia hub/Miami
+  // (NUNCA cerrar BO a DELIVERED en Chile sin confirmación final de FedEx/bodega, para mantener tracking FedEx activo)
+  const isUndelivered = /(?:UN|NOT\s+)DELIVERED/i.test(norm);
   if (
-    norm.includes('DELIVERED') ||
-    norm.includes('CLOSED') ||
-    norm.includes('COMPLETED')
+    !isUndelivered &&
+    (/\bDELIVERED\b/.test(norm) ||
+      /\bCLOSED\b/.test(norm) ||
+      /\bCOMPLETED\b/.test(norm))
   ) {
-    return 'DELIVERED';
+    return 'SHIPPED_COURIER';
   }
 
   // 2. Despachado por fábrica / en tránsito Courier
@@ -263,14 +266,24 @@ export function parseCiscoOrderResponse(orderData: any, rawResponse?: any): Cisc
     sanitizeSafeHttpUrl(primaryTrackingUrl) || getCourierTrackingUrl(finalCourierProvider, primaryTracking);
 
   // Calcular ETA estimada en Chile (+2 semanas de tránsito respecto a ESD/ASD si están disponibles)
+  // Parsear YYYY-MM-DD en UTC puro para evitar desplazamiento de 1 día por huso horario local
   let estimatedArrivalDate: string | undefined = undefined;
   const baseDateStr = primaryAsd || primaryEsd;
   if (baseDateStr) {
     try {
-      const d = new Date(baseDateStr);
-      if (!isNaN(d.getTime())) {
-        d.setDate(d.getDate() + 14); // +14 días de tránsito y aduanas
-        estimatedArrivalDate = d.toISOString().split('T')[0];
+      const dateOnlyMatch = baseDateStr.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+      if (dateOnlyMatch) {
+        const [, yStr, mStr, dStr] = dateOnlyMatch;
+        const utcDate = new Date(Date.UTC(Number(yStr), Number(mStr) - 1, Number(dStr) + 14));
+        if (!isNaN(utcDate.getTime())) {
+          estimatedArrivalDate = utcDate.toISOString().split('T')[0];
+        }
+      } else {
+        const d = new Date(baseDateStr);
+        if (!isNaN(d.getTime())) {
+          d.setUTCDate(d.getUTCDate() + 14); // +14 días de tránsito y aduanas
+          estimatedArrivalDate = d.toISOString().split('T')[0];
+        }
       }
     } catch {
       // Ignorar si el formato de fecha no es parseable

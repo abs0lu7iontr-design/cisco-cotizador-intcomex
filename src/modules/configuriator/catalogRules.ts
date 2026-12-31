@@ -2199,7 +2199,7 @@ const BASE_CHASSIS_RULES: Record<string, ChassisConfigRule> = {
   'IE-3400-8T2S-E': buildIndustrialIeRule('IE-3400-8T2S-E', 'IE3400', false),
   'IE-3400-8P2S-E': buildIndustrialIeRule('IE-3400-8P2S-E', 'IE3400', true),
 
-  // --- Servidores Cisco UCS C220 M7 / C240 M7 ---
+  // --- Servidores Cisco UCS C220 M7 / C240 M7 / UCS X-Series M7 ---
   'UCSC-C220-M7S': buildUcsServerM7Rule(
     'UCSC-C220-M7S',
     'Cisco UCS C220 M7 1U SFF Rack Server (Intel Xeon Scalable, DDR5)'
@@ -2207,6 +2207,10 @@ const BASE_CHASSIS_RULES: Record<string, ChassisConfigRule> = {
   'UCSC-C240-M7S': buildUcsServerM7Rule(
     'UCSC-C240-M7S',
     'Cisco UCS C240 M7 2U SFF Rack Server (Intel Xeon Scalable, DDR5)'
+  ),
+  'UCSX-210C-M7': buildUcsServerM7Rule(
+    'UCSX-210C-M7',
+    'Cisco UCS X210c M7 Modular Compute Node (Intel Xeon Scalable, DDR5)'
   ),
 
   // --- Switches Data Center Cisco Nexus 9300-FX3 ---
@@ -2583,6 +2587,7 @@ export function estimateReferencePriceUsd(partNumber: string, isParent: boolean)
     'IE-3400-8P2S-E': 4890,
     'UCSC-C220-M7S': 3950,
     'UCSC-C240-M7S': 4850,
+    'UCSX-210C-M7': 5450,
     'N9K-C93180YC-FX3': 18500,
     'N9K-C93108TC-FX3P': 17900,
     'FPR1010-NGFW-K9': 995,
@@ -2860,6 +2865,7 @@ const REFERENCE_FASTTRACK_DISCOUNTS_2026: Record<
   'IE-3400-8P2S-E': { discountPct: 45.0, isFastTrack: false, promoLabel: '🏷️ Deal Reg Heavy Duty' },
   'UCSC-C220-M7S': { discountPct: 48.5, isFastTrack: true, promoLabel: '⚡ Fast Track Compute M7' },
   'UCSC-C240-M7S': { discountPct: 47.0, isFastTrack: true, promoLabel: '⚡ Fast Track Compute 2U' },
+  'UCSX-210C-M7': { discountPct: 46.0, isFastTrack: false, promoLabel: '🏷️ Deal Reg UCS X-Series M7' },
   'N9K-C93180YC-FX3': { discountPct: 46.5, isFastTrack: true, promoLabel: '⚡ Fast Track Data Center' },
   'N9K-C93108TC-FX3P': { discountPct: 45.5, isFastTrack: false, promoLabel: '🏷️ Deal Reg Data Center' },
   'DP-9841-K9': { discountPct: 48.5, isFastTrack: true, promoLabel: '⚡ Fast Track Collab 9800' },
@@ -3313,7 +3319,7 @@ export function generateHomologatedProposalsForItem(
             'Actualizaciones y parches de seguridad de software',
             `Plazo de Cobertura: ${years} Año(s)`,
           ],
-          customDiscountPct: 35.0,
+          customDiscountPct: 22.65,
         },
         {
           sku: `CON-SNTP-${sntModel}`,
@@ -3327,7 +3333,7 @@ export function generateHomologatedProposalsForItem(
             'Prioridad crítica en colas de atención Cisco TAC',
             `Plazo de Cobertura: ${years} Año(s)`,
           ],
-          customDiscountPct: 30.0,
+          customDiscountPct: 22.65,
         },
         {
           sku: 'LIC-MS130-24-1Y',
@@ -3432,19 +3438,19 @@ export function generateHomologatedProposalsForItem(
         ],
       },
       {
-        sku: 'UCSC-C220-M7S',
-        title: 'Propuesta Virtualización Enterprise: UCS C220 M7 + Soporte SmartNet 24x7',
-        description: 'Arquitectura 1U UCS C220 M7 configurada para clústeres de virtualización crítica con Intersight y alta disponibilidad.',
+        sku: 'UCSX-210C-M7',
+        title: 'Propuesta Virtualización Modular X-Series: Cisco UCS X210c M7',
+        description: 'Nodo de cómputo modular UCS X-Series M7 de alta densidad diseñado para clústeres de virtualización crítica con Cisco Intersight.',
         type: 'cost_effective',
-        compatibilityPct: 100,
-        homologationLabel: '100% Homologado • Configuración Clúster HA',
+        compatibilityPct: 98,
+        homologationLabel: '98% Homologado • Arquitectura Modular Clúster HA',
         matchedSpecs: [
-          'Homologación 100% Compute & Memoria',
-          'Doble Fuente Titanium 1050W',
+          'Nodo Modular UCS X-Series M7 (DDR5 / PCIe 5.0)',
+          'Escalabilidad Compute & GPU sin cables en chasis X9508',
           'Gestión Cloud Cisco Intersight',
           'Compatible VMware / Hyper-V / Nutanix',
         ],
-        customDiscountPct: 49.0,
+        customDiscountPct: 46.0,
       }
     );
   } else if (
@@ -4122,11 +4128,15 @@ export function generateHomologatedProposalsForItem(
       };
 
     const hasRealFastTrack = Number.isFinite(uploadedFtDisc) && uploadedFtDisc > 0;
-    const estimatedDiscountPct = Number(
+    const isSmartNetServiceSku = upperSeedSku.startsWith('CON-');
+    const rawEstimatedDiscountPct = Number(
       hasRealFastTrack
         ? uploadedFtDisc
         : seed.customDiscountPct || discountRef.discountPct || 44.0
     );
+    const estimatedDiscountPct = isSmartNetServiceSku
+      ? Math.min(rawEstimatedDiscountPct, 22.65)
+      : rawEstimatedDiscountPct;
     const isFastTrackEligible = hasRealFastTrack;
     const promoBadge = hasRealFastTrack
       ? `⚡ Fast Track Real BD (${estimatedDiscountPct}% Dcto Disti)`

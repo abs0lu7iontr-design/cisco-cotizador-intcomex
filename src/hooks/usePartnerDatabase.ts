@@ -309,6 +309,43 @@ export async function hydratePartnersFromIndexedDb(projectId?: string): Promise<
 }
 
 /**
+ * Fusiona y persiste un lote de partners cargados manualmente a través de la vía canónica
+ * (scope de proyecto + IndexedDB + caché local + timestamp `updatedAt` válido) para que
+ * nunca sean sobrescritos por registros antiguos en IndexedDB.
+ */
+export async function mergeAndPersistUploadedPartners(
+  incomingItems: Array<{ resellerName: string; xclCode: string; updatedAt?: number }>,
+  projectId?: string
+): Promise<PartnerRecord[]> {
+  const nowTs = Date.now();
+  const stampedIncoming: PartnerRecord[] = incomingItems
+    .filter((item) => item && item.resellerName && item.xclCode)
+    .map((item) => ({
+      resellerName: String(item.resellerName).trim(),
+      xclCode: String(item.xclCode).trim().toUpperCase(),
+      updatedAt:
+        typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) && item.updatedAt > 0
+          ? item.updatedAt
+          : nowTs,
+    }));
+
+  const existing = await hydratePartnersFromIndexedDb(projectId);
+  const pendingMap = getPendingPartnerWrites(projectId);
+  const merged = mergePartnerListsDeterministically(existing, stampedIncoming, { pendingMap });
+
+  const idbKey = getScopedStorageKey(LOCAL_STORAGE_PARTNERS_KEY, projectId);
+  inMemoryPartnersByScope.set(idbKey, merged);
+
+  try {
+    await idbSet(STORES.KEYVAL, idbKey, merged);
+  } catch {
+    // Fallback handled by persistPartnersToStorage below
+  }
+  persistPartnersToStorage(merged, projectId);
+  return merged;
+}
+
+/**
  * Synchronizes all pending local partner writes to Firestore when connectivity is available.
  */
 export async function flushPendingPartnerWrites(

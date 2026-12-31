@@ -20,21 +20,62 @@ export function runMiningAudit(
   let sntCount = 0;
   let hasUnconfigured = false;
 
+  // Evaluar tramos comerciales con Precio de Lista (GPL) cuando exista en los ítems o usar bomTotalUsd recibido
+  let computedListTotalUsd = 0;
+  for (const item of items) {
+    if (!item || item.isInfoRow) continue;
+    const qty = Number(item.qty ?? item.quantity ?? 1);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    const unitList = Number(item.unitListPrice ?? item.listPrice ?? 0);
+    if (!Number.isFinite(unitList) || unitList <= 0) continue;
+    const durationMonths = item.isPeriodicSubscription
+      ? Math.max(1, Number(item.detectedDurationMonths || item.months || 1))
+      : 1;
+    computedListTotalUsd += unitList * durationMonths * qty;
+  }
+  const effectiveBomGplUsd =
+    bomTotalUsd > 0
+      ? bomTotalUsd
+      : Math.round((computedListTotalUsd + Number.EPSILON) * 100) / 100;
+
   for (const item of items) {
     if (item.isInfoRow || (item.qty !== undefined && item.qty === 0)) {
       continue;
     }
 
     const { category, iotStatus, ruleEvidence } = classifyCiscoLine(item.partNumber, item.description);
-    
-    // Normalizar escala de descuento observado a 0-100
-    const rawDisc = item.discPct ?? 0;
-    const observedDisc = rawDisc <= 1.0 && rawDisc > 0 ? rawDisc * 100 : rawDisc;
+
+    const unitListRaw = Number(item.unitListPrice ?? item.listPrice ?? 0) || 0;
+    const unitNetRaw = Number(item.netCiscoUnit ?? item.unitNetPrice ?? 0) || 0;
+    const isPeriodic = Boolean(item.isPeriodicSubscription);
+    const durationMonths = isPeriodic
+      ? Math.max(1, Number(item.detectedDurationMonths || item.months || 1))
+      : 1;
+    const effectiveListPrice = isPeriodic ? unitListRaw * durationMonths : unitListRaw;
+
+    // Ítems incluidos sin costo ($0 USD: cables, power cords, licencias base NW, accesorios incluidos)
+    // nunca deben marcarse como MISMATCH de descuento comercial
+    const isZeroDollarIncludedItem = effectiveListPrice <= 0 && unitNetRaw <= 0;
 
     let calculatedDisc: number | null = null;
-    if (item.unitListPrice && item.unitListPrice > 0 && item.netCiscoUnit !== undefined) {
-      calculatedDisc = Math.round(((1 - (item.netCiscoUnit / item.unitListPrice)) * 100 + Number.EPSILON) * 100) / 100;
+    if (effectiveListPrice > 0 && (item.netCiscoUnit !== undefined || item.unitNetPrice !== undefined)) {
+      calculatedDisc = Math.round(((1 - (unitNetRaw / effectiveListPrice)) * 100 + Number.EPSILON) * 100) / 100;
     }
+
+    // Normalizar escala de descuento observado a 0-100 SIN corromper descuentos <= 1% (ej. 1% -> 100% o 0.5% -> 50%):
+    // Solo escalar una fracción decimal (< 1) si calculatedDisc confirma que venía en formato 0..1 (ej. 0.45 vs 45%)
+    const rawDisc =
+      typeof item.discPct === 'number' && Number.isFinite(item.discPct)
+        ? item.discPct
+        : (calculatedDisc ?? 0);
+    const isDecimalFraction =
+      rawDisc > 0 &&
+      rawDisc < 1 &&
+      calculatedDisc !== null &&
+      Math.abs(rawDisc * 100 - calculatedDisc) < Math.abs(rawDisc - calculatedDisc);
+    const observedDisc = isDecimalFraction
+      ? Math.round((rawDisc * 100 + Number.EPSILON) * 100) / 100
+      : rawDisc;
 
     let expectedDisc: number | null = null;
     let status: AuditedLineItem['status'] = 'MANUAL_REVIEW';
@@ -43,6 +84,10 @@ export function runMiningAudit(
     if (!matchedRule) {
       status = 'UNCONFIGURED';
       notes = 'Sin cuenta comercial asociada';
+    } else if (isZeroDollarIncludedItem) {
+      status = 'MATCH';
+      expectedDisc = null;
+      notes = 'Componente/accesorio incluido sin costo ($0 USD); excluido de evaluación de descuento';
     } else {
       switch (category) {
         case 'SOLUTION_SUPPORT':
@@ -78,12 +123,12 @@ export function runMiningAudit(
             ? matchedRule.iotProductTiers 
             : matchedRule.productTiers;
 
-          const matchedTier = tiers.find(t => bomTotalUsd >= t.minUsd && bomTotalUsd <= t.maxUsd);
+          const matchedTier = tiers.find(t => effectiveBomGplUsd >= t.minUsd && effectiveBomGplUsd <= t.maxUsd);
           if (matchedTier) {
             expectedDisc = matchedTier.discountPct;
           } else {
             status = 'UNCONFIGURED';
-            notes = `Monto BOM ($${bomTotalUsd.toLocaleString()} USD) fuera de tramos comerciales configurados`;
+            notes = `Monto BOM GPL ($${effectiveBomGplUsd.toLocaleString()} USD) fuera de tramos comerciales configurados`;
             hasUnconfigured = true;
           }
           break;
@@ -111,8 +156,8 @@ export function runMiningAudit(
       description: item.description || '',
       category,
       iotStatus,
-      unitListPrice: item.unitListPrice || 0,
-      unitNetPrice: item.netCiscoUnit || 0,
+      unitListPrice: effectiveListPrice,
+      unitNetPrice: unitNetRaw,
       observedDiscountPct: observedDisc,
       calculatedDiscountPct: calculatedDisc,
       expectedDiscountPct: expectedDisc,
@@ -141,7 +186,7 @@ export function runMiningAudit(
 
   return {
     timestamp: new Date().toISOString(),
-    bomFingerprint: `${items.length}_${bomTotalUsd}`,
+    bomFingerprint: `${items.length}_${effectiveBomGplUsd}`,
     customerNameRaw: resolvedCustomerName,
     matchedAccount: matchedRule,
     identificationSource: matchResult.matchedSource,

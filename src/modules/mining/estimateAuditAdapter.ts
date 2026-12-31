@@ -9,6 +9,27 @@ import { getEdgeSessionHeaders, getEdgeSessionToken } from '../security/edgeSess
 import { resolveEdgeApiUrl } from '../../utils/edgeCors';
 
 /**
+ * Calcula el monto total del BOM a Precio de Lista (GPL) en USD para evaluar tramos comerciales.
+ * Multiplica las suscripciones periódicas por su duración en meses cuando corresponda.
+ */
+export function computeEstimateListTotalUsd(items: any[]): number {
+  if (!Array.isArray(items)) return 0;
+  let totalListUsd = 0;
+  for (const item of items) {
+    if (!item || item.isInfoRow) continue;
+    const qty = Number(item.qty ?? item.quantity ?? 0);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    const unitList = Number(item.unitListPrice ?? item.listPrice ?? 0);
+    if (!Number.isFinite(unitList) || unitList <= 0) continue;
+    const durationMonths = item.isPeriodicSubscription
+      ? Math.max(1, Number(item.detectedDurationMonths || item.months || 1))
+      : 1;
+    totalListUsd += unitList * durationMonths * qty;
+  }
+  return Math.round((totalListUsd + Number.EPSILON) * 100) / 100;
+}
+
+/**
  * Adaptador seguro para aislar errores del motor auditor.
  * Ejecuta análisis local inmediato (cero latencia, soporte 100% offline).
  */
@@ -25,7 +46,12 @@ export function executeSafeMiningAudit(parsedEstimate: any): AuditReport | null 
       fileName: parsedEstimate.fileName || parsedEstimate.originalFileName || '',
     };
 
-    const totalUsd = parsedEstimate.originalProductTotal || parsedEstimate.calculatedProductTotal || 0;
+    // Los tramos comerciales mineros se evalúan sobre Precio de Lista (GPL), nunca sobre costo neto
+    const computedListTotalUsd = computeEstimateListTotalUsd(parsedEstimate.items);
+    const totalUsd =
+      computedListTotalUsd > 0
+        ? computedListTotalUsd
+        : (parsedEstimate.originalProductTotal || parsedEstimate.calculatedProductTotal || 0);
 
     return runMiningAudit(customerInput, parsedEstimate.items, totalUsd);
   } catch (error) {

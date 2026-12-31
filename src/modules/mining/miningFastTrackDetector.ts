@@ -42,6 +42,9 @@ export interface MiningEstimateItemInput {
   detectedDurationMonths?: number;
   months?: number;
   isPeriodicSubscription?: boolean;
+  billingModel?: string;
+  unitNetPriceCcw?: number;
+  extendedNetPriceCcw?: number;
 }
 
 /**
@@ -90,14 +93,34 @@ export async function detectMiningFastTrackUsage(
       const netPrice = (item.netCiscoUnit !== undefined ? item.netCiscoUnit : item.unitNetPrice) || 0;
       const qty = (item.qty !== undefined ? item.qty : item.quantity) || 1;
 
-      // Duración en meses para suscripciones periódicas (ej. Meraki SUB)
+      // Duración en meses para suscripciones periódicas (ej. Meraki SUB):
+      // NO forzar isPeriodic solo por durationMonths > 1 en SKUs prepagados multi-año (DNA/SmartNet/Prepaid Term)
       const durationMonths = Math.max(
         1,
         item.detectedDurationMonths || item.months || 1
       );
-      const isPeriodic = Boolean(
-        item.isPeriodicSubscription || durationMonths > 1
-      );
+      const upperPn = pn.toUpperCase();
+      const descText = String(item.description || '');
+      const billingModelText = String(item.billingModel || '');
+      const isExplicitPrepaid =
+        /prepaid/i.test(billingModelText) ||
+        /prepaid|smartnet|\bsntc\b/i.test(descText) ||
+        /^(?:CON-|SVS-|CX-|CXE-|CXS-|DCN-)/.test(upperPn) ||
+        /-DNA-/i.test(upperPn) ||
+        /-(?:1|3|5|7)Y(?:$|-)/i.test(upperPn);
+      const hasMonthlyBillingSignal =
+        /monthly|recurring|periodic/i.test(billingModelText) ||
+        (typeof item.extendedNetPriceCcw === 'number' &&
+          typeof item.unitNetPriceCcw === 'number' &&
+          item.unitNetPriceCcw > 0 &&
+          qty > 0 &&
+          item.extendedNetPriceCcw / (item.unitNetPriceCcw * qty) > 1.05) ||
+        (listPrice > 0 && netPrice > listPrice * 1.05);
+
+      const isPeriodic =
+        typeof item.isPeriodicSubscription === 'boolean'
+          ? item.isPeriodicSubscription && durationMonths > 1
+          : !isExplicitPrepaid && durationMonths > 1 && hasMonthlyBillingSignal;
 
       // Normalizar precio de lista para comparar bases homogéneas
       const contractListPrice = isPeriodic ? listPrice * durationMonths : listPrice;

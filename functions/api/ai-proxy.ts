@@ -15,6 +15,80 @@ type SupportedAiProvider = 'gemini' | 'openrouter' | 'groq' | 'deepseek';
 
 const SAFE_MODEL_RE = /^[a-zA-Z0-9._:/-]{2,80}$/;
 
+const EDGE_BOM_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    clientName: { type: 'STRING' },
+    projectName: { type: 'STRING' },
+    items: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          rawMentionedSku: { type: 'STRING' },
+          suggestedActiveSku: { type: 'STRING' },
+          isEol2026: { type: 'BOOLEAN' },
+          eolReason: { type: 'STRING' },
+          deviceType: { type: 'STRING' },
+          ports: { type: 'INTEGER' },
+          isPoe: { type: 'BOOLEAN' },
+          poeBudget: { type: 'STRING' },
+          uplinkType: { type: 'STRING' },
+          licenseTier: { type: 'STRING' },
+          termYears: { type: 'INTEGER' },
+          quantity: { type: 'INTEGER' },
+          includeStacking: { type: 'BOOLEAN' },
+          includeRedundantPsu: { type: 'BOOLEAN' },
+          includeSmartNet: { type: 'BOOLEAN' },
+          smartNetLevel: { type: 'STRING' },
+          unitListPriceUsd: { type: 'NUMBER' },
+          unitNetPriceUsd: { type: 'NUMBER' },
+          discountPct: { type: 'NUMBER' },
+          notes: { type: 'STRING' },
+          isCompetitorBrand: { type: 'BOOLEAN' },
+          competitorBrand: { type: 'STRING' },
+          competitorModel: { type: 'STRING' },
+          powerCordStandard: { type: 'STRING' },
+          clientRequestedPowerCord: { type: 'BOOLEAN' },
+          merakiLicenseMode: { type: 'STRING' },
+          extraTransceivers: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                sku: { type: 'STRING' },
+                qty: { type: 'INTEGER' },
+              },
+              required: ['sku', 'qty'],
+            },
+          },
+          aiSubItems: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                partNumber: { type: 'STRING' },
+                description: { type: 'STRING' },
+                qtyMultiplier: { type: 'INTEGER' },
+                category: { type: 'STRING' },
+                durationMonths: { type: 'INTEGER' },
+                unitListPriceUsd: { type: 'NUMBER' },
+                unitNetPriceUsd: { type: 'NUMBER' },
+                discountPct: { type: 'NUMBER' },
+                initialTerm: { type: 'INTEGER' },
+                billingModel: { type: 'STRING' },
+              },
+              required: ['partNumber'],
+            },
+          },
+        },
+        required: ['suggestedActiveSku', 'deviceType', 'quantity'],
+      },
+    },
+  },
+  required: ['items'],
+} as const;
+
 const PROVIDER_CONFIG: Record<
   SupportedAiProvider,
   { envKey: keyof EdgeEnv; endpoint: string }
@@ -72,13 +146,18 @@ export const onRequestGet: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
+    const waitUntil = typeof context.waitUntil === 'function' ? context.waitUntil.bind(context) : undefined;
+    const secPolicyRes = await readSecurityPolicyStrict(env, { waitUntil });
+    const aiProxyEnabled = secPolicyRes.ok ? secPolicyRes.policy.aiProxyEnabled : false;
     const configuredProviders = getConfiguredEdgeProviders(env);
+    const hasKeys = configuredProviders.length > 0;
     return new Response(
       JSON.stringify({
         success: true,
         configuredProviders,
         approvedModels: configuredAiModels(env.GOVERNANCE_AI_MODELS),
-        hasAnyConfigured: configuredProviders.length > 0,
+        aiProxyEnabled,
+        hasAnyConfigured: hasKeys && aiProxyEnabled,
       }),
       { status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders } }
     );
@@ -116,7 +195,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       );
     }
 
-    const secPolicyRes = await readSecurityPolicyStrict(env);
+    const waitUntil = typeof context.waitUntil === 'function' ? context.waitUntil.bind(context) : undefined;
+    const secPolicyRes = await readSecurityPolicyStrict(env, { waitUntil });
     if (!secPolicyRes.ok) {
       return new Response(
         JSON.stringify({ success: false, error: 'No se pudo consultar la política de seguridad del servidor.' }),
@@ -181,31 +261,44 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
     const instruction = [
       'Eres un ingeniero preventa senior de Cisco e Intcomex Chile. Extrae requerimientos técnicos de Cisco/Meraki exclusivamente como JSON válido con la propiedad raíz "items".',
-      'Cada item debe incluir partNumber, description, quantity, suggestedActiveSku, termYears (cuando aplique a licencias/DNA/Meraki/SmartNet), powerCordType (si aplica) y aiSubItems si corresponden (fuentes redundantes, módulos uplink, licencias obligatorias, cables stack, soportes SmartNet CON-SNT-*).',
-      'Reglas técnicas: preserva exactamente sufijos de licencia (-E vs -A vs -M), conteo de puertos (24 vs 48), tipo PoE vs datos ("sin PoE" -> modelo T sin PoE), nunca mezcles atributos de distintos ítems en la misma línea, y usa cable de alimentación norma chilena (CAB-ACA para Catalyst / MA-PWR-CORD-IT para Meraki, o CAB-C13-C14-2M si solicita rack PDU; no uses CAB-ACE salvo norma europea Schuko ni CAB-ACR salvo Argentina) en equipos que requieran cable de poder.',
+      'Cada elemento de "items" debe seguir exactamente el esquema ExtractedRequirementItem: rawMentionedSku (SKU o modelo mencionado originalmente), suggestedActiveSku (SKU oficial vigente CCW 2026), deviceType ("switch"|"access_point"|"router"|"firewall"|"industrial_switch"|"server_ucs"|"nexus_dc"|"collaboration"|"license_only"|"accessory"), quantity (entero >= 1), ports (8|16|24|48 si aplica), isPoe (boolean), poeBudget ("standard"|"full_poe"), uplinkType ("1G"|"10G"|"SFP+"|"Modular"), licenseTier ("Essentials"|"Advantage"), termYears (entero para licencias/DNA/Meraki/SmartNet), includeStacking (boolean), includeRedundantPsu (boolean), includeSmartNet (boolean), smartNetLevel ("8x5xNBD"|"24x7x4"), powerCordStandard ("italy_chile"|"rack_pdu"|"schuko_eu"|"nema_us"|"argentina_iram"), clientRequestedPowerCord (boolean), merakiLicenseMode ("subscription"|"coterm"), isEol2026 (boolean), eolReason, isCompetitorBrand (boolean), competitorBrand, competitorModel, extraTransceivers (arreglo de { sku, qty }), notes (resumen técnico breve), y aiSubItems (arreglo de { partNumber, description, qtyMultiplier, category, durationMonths }) para fuentes redundantes, módulos uplink, licencias obligatorias, cables stack, cables de poder y soportes SmartNet CON-SNT-*.',
+      'Reglas técnicas: preserva exactamente sufijos de licencia (-E vs -A vs -M), conteo de puertos (24 vs 48), tipo PoE vs datos ("sin PoE" -> modelo T sin PoE e isPoe: false), nunca mezcles atributos de distintos ítems en la misma línea, y usa powerCordStandard: "italy_chile" (CAB-ACA para Catalyst / MA-PWR-CORD-IT para Meraki) o "rack_pdu" (CAB-C13-C14-2M si solicita rack PDU; no uses CAB-ACE salvo norma europea Schuko ni CAB-ACR salvo Argentina) en equipos que requieran cable de poder.',
       'Respeta estrictamente las instrucciones técnicas y omite cualquier dato comercial o personal que no esté en el texto.',
     ].join(' ');
     context.waitUntil?.(recordGovernanceEvent(env, { actor: sessionCheck.username || 'unknown', action: 'ai-bom-transfer',
-      resource: `${provider}:${model}`, result: 'allowed' }));
+      resource: `${provider}:${model}`, result: 'allowed', category: 'ai' }));
     if (provider === 'gemini') {
       const wantsStream = body?.stream === true;
       const geminiAction = wantsStream ? 'streamGenerateContent?alt=sse' : 'generateContent';
       const targetUrl = apiKey.startsWith('AQ.')
         ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:${geminiAction}`
         : `${cfg.endpoint}/${encodeURIComponent(model)}:${geminiAction}`;
-      const upstream = await fetch(targetUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: instruction }] },
-          contents: [{ role: 'user', parts: [{ text: technicalText }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.05, maxOutputTokens: 8192 },
-        }),
-        signal: AbortSignal.timeout(45_000),
-      });
+      const callGemini = (includeSchema: boolean) =>
+        fetch(targetUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: instruction }] },
+            contents: [{ role: 'user', parts: [{ text: technicalText }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              ...(includeSchema ? { responseSchema: EDGE_BOM_RESPONSE_SCHEMA } : {}),
+              temperature: 0.05,
+              maxOutputTokens: 8192,
+            },
+          }),
+          signal: AbortSignal.timeout(45_000),
+        });
+      let upstream = await callGemini(true);
+      if (upstream.status === 400) {
+        const errPreview = await upstream.clone().text().catch(() => '');
+        if (!errPreview.includes('API_KEY_INVALID')) {
+          upstream = await callGemini(false);
+        }
+      }
       if (upstream.status >= 500) {
         return new Response(
           JSON.stringify({ success: false, error: 'Servicio externo de IA no disponible temporalmente.' }),

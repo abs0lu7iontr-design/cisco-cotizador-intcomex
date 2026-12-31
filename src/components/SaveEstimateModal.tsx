@@ -43,6 +43,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
     currentFileName,
     saveCurrentEstimateToCloud,
     currentUser,
+    activeEstimatePrivacy,
   } = useCiscoAutomatedStore();
 
   const { isOffline } = useOfflineMode();
@@ -77,6 +78,32 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
     return { existingRecord: found, detectedNextVersion: maxVer <= 0 ? 1 : maxVer + 1 };
   }, [estimateId, isOpen, currentUser]);
 
+  const resolvedInitialPrivacy = useMemo<EstimatePrivacyChoice>(() => {
+    const source = activeEstimatePrivacy || existingRecord;
+    if (!source) return 'cloud_public';
+    if (
+      source.isLocalOnly ||
+      source.storageScope === 'local_only' ||
+      source.privacyLevel === 'local_only'
+    ) {
+      return 'local_only';
+    }
+    if (source.isRestricted || source.privacyLevel === 'restricted') {
+      return 'cloud_restricted';
+    }
+    return 'cloud_public';
+  }, [activeEstimatePrivacy, existingRecord]);
+
+  const resolvedAllowedUsers = useMemo<string[] | undefined>(() => {
+    if (Array.isArray(activeEstimatePrivacy?.allowedUsers) && activeEstimatePrivacy.allowedUsers.length > 0) {
+      return activeEstimatePrivacy.allowedUsers;
+    }
+    if (Array.isArray(existingRecord?.allowedUsers) && existingRecord.allowedUsers.length > 0) {
+      return existingRecord.allowedUsers;
+    }
+    return undefined;
+  }, [activeEstimatePrivacy, existingRecord]);
+
   useEffect(() => {
     if (isOpen) {
       setPartnerName(
@@ -93,9 +120,9 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
       setModelName(defaultModel || 'Cisco');
       setVersionNote('');
       setErrorMessage(null);
-      setPrivacyChoice('cloud_public');
+      setPrivacyChoice(resolvedInitialPrivacy);
     }
-  }, [isOpen, defaultPartner, defaultClient, defaultModel, processedResult, detectedPartner]);
+  }, [isOpen, defaultPartner, defaultClient, defaultModel, processedResult, detectedPartner, resolvedInitialPrivacy]);
 
   if (!isOpen || !processedResult) return null;
 
@@ -120,6 +147,7 @@ export const SaveEstimateModal: React.FC<SaveEstimateModalProps> = ({
         isLocalOnly,
         storageScope: isLocalOnly ? 'local_only' : 'cloud',
         privacyLevel: isLocalOnly ? 'local_only' : isRestricted ? 'restricted' : 'public',
+        allowedUsers: resolvedAllowedUsers,
         note: versionNote.trim() || undefined,
         autoIncrementIfExisting: true,
       });

@@ -649,25 +649,73 @@ export async function hydrateEstimatesForEndCustomerReport(
     // Non-fatal
   }
 
+  const resolveActiveTag = (est: CloudEstimateRecord): string =>
+    est.activeVersionTag ||
+    (est.activeVersion === 0 ? 'v0_RAW' : `v${est.activeVersion || 1}`);
+
+  const resolveDocId = (est: CloudEstimateRecord): string =>
+    est.id && String(est.id).startsWith('est_')
+      ? String(est.id)
+      : buildEstimateDocId(est.estimateId, est.dealId, est.originalFileName);
+
+  const resolveLocalFallbackItems = (est: CloudEstimateRecord): CloudEstimateItem[] | null => {
+    const docId = resolveDocId(est);
+    const activeTag = resolveActiveTag(est);
+
+    // 1. Stale/unversioned local activeTag (only used when offline or after Cloud is empty/unreachable)
+    const activeLocal = docId ? getLocalEstimateVersionDetail(docId, activeTag) : null;
+    if (
+      activeLocal &&
+      Array.isArray(activeLocal.items) &&
+      activeLocal.items.length > 0 &&
+      hasCompleteEstimateDetail(activeLocal as any)
+    ) {
+      return activeLocal.items;
+    }
+
+    // 2. Local estimates mirror cache
+    const localHit =
+      (est.id ? localIndex.get(String(est.id)) : undefined) ||
+      (!isPlaceholderEstimateId(est.estimateId) ? localIndex.get(String(est.estimateId)) : undefined);
+    if (localHit && Array.isArray(localHit.items) && localHit.items.length > 0 && hasCompleteEstimateDetail(localHit)) {
+      return localHit.items;
+    }
+
+    // 3. Older local vault versions ('v1', 'v0_RAW') strictly as last-resort fallback
+    if (docId) {
+      const olderTags = [activeTag !== 'v1' ? 'v1' : null, activeTag !== 'v0_RAW' ? 'v0_RAW' : null].filter(
+        (t): t is string => Boolean(t)
+      );
+      for (const fallbackTag of olderTags) {
+        const cand = getLocalEstimateVersionDetail(docId, fallbackTag);
+        if (cand && Array.isArray(cand.items) && cand.items.length > 0 && hasCompleteEstimateDetail(cand as any)) {
+          return cand.items;
+        }
+      }
+    }
+    return null;
+  };
+
   const toHydrate: CloudEstimateRecord[] = [];
   for (const est of estimates) {
     const key = getEstimateReportKey(est);
     const hasInline = Array.isArray(est.items) && est.items.length > 0 && hasCompleteEstimateDetail(est);
     if (hasInline) continue;
 
-    // Tier 2a: Local Versions Vault (complete BOMs stored offline/cached by version tag)
-    const docId =
-      est.id && String(est.id).startsWith('est_')
-        ? String(est.id)
-        : buildEstimateDocId(est.estimateId, est.dealId, est.originalFileName);
-    const activeTag = est.activeVersionTag || (est.activeVersion ? `v${est.activeVersion}` : 'v1');
-    const localVersion =
-      (docId && getLocalEstimateVersionDetail(docId, activeTag)) ||
-      (docId && activeTag !== 'v1' ? getLocalEstimateVersionDetail(docId, 'v1') : null) ||
-      (docId ? getLocalEstimateVersionDetail(docId, 'v0_RAW') : null);
-    const manifestGen = est.detailManifest?.generation;
-    const localGen = (localVersion as any)?.detailManifest?.generation ?? (localVersion as any)?.detailGeneration;
-    const versionMatchesGen = !manifestGen || !localGen || localGen === manifestGen;
+    // Tier 2a: Local Versions Vault (strictly exact activeTag + strict generation match before Cloud)
+    const docId = resolveDocId(est);
+    const activeTag = resolveActiveTag(est);
+    const localVersion = docId ? getLocalEstimateVersionDetail(docId, activeTag) : null;
+    const manifestGen =
+      est.detailManifest?.generation ??
+      (est as any)?.detailGeneration ??
+      (est as any)?.detailBlockVersion;
+    const localGen =
+      (localVersion as any)?.detailManifest?.generation ??
+      (localVersion as any)?.detailGeneration ??
+      (localVersion as any)?.detailBlockVersion;
+    const versionMatchesGen =
+      !manifestGen || (localGen !== undefined && localGen !== null && localGen === manifestGen);
     if (
       localVersion &&
       Array.isArray(localVersion.items) &&
@@ -679,11 +727,26 @@ export async function hydrateEstimatesForEndCustomerReport(
       continue;
     }
 
-    // Tier 2b: Local estimates mirror cache
+    // Tier 2b: Local estimates mirror cache (only if activeTag & generation match)
     const localHit =
       (est.id ? localIndex.get(String(est.id)) : undefined) ||
       (!isPlaceholderEstimateId(est.estimateId) ? localIndex.get(String(est.estimateId)) : undefined);
-    if (localHit && Array.isArray(localHit.items) && localHit.items.length > 0 && hasCompleteEstimateDetail(localHit)) {
+    const localHitTag = localHit ? resolveActiveTag(localHit) : null;
+    const localHitGen =
+      localHit?.detailManifest?.generation ??
+      (localHit as any)?.detailGeneration ??
+      (localHit as any)?.detailBlockVersion;
+    const localHitMatchesGen =
+      !manifestGen || (localHitGen !== undefined && localHitGen !== null && localHitGen === manifestGen);
+    const localHitMatchesTag = !localHitTag || localHitTag === activeTag;
+    if (
+      localHit &&
+      Array.isArray(localHit.items) &&
+      localHit.items.length > 0 &&
+      localHitMatchesTag &&
+      localHitMatchesGen &&
+      hasCompleteEstimateDetail(localHit)
+    ) {
       map[key] = localHit.items;
       continue;
     }
@@ -694,6 +757,17 @@ export async function hydrateEstimatesForEndCustomerReport(
   }
 
   if (toHydrate.length === 0 || isAppOffline()) {
+    if (isAppOffline()) {
+      for (const est of toHydrate) {
+        const key = getEstimateReportKey(est);
+        if (!map[key]) {
+          const fallbackItems = resolveLocalFallbackItems(est);
+          if (fallbackItems) {
+            map[key] = fallbackItems;
+          }
+        }
+      }
+    }
     onProgress?.(toHydrate.length, toHydrate.length);
     return map;
   }
@@ -707,13 +781,8 @@ export async function hydrateEstimatesForEndCustomerReport(
     await Promise.allSettled(
       batch.map(async (est) => {
         const key = getEstimateReportKey(est);
-        const docId =
-          est.id && String(est.id).startsWith('est_')
-            ? String(est.id)
-            : buildEstimateDocId(est.estimateId, est.dealId, est.originalFileName);
-        const activeTag =
-          est.activeVersionTag ||
-          (est.activeVersion === 0 ? 'v0_RAW' : `v${est.activeVersion || 1}`);
+        const docId = resolveDocId(est);
+        const activeTag = resolveActiveTag(est);
 
         // Tier 3: Active version detail (versions/{activeTag} + detail_blocks)
         try {
@@ -746,14 +815,21 @@ export async function hydrateEstimatesForEndCustomerReport(
           } catch {}
         }
 
-        // Tier 4b: Original v0_RAW version fallback
+        // Tier 4b: Original v0_RAW version fallback from Cloud
         if (activeTag !== 'v0_RAW') {
           try {
             const v0Res = await loadEstimateVersionDetail(docId, 'v0_RAW');
             if (v0Res.success && v0Res.data && Array.isArray(v0Res.data.items) && v0Res.data.items.length > 0) {
               map[key] = v0Res.data.items;
+              return;
             }
           } catch {}
+        }
+
+        // Tier 4c: Last-resort local fallback only after Cloud tiers returned empty/unreachable
+        const fallbackItems = resolveLocalFallbackItems(est);
+        if (fallbackItems) {
+          map[key] = fallbackItems;
         }
       })
     );

@@ -57,18 +57,33 @@ export const EstimateDiffModal: React.FC<EstimateDiffModalProps> = ({
   const diffRows: DiffRow[] = useMemo(() => {
     if (!currentResult || !currentResult.items) return [];
 
+    const buildStableKeyBuilder = () => {
+      const seen = new Map<string, number>();
+      return (it: EstimateLineItem) => {
+        const pn = String(it.partNumber || '').trim().toUpperCase();
+        const ln = String(it.lineNumber || '').trim();
+        const base = ln ? `${pn}__L:${ln}` : `${pn}__NOLINE`;
+        const occurrence = seen.get(base) ?? 0;
+        seen.set(base, occurrence + 1);
+        return `${base}__#${occurrence}`;
+      };
+    };
+
     const snapshotMap = new Map<string, EstimateLineItem>();
     if (shadowSnapshot && shadowSnapshot.items) {
-      shadowSnapshot.items.forEach((it, idx) => {
-        const key = `${it.partNumber}_${it.lineNumber || idx}`;
-        snapshotMap.set(key, it);
-      });
+      const nextSnapKey = buildStableKeyBuilder();
+      shadowSnapshot.items
+        .filter((it) => !it.isInfoRow && it.qty > 0)
+        .forEach((it) => {
+          snapshotMap.set(nextSnapKey(it), it);
+        });
     }
 
+    const nextCurrKey = buildStableKeyBuilder();
     return currentResult.items
       .filter((it) => !it.isInfoRow && it.qty > 0)
-      .map((it, idx) => {
-        const key = `${it.partNumber}_${it.lineNumber || idx}`;
+      .map((it) => {
+        const key = nextCurrKey(it);
         const snap = snapshotMap.get(key);
 
         const baseUnit = snap
@@ -87,10 +102,13 @@ export const EstimateDiffModal: React.FC<EstimateDiffModalProps> = ({
           return '';
         };
         const baseRule = snap
-          ? normRuleLabel(snap.appliedRule) || (snap.isIntangible ? 'INTANGIBLE' : 'EQUIPO')
-          : it.isIntangible
-            ? 'INTANGIBLE'
-            : 'EQUIPO';
+          ? normRuleLabel(snap.appliedRule) ||
+            (snap.llevaArancel ? 'ARANCEL' : snap.isIntangible ? 'INTANGIBLE' : 'EQUIPO')
+          : it.llevaArancel
+            ? 'ARANCEL'
+            : it.isIntangible
+              ? 'INTANGIBLE'
+              : 'EQUIPO';
         const rowOverride =
           overrides[it.rowIdx as any] ?? overrides[it.partNumber];
         const currentRule =

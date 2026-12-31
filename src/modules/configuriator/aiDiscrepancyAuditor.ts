@@ -159,6 +159,7 @@ export function auditCustomerIntentDiscrepancies(
         applyFixPatch: {
           ports: 48,
           suggestedActiveSku: activeSku.replace(/24/g, '48'),
+          selectedEolAlternativeSku: undefined,
         },
       });
     } else if (wants24 && !wants48 && !has24InSku && has48InSku) {
@@ -175,6 +176,7 @@ export function auditCustomerIntentDiscrepancies(
         applyFixPatch: {
           ports: 24,
           suggestedActiveSku: activeSku.replace(/48/g, '24'),
+          selectedEolAlternativeSku: undefined,
         },
       });
     } else if (wants48 && has48InSku) {
@@ -204,31 +206,52 @@ export function auditCustomerIntentDiscrepancies(
         applyFixPatch: {
           isPoe: true,
           suggestedActiveSku: activeSku.replace(/-(\d{2})T/i, '-$1P'),
+          selectedEolAlternativeSku: undefined,
         },
       });
     } else if (wantsFullPoe && !isFullPoeSku && activeSku.includes('48P')) {
-      discrepancies.push({
-        id: `full-poe-mismatch-${idx}`,
-        itemIndex: idx,
-        severity: 'warning',
-        category: 'poe',
-        title: 'Presupuesto PoE Insuficiente (Full PoE)',
-        customerStated: 'Cliente solicitó Full PoE+ (740W)',
-        configuredInBom: `Chasis actual: ${activeSku} (Standard PoE 370W)`,
-        explanation: 'Para 48 puertos con cámaras de alta potencia o APs Wi-Fi 6E se recomienda el modelo Full PoE (740W).',
-        recommendedActionLabel: 'Cambiar a Full PoE 740W (-48FP)',
-        applyFixPatch: {
-          poeBudget: 'full_poe',
-          suggestedActiveSku: activeSku.replace(/-48P/i, '-48FP'),
-        },
-      });
+      const isC9200Fixed = activeSku.includes('C9200L-48P');
+      const isC9300Fixed = activeSku.includes('C9300L-48P');
+      const isModular48P = /^C9[23]00-48P/i.test(activeSku);
+      const upgradedFullPoeSku = isC9200Fixed
+        ? activeSku.replace(/-48P/i, '-48FP')
+        : isC9300Fixed
+          ? activeSku.replace(/-48P/i, '-48PF')
+          : undefined;
+      if (!isModular48P || !item.includeRedundantPsu) {
+        discrepancies.push({
+          id: `full-poe-mismatch-${idx}`,
+          itemIndex: idx,
+          severity: 'warning',
+          category: 'poe',
+          title: 'Presupuesto PoE Insuficiente (Full PoE)',
+          customerStated: 'Cliente solicitó Full PoE+ (740W)',
+          configuredInBom: `Chasis actual: ${activeSku} (Standard PoE 370W)`,
+          explanation: isModular48P
+            ? 'El chasis modular Catalyst 9200/9300 48P entrega Full PoE+ (740W–1440W) con fuente de 1000W/1100W y fuente redundante.'
+            : 'Para 48 puertos con cámaras de alta potencia o APs Wi-Fi 6E se recomienda el modelo Full PoE (740W).',
+          recommendedActionLabel: upgradedFullPoeSku
+            ? `Cambiar a Full PoE 740W (${upgradedFullPoeSku})`
+            : 'Activar Doble Fuente Full PoE (1440W)',
+          applyFixPatch: upgradedFullPoeSku
+            ? {
+                poeBudget: 'full_poe',
+                suggestedActiveSku: upgradedFullPoeSku,
+                selectedEolAlternativeSku: undefined,
+              }
+            : {
+                poeBudget: 'full_poe',
+                includeRedundantPsu: true,
+              },
+        });
+      }
     } else if (wantsPoe && !isDataOnlySku) {
       verifiedCompliances.push(`Alimentación PoE: Chasis PoE+ validado con su fuente de poder adecuada.`);
     }
 
     // 3. AUDITORÍA DE UPLINKS 10G SFP+ vs 1G
     const wants10G = /\b10g\b|\b10\s*gb\b|\b10\s*gigabit\b|\bsfp\+\b|\bfibra\s*10g\b/i.test(itemContext);
-    const isFixed1GSku = /-4G-/i.test(activeSku) || /-4G\b/i.test(activeSku);
+    const isFixed1GSku = /-4G(?=-|$)/i.test(activeSku);
 
     if (wants10G && isFixed1GSku) {
       discrepancies.push({
@@ -243,7 +266,8 @@ export function auditCustomerIntentDiscrepancies(
         recommendedActionLabel: 'Actualizar a Modelo 4x10G SFP+ (-4X)',
         applyFixPatch: {
           uplinkType: '10G',
-          suggestedActiveSku: activeSku.replace(/-4G-/i, '-4X-'),
+          suggestedActiveSku: activeSku.replace(/-4G(?=-|$)/i, '-4X'),
+          selectedEolAlternativeSku: undefined,
         },
       });
     } else if (wants10G && !isFixed1GSku) {
@@ -356,6 +380,7 @@ export function auditCustomerIntentDiscrepancies(
         applyFixPatch: {
           licenseTier: 'Advantage',
           suggestedActiveSku: activeSku.endsWith('-E') ? activeSku.replace(/-E$/i, '-A') : activeSku,
+          selectedEolAlternativeSku: undefined,
         },
       });
     } else if (wantsL3 && currentTier === 'Advantage') {
@@ -406,6 +431,7 @@ export function auditCustomerIntentDiscrepancies(
         applyFixPatch: {
           deviceType: 'switch',
           suggestedActiveSku: `MS130-SWITCHES:MS130-${ports}P`,
+          selectedEolAlternativeSku: undefined,
         },
       });
     }
@@ -432,6 +458,7 @@ export function auditCustomerIntentDiscrepancies(
         applyFixPatch: {
           deviceType: 'industrial_switch',
           suggestedActiveSku: 'IE-3400-8P2S-E',
+          selectedEolAlternativeSku: undefined,
         },
       });
     }

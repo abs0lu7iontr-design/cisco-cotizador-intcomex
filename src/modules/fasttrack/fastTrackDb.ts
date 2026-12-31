@@ -299,6 +299,8 @@ export function getFastTrackExpirationStatus(validUntilTimestamp?: number | null
 
   const now = Date.now();
   const isExpired = validUntil !== null && !isNaN(validUntil) && now > validUntil;
+  const isNotYetActive = validFrom !== null && !isNaN(validFrom) && now < validFrom;
+  const isActiveNow = !isExpired && !isNotYetActive;
   const isExpiringSoon =
     validUntil !== null &&
     !isNaN(validUntil) &&
@@ -332,6 +334,8 @@ export function getFastTrackExpirationStatus(validUntilTimestamp?: number | null
     validUntil,
     validFrom,
     isExpired,
+    isNotYetActive,
+    isActiveNow,
     isExpiringSoon,
     daysRemaining,
     validUntilFormatted,
@@ -340,11 +344,16 @@ export function getFastTrackExpirationStatus(validUntilTimestamp?: number | null
 }
 
 /**
- * Guarda o actualiza la fecha de vigencia del catálogo.
+ * Guarda o actualiza la fecha de vigencia del catálogo localmente (IndexedDB + localStorage)
+ * y sincroniza el cambio a Cloud Firestore (_metadata y manifiesto de la generación activa).
  */
-export async function setFastTrackValidUntil(timestamp: number | null): Promise<void> {
+export async function setFastTrackValidUntil(
+  timestamp: number | null,
+  options?: { syncToCloud?: boolean; cloudAdapter?: FastTrackCloudAdapter }
+): Promise<{ cloudSynced: boolean; error?: string }> {
+  const now = Date.now();
   if (memoryCatalogMeta) {
-    memoryCatalogMeta = { ...memoryCatalogMeta, validUntil: timestamp };
+    memoryCatalogMeta = { ...memoryCatalogMeta, validUntil: timestamp, updatedAt: now };
   }
   try {
     if (timestamp === null) {
@@ -352,7 +361,10 @@ export async function setFastTrackValidUntil(timestamp: number | null): Promise<
     } else {
       localStorage.setItem(STORAGE_KEY_VALID_UNTIL, String(timestamp));
     }
+    localStorage.setItem(STORAGE_KEY_UPDATED, String(now));
   } catch {}
+
+  let localGenerationId = memoryCatalogMeta?.generationId || '';
 
   try {
     const db = await openFastTrackDb();
@@ -364,19 +376,20 @@ export async function setFastTrackValidUntil(timestamp: number | null): Promise<
         req.onsuccess = () => {
           let currentMeta = (req.result as FastTrackLocalCatalogMetadata) || memoryCatalogMeta;
           if (currentMeta) {
-            currentMeta = { ...currentMeta, validUntil: timestamp };
+            currentMeta = { ...currentMeta, validUntil: timestamp, updatedAt: now };
             memoryCatalogMeta = currentMeta;
+            localGenerationId = currentMeta.generationId || localGenerationId;
             store.put(currentMeta);
           } else {
             const fallbackMeta: FastTrackLocalCatalogMetadata = {
               key: ACTIVE_LOCAL_META_KEY,
-              generationId: 'local_custom_' + Date.now(),
+              generationId: 'local_custom_' + now,
               schemaVersion: FAST_TRACK_SCHEMA_VERSION,
               fileName:
                 (typeof localStorage !== 'undefined'
                   ? localStorage.getItem(STORAGE_KEY_FILENAME)
                   : '') || 'fast_track_custom.xlsx',
-              updatedAt: Date.now(),
+              updatedAt: now,
               validUntil: timestamp,
               validFrom:
                 typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY_VALID_FROM)
@@ -394,6 +407,7 @@ export async function setFastTrackValidUntil(timestamp: number | null): Promise<
               canonicalChecksum: '',
             };
             memoryCatalogMeta = fallbackMeta;
+            localGenerationId = fallbackMeta.generationId;
             store.put(fallbackMeta);
           }
         };
@@ -404,6 +418,65 @@ export async function setFastTrackValidUntil(timestamp: number | null): Promise<
     }
   } catch (err) {
     console.warn('Error persistiendo vigencia Fast Track en IndexedDB:', err);
+  }
+
+  // Sincronizar la extensión/cambio de vigencia hacia Cloud Firestore (_metadata + manifest activo)
+  if (options?.syncToCloud === false) {
+    return { cloudSynced: false };
+  }
+
+  try {
+    const cloudAdapter: FastTrackCloudAdapter | null =
+      options?.cloudAdapter ||
+      (() => {
+        const { db: firestoreDb, isReady } = getFirestoreInstance();
+        if (!isReady || !firestoreDb) return null;
+        return {
+          getDocData: async (docId: string) => {
+            const snap = await withTimeout(
+              getDoc(doc(firestoreDb, FAST_TRACK_COLLECTION, docId)),
+              3500
+            );
+            return snap.exists() ? (snap.data() as Record<string, any>) : null;
+          },
+          setDocData: async (docId: string, data: Record<string, any>) => {
+            await withTimeout(
+              setDoc(
+                doc(firestoreDb, FAST_TRACK_COLLECTION, docId),
+                sanitizeForFirestore(data),
+                { merge: true }
+              ),
+              4000
+            );
+          },
+        };
+      })();
+
+    if (!cloudAdapter) {
+      return { cloudSynced: false, error: 'Firestore no disponible para sincronizar vigencia.' };
+    }
+
+    const remoteMeta = await cloudAdapter.getDocData(FAST_TRACK_METADATA_DOC).catch(() => null);
+    const activeGenId = String(
+      remoteMeta?.activeGenerationId || remoteMeta?.generationId || localGenerationId || ''
+    ).trim();
+
+    const patch = {
+      validUntil: timestamp,
+      updatedAt: now,
+    };
+
+    if (activeGenId && !activeGenId.startsWith('local_custom_')) {
+      await cloudAdapter.setDocData(`gen_${activeGenId}_manifest`, patch);
+    }
+    await cloudAdapter.setDocData(FAST_TRACK_METADATA_DOC, patch);
+    return { cloudSynced: true };
+  } catch (cloudErr: any) {
+    console.warn('[FastTrack - Cloud Validity Sync Warning]:', cloudErr);
+    return {
+      cloudSynced: false,
+      error: cloudErr?.message || 'No se pudo sincronizar la vigencia en la nube.',
+    };
   }
 }
 
@@ -1367,9 +1440,16 @@ export async function getFastTrackItem(sku: string): Promise<FastTrackProduct | 
 }
 
 /**
- * Obtiene todos los Part Numbers disponibles en IndexedDB (para preview / administración).
+ * Obtiene los Part Numbers disponibles en IndexedDB (para preview / búsqueda / administración).
+ * Si `limit <= 0` o `!Number.isFinite(limit)`, retorna el catálogo completo sin truncar.
  */
 export async function getAllFastTrackItems(limit: number = 200): Promise<FastTrackProduct[]> {
+  const unbounded = limit <= 0 || !Number.isFinite(limit);
+  const fallbackSlice = () => {
+    const all = Array.from(memoryCatalogMap.values());
+    return unbounded ? all : all.slice(0, limit);
+  };
+
   try {
     const rawCount = await getFastTrackRawCount();
     if (rawCount === 0) {
@@ -1381,12 +1461,18 @@ export async function getAllFastTrackItems(limit: number = 200): Promise<FastTra
       return await new Promise((resolve) => {
         const transaction = db.transaction([STORE_NAME], 'readonly');
         const store = transaction.objectStore(STORE_NAME);
+        if (unbounded && typeof store.getAll === 'function') {
+          const getAllReq = store.getAll();
+          getAllReq.onsuccess = () => resolve((getAllReq.result as FastTrackProduct[]) || []);
+          getAllReq.onerror = () => resolve(fallbackSlice());
+          return;
+        }
         const request = store.openCursor();
         const results: FastTrackProduct[] = [];
 
         request.onsuccess = (event: any) => {
           const cursor = event.target.result;
-          if (cursor && results.length < limit) {
+          if (cursor && (unbounded || results.length < limit)) {
             results.push(cursor.value);
             cursor.continue();
           } else {
@@ -1395,14 +1481,14 @@ export async function getAllFastTrackItems(limit: number = 200): Promise<FastTra
         };
 
         request.onerror = () => {
-          resolve(Array.from(memoryCatalogMap.values()).slice(0, limit));
+          resolve(fallbackSlice());
         };
       });
     } catch {
-      return Array.from(memoryCatalogMap.values()).slice(0, limit);
+      return fallbackSlice();
     }
   } catch {
-    return Array.from(memoryCatalogMap.values()).slice(0, limit);
+    return fallbackSlice();
   }
 }
 

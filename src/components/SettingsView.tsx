@@ -299,6 +299,7 @@ export function SettingsView({
   };
 
   const handleRemoveAiKey = (id: string) => {
+    if (!canWrite(currentUser)) return;
     const next: AiConfigSettings = {
       ...aiSettings,
       keys: aiSettings.keys.filter((k) => k.id !== id),
@@ -887,8 +888,9 @@ export function SettingsView({
           />
           <button
             type="button"
+            disabled={!canWrite(currentUser)}
             onClick={handleAddAiKey}
-            className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition-all cursor-pointer flex items-center gap-1.5"
+            className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition-all cursor-pointer flex items-center gap-1.5"
           >
             <KeyRound className="w-3.5 h-3.5" />
             <span>Agregar Key al Pool</span>
@@ -921,14 +923,16 @@ export function SettingsView({
                     </span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveAiKey(k.id)}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 cursor-pointer"
-                  title="Quitar Key"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {canWrite(currentUser) && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAiKey(k.id)}
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 cursor-pointer"
+                    title="Quitar Key"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             ))}
           </div>

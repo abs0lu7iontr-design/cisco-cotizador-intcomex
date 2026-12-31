@@ -6,6 +6,31 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.57.0] - 2026-12-31
+
+### Agregado
+
+- **Temas Veraniegos Aleatorios por Continente en Pantalla de Inicio (`brandingLogos.ts`, `LoginScreen.tsx`, `index.css`):**
+  - 6 escenas veraniegas únicas seleccionadas al azar en cada carga de página (evitando repetir el continente inmediato anterior, con cambio manual al hacer clic en la insignia y soporte `?continent=america|europa|asia|africa|oceania|antartida`):
+    - **América (Caribe & Pacífico):** atardecer tropical turquesa-coral, palmeras en brisa y olas oceánicas.
+    - **Europa (Costa Mediterránea):** azul egeo y sol limón, cúpulas costeras tipo Santorini y cipreses mediterráneos.
+    - **Asia (Sol Naciente & Índico):** crepúsculo carmesí-violeta, portal Torii sobre el agua, bambú y destellos de linterna.
+    - **África (Sabana Dorada):** horizonte terracota-ámbar, acacias africanas de copa plana y dunas cálidas en 3 capas.
+    - **Oceanía (Gran Barrera & Polinesia):** laguna esmeralda-turquesa, frondas polinesias, aves costeras y olas bioluminiscentes.
+    - **Antártida (Verano Austral • Sol de Medianoche):** sol polar dorado, aurora austral animada e icebergs facetados sobre mar glacial.
+  - Perímetro láser giratorio, paleta de botones, emblema metálico y partículas adaptados a cada continente con soporte completo de `prefers-reduced-motion`.
+
+### Corregido
+
+- **Remediación integral de 53 bugs nuevos (Regresiones v2.55.3/v2.56.0, Seguridad, Edge BFF, Desktop, Storage, IA, FastTrack, Mining, APIs y UI):**
+  - **App Desktop `.exe` y SQLite (`desktop_window.py`, `db_manager.py`):** import global de `pathlib` (corrige crash inmediato al iniciar), orden `_init_db_schema()` antes de consolidación y merge de `users`, `sku_overrides` y `bo_sku_catalog`.
+  - **ANCI Wipe y Almacenamiento (`store.tsx`, `sqliteStorageEngine.ts`, `indexedDbCollectionStore.ts`, `indexedDbStorage.ts`, `localPlatformConfig.ts`, `offlineModeManager.ts`, `modernStorageEngine.ts`, `DsvPartnerUploader.tsx`, `usePartnerDatabase.ts`):** reseteo de cachés/instancias en RAM tras `wipeLocalDevice`, confirmación SQLite previa a `idbDelete`/`idbClear`, sincronización multi-pestaña de `memoryConfigCache`, preservación de scope `::user:` en migraciones y persistencia IDB con `updatedAt` real al cargar partners.
+  - **Seguridad, Privacidad y RBAC (`cloud-db.ts`, `SaveEstimateModal.tsx`, `DownloadModal.tsx`, `UserManagementView.tsx`, `firestoreService.ts`, `GovernanceSettings.tsx`, `MobileIncidentReportModal.tsx`, `SharedSkuManagerModal.tsx`, `ParameterSidebar.tsx`, `partnerParamsService.ts`, `FeedbackView.tsx`, `feedbackService.ts`, `TicketDetailModal.tsx`, `SettingsView.tsx`, `LoginScreen.tsx`):** preservación estricta de privacidad Restringida/Solo Local al guardar o descargar, rechazo de usuarios duplicados y mínimo 8 caracteres, blindaje contra coerción de tipos en cuentas root (`mskill`/`admin`), bloqueo temprano de `viewer` antes de `batchPrefetchFirestoreDocs` (cierre de DoS 50K) y uso de `docCache`, `sessionEpoch` seguro ante 503 y rol legacy `'administrador'`, soporte real de `detectedAt`/edición de plazos ANCI/log `'arcop-export'` en Gobernanza, RBAC consistente en SKU/Parámetros/Feedback/Settings, SLA detenido en tickets `REJECTED` y guardia post-2FA.
+  - **Edge, Cuota 50K y Recordatorios (`cloudReadQuota.ts`, `securityPolicy.ts`, `deal-reminder-cron.ts`, `partner-quote.ts`, `ai-proxy.ts`, `cisco-proxy.ts`, `fedex-track.ts`):** flush seguro solo con `waitUntil`, `Idempotency-Key` y saludo en zona `America/Santiago`, `context.waitUntil?.(...)`, `GET /api/ai-proxy` respetando `aiProxyEnabled` + `category: 'ai'`, soporte `%2F` seguro en EoX (ej. `ISR4331/K9`) y validación multi-`orderIds` en FedEx.
+  - **Preventa IA, FastTrack, Mining, FedEx, Cisco API, Informes y UI (`aiCommercialData.ts`, `aiBomExtractor.ts`, `aiDiscrepancyAuditor.ts`, `ConfiguriatorView.tsx`, `catalogRules.ts`, `ccwExcelGenerator.ts`, `ApiManagementModal.tsx`, `fastTrackParser.ts`, `FastTrackAdminModal.tsx`, `fastTrackDb.ts`, `estimateAuditAdapter.ts`, `miningAuditor.ts`, `miningFastTrackDetector.ts`, `fedexTrackingService.ts`, `ciscoApiService.ts`, `ciscoOrdersService.ts`, `ciscoCommerceService.ts`, `ciscoAuthService.ts`, `endCustomerReportExporter.ts`, `boSkuCatalogService.ts`, `dateUtils.ts`, `emlWorkerConnector.ts`, `QuickBomIngestModal.tsx`, `Sidebar.tsx`, `MobileMenuDrawer.tsx`, `EstimateDiffModal.tsx`):** preservación de SKUs competidores/EOL/SaaS y alineación con `/api/ai-proxy`, auditoría Mining en GPL sin falsos positivos en `$0`/descuentos `<=1%`/prepagados 36×, `secretKey` FedEx solo en memoria + guardia `UNDELIVERED`/aduana EE. UU., fixes 1-clic en Catalyst/UCS/SmartNet, búsqueda y sync cloud en FastTrack, hidratación fresca de Informe Cliente Final, `QuickBomIngestModal` con precios chilenos y navegación completa en Sidebar/Móvil.
+
+---
+
 ## [v2.56.0] - 2026-12-30
 
 ### Agregado

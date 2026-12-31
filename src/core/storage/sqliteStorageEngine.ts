@@ -391,6 +391,36 @@ export async function flushSqlitePersist(): Promise<boolean> {
 }
 
 /**
+ * Reinicia completamente el estado en memoria de SQLite WASM / OPFS (usado por ANCI `wipeLocalDevice`).
+ * Cierra la instancia activa y limpia flags/promesas/canales para que la siguiente inicialización
+ * parta limpia sin resucitar snapshots borrados ni lanzar `SqlitePersistenceError`.
+ */
+export function resetSqliteStorageRuntimeState(): void {
+  if (dbInstance) {
+    try {
+      dbInstance.close();
+    } catch {}
+  }
+  dbInstance = null;
+  dbInitPromise = null;
+  isOpfsActive = false;
+  lastKnownBytes = 0;
+  snapshotRedundancySkipped = false;
+  lastPersistWarning = null;
+  sqliteRevisionDirty = true;
+  lastWriteConfirmed = true;
+  observedKeys.clear();
+  opfsWriteChain = Promise.resolve(true);
+  localOperations = Promise.resolve();
+  if (sqliteSyncChannel) {
+    try {
+      sqliteSyncChannel.close();
+    } catch {}
+    sqliteSyncChannel = null;
+  }
+}
+
+/**
  * Persiste la base de datos SQLite en disco físico (OPFS) evitando duplicar binarios pesados
  * (> 32 MB) dentro de IndexedDB cuando OPFS ya confirmó la escritura.
  */

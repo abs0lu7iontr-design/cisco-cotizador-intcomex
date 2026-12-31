@@ -317,12 +317,86 @@ export async function optimizeAndMigrateLocalStorage(): Promise<{
               await idbSet(STORES.KEYVAL, targetKey, mergedVault);
             }
           } else if (migratedOk && key.includes('cisco_pipeline_deals') && Array.isArray(parsed) && parsed.length > 0) {
+            const getRecordTs = (rec: any): number => {
+              const rawTs = rec?.updatedAt ?? rec?.updated_at ?? rec?.createdAt ?? rec?.created_at;
+              if (typeof rawTs === 'number' && Number.isFinite(rawTs)) return rawTs;
+              if (typeof rawTs === 'string' && rawTs.trim()) {
+                const parsedTs = Date.parse(rawTs);
+                if (!Number.isNaN(parsedTs)) return parsedTs;
+              }
+              return 0;
+            };
+            const mergeRecordsById = (existing: any[] | null, incoming: any[]): any[] => {
+              const byId = new Map<string, any>();
+              const withoutId: any[] = [];
+              if (Array.isArray(existing)) {
+                for (const rec of existing) {
+                  if (rec && typeof rec === 'object' && rec.id) {
+                    byId.set(String(rec.id), rec);
+                  } else if (rec !== null && rec !== undefined) {
+                    withoutId.push(rec);
+                  }
+                }
+              }
+              for (const rec of incoming) {
+                if (rec && typeof rec === 'object' && rec.id) {
+                  const id = String(rec.id);
+                  const prior = byId.get(id);
+                  if (!prior || getRecordTs(rec) > getRecordTs(prior)) {
+                    byId.set(id, rec);
+                  }
+                } else if (rec !== null && rec !== undefined) {
+                  withoutId.push(rec);
+                }
+              }
+              return [...byId.values(), ...withoutId];
+            };
             for (const targetScope of targetScopes) {
-              await idbSet(STORES.KEYVAL, `pipeline_deals_idb_v1::${targetScope}`, parsed);
+              const targetKey = `pipeline_deals_idb_v1::${targetScope}${userSuffix}`;
+              const existingDeals = await idbGet<any[]>(STORES.KEYVAL, targetKey).catch(() => null);
+              const mergedDeals = mergeRecordsById(existingDeals, parsed);
+              await idbSet(STORES.KEYVAL, targetKey, mergedDeals);
             }
           } else if (migratedOk && key.includes('cisco_forecast_records') && Array.isArray(parsed) && parsed.length > 0) {
+            const getRecordTs = (rec: any): number => {
+              const rawTs = rec?.updatedAt ?? rec?.updated_at ?? rec?.createdAt ?? rec?.created_at;
+              if (typeof rawTs === 'number' && Number.isFinite(rawTs)) return rawTs;
+              if (typeof rawTs === 'string' && rawTs.trim()) {
+                const parsedTs = Date.parse(rawTs);
+                if (!Number.isNaN(parsedTs)) return parsedTs;
+              }
+              return 0;
+            };
+            const mergeRecordsById = (existing: any[] | null, incoming: any[]): any[] => {
+              const byId = new Map<string, any>();
+              const withoutId: any[] = [];
+              if (Array.isArray(existing)) {
+                for (const rec of existing) {
+                  if (rec && typeof rec === 'object' && rec.id) {
+                    byId.set(String(rec.id), rec);
+                  } else if (rec !== null && rec !== undefined) {
+                    withoutId.push(rec);
+                  }
+                }
+              }
+              for (const rec of incoming) {
+                if (rec && typeof rec === 'object' && rec.id) {
+                  const id = String(rec.id);
+                  const prior = byId.get(id);
+                  if (!prior || getRecordTs(rec) > getRecordTs(prior)) {
+                    byId.set(id, rec);
+                  }
+                } else if (rec !== null && rec !== undefined) {
+                  withoutId.push(rec);
+                }
+              }
+              return [...byId.values(), ...withoutId];
+            };
             for (const targetScope of targetScopes) {
-              await idbSet(STORES.KEYVAL, `forecast_records_idb_v1::${targetScope}`, parsed);
+              const targetKey = `forecast_records_idb_v1::${targetScope}${userSuffix}`;
+              const existingForecast = await idbGet<any[]>(STORES.KEYVAL, targetKey).catch(() => null);
+              const mergedForecast = mergeRecordsById(existingForecast, parsed);
+              await idbSet(STORES.KEYVAL, targetKey, mergedForecast);
             }
           }
         } catch {

@@ -633,8 +633,14 @@ export async function saveBoSkuMapping(
   };
   registerStructuredSkuRecord(structured, record);
 
-  // Registrar contraparte base si no tiene SKU registrado aún
-  if (basePn && basePn.toUpperCase() !== cleanPn.toUpperCase()) {
+  // Registrar contraparte base únicamente si no tiene SKU registrado aún (nunca sobrescribir base existente con una variante)
+  const normalizedBaseKey = basePn ? normalizePartNumberKey(basePn) : '';
+  const shouldWriteBaseAlias =
+    Boolean(basePn) &&
+    basePn.toUpperCase() !== cleanPn.toUpperCase() &&
+    !structured.exactByPartNumber[normalizedBaseKey];
+
+  if (shouldWriteBaseAlias) {
     registerStructuredSkuRecord(structured, {
       partNumber: basePn,
       basePartNumber: basePn,
@@ -669,7 +675,7 @@ export async function saveBoSkuMapping(
     const pyApi = (window as any).pywebview?.api;
     if (pyApi && typeof pyApi.save_bo_sku === 'function') {
       pyApi.save_bo_sku(cleanPn, cleanSku, basePn);
-      if (basePn && basePn.toUpperCase() !== cleanPn.toUpperCase()) {
+      if (shouldWriteBaseAlias) {
         pyApi.save_bo_sku(basePn, cleanSku, basePn);
       }
       if (boFormattedPn && boFormattedPn.toUpperCase() !== cleanPn.toUpperCase()) {
@@ -687,8 +693,8 @@ export async function saveBoSkuMapping(
 
       await withTimeout(setDoc(docRef, sanitizeForFirestore(record), { merge: true }), 8000);
 
-      // Persistir recíprocamente base o variante formateada para asegurar consistencia nube
-      if (basePn && basePn.toUpperCase() !== cleanPn.toUpperCase()) {
+      // Persistir contraparte base solo si no existía previamente
+      if (shouldWriteBaseAlias) {
         const safeBaseDocId = encodeURIComponent(basePn.toUpperCase()).replace(/\./g, '%2E');
         const baseDocRef = doc(db, BO_SKU_COLLECTION, safeBaseDocId);
         const baseRecord: BoSkuCatalogRecord = {
@@ -753,6 +759,7 @@ export async function batchSaveBoSkuMappings(
   const validItems = items.filter((it) => it.partNumber?.trim() && it.sku?.trim());
   if (validItems.length === 0) return { success: true, count: 0 };
 
+  lastBoSkuSyncAt = 0;
   const projectCtx = captureProjectContext();
   const structured = getStructuredBoSkuCatalog();
   const now = new Date().toISOString();
@@ -777,7 +784,13 @@ export async function batchSaveBoSkuMappings(
     registerStructuredSkuRecord(structured, exactRecord);
     pendingDocs.set(cleanPn.toUpperCase(), exactRecord);
 
-    if (basePn && basePn.toUpperCase() !== cleanPn.toUpperCase()) {
+    const normalizedBaseKey = basePn ? normalizePartNumberKey(basePn) : '';
+    if (
+      basePn &&
+      basePn.toUpperCase() !== cleanPn.toUpperCase() &&
+      !structured.exactByPartNumber[normalizedBaseKey] &&
+      !pendingDocs.has(basePn.toUpperCase())
+    ) {
       const baseRecord: BoSkuCatalogRecord = {
         partNumber: basePn,
         basePartNumber: basePn,
@@ -788,9 +801,7 @@ export async function batchSaveBoSkuMappings(
         isExactVariant: false,
       };
       registerStructuredSkuRecord(structured, baseRecord);
-      if (!pendingDocs.has(basePn.toUpperCase())) {
-        pendingDocs.set(basePn.toUpperCase(), baseRecord);
-      }
+      pendingDocs.set(basePn.toUpperCase(), baseRecord);
     }
 
     if (boFormattedPn && boFormattedPn.toUpperCase() !== cleanPn.toUpperCase()) {
@@ -894,25 +905,47 @@ export async function importBoSkuMappingsFromExcel(
     let headerRow = 0;
 
     for (let r = 1; r <= Math.min(worksheet.rowCount, 10); r++) {
+      let rowPnCol = -1;
+      let rowSkuCol = -1;
       const row = worksheet.getRow(r);
       row.eachCell((cell, colNumber) => {
         const val = extractCellText(cell.value).toLowerCase();
-        if (pnCol === -1 && (val.includes('part number') || val.includes('partnumber') || val === 'pn' || val === 'p/n' || val === 'part #')) {
-          pnCol = colNumber;
-        }
-        if (skuCol === -1 && (val.includes('sku') || val.includes('intcomex') || val === 'código' || val === 'codigo')) {
-          skuCol = colNumber;
+        const isPnHeader =
+          val.includes('part number') ||
+          val.includes('partnumber') ||
+          val === 'pn' ||
+          val === 'p/n' ||
+          val === 'part #';
+        const isSkuHeader =
+          val.includes('sku') ||
+          val.includes('intcomex') ||
+          val === 'código' ||
+          val === 'codigo';
+
+        if (isPnHeader && !isSkuHeader && rowPnCol === -1) {
+          rowPnCol = colNumber;
+        } else if (isSkuHeader && !isPnHeader && rowSkuCol === -1) {
+          rowSkuCol = colNumber;
+        } else if (isPnHeader && rowPnCol === -1 && colNumber !== rowSkuCol) {
+          rowPnCol = colNumber;
+        } else if (isSkuHeader && rowSkuCol === -1 && colNumber !== rowPnCol) {
+          rowSkuCol = colNumber;
         }
       });
-      if (pnCol !== -1 && skuCol !== -1) {
+      if (rowPnCol >= 0 && rowSkuCol >= 0 && rowPnCol !== rowSkuCol) {
+        pnCol = rowPnCol;
+        skuCol = rowSkuCol;
         headerRow = r;
         break;
       }
     }
 
     // Fallback si no hay cabeceras explícitas: Col 1 = PN, Col 2 = SKU (comenzando desde fila 1)
-    if (pnCol === -1) pnCol = 1;
-    if (skuCol === -1) skuCol = 2;
+    if (pnCol < 0 || skuCol < 0 || pnCol === skuCol) {
+      pnCol = 1;
+      skuCol = 2;
+      headerRow = 0;
+    }
 
     const itemsToSave: Array<{ partNumber: string; sku: string }> = [];
     for (let r = headerRow + 1; r <= worksheet.rowCount; r++) {

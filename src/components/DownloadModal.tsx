@@ -49,6 +49,8 @@ import {
 import { generateQuotationFileName, resolveEffectiveQuoteRates } from '../core/exportUtils';
 import { useCiscoAutomatedStore } from '../core/store';
 import { estimateSaveFeedback } from '../modules/cloud/estimateSaveFeedback';
+import { getLocalEstimatesCache } from '../modules/cloud/firestoreService';
+import { canUserAccessEstimate, canWrite } from '../utils/accessControl';
 import {
   isDesktopApp,
   saveDesktopBinaryFile,
@@ -106,9 +108,57 @@ export function DownloadModal({
     saveCurrentEstimateToCloud,
     processedResult,
     estimateVersionNumber,
+    estimateVersionTag,
     isClientMode,
+    currentUser,
+    activeEstimatePrivacy,
   } = useCiscoAutomatedStore();
   const isDesktop = isDesktopApp();
+  const userCanWrite = canWrite(currentUser);
+
+  const matchedCachedRecord = useMemo(() => {
+    const estId = processedResult?.headerInfo?.estimateId || headerInfo?.estimateId || '';
+    if (!isOpen || !estId || estId === 'NA') return null;
+    const localCache = getLocalEstimatesCache().filter((e) =>
+      canUserAccessEstimate(e, currentUser)
+    );
+    return (
+      localCache.find(
+        (e) => e.estimateId && e.estimateId !== 'NA' && e.estimateId.trim() === estId.trim()
+      ) || null
+    );
+  }, [isOpen, processedResult?.headerInfo?.estimateId, headerInfo?.estimateId, currentUser]);
+
+  const resolvedDefaultHistoryMode = useMemo<
+    'cloud_public' | 'cloud_restricted' | 'local_only' | 'none'
+  >(() => {
+    if (processedResult?.preserveSavedPrices || !userCanWrite) return 'none';
+    const src = activeEstimatePrivacy || matchedCachedRecord;
+    if (!src) return 'cloud_public';
+    if (src.isLocalOnly || src.storageScope === 'local_only' || src.privacyLevel === 'local_only') {
+      return 'local_only';
+    }
+    if (src.isRestricted || src.privacyLevel === 'restricted') {
+      return 'cloud_restricted';
+    }
+    return 'cloud_public';
+  }, [processedResult?.preserveSavedPrices, userCanWrite, activeEstimatePrivacy, matchedCachedRecord]);
+
+  const resolvedAllowedUsers = useMemo<string[] | undefined>(() => {
+    if (Array.isArray(activeEstimatePrivacy?.allowedUsers) && activeEstimatePrivacy.allowedUsers.length > 0) {
+      return activeEstimatePrivacy.allowedUsers;
+    }
+    if (Array.isArray(matchedCachedRecord?.allowedUsers) && matchedCachedRecord.allowedUsers.length > 0) {
+      return matchedCachedRecord.allowedUsers;
+    }
+    return undefined;
+  }, [activeEstimatePrivacy, matchedCachedRecord]);
+
+  const isEstimateLocalOnly = Boolean(
+    activeEstimatePrivacy?.isLocalOnly ||
+    activeEstimatePrivacy?.storageScope === 'local_only' ||
+    activeEstimatePrivacy?.privacyLevel === 'local_only'
+  );
 
   const computeCorporateFilename = useCallback((
     pName?: string,
@@ -285,7 +335,7 @@ export function DownloadModal({
       setIsSaving(false);
       setShowDetails(false);
       setShowPreview(false);
-      setHistorySaveMode(processedResult?.preserveSavedPrices ? 'none' : 'cloud_public');
+      setHistorySaveMode(resolvedDefaultHistoryMode);
       setCloudSaveNote(null);
       setCloudSyncStatus('idle');
       setLastExportedFile('');
@@ -324,7 +374,7 @@ export function DownloadModal({
     headerInfo?.companyName,
     headerInfo?.customerName,
     params,
-    processedResult?.preserveSavedPrices,
+    resolvedDefaultHistoryMode,
     computeCorporateFilename,
   ]);
 
@@ -444,6 +494,11 @@ export function DownloadModal({
   // Synchronous-feel Persistence right after download (awaited before completing modal action)
   const persistToCloudAfterDownload = async (cleanFile: string) => {
     setLastExportedFile(cleanFile);
+    if (!userCanWrite) {
+      setCloudSyncStatus('idle');
+      setCloudSaveNote(null);
+      return;
+    }
     if (processedResult?.preserveSavedPrices || historySaveMode === 'none') {
       setCloudSyncStatus('idle');
       setCloudSaveNote('🚫 Archivo descargado sin guardar en historial (modo privado).');
@@ -469,6 +524,7 @@ export function DownloadModal({
         isLocalOnly,
         storageScope: isLocalOnly ? 'local_only' : 'cloud',
         privacyLevel: isLocalOnly ? 'local_only' : isRestricted ? 'restricted' : 'public',
+        allowedUsers: resolvedAllowedUsers,
         autoIncrementIfExisting: true,
       });
       const feedback = estimateSaveFeedback(cloudRes, {
@@ -1038,7 +1094,7 @@ export function DownloadModal({
               )}
 
               {/* Cloud / Local Visibility & Privacy Controls */}
-              {!processedResult?.preserveSavedPrices && <div className="p-3 bg-slate-950/90 border border-slate-800 rounded-xl space-y-2.5">
+              {!processedResult?.preserveSavedPrices && userCanWrite && <div className="p-3 bg-slate-950/90 border border-slate-800 rounded-xl space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
                     <Shield className="w-3.5 h-3.5 text-cyan-400" />
@@ -1279,7 +1335,7 @@ export function DownloadModal({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
-                      disabled={isSaving || !processedResult || historySaveMode === 'local_only' ||
+                      disabled={isSaving || !processedResult || historySaveMode === 'local_only' || isEstimateLocalOnly ||
                         (exportFormat === 'by_line' && selectedLine !== 'ALL') || (isGuardrailTriggered && !guardrailConfirmed)}
                       onClick={() => {
                         setErrorMessage(null);
@@ -1329,19 +1385,44 @@ export function DownloadModal({
                               setIsSaving(true);
                               setErrorMessage(null);
                               const { getEdgeSessionHeaders, getEdgeSessionToken } = await import('../modules/security/edgeSessionService');
-                              const saved = await saveCurrentEstimateToCloud({
-                                partnerName: partnerName.trim() || 'Partner Intcomex',
-                                clientFinalName: clientName.trim() || 'Cliente Final',
-                                modelName: modelName.trim() || 'Cisco',
-                                privacyLevel: 'restricted', isRestricted: true,
-                                autoIncrementIfExisting: true,
-                              });
-                              if (!saved.success || saved.syncStatus !== 'SYNCED' || !saved.id || !saved.versionTag) {
-                                setErrorMessage(saved.error || 'Sincroniza la revisión comercial antes de compartirla.');
-                                return;
+                              let sourceId = '';
+                              let versionTag = '';
+                              if (processedResult.preserveSavedPrices) {
+                                if (isEstimateLocalOnly) {
+                                  setErrorMessage('Esta cotización es solo local en este PC. Súbela primero a la nube para generar un enlace de Portal Partner.');
+                                  return;
+                                }
+                                sourceId =
+                                  activeEstimatePrivacy?.sourceId ||
+                                  (matchedCachedRecord && !matchedCachedRecord.isLocalOnly ? matchedCachedRecord.id || '' : '');
+                                versionTag =
+                                  activeEstimatePrivacy?.versionTag ||
+                                  estimateVersionTag ||
+                                  (estimateVersionNumber === 0 ? 'v0_RAW' : `v${estimateVersionNumber}`);
+                                if (!sourceId || !versionTag) {
+                                  setErrorMessage('No se encontró la revisión sincronizada en la nube para esta cotización guardada.');
+                                  return;
+                                }
+                              } else {
+                                const isRestrictedShare = historySaveMode !== 'cloud_public';
+                                const saved = await saveCurrentEstimateToCloud({
+                                  partnerName: partnerName.trim() || 'Partner Intcomex',
+                                  clientFinalName: clientName.trim() || 'Cliente Final',
+                                  modelName: modelName.trim() || 'Cisco',
+                                  privacyLevel: isRestrictedShare ? 'restricted' : 'public',
+                                  isRestricted: isRestrictedShare,
+                                  allowedUsers: resolvedAllowedUsers,
+                                  autoIncrementIfExisting: true,
+                                });
+                                if (!saved.success || saved.syncStatus !== 'SYNCED' || !saved.id || !saved.versionTag) {
+                                  setErrorMessage(saved.error || 'Sincroniza la revisión comercial antes de compartirla.');
+                                  return;
+                                }
+                                sourceId = saved.id;
+                                versionTag = saved.versionTag;
                               }
                               const partnerPayload = {
-                                sourceId: saved.id, versionTag: saved.versionTag, recipientEmail,
+                                sourceId, versionTag, recipientEmail,
                                 currency: enableClp ? 'CLP' : 'USD',
                                 usdToClp: clpExchangeRate || initialOfficialRates.CLP,
                                 ufToClp: ufExchangeRate || initialOfficialRates.UF,

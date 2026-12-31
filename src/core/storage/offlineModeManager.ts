@@ -9,6 +9,7 @@ import { useSyncExternalStore } from 'react';
 import {
   getLocalPlatformConfig,
   saveLocalPlatformConfig,
+  resetPlatformConfigMemoryCache,
   LOCAL_PLATFORM_CONFIG_STORAGE_KEY,
   LOCAL_PLATFORM_CONFIG_CHANGED_EVENT,
 } from './localPlatformConfig';
@@ -75,15 +76,44 @@ if (typeof window !== 'undefined') {
   window.addEventListener('offline', () => emitChange());
   window.addEventListener(OFFLINE_QUEUE_UPDATED_EVENT, () => emitChange());
   window.addEventListener(LOCAL_PLATFORM_CONFIG_CHANGED_EVENT, () => {
-    cachedManualOffline = readStoredManualOffline();
+    const prev = cachedManualOffline;
+    const next = readStoredManualOffline();
+    cachedManualOffline = next;
+    if (prev !== null && prev !== next) {
+      try {
+        window.dispatchEvent(
+          new CustomEvent(OFFLINE_MODE_CHANGED_EVENT, { detail: { isManualOffline: next } })
+        );
+      } catch {}
+    }
     emitChange();
   });
   window.addEventListener('storage', (e) => {
     if (e.key === MANUAL_OFFLINE_STORAGE_KEY) {
-      cachedManualOffline = e.newValue === 'true';
+      const prev = isManualOfflineMode();
+      resetPlatformConfigMemoryCache();
+      const next = e.newValue === 'true';
+      cachedManualOffline = next;
+      if (prev !== next) {
+        try {
+          window.dispatchEvent(
+            new CustomEvent(OFFLINE_MODE_CHANGED_EVENT, { detail: { isManualOffline: next } })
+          );
+        } catch {}
+      }
       emitChange();
-    } else if (e.key === LOCAL_PLATFORM_CONFIG_STORAGE_KEY) {
+    } else if (e.key === LOCAL_PLATFORM_CONFIG_STORAGE_KEY || e.key === null) {
+      const prev = isManualOfflineMode();
+      resetPlatformConfigMemoryCache();
       cachedManualOffline = null;
+      const next = isManualOfflineMode();
+      if (prev !== next) {
+        try {
+          window.dispatchEvent(
+            new CustomEvent(OFFLINE_MODE_CHANGED_EVENT, { detail: { isManualOffline: next } })
+          );
+        } catch {}
+      }
       emitChange();
     }
   });

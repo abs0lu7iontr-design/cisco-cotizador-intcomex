@@ -209,6 +209,7 @@ export async function getCiscoAccessTokenWithMeta(
     try {
       proxyRes = await fetch(resolveEdgeApiUrl('/api/cisco-proxy'), {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', ...getEdgeSessionHeaders() },
         body: JSON.stringify({
           action: 'token',

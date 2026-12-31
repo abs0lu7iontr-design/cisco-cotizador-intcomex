@@ -471,6 +471,34 @@ Devuelve ESTRICTAMENTE un JSON válido con esta estructura exacta (sin bloques m
 }
 `;
 
+function normalizeIncomingPowerCordValue(raw: unknown): PowerCordStandard | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const v = raw.trim().toLowerCase();
+  if (!v) return undefined;
+  if (v === 'italy_chile' || v === 'rack_pdu' || v === 'schuko_eu' || v === 'nema_us' || v === 'argentina_iram') {
+    return v;
+  }
+  if (/pdu|c13-c14|c15-cbn|jumper/i.test(v)) return 'rack_pdu';
+  if (/schuko|cab-ace|cab-ta-eu|ma-pwr-cord-eu|eu\b|europ/i.test(v)) return 'schuko_eu';
+  if (/nema|cab-ac\b|cab-ta-na|ma-pwr-cord-us|\bus\b|usa|americ/i.test(v)) return 'nema_us';
+  if (/iram|argentin|cab-acr|cab-ta-ar|ma-pwr-cord-ar/i.test(v)) return 'argentina_iram';
+  if (/chile|ital|cab-aca|cab-ta-it|cab-it|ma-pwr-cord-it/i.test(v)) return 'italy_chile';
+  return undefined;
+}
+
+function inferDeviceTypeFromSku(sku: string): ExtractedRequirementItem['deviceType'] {
+  const s = (sku || '').trim().toUpperCase();
+  if (/^(?:A-FLEX|A-SPK|E3-|EA-|UMB-|DUO-|CON-|LIC-|AC-)/.test(s)) return 'license_only';
+  if (/^IE-/.test(s)) return 'industrial_switch';
+  if (/^(?:UCSC-|UCSX-)/.test(s)) return 'server_ucs';
+  if (/^N[39]K-/.test(s)) return 'nexus_dc';
+  if (/^(?:FPR|MX\d|ASA)/.test(s)) return 'firewall';
+  if (/^(?:MR\d|CW91|C91|AIR-AP)/.test(s)) return 'access_point';
+  if (/^(?:ISR|ASR|C8\d{3}|C11\d{2})/.test(s)) return 'router';
+  if (/^(?:DP-98|CP-|CS-)/.test(s)) return 'collaboration';
+  return 'switch';
+}
+
 export function validateAiBomResult(value: unknown): ExtractedRequirementResult {
   const result = Array.isArray(value) ? { clientName: 'Cliente', items: value } : value;
   if (!result || typeof result !== 'object' || !('items' in result) || !Array.isArray(result.items)) {
@@ -478,8 +506,57 @@ export function validateAiBomResult(value: unknown): ExtractedRequirementResult 
   }
   const positiveNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0;
   const nonNegativeNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-  for (const item of result.items) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('La IA devolvió una línea vacía o inválida.');
+  const normalizedItems: ExtractedRequirementItem[] = [];
+
+  for (const rawItem of result.items) {
+    if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+      throw new Error('La IA devolvió una línea vacía o inválida.');
+    }
+    const item: Record<string, any> = { ...rawItem };
+
+    // Normalizar campos alias devueltos por /api/ai-proxy (partNumber/sku, description, powerCordType/powerCord)
+    const aliasSku =
+      typeof item.partNumber === 'string' && item.partNumber.trim()
+        ? item.partNumber.trim()
+        : typeof item.sku === 'string' && item.sku.trim()
+          ? item.sku.trim()
+          : undefined;
+    if (!item.rawMentionedSku && aliasSku) {
+      item.rawMentionedSku = aliasSku;
+    }
+    if (!item.suggestedActiveSku && aliasSku) {
+      item.suggestedActiveSku = aliasSku;
+    }
+    if (!item.notes && typeof item.description === 'string' && item.description.trim()) {
+      item.notes = item.description.trim();
+    }
+    if (!item.powerCordStandard) {
+      const normalizedCord = normalizeIncomingPowerCordValue(item.powerCordType ?? item.powerCord);
+      if (normalizedCord) {
+        item.powerCordStandard = normalizedCord;
+      }
+    }
+    if (typeof item.quantity === 'string' && /^\d+$/.test(item.quantity.trim())) {
+      item.quantity = Number(item.quantity.trim());
+    }
+    if (item.quantity == null) {
+      item.quantity = 1;
+    }
+    if (!item.deviceType) {
+      item.deviceType = inferDeviceTypeFromSku(
+        String(item.suggestedActiveSku || item.rawMentionedSku || '')
+      );
+    }
+    if (Array.isArray(item.aiSubItems)) {
+      item.aiSubItems = item.aiSubItems.map((sub: any) => {
+        if (!sub || typeof sub !== 'object') return sub;
+        if (!sub.partNumber && typeof sub.sku === 'string' && sub.sku.trim()) {
+          return { ...sub, partNumber: sub.sku.trim() };
+        }
+        return sub;
+      });
+    }
+
     for (const field of ['rawMentionedSku', 'suggestedActiveSku', 'notes']) {
       if (item[field] != null && typeof item[field] !== 'string') {
         throw new Error('La IA devolvió una referencia de producto inválida.');
@@ -495,15 +572,20 @@ export function validateAiBomResult(value: unknown): ExtractedRequirementResult 
         throw new Error('La IA devolvió un precio USD inválido.');
       }
     }
-    if (item.aiSubItems != null && (!Array.isArray(item.aiSubItems) || item.aiSubItems.some((sub) =>
+    if (item.aiSubItems != null && (!Array.isArray(item.aiSubItems) || item.aiSubItems.some((sub: any) =>
       !sub || typeof sub.partNumber !== 'string' || !sub.partNumber.trim() ||
       (sub.qtyMultiplier != null && !positiveNumber(sub.qtyMultiplier)) ||
       (sub.durationMonths != null && !nonNegativeNumber(sub.durationMonths))
     ))) {
       throw new Error('La IA devolvió un subcomponente con SKU, cantidad o plazo inválidos.');
     }
+
+    normalizedItems.push(item as ExtractedRequirementItem);
   }
-  return result as ExtractedRequirementResult;
+  return {
+    ...(result as Record<string, any>),
+    items: normalizedItems,
+  } as ExtractedRequirementResult;
 }
 
 function parseSafeJsonFromText(rawText: string): ExtractedRequirementResult {
@@ -2353,6 +2435,10 @@ export function postProcessExtractedResult(
   };
 }
 
+export function isCorporateManagedAiRuntime(): boolean {
+  return typeof window !== 'undefined';
+}
+
 export async function extractBOMRequirementsFromInput(
   input: {
     text?: string;
@@ -2410,7 +2496,7 @@ export async function extractBOMRequirementsFromInput(
     settings = await syncAiSettingsFromDesktopBridge().catch(() => settings);
   }
   const rotatedKeysLog: string[] = [];
-  const corporateRuntime = typeof window !== 'undefined' && !opts.fetchImpl;
+  const corporateRuntime = isCorporateManagedAiRuntime() && !opts.fetchImpl;
   const outboundInput = corporateRuntime ? { text: minimizeCommercialAiText(input.text) } : input;
   if (corporateRuntime && (input.imageBase64 || input.documentBase64)) {
     rotatedKeysLog.push('Los adjuntos originales se mantienen en el equipo. Usa texto técnico o ingresa los SKU manualmente.');

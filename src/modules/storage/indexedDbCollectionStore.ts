@@ -252,6 +252,33 @@ export async function closeCollectionsDb(): Promise<void> {
 }
 
 /**
+ * Reinicia el caché en memoria y los handles abiertos de `CiscoAppCollectionsDB` (usado por ANCI `wipeLocalDevice`).
+ */
+export function resetIndexedDbCollectionMemoryCache(): void {
+  memoryCollections.clear();
+  memoryEntityEvents.clear();
+  migrationCompletedFlags.clear();
+  lastStorageError = null;
+  if (broadcastChannelInstance) {
+    try {
+      broadcastChannelInstance.close();
+    } catch {}
+    broadcastChannelInstance = null;
+  }
+  if (sharedDbPromise) {
+    const pendingDb = sharedDbPromise;
+    sharedDbPromise = null;
+    pendingDb
+      .then((db) => {
+        try {
+          db.close();
+        } catch {}
+      })
+      .catch(() => {});
+  }
+}
+
+/**
  * Computes a deterministic idempotency key for an entity event so duplicate submissions,
  * double-clicks, or retry loops never duplicate the same history entry.
  */

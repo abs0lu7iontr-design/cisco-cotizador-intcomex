@@ -31,6 +31,26 @@ const inMemoryFallback = new Map<string, any>();
 const deletedInSqliteKeys = new Set<string>();
 const clearedInSqliteStores = new Set<StoreName>();
 
+/**
+ * Reinicia el estado en memoria y el handle cacheado de IndexedDB (usado por ANCI `wipeLocalDevice`).
+ */
+export function resetIndexedDbStorageRuntimeState(): void {
+  inMemoryFallback.clear();
+  deletedInSqliteKeys.clear();
+  clearedInSqliteStores.clear();
+  if (dbPromise) {
+    const pending = dbPromise;
+    dbPromise = null;
+    pending
+      .then((db) => {
+        try {
+          db?.close();
+        } catch {}
+      })
+      .catch(() => {});
+  }
+}
+
 function deletedKeyToken(storeName: StoreName, key: string): string {
   return `${storeName}::${key}`;
 }
@@ -273,33 +293,40 @@ export async function idbGet<T>(storeName: StoreName, key: string): Promise<T | 
  * Elimina una clave del store en SQLite e IndexedDB.
  */
 export async function idbDelete(storeName: StoreName, key: string): Promise<boolean> {
-  deletedInSqliteKeys.add(deletedKeyToken(storeName, key));
+  let sqliteDeleted = false;
   try {
-    await sqliteDelete(storeName, key);
+    sqliteDeleted = await sqliteDelete(storeName, key);
   } catch (error) {
     if (error instanceof SqliteWriteConflict || error instanceof SqlitePersistenceError) throw error;
+    sqliteDeleted = false;
+  }
+
+  if (sqliteDeleted) {
+    deletedInSqliteKeys.add(deletedKeyToken(storeName, key));
   }
 
   const db = await getIndexedDb();
   if (db) {
     return new Promise((resolve) => {
       let settled = false;
-      const done = () => {
+      const done = (idbOk: boolean) => {
         if (settled) return;
         settled = true;
-        fallbackLocalStorageDelete(storeName, key);
-        resolve(true);
+        if (sqliteDeleted || idbOk) {
+          fallbackLocalStorageDelete(storeName, key);
+        }
+        resolve(sqliteDeleted || idbOk);
       };
       try {
         const tx = db.transaction(storeName, 'readwrite');
         const store = tx.objectStore(storeName);
         store.delete(key);
 
-        tx.oncomplete = () => done();
-        tx.onerror = () => done();
-        tx.onabort = () => done();
+        tx.oncomplete = () => done(true);
+        tx.onerror = () => done(false);
+        tx.onabort = () => done(false);
       } catch {
-        done();
+        done(false);
       }
     });
   }
@@ -387,35 +414,46 @@ function mergeOfflineQueueRecords<T>(records: T[]): T[] {
  * Limpia por completo un store en SQLite e IndexedDB.
  */
 export async function idbClear(storeName: StoreName): Promise<boolean> {
-  clearedInSqliteStores.add(storeName);
-  const fbPrefix = `idb_fallback_${storeName}_`;
-  for (const k of Array.from(inMemoryFallback.keys())) {
-    if (k.startsWith(fbPrefix)) inMemoryFallback.delete(k);
-  }
+  let sqliteCleared = false;
   try {
-    if (typeof localStorage !== 'undefined') {
-      const toRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith(fbPrefix)) toRemove.push(k);
-      }
-      for (const k of toRemove) localStorage.removeItem(k);
-    }
-  } catch {}
-  try {
-    await sqliteClear(storeName);
+    sqliteCleared = await sqliteClear(storeName);
   } catch (error) {
     if (error instanceof SqlitePersistenceError) throw error;
+    sqliteCleared = false;
   }
+
+  if (sqliteCleared) {
+    clearedInSqliteStores.add(storeName);
+  }
+
+  const clearFallbackCopies = () => {
+    const fbPrefix = `idb_fallback_${storeName}_`;
+    for (const k of Array.from(inMemoryFallback.keys())) {
+      if (k.startsWith(fbPrefix)) inMemoryFallback.delete(k);
+    }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const toRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(fbPrefix)) toRemove.push(k);
+        }
+        for (const k of toRemove) localStorage.removeItem(k);
+      }
+    } catch {}
+  };
 
   const db = await getIndexedDb();
   if (db) {
     return new Promise((resolve) => {
       let settled = false;
-      const done = (ok: boolean) => {
+      const done = (idbOk: boolean) => {
         if (settled) return;
         settled = true;
-        resolve(ok);
+        if (sqliteCleared || idbOk) {
+          clearFallbackCopies();
+        }
+        resolve(sqliteCleared || idbOk);
       };
       try {
         const tx = db.transaction(storeName, 'readwrite');
@@ -431,6 +469,7 @@ export async function idbClear(storeName: StoreName): Promise<boolean> {
     });
   }
 
+  clearFallbackCopies();
   return true;
 }
 

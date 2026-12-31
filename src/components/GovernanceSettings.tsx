@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { getFirestoreInstance } from '../modules/cloud/firebaseConfig';
-import { collection as documents, doc, getDocs, setDoc, updateDoc } from '../modules/cloud/edgeFirestoreClient';
+import {
+  collection as documents,
+  doc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  recordCommercialFileEvent,
+} from '../modules/cloud/edgeFirestoreClient';
 import { downloadDatabaseBackupFile, restoreEncryptedDatabaseBackup } from '../modules/cloud/databaseBackupManager';
 import { getEdgeSessionHeaders, getEdgeSessionToken } from '../modules/security/edgeSessionService';
 import { resolveEdgeApiUrl } from '../utils/edgeCors';
@@ -50,6 +57,11 @@ function downloadJsonFile(filename: string, payload: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function formatNowForDatetimeInput(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function GovernanceSettings() {
   const [documentId, setDocumentId] = useState('');
   const [collection, setCollection] = useState('governance_partner_contacts');
@@ -66,11 +78,7 @@ export function GovernanceSettings() {
   const [caseState, setCaseState] = useState('open');
   const [caseOwner, setCaseOwner] = useState('');
   const [caseDueDate, setCaseDueDate] = useState(() => computeArcopDueDate());
-  const [caseDetectedAt, setCaseDetectedAt] = useState(() => {
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  });
+  const [caseDetectedAt, setCaseDetectedAt] = useState(() => formatNowForDatetimeInput());
   const [caseExtended, setCaseExtended] = useState(false);
   const [caseSummary, setCaseSummary] = useState('');
   const [cases, setCases] = useState<GovernanceCase[]>([]);
@@ -92,18 +100,37 @@ export function GovernanceSettings() {
     finally { setPending(false); }
   }
 
+  function resetCaseForm() {
+    setCaseId('');
+    setCaseType('rights');
+    setCaseState('open');
+    setCaseOwner('');
+    setCaseDueDate(computeArcopDueDate());
+    setCaseDetectedAt(formatNowForDatetimeInput());
+    setCaseExtended(false);
+    setCaseSummary('');
+  }
+
   async function saveAccess() {
     const id = documentId.trim();
     if (!/^[A-Za-z0-9_.-]{1,160}$/.test(id) || id === '.' || id === '..') throw new Error('Identificador de documento inválido.');
     const { db } = getFirestoreInstance();
     if (!db) throw new Error('Conecta Cloud DB para guardar la autorización.');
     const members = [...new Set(readers.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
-    if (collection !== 'governance_partner_contacts' && members.length > 0) {
+    const needsOwner = !['governance_partner_contacts', 'estimates', 'dsv_records'].includes(collection);
+    const cleanOwner = owner.trim().toLowerCase();
+    if (needsOwner && !cleanOwner) {
+      throw new Error('Debes indicar un usuario responsable válido.');
+    }
+    if (collection !== 'governance_partner_contacts' && (members.length > 0 || (needsOwner && Boolean(cleanOwner)))) {
       // Validación contra usuarios activos registrados en la plataforma (evita permisos huérfanos)
       const usersSnap = await getDocs(documents(db, 'users'));
       const activeUsers = new Set(
         usersSnap.docs
-          .filter((entry) => Number((entry.data() as Record<string, unknown>).is_active ?? 1) === 1)
+          .filter((entry) => {
+            const rawActive = (entry.data() as Record<string, unknown>).is_active;
+            return rawActive !== 0 && rawActive !== false && rawActive !== '0';
+          })
           .map((entry) => String((entry.data() as Record<string, unknown>).username || entry.id).trim().toLowerCase())
       );
       if (activeUsers.size > 0) {
@@ -111,7 +138,7 @@ export function GovernanceSettings() {
         if (invalid.length > 0) {
           throw new Error(`Usuarios inactivos o inexistentes: ${invalid.join(', ')}. Verifica antes de asignar.`);
         }
-        if (!['estimates', 'dsv_records'].includes(collection) && owner.trim() && !activeUsers.has(owner.trim().toLowerCase())) {
+        if (needsOwner && cleanOwner && !activeUsers.has(cleanOwner)) {
           throw new Error(`El usuario responsable "${owner.trim()}" no está activo en la plataforma.`);
         }
       }
@@ -119,7 +146,7 @@ export function GovernanceSettings() {
     const ref = doc(db, collection, id);
     if (collection === 'governance_partner_contacts') await setDoc(ref, { active, emails: members });
     else if (collection === 'dsv_records' || collection === 'estimates') await updateDoc(ref, { allowedUsers: members });
-    else await updateDoc(ref, { governanceOwner: owner.trim().toLowerCase(), governanceReaders: members });
+    else await updateDoc(ref, { governanceOwner: cleanOwner, governanceReaders: members });
     return 'Autorización guardada. La lista ingresada sustituye la anterior.';
   }
 
@@ -156,38 +183,57 @@ export function GovernanceSettings() {
       : existingCase?.detectedAt || new Date().toISOString();
     const shouldRecomputeAnci =
       caseType === 'incident' &&
-      (!existingCase || !existingCase.earlyWarningAt || !existingCase.technicalUpdateAt || !existingCase.finalReportAt ||
-        (Boolean(caseDetectedAt) && existingCase.detectedAt?.slice(0, 16) !== detectedIso.slice(0, 16)));
-    const anci = shouldRecomputeAnci ? computeAnciDeadlines(detectedIso) : null;
+      (!existingCase ||
+        !existingCase.detectedAt ||
+        !existingCase.earlyWarningAt ||
+        !existingCase.technicalUpdateAt ||
+        !existingCase.finalReportAt ||
+        (Boolean(caseDetectedAt) && existingCase.detectedAt.slice(0, 16) !== detectedIso.slice(0, 16)));
+    const computedAnci = caseType === 'incident' ? computeAnciDeadlines(detectedIso) : null;
+    const resolvedAnci =
+      caseType === 'incident'
+        ? shouldRecomputeAnci
+          ? computedAnci!
+          : {
+              detectedAt: existingCase?.detectedAt || computedAnci!.detectedAt,
+              earlyWarningAt: existingCase?.earlyWarningAt || computedAnci!.earlyWarningAt,
+              technicalUpdateAt: existingCase?.technicalUpdateAt || computedAnci!.technicalUpdateAt,
+              finalReportAt: existingCase?.finalReportAt || computedAnci!.finalReportAt,
+            }
+        : null;
+    const cleanSummary = caseSummary.trim().slice(0, 300);
     const record: Record<string, unknown> = {
       type: caseType,
       status: caseState,
       owner: caseOwner.trim().toLowerCase(),
       dueAt: caseDueDate,
-      ...(caseSummary.trim() ? { summary: caseSummary.trim().slice(0, 300) } : {}),
+      summary: cleanSummary,
       ...(caseType === 'rights' ? { extended: caseExtended } : {}),
-      ...(caseType === 'incident'
+      ...(resolvedAnci
         ? {
-            detectedAt: anci ? anci.detectedAt : existingCase?.detectedAt || detectedIso,
-            earlyWarningAt: anci ? anci.earlyWarningAt : existingCase?.earlyWarningAt,
-            technicalUpdateAt: anci ? anci.technicalUpdateAt : existingCase?.technicalUpdateAt,
-            finalReportAt: anci ? anci.finalReportAt : existingCase?.finalReportAt,
+            detectedAt: resolvedAnci.detectedAt,
+            earlyWarningAt: resolvedAnci.earlyWarningAt,
+            technicalUpdateAt: resolvedAnci.technicalUpdateAt,
+            finalReportAt: resolvedAnci.finalReportAt,
           }
         : {}),
     };
     if (caseId) await updateDoc(doc(db, 'governance_cases', id), record);
     else await setDoc(doc(db, 'governance_cases', id), record);
-    setCases((previous) => [
-      { ...existingCase, id, ...(record as Omit<GovernanceCase, 'id'>) },
-      ...previous.filter((entry) => entry.id !== id),
-    ]);
-    setCaseId('');
-    setCaseSummary('');
-    return anci
-      ? `Incidente ${id} guardado. Plazos ANCI (Ley N° 21.663): 3h ${anci.earlyWarningAt.slice(0, 16).replace('T', ' ')}Z · 72h ${anci.technicalUpdateAt.slice(0, 10)} · 15d ${anci.finalReportAt.slice(0, 10)}.`
-      : caseType === 'incident'
+    const savedDueDate = caseDueDate;
+    const savedType = caseType;
+    setCases((previous) =>
+      [
+        { ...existingCase, id, ...(record as Omit<GovernanceCase, 'id'>) },
+        ...previous.filter((entry) => entry.id !== id),
+      ].sort((left, right) => String(left.dueAt || '').localeCompare(String(right.dueAt || '')))
+    );
+    resetCaseForm();
+    return resolvedAnci && shouldRecomputeAnci
+      ? `Incidente ${id} guardado. Plazos ANCI (Ley N° 21.663): 3h ${resolvedAnci.earlyWarningAt.slice(0, 16).replace('T', ' ')}Z · 72h ${resolvedAnci.technicalUpdateAt.slice(0, 10)} · 15d ${resolvedAnci.finalReportAt.slice(0, 10)}.`
+      : savedType === 'incident'
         ? `Incidente ${id} actualizado conservando los plazos ANCI originales.`
-        : `Caso ARCOP+ ${id} guardado (SLA ${caseDueDate}).`;
+        : `Caso ARCOP+ ${id} guardado (SLA ${savedDueDate}).`;
   }
 
   async function loadAuditEvents() {
@@ -285,6 +331,7 @@ export function GovernanceSettings() {
       totalRecords: total,
       matches,
     });
+    await recordCommercialFileEvent('arcop-export' as Parameters<typeof recordCommercialFileEvent>[0], total);
     return `Paquete ARCOP+ exportado (${total} registros coincidentes, sin hashes de contraseñas).`;
   }
 
@@ -399,7 +446,13 @@ export function GovernanceSettings() {
       <label className="block">Categoría<select className={field} disabled={Boolean(caseId)} value={caseType} onChange={(event) => {
         const nextType = event.target.value;
         setCaseType(nextType);
-        setCaseDueDate(nextType === 'rights' ? computeArcopDueDate(undefined, caseExtended) : computeAnciDeadlines().finalReportAt.slice(0, 10));
+        if (nextType === 'incident') {
+          const nowStr = formatNowForDatetimeInput();
+          setCaseDetectedAt(nowStr);
+          setCaseDueDate(computeAnciDeadlines(new Date(Date.parse(nowStr)).toISOString()).finalReportAt.slice(0, 10));
+        } else {
+          setCaseDueDate(computeArcopDueDate(undefined, caseExtended));
+        }
       }}>
         <option value="rights">Solicitud de derechos (ARCOP+ — SLA 30d corridos)</option>
         <option value="incident">Incidente de ciberseguridad (ANCI — 3h / 72h / 15d)</option>
@@ -450,7 +503,7 @@ export function GovernanceSettings() {
       <div className="flex flex-wrap gap-2">
         <button className={button} disabled={pending}>{caseId ? 'Actualizar caso' : 'Registrar caso'}</button>
         <button className={secondaryBtn} type="button" disabled={pending} onClick={() => void run(loadCases)}>Consultar casos</button>
-        {caseId && <button type="button" className={secondaryBtn} onClick={() => setCaseId('')}>Cancelar edición</button>}
+        {caseId && <button type="button" className={secondaryBtn} onClick={resetCaseForm}>Cancelar edición</button>}
       </div>
       {cases.length > 0 && <ul className="max-h-64 overflow-auto space-y-2">{cases.map((entry) => <li key={entry.id}>
         <button type="button" className="text-left underline" onClick={() => {
@@ -462,12 +515,13 @@ export function GovernanceSettings() {
           setCaseExtended(Boolean(entry.extended));
           setCaseSummary(entry.summary || '');
           if (entry.detectedAt && Number.isFinite(Date.parse(entry.detectedAt))) {
-            const dt = new Date(entry.detectedAt);
-            const pad = (n: number) => String(n).padStart(2, '0');
-            setCaseDetectedAt(`${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`);
+            setCaseDetectedAt(formatNowForDatetimeInput(new Date(entry.detectedAt)));
+          } else {
+            setCaseDetectedAt(formatNowForDatetimeInput());
           }
         }}>
           {entry.id} · {entry.type === 'rights' ? 'ARCOP+' : 'Incidente ANCI'} · {entry.status} · Vence {entry.dueAt}
+          {entry.type === 'incident' && entry.earlyWarningAt ? ` · 3h ${entry.earlyWarningAt.slice(0, 16).replace('T', ' ')}Z` : ''}
         </button>
       </li>)}</ul>}
     </form>

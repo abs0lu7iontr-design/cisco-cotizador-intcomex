@@ -10,6 +10,7 @@ import { getPartnerDocId } from '../../utils/partnerDbUtils';
 import { getFirestoreInstance, readProjectScopedStorage, writeProjectScopedStorage } from './firebaseConfig';
 import { sanitizeForFirestore } from './firestoreService';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
+import { useQuoterActiveStore } from '../../core/stores/quoterActiveStore';
 
 export type ParamProfileScope = 'partner' | 'global';
 export type ParamDurationType = 'permanent' | '15_days' | '30_days' | 'end_of_month';
@@ -233,6 +234,11 @@ export async function saveParamProfile(options: {
       )
     : undefined;
 
+  const resolvedAuthor =
+    (username && username.trim()) ||
+    useQuoterActiveStore.getState().currentUser?.username?.trim() ||
+    'system';
+
   const record: ParamProfileRecord = {
     id: docId,
     scope,
@@ -248,7 +254,7 @@ export async function saveParamProfile(options: {
     expiresAt,
     createdAt: nowIso,
     updatedAt: nowIso,
-    updatedBy: username || 'mskill',
+    updatedBy: resolvedAuthor,
   };
 
   // 1. Limpiar posible lápida previa y guardar inmediatamente en memoria local
@@ -291,35 +297,43 @@ export async function deleteParamProfile(options: {
   const { scope, partnerName } = options;
   const docId = scope === 'partner' && partnerName ? getPartnerDocId(partnerName) : GLOBAL_DOC_ID;
 
-  // 1. Registrar lápida para evitar resurrección
-  addDeletedParamProfileId(docId);
+  // 1. Confirmar borrado en el servidor ANTES de escribir lápida local (evita estados divergentes ante 403/rechazo)
+  const { db, isReady } = getFirestoreInstance();
+  if (!isAppOffline() && isReady && db) {
+    let timer: any;
+    try {
+      const { ensureFirebaseAuthSession } = await import('./firebaseConfig');
+      await ensureFirebaseAuthSession().catch(() => false);
+      const docRef = doc(db, 'partner_custom_params', docId);
+      const outcome = await Promise.race([
+        deleteDoc(docRef).then(() => 'deleted' as const),
+        new Promise<'timeout'>((resolve) => {
+          timer = setTimeout(() => resolve('timeout'), 3000);
+        }),
+      ]);
+      clearTimeout(timer);
+      if (outcome !== 'deleted') {
+        return {
+          success: false,
+          error: 'No se pudo confirmar la eliminación en el servidor (tiempo de espera agotado).',
+        };
+      }
+    } catch (err: any) {
+      clearTimeout(timer);
+      console.warn('[PartnerParamsService] Error eliminando perfil en Firestore:', err);
+      return {
+        success: false,
+        error: `El servidor rechazó la eliminación (${err?.message || 'permisos insuficientes'}).`,
+      };
+    }
+  }
 
-  // 2. Borrar de caché local redundante
+  // 2. Registrar lápida local y purgar caché local solo después de confirmar eliminación
+  addDeletedParamProfileId(docId);
   const cache = getLocalProfilesCache();
   delete cache[docId];
   saveLocalProfilesCache(cache);
-
-  // 3. Borrar de Firestore si está disponible
-  try {
-    const { db, isReady } = getFirestoreInstance();
-    if (isReady && db) {
-      const docRef = doc(db, 'partner_custom_params', docId);
-      const deleted = await withFailsafeTimeout(
-        deleteDoc(docRef).then(() => true),
-        3000
-      );
-      if (!deleted) {
-        return { success: false, error: 'Eliminado localmente, pero Firestore no respondió a tiempo.' };
-      }
-    }
-    return { success: true };
-  } catch (err: any) {
-    console.warn('[PartnerParamsService] Error eliminando perfil en Firestore:', err);
-    return {
-      success: false,
-      error: `Eliminado solo localmente (Cloud rechazó el borrado: ${err?.message || 'permisos insuficientes'}).`,
-    };
-  }
+  return { success: true };
 }
 
 /**
@@ -336,15 +350,22 @@ export async function resolveActiveParams(
   appliedProfile: ParamProfileRecord | null;
   source: 'partner_custom' | 'global_custom' | 'factory_default';
 }> {
+  const deletedIds = getDeletedParamProfileIds();
   const cache = getLocalProfilesCache();
 
-  // Si estamos en Desktop App, sincronizar perfiles desde disco nativo
+  // Si estamos en Desktop App, sincronizar perfiles desde disco nativo respetando lápidas de borrado
   try {
     const pyApi = typeof window !== 'undefined' ? (window as any).pywebview?.api : null;
     if (pyApi && typeof pyApi.get_partner_profiles === 'function') {
       const diskRes = await pyApi.get_partner_profiles();
       if (diskRes && diskRes.success && diskRes.profiles && typeof diskRes.profiles === 'object') {
-        Object.assign(cache, diskRes.profiles);
+        for (const [profileId, profileRecord] of Object.entries(
+          diskRes.profiles as Record<string, ParamProfileRecord>
+        )) {
+          if (!deletedIds.has(profileId)) {
+            cache[profileId] = profileRecord;
+          }
+        }
       }
     }
   } catch {}
@@ -358,6 +379,10 @@ export async function resolveActiveParams(
   );
 
   for (const partnerDocId of candidateDocIds) {
+    if (deletedIds.has(partnerDocId)) {
+      continue;
+    }
+
     if (isProfileActive(cache[partnerDocId])) {
       return {
         params: {
@@ -378,7 +403,7 @@ export async function resolveActiveParams(
           const docRef = doc(db, 'partner_custom_params', partnerDocId);
           const snap = await withFailsafeTimeout(getDoc(docRef), 3500);
 
-          if (snap && snap.exists()) {
+          if (snap && snap.exists() && !deletedIds.has(partnerDocId)) {
             const cloudData = snap.data() as ParamProfileRecord;
             if (isProfileActive(cloudData)) {
               cache[partnerDocId] = cloudData;
@@ -399,8 +424,8 @@ export async function resolveActiveParams(
     }
   }
 
-  // 2. Buscar perfil Global en local
-  if (isProfileActive(cache[GLOBAL_DOC_ID])) {
+  // 2. Buscar perfil Global en local (respetando lápida de borrado)
+  if (!deletedIds.has(GLOBAL_DOC_ID) && isProfileActive(cache[GLOBAL_DOC_ID])) {
     return {
       params: {
         ...cache[GLOBAL_DOC_ID].params,
@@ -413,14 +438,14 @@ export async function resolveActiveParams(
   }
 
   // Si no está en local y no estamos en modo offline, intentar buscar perfil Global en Firestore
-  if (!isAppOffline()) {
+  if (!isAppOffline() && !deletedIds.has(GLOBAL_DOC_ID)) {
     try {
       const { db, isReady } = getFirestoreInstance();
       if (isReady && db) {
         const globalDocRef = doc(db, 'partner_custom_params', GLOBAL_DOC_ID);
         const globalSnap = await withFailsafeTimeout(getDoc(globalDocRef), 3500);
 
-        if (globalSnap && globalSnap.exists()) {
+        if (globalSnap && globalSnap.exists() && !deletedIds.has(GLOBAL_DOC_ID)) {
           const globalCloudData = globalSnap.data() as ParamProfileRecord;
           if (isProfileActive(globalCloudData)) {
             cache[GLOBAL_DOC_ID] = globalCloudData;

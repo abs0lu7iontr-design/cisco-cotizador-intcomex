@@ -279,7 +279,7 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
           iso,
           isCalendarDateOnly: false,
           detectedSource: 'iso',
-          displayLabel: formatSpanishDateTime(iso, { timeZone }),
+          displayLabel: formatValidIsoInTimeZone(iso, timeZone),
         };
       }
       return invalidResult;
@@ -294,7 +294,7 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
           iso,
           isCalendarDateOnly: false,
           detectedSource: 'unix_seconds',
-          displayLabel: formatSpanishDateTime(iso, { timeZone }),
+          displayLabel: formatValidIsoInTimeZone(iso, timeZone),
         };
       }
       return invalidResult;
@@ -313,7 +313,7 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
       iso,
       isCalendarDateOnly: false,
       detectedSource: 'iso',
-      displayLabel: formatSpanishDateTime(iso, { timeZone }),
+      displayLabel: formatValidIsoInTimeZone(iso, timeZone),
     };
   }
 
@@ -329,9 +329,10 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
         iso: excelRes.iso,
         isCalendarDateOnly: excelRes.isCalendarDateOnly,
         detectedSource: 'excel_serial',
-        displayLabel: formatSpanishDateTime(excelRes.iso, {
-          timeZone: excelRes.isCalendarDateOnly ? 'UTC' : timeZone,
-        }),
+        displayLabel: formatValidIsoInTimeZone(
+          excelRes.iso,
+          excelRes.isCalendarDateOnly ? 'UTC' : timeZone
+        ),
       };
     }
 
@@ -344,7 +345,7 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
         iso,
         isCalendarDateOnly: false,
         detectedSource: 'unix_seconds',
-        displayLabel: formatSpanishDateTime(iso, { timeZone }),
+        displayLabel: formatValidIsoInTimeZone(iso, timeZone),
       };
     }
 
@@ -357,7 +358,7 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
         iso,
         isCalendarDateOnly: false,
         detectedSource: 'unix_ms',
-        displayLabel: formatSpanishDateTime(iso, { timeZone }),
+        displayLabel: formatValidIsoInTimeZone(iso, timeZone),
       };
     }
 
@@ -401,7 +402,7 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
 
   // 6. ISO-8601 Date-Time with optional offset: YYYY-MM-DD[T ]HH:mm(:ss(.sss))(Z|+-HH:mm)
   const isoDateTimeMatch = s.match(
-    /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:\s*(Z|[+-]\d{2}:?\d{2}))?$/
+    /^(\d{4})-(\d{2})-(\d{2})[Tt\s](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:\s*([Zz]|[+-]\d{2}:?\d{2}))?$/
   );
   if (isoDateTimeMatch) {
     const year = parseInt(isoDateTimeMatch[1], 10);
@@ -420,18 +421,24 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
 
     let iso: string | null;
     if (tzToken) {
-      if (tzToken !== 'Z') {
-        const normTz = tzToken.includes(':') ? tzToken : `${tzToken.slice(0, 3)}:${tzToken.slice(3)}`;
-        const tzParts = normTz.slice(1).split(':');
-        const tzH = parseInt(tzParts[0], 10);
-        const tzM = parseInt(tzParts[1], 10);
+      let offsetSign = 1;
+      let tzH = 0;
+      let tzM = 0;
+      if (tzToken.toUpperCase() !== 'Z') {
+        offsetSign = tzToken[0] === '-' ? -1 : 1;
+        const cleanTz = tzToken.slice(1).replace(':', '');
+        tzH = parseInt(cleanTz.slice(0, 2), 10);
+        tzM = parseInt(cleanTz.slice(2, 4), 10);
         if (tzH > 14 || tzM > 59) return invalidResult;
       }
-      const parsed = new Date(s);
+      const utcMs =
+        Date.UTC(year, month - 1, day, hour, minute, second, ms) -
+        offsetSign * (tzH * 60 + tzM) * 60000;
+      const parsed = new Date(utcMs);
       if (isNaN(parsed.getTime())) return invalidResult;
       iso = parsed.toISOString();
     } else {
-      // Local timestamp without explicit offset -> interpret in target timezone (Chile default)
+      // Local timestamp without explicit offset -> interpret deterministically in target timezone (Chile default)
       iso = zonedComponentsToUtcIso(year, month, day, hour, minute, second, ms, timeZone);
     }
 
@@ -441,7 +448,7 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
       iso,
       isCalendarDateOnly: false,
       detectedSource: 'iso',
-      displayLabel: formatSpanishDateTime(iso, { timeZone }),
+      displayLabel: formatValidIsoInTimeZone(iso, timeZone),
     };
   }
 
@@ -476,7 +483,7 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
       isCalendarDateOnly: !hasTime,
       detectedSource: isUsMdy ? 'us_mdy' : 'spanish',
       displayLabel: hasTime
-        ? formatSpanishDateTime(iso, { timeZone })
+        ? formatValidIsoInTimeZone(iso, timeZone)
         : `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`,
     };
   }
@@ -519,7 +526,7 @@ export function parseDateBySource(rawDate: unknown, options?: DateParseOptions):
       isCalendarDateOnly: !hasTime,
       detectedSource: 'spanish',
       displayLabel: hasTime
-        ? formatSpanishDateTime(iso, { timeZone })
+        ? formatValidIsoInTimeZone(iso, timeZone)
         : `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`,
     };
   }
@@ -630,9 +637,21 @@ function getZonedDateParts(
   }
 }
 
+function formatValidIsoInTimeZone(
+  iso: string,
+  timeZone: string,
+  fallbackLabel: string = UNKNOWN_DATE_LABEL
+): string {
+  const parts = getZonedDateParts(iso, timeZone);
+  if (!parts) return fallbackLabel;
+  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
+}
+
 /**
  * Formats a date into human-readable Chilean representation: `DD/MM/YYYY HH:mm`
  * Returns `Fecha desconocida` if the input is missing or invalid.
+ * Validates calendar dates strictly (rejecting impossible dates like 2026-02-31)
+ * and parses offset-less ISO timestamps deterministically in `timeZone` without OS drift.
  */
 export function formatSpanishDateTime(
   rawDate: unknown,
@@ -642,19 +661,10 @@ export function formatSpanishDateTime(
   if (rawDate === null || rawDate === undefined || rawDate === '') return fallbackLabel;
 
   const timeZone = options?.timeZone || CHILE_TIMEZONE;
-  const d =
-    typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(rawDate)
-      ? new Date(rawDate)
-      : (() => {
-          const parsed = parseDateBySource(rawDate, { timeZone });
-          return parsed.isValid && parsed.iso ? new Date(parsed.iso) : null;
-        })();
+  const parsed = parseDateBySource(rawDate, { timeZone });
+  if (!parsed.isValid || !parsed.iso) return fallbackLabel;
 
-  if (!d || isNaN(d.getTime())) return fallbackLabel;
-
-  const parts = getZonedDateParts(d.toISOString(), timeZone);
-  if (!parts) return fallbackLabel;
-  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
+  return formatValidIsoInTimeZone(parsed.iso, timeZone, fallbackLabel);
 }
 
 /**
@@ -860,12 +870,64 @@ export function extractMonthAndYearFromCommercialValue(
   const s = String(val).trim();
   if (!s || s === '-' || s === '—' || s === 'N/A') return null;
 
-  // 1. Nombre de mes en español directo (ej. "Noviembre", "Julio")
-  for (let idx = 0; idx < SPANISH_MONTH_NAMES.length; idx++) {
-    if (s.toLowerCase().includes(SPANISH_MONTH_NAMES[idx].toLowerCase())) {
-      const yearMatch = s.match(/\b(20\d{2})\b/);
+  // 1. Nombre de mes en español o inglés (completo o abreviado: "Noviembre", "Ago-2026", "Nov-2026", "Sept-2026", "Jan-2026", "Apr-2026", "Aug-2026", "Dec-2026")
+  const commercialMonthLookup: Record<string, number> = {
+    enero: 1,
+    january: 1,
+    ene: 1,
+    jan: 1,
+    febrero: 2,
+    february: 2,
+    feb: 2,
+    marzo: 3,
+    march: 3,
+    mar: 3,
+    abril: 4,
+    april: 4,
+    abr: 4,
+    apr: 4,
+    mayo: 5,
+    may: 5,
+    junio: 6,
+    june: 6,
+    jun: 6,
+    julio: 7,
+    july: 7,
+    jul: 7,
+    agosto: 8,
+    august: 8,
+    ago: 8,
+    aug: 8,
+    septiembre: 9,
+    setiembre: 9,
+    september: 9,
+    sept: 9,
+    sep: 9,
+    set: 9,
+    octubre: 10,
+    october: 10,
+    oct: 10,
+    noviembre: 11,
+    november: 11,
+    nov: 11,
+    diciembre: 12,
+    december: 12,
+    dic: 12,
+    dec: 12,
+  };
+  const lowerVal = s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const monthTokenPattern =
+    /(?:^|[^a-z])(septiembre|setiembre|september|noviembre|diciembre|february|november|december|january|october|febrero|octubre|august|agosto|enero|marzo|abril|april|march|junio|julio|sept|mayo|june|july|ene|jan|feb|mar|abr|apr|may|jun|jul|ago|aug|sep|set|oct|nov|dic|dec)(?=$|[^a-z])/i;
+  const monthMatch = lowerVal.match(monthTokenPattern);
+  if (monthMatch) {
+    const matchedMonth = commercialMonthLookup[monthMatch[1].toLowerCase()];
+    if (matchedMonth) {
+      const yearMatch = s.match(/(?:^|\D)((?:19|20)\d{2})(?=$|\D)/);
       const year = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();
-      return { month: idx + 1, year };
+      return { month: matchedMonth, year };
     }
   }
 

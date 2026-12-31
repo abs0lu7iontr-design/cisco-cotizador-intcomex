@@ -132,7 +132,7 @@ function normalizePolicy(raw: Record<string, unknown> | null | undefined): Secur
 /** Reads the active security policy strictly, distinguishing unavailable backend from missing doc. */
 export async function readSecurityPolicyStrict(
   env: EdgeEnv,
-  options?: { bypassCache?: boolean }
+  options?: { bypassCache?: boolean; waitUntil?: (p: Promise<unknown>) => void }
 ): Promise<{ ok: true; policy: SecurityPolicy; found: boolean } | { ok: false; policy: SecurityPolicy }> {
   const nowMs = Date.now();
   if (!options?.bypassCache && policyMemCache && nowMs < policyMemCache.expiresAt) {
@@ -157,7 +157,7 @@ export async function readSecurityPolicyStrict(
     if (result.status === 'unavailable') {
       return { ok: false, policy: { ...DEFAULT_SECURITY_POLICY } };
     }
-    recordCloudDbReads(SECURITY_POLICY_COLLECTION, 1, env);
+    recordCloudDbReads(SECURITY_POLICY_COLLECTION, 1, env, options?.waitUntil);
     if (result.status === 'not_found') {
       const fallbackPolicy = { ...DEFAULT_SECURITY_POLICY };
       policyMemCache = { policy: fallbackPolicy, found: false, expiresAt: Date.now() + SECURITY_POLICY_MEM_TTL_MS };
@@ -190,8 +190,11 @@ export async function readSecurityPolicyStrict(
 }
 
 /** Reads the active security policy (KV cache -> Firestore -> safe defaults). */
-export async function readSecurityPolicy(env: EdgeEnv): Promise<SecurityPolicy> {
-  const result = await readSecurityPolicyStrict(env);
+export async function readSecurityPolicy(
+  env: EdgeEnv,
+  options?: { waitUntil?: (p: Promise<unknown>) => void }
+): Promise<SecurityPolicy> {
+  const result = await readSecurityPolicyStrict(env, options);
   return result.policy;
 }
 
@@ -199,9 +202,10 @@ export async function readSecurityPolicy(env: EdgeEnv): Promise<SecurityPolicy> 
 export async function writeSecurityPolicy(
   env: EdgeEnv,
   patch: Partial<Record<SecurityPolicyBooleanKey, boolean>>,
-  actorUsername: string
+  actorUsername: string,
+  options?: { waitUntil?: (p: Promise<unknown>) => void }
 ): Promise<{ ok: boolean; unavailable?: boolean; policy?: SecurityPolicy }> {
-  const currentRes = await readSecurityPolicyStrict(env, { bypassCache: true });
+  const currentRes = await readSecurityPolicyStrict(env, { bypassCache: true, waitUntil: options?.waitUntil });
   if (!currentRes.ok) {
     return { ok: false, unavailable: true };
   }

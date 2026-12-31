@@ -36,7 +36,7 @@ const CreateTicketModal = lazy(() =>
 const TicketDetailModal = lazy(() =>
   import('./TicketDetailModal').then((m) => ({ default: m.TicketDetailModal }))
 );
-import { isAdminRole } from '../../utils/accessControl';
+import { canWrite, isAdminRole } from '../../utils/accessControl';
 
 const STATUS_CONFIG: Record<TicketStatus, { label: string; bg: string; text: string }> = {
   OPEN: { label: 'Abierto', bg: 'bg-blue-500/10 border-blue-500/30', text: 'text-blue-400' },
@@ -55,6 +55,7 @@ const PRIORITY_CONFIG: Record<TicketPriority, { label: string; color: string }> 
 
 export function FeedbackView() {
   const { currentUser, currentFileName, processedResult } = useCiscoAutomatedStore();
+  const userCanWrite = canWrite(currentUser);
 
   const [tickets, setTickets] = useState<FeedbackTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -152,6 +153,7 @@ export function FeedbackView() {
     let activeBreached = 0;
 
     tickets.forEach((t) => {
+      if (t.status === 'REJECTED') return;
       const sla = computeSlaInfo(t);
       if (t.status === 'RESOLVED' || t.status === 'CLOSED') {
         totalResolvedWithSla++;
@@ -185,7 +187,7 @@ export function FeedbackView() {
   return (
     <div className="space-y-6 animate-fade-in max-w-7xl mx-auto">
       {/* Modals */}
-      {currentUser && isCreateModalOpen && (
+      {userCanWrite && currentUser && isCreateModalOpen && (
         <Suspense fallback={null}>
           <CreateTicketModal
             isOpen={isCreateModalOpen}
@@ -241,13 +243,18 @@ export function FeedbackView() {
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-indigo-400' : ''}`} />
           </button>
 
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="flex-1 md:flex-none px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center space-x-2 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Nuevo Reporte / Sugerencia</span>
-          </button>
+          {userCanWrite && (
+            <button
+              onClick={() => {
+                if (!userCanWrite) return;
+                setIsCreateModalOpen(true);
+              }}
+              className="flex-1 md:flex-none px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center space-x-2 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nuevo Reporte / Sugerencia</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -480,7 +487,7 @@ export function FeedbackView() {
             </h3>
             <div className="space-y-3">
               {(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as TicketPriority[]).map((pr) => {
-                const prTickets = tickets.filter((t) => t.priority === pr);
+                const prTickets = tickets.filter((t) => t.priority === pr && t.status !== 'REJECTED');
                 const breached = prTickets.filter((t) => computeSlaInfo(t).isBreached).length;
                 const onTime = prTickets.length - breached;
                 const rate = prTickets.length > 0 ? Math.round((onTime / prTickets.length) * 100) : 100;
@@ -521,12 +528,17 @@ export function FeedbackView() {
               <p className="text-xs text-slate-400 max-w-sm mx-auto">
                 No hay tickets que coincidan con los filtros seleccionados. Puedes crear un nuevo reporte o limpiar la búsqueda.
               </p>
-              <button
-                onClick={() => setIsCreateModalOpen(true)}
-                className="px-4 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 transition-all cursor-pointer"
-              >
-                + Crear Nuevo Reporte
-              </button>
+              {userCanWrite && (
+                <button
+                  onClick={() => {
+                    if (!userCanWrite) return;
+                    setIsCreateModalOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 transition-all cursor-pointer"
+                >
+                  + Crear Nuevo Reporte
+                </button>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">

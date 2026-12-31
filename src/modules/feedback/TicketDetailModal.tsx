@@ -98,14 +98,20 @@ export function TicketDetailModal({
   const [activeImageZoom, setActiveImageZoom] = useState<string | null>(null);
   const [isAnalyzingAi, setIsAnalyzingAi] = useState(false);
   const [copiedAiAnalysis, setCopiedAiAnalysis] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const isSupportTeam = isAdminRole(currentUser) && canWrite(currentUser);
   const isAuthor = ticket ? ticket.author.username === currentUser.username : false;
   const userCanWrite = canWrite(currentUser);
+  const canReply = userCanWrite && (isSupportTeam || isAuthor);
   const { dialogProps, titleId } = useAccessibleModal({
     isOpen: isOpen && Boolean(ticket),
     onClose,
   });
+
+  useEffect(() => {
+    setActionError(null);
+  }, [isOpen, ticket?.id]);
 
   useEffect(() => {
     if (!isOpen || !ticket || !userCanWrite) return;
@@ -119,13 +125,19 @@ export function TicketDetailModal({
 
   const handleRunAiAnalysis = async () => {
     if (!ticket || !isSupportTeam) return;
+    setActionError(null);
     setIsAnalyzingAi(true);
     try {
       const diag = await analyzeTicketWithAi(ticket);
-      await saveTicketAiDiagnosis(ticket.id, diag, currentUser);
-      onTicketUpdated();
+      const saveRes = await saveTicketAiDiagnosis(ticket.id, diag, currentUser);
+      if (!saveRes.success) {
+        setActionError(saveRes.error || 'No se pudo guardar el dictamen IA.');
+      } else {
+        onTicketUpdated();
+      }
     } catch (err) {
       console.warn('[TicketDetailModal] Error analizando con IA:', err);
+      setActionError('No se pudo completar el análisis IA.');
     } finally {
       setIsAnalyzingAi(false);
     }
@@ -170,7 +182,8 @@ export function TicketDetailModal({
   const statusInfo = STATUS_LABELS[ticket.status] || STATUS_LABELS.OPEN;
 
   const handleSendReply = async () => {
-    if (!replyMessage.trim() || !userCanWrite) return;
+    if (!replyMessage.trim() || !canReply) return;
+    setActionError(null);
     setIsSubmitting(true);
     const newStatus = isSupportTeam && targetStatus ? (targetStatus as TicketStatus) : undefined;
     const res = await addFeedbackResponse(ticket.id, replyMessage, currentUser, newStatus);
@@ -180,11 +193,14 @@ export function TicketDetailModal({
       setReplyMessage('');
       setTargetStatus('');
       onTicketUpdated();
+    } else {
+      setActionError(res.error || 'No se pudo enviar la respuesta.');
     }
   };
 
   const handleQuickStatusChange = async (newStatus: TicketStatus) => {
     if (!isSupportTeam) return;
+    setActionError(null);
     setIsSubmitting(true);
     const res = await updateFeedbackTicketStatus(
       ticket.id,
@@ -195,6 +211,8 @@ export function TicketDetailModal({
     setIsSubmitting(false);
     if (res.success) {
       onTicketUpdated();
+    } else {
+      setActionError(res.error || 'No se pudo cambiar el estado del ticket.');
     }
   };
 
@@ -203,10 +221,13 @@ export function TicketDetailModal({
     if (!window.confirm(`¿Estás seguro de eliminar permanentemente el ticket ${ticket.id}?`)) {
       return;
     }
+    setActionError(null);
     const res = await deleteFeedbackTicket(ticket.id, currentUser);
     if (res.success) {
       onTicketUpdated();
       onClose();
+    } else {
+      setActionError(res.error || 'No se pudo eliminar el ticket.');
     }
   };
 
@@ -274,6 +295,23 @@ export function TicketDetailModal({
 
           {/* Main Scrollable Body */}
           <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 custom-scrollbar">
+            {actionError && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-2xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs font-medium flex items-center justify-between gap-2"
+              >
+                <span>{actionError}</span>
+                <button
+                  type="button"
+                  onClick={() => setActionError(null)}
+                  className="p-1 rounded-lg hover:bg-rose-900/50 text-rose-300 hover:text-white cursor-pointer"
+                  aria-label="Cerrar error"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {/* SLA Progress Banner */}
             <div
               className={`p-4 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
@@ -571,15 +609,17 @@ export function TicketDetailModal({
                         <span>{copiedAiAnalysis ? 'Copiado' : 'Copiar Dictamen'}</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={handleUseAiResponse}
-                        className="px-3 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 hover:text-white border border-indigo-500/40 text-xs font-bold transition-colors flex items-center space-x-1.5 cursor-pointer"
-                        title="Pegar la respuesta recomendada por la IA en la caja de respuesta al usuario"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        <span>Usar como Respuesta al Usuario</span>
-                      </button>
+                      {canReply && (
+                        <button
+                          type="button"
+                          onClick={handleUseAiResponse}
+                          className="px-3 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 hover:text-white border border-indigo-500/40 text-xs font-bold transition-colors flex items-center space-x-1.5 cursor-pointer"
+                          title="Pegar la respuesta recomendada por la IA en la caja de respuesta al usuario"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>Usar como Respuesta al Usuario</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -687,8 +727,8 @@ export function TicketDetailModal({
               </div>
             )}
 
-            {/* Reply Compose Box */}
-            {userCanWrite && (
+            {/* Reply Compose Box (solo Administrador o Autor del ticket) */}
+            {canReply && (
               <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3">
                 <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider">
                   {isSupportTeam ? 'Enviar Feedback o Respuesta al Usuario' : 'Responder al Equipo de Soporte'}

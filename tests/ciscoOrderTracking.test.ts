@@ -23,8 +23,10 @@ async function runTests() {
   assert.strictEqual(mapCiscoStatusToBoStage('ASSEMBLY'), 'IN_PRODUCTION');
   assert.strictEqual(mapCiscoStatusToBoStage('SHIPPED'), 'SHIPPED_COURIER');
   assert.strictEqual(mapCiscoStatusToBoStage('IN TRANSIT'), 'SHIPPED_COURIER');
-  assert.strictEqual(mapCiscoStatusToBoStage('DELIVERED'), 'DELIVERED');
-  assert.strictEqual(mapCiscoStatusToBoStage('CLOSED'), 'DELIVERED');
+  // DELIVERED/CLOSED de Cisco ERP corresponde a entrega fábrica -> hub/courier (no entrega final en Chile)
+  assert.strictEqual(mapCiscoStatusToBoStage('DELIVERED'), 'SHIPPED_COURIER');
+  assert.strictEqual(mapCiscoStatusToBoStage('CLOSED'), 'SHIPPED_COURIER');
+  assert.strictEqual(mapCiscoStatusToBoStage('UNDELIVERED'), 'IN_PRODUCTION');
   console.log('  ✅ Estados de fábrica y tránsito mapeados a etapas BO con 100% de precisión.');
 
   // Test 2: Mapeo de Couriers oficiales

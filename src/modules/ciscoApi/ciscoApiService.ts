@@ -914,9 +914,25 @@ export async function fetchCiscoEoXByProductIds(
   }
 
   // 2. Query Cisco Support EoX v5 via authenticated gateway en lotes de 20 SKUs
+  // Solo enviar al proxy Edge SKUs compatibles con la allowlist de ruta EoX (soporta '/' interno como ISR4331/K9 codificado como %2F, bloqueando '..' o '\\')
+  const liveEligibleMissing = missing.filter((sku) => {
+    if (
+      sku.includes('..') ||
+      sku.includes('\\') ||
+      sku.includes('%') ||
+      sku.startsWith('/') ||
+      sku.endsWith('/') ||
+      sku.includes('//')
+    ) {
+      return false;
+    }
+    const encoded = encodeURIComponent(sku);
+    return /^(?:[A-Za-z0-9._+-]|%(?:20|2B|2F|3D))+$/i.test(encoded);
+  });
+
   let liveSucceededAny = false;
-  for (let i = 0; i < missing.length; i += 20) {
-    const batch = missing.slice(i, i + 20);
+  for (let i = 0; i < liveEligibleMissing.length; i += 20) {
+    const batch = liveEligibleMissing.slice(i, i + 20);
     try {
       const joined = batch.map((s) => encodeURIComponent(s)).join(',');
       const url = `https://apix.cisco.com/supporttools/eox/rest/5/EOXByProductID/1/${joined}`;

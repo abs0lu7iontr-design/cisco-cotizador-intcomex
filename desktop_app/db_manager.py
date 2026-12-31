@@ -161,9 +161,6 @@ class DatabaseManager:
             self.db_path = canonical_db_path
             should_consolidate = True if consolidate_on_init is None else bool(consolidate_on_init)
 
-        if should_consolidate:
-            self._consolidate_and_backup_databases(canonical_db_path)
-
         self.supabase_url = supabase_url or os.getenv("SUPABASE_URL", "")
         self.supabase_key = supabase_key or os.getenv("SUPABASE_KEY", "")
         self.use_supabase = bool(self.supabase_url and self.supabase_key)
@@ -180,6 +177,9 @@ class DatabaseManager:
 
         if auto_migrate and not self.use_supabase:
             self._init_db_schema()
+
+        if should_consolidate:
+            self._consolidate_and_backup_databases(canonical_db_path)
 
     def _on_conn_open(self):
         with self._conn_lock:
@@ -305,77 +305,152 @@ class DatabaseManager:
             with ManagedSQLiteConnection(canonical_path, enforce_foreign_keys=False) as target_conn:
                 target_cur = target_conn.cursor()
 
+                def _has_table(cur, table_name: str) -> bool:
+                    cur.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                        (table_name,),
+                    )
+                    return cur.fetchone() is not None
+
+                valid_roles = {"admin", "pm", "preventa", "standard", "viewer", "user"}
+
                 for src_path in external_sources:
                     try:
                         with ManagedSQLiteConnection(src_path, enforce_foreign_keys=False) as src_conn:
                             src_cur = src_conn.cursor()
 
                             try:
-                                src_cur.execute("SELECT * FROM estimates")
-                                for row in src_cur.fetchall():
-                                    d = dict(row)
-                                    # Preservar columnas V005 si existen o generar scope único seguro para evitar colisiones con INSERT OR IGNORE
-                                    est_id_val = d.get("id")
-                                    cisco_id = d.get("estimate_id_cisco") or ""
-                                    deal_id = d.get("deal_id") or ""
-                                    scope_key = d.get("commercial_scope_key") or f"migrated:{est_id_val}:{cisco_id}:{deal_id}"
-                                    ver_tag = d.get("version_tag") or "v1"
-                                    ver_num = d.get("version_number") if d.get("version_number") is not None else 1
-                                    is_active = d.get("is_active_version") if d.get("is_active_version") is not None else 1
-                                    base_v0 = d.get("baseline_v0_amount") if d.get("baseline_v0_amount") is not None else (d.get("net_cisco_total") or 0)
-                                    idem_key = d.get("idempotency_key")
-                                    dup_of = d.get("legacy_duplicate_of")
-                                    target_cur.execute("""
-                                        INSERT OR IGNORE INTO estimates (
-                                            id, user_id, estimate_id_cisco, deal_id, partner_name,
-                                            client_final_name, original_filename, stored_filepath,
-                                            net_cisco_total, total_cotizado_intcomex, recargo_reglas_usd,
-                                            ganancia_intcomex_usd, items_count, created_at,
-                                            commercial_scope_key, version_tag, version_number,
-                                            is_active_version, baseline_v0_amount, idempotency_key,
-                                            legacy_duplicate_of
-                                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                                    """, (
-                                        est_id_val, d["user_id"], cisco_id, deal_id,
-                                        d["partner_name"], d["client_final_name"], d["original_filename"],
-                                        d["stored_filepath"], d["net_cisco_total"], d["total_cotizado_intcomex"],
-                                        d["recargo_reglas_usd"], d["ganancia_intcomex_usd"], d["items_count"],
-                                        d["created_at"], scope_key, ver_tag, ver_num, is_active, base_v0, idem_key, dup_of
-                                    ))
+                                if _has_table(src_cur, "users") and _has_table(target_cur, "users"):
+                                    src_cur.execute("SELECT * FROM users")
+                                    for row in src_cur.fetchall():
+                                        d = dict(row)
+                                        username = d.get("username")
+                                        if not username or not d.get("id"):
+                                            continue
+                                        full_name = d.get("full_name") or username
+                                        email = d.get("email") or f"{username}@intcomex.com"
+                                        role = d.get("role") if d.get("role") in valid_roles else "pm"
+                                        is_active = d.get("is_active") if d.get("is_active") is not None else 1
+                                        target_cur.execute("""
+                                            INSERT OR IGNORE INTO users (
+                                                id, username, full_name, email, password_hash,
+                                                role, is_active, created_at, last_login
+                                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                        """, (
+                                            d["id"], username, full_name, email,
+                                            d.get("password_hash") or "",
+                                            role, is_active, d.get("created_at"), d.get("last_login")
+                                        ))
                             except Exception:
                                 pass
 
                             try:
-                                target_cur.execute("SELECT id FROM estimates")
-                                valid_estimate_ids = {r[0] for r in target_cur.fetchall()}
-                                src_cur.execute("SELECT * FROM estimate_items")
-                                for row in src_cur.fetchall():
-                                    d = dict(row)
-                                    if d.get("estimate_id") not in valid_estimate_ids:
-                                        continue
-                                    target_cur.execute("""
-                                        INSERT OR IGNORE INTO estimate_items (
-                                            id, estimate_id, line_number, part_number, description, qty,
-                                            net_cisco_unit, is_intangible, lleva_arancel, costo_internacion,
-                                            costo_arancel, precio_venta_unitario, precio_venta_extendido
-                                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                                    """, (
-                                        d["id"], d["estimate_id"], d["line_number"], d["part_number"],
-                                        d["description"], d["qty"], d["net_cisco_unit"], d["is_intangible"],
-                                        d["lleva_arancel"], d["costo_internacion"], d["costo_arancel"],
-                                        d["precio_venta_unitario"], d["precio_venta_extendido"]
-                                    ))
+                                if _has_table(src_cur, "estimates") and _has_table(target_cur, "estimates"):
+                                    src_cur.execute("SELECT * FROM estimates")
+                                    for row in src_cur.fetchall():
+                                        d = dict(row)
+                                        # Preservar columnas V005 si existen o generar scope único seguro para evitar colisiones con INSERT OR IGNORE
+                                        est_id_val = d.get("id")
+                                        cisco_id = d.get("estimate_id_cisco") or ""
+                                        deal_id = d.get("deal_id") or ""
+                                        scope_key = d.get("commercial_scope_key") or f"migrated:{est_id_val}:{cisco_id}:{deal_id}"
+                                        ver_tag = d.get("version_tag") or "v1"
+                                        ver_num = d.get("version_number") if d.get("version_number") is not None else 1
+                                        is_active = d.get("is_active_version") if d.get("is_active_version") is not None else 1
+                                        base_v0 = d.get("baseline_v0_amount") if d.get("baseline_v0_amount") is not None else (d.get("net_cisco_total") or 0)
+                                        idem_key = d.get("idempotency_key")
+                                        dup_of = d.get("legacy_duplicate_of")
+                                        target_cur.execute("""
+                                            INSERT OR IGNORE INTO estimates (
+                                                id, user_id, estimate_id_cisco, deal_id, partner_name,
+                                                client_final_name, original_filename, stored_filepath,
+                                                net_cisco_total, total_cotizado_intcomex, recargo_reglas_usd,
+                                                ganancia_intcomex_usd, items_count, created_at,
+                                                commercial_scope_key, version_tag, version_number,
+                                                is_active_version, baseline_v0_amount, idempotency_key,
+                                                legacy_duplicate_of
+                                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                        """, (
+                                            est_id_val, d["user_id"], cisco_id, deal_id,
+                                            d["partner_name"], d["client_final_name"], d["original_filename"],
+                                            d["stored_filepath"], d["net_cisco_total"], d["total_cotizado_intcomex"],
+                                            d["recargo_reglas_usd"], d["ganancia_intcomex_usd"], d["items_count"],
+                                            d["created_at"], scope_key, ver_tag, ver_num, is_active, base_v0, idem_key, dup_of
+                                        ))
                             except Exception:
                                 pass
 
                             try:
-                                src_cur.execute("SELECT * FROM audit_logs")
-                                for row in src_cur.fetchall():
-                                    d = dict(row)
-                                    target_cur.execute("""
-                                        INSERT OR IGNORE INTO audit_logs (id, username, action, details, created_at)
-                                        VALUES (?, ?, ?, ?, ?)
-                                    """, (d["id"], d["username"], d["action"], d["details"], d["created_at"]))
+                                if _has_table(src_cur, "estimate_items") and _has_table(target_cur, "estimate_items"):
+                                    target_cur.execute("SELECT id FROM estimates")
+                                    valid_estimate_ids = {r[0] for r in target_cur.fetchall()}
+                                    src_cur.execute("SELECT * FROM estimate_items")
+                                    for row in src_cur.fetchall():
+                                        d = dict(row)
+                                        if d.get("estimate_id") not in valid_estimate_ids:
+                                            continue
+                                        target_cur.execute("""
+                                            INSERT OR IGNORE INTO estimate_items (
+                                                id, estimate_id, line_number, part_number, description, qty,
+                                                net_cisco_unit, is_intangible, lleva_arancel, costo_internacion,
+                                                costo_arancel, precio_venta_unitario, precio_venta_extendido
+                                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                        """, (
+                                            d["id"], d["estimate_id"], d["line_number"], d["part_number"],
+                                            d["description"], d["qty"], d["net_cisco_unit"], d["is_intangible"],
+                                            d["lleva_arancel"], d["costo_internacion"], d["costo_arancel"],
+                                            d["precio_venta_unitario"], d["precio_venta_extendido"]
+                                        ))
+                            except Exception:
+                                pass
+
+                            try:
+                                if _has_table(src_cur, "audit_logs") and _has_table(target_cur, "audit_logs"):
+                                    src_cur.execute("SELECT * FROM audit_logs")
+                                    for row in src_cur.fetchall():
+                                        d = dict(row)
+                                        target_cur.execute("""
+                                            INSERT OR IGNORE INTO audit_logs (id, username, action, details, created_at)
+                                            VALUES (?, ?, ?, ?, ?)
+                                        """, (d["id"], d["username"], d["action"], d["details"], d["created_at"]))
+                            except Exception:
+                                pass
+
+                            try:
+                                if _has_table(src_cur, "sku_overrides") and _has_table(target_cur, "sku_overrides"):
+                                    src_cur.execute("SELECT * FROM sku_overrides")
+                                    for row in src_cur.fetchall():
+                                        d = dict(row)
+                                        if not d.get("sku") or not d.get("override_type"):
+                                            continue
+                                        target_cur.execute("""
+                                            INSERT OR IGNORE INTO sku_overrides (sku, override_type, updated_at)
+                                            VALUES (?, ?, ?)
+                                        """, (d["sku"], d["override_type"], d.get("updated_at")))
+                            except Exception:
+                                pass
+
+                            try:
+                                if _has_table(src_cur, "bo_sku_catalog") and _has_table(target_cur, "bo_sku_catalog"):
+                                    src_cur.execute("SELECT * FROM bo_sku_catalog")
+                                    for row in src_cur.fetchall():
+                                        d = dict(row)
+                                        if not d.get("part_number") or not d.get("intcomex_sku"):
+                                            continue
+                                        target_cur.execute("""
+                                            INSERT OR IGNORE INTO bo_sku_catalog (
+                                                part_number, intcomex_sku, base_part_number,
+                                                source, updated_by, is_exact_variant, updated_at
+                                            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                                        """, (
+                                            d["part_number"],
+                                            d["intcomex_sku"],
+                                            d.get("base_part_number"),
+                                            d.get("source") or "MANUAL",
+                                            d.get("updated_by") or "system",
+                                            d.get("is_exact_variant") if d.get("is_exact_variant") is not None else 1,
+                                            d.get("updated_at"),
+                                        ))
                             except Exception:
                                 pass
 

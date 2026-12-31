@@ -4630,7 +4630,8 @@ export async function getCloudUsers(): Promise<{ success: boolean; data: CloudUs
 }
 
 export async function saveCloudUser(
-  user: CloudUserRecord
+  user: CloudUserRecord,
+  options?: { createOnly?: boolean }
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const rawRole = String(user.role || 'pm').trim().toLowerCase();
@@ -4642,25 +4643,40 @@ export async function saveCloudUser(
       updated_at: new Date().toISOString(),
     };
 
-    // 1. Update local cache
+    if (!cleanUser.username) {
+      return { success: false, error: 'Nombre de usuario inválido.' };
+    }
+
     const localList = getLocalUsersCache();
-    const filtered = localList.filter((u) => u.username.toLowerCase() !== cleanUser.username);
-    const updatedLocal = [cleanUser, ...filtered];
-    saveLocalUsersCache(updatedLocal);
+    if (
+      options?.createOnly &&
+      localList.some((u) => String(u.username || '').trim().toLowerCase() === cleanUser.username)
+    ) {
+      return {
+        success: false,
+        error: `El usuario '@${cleanUser.username}' ya existe en el sistema.`,
+      };
+    }
 
     if (isAppOffline()) {
       return {
         success: false,
-        error: 'Se requiere conexión Online con Firestore para crear o modificar usuarios RBAC.',
+        error: 'Se requiere conexión Online para crear o modificar usuarios RBAC.',
       };
     }
 
-    // 2. Update Firestore (asegurar sesión Firebase Auth activa)
+    // 1. Update Cloud DB (verificar duplicado si createOnly)
     await ensureFirebaseAuthSession().catch(() => false);
     const { db, isReady } = getFirestoreInstance();
     if (isReady && db) {
       const userDocRef = doc(db, USERS_COLLECTION, cleanUser.username);
       const existingSnap = await withTimeout(getDoc(userDocRef), 2500).catch(() => null);
+      if (options?.createOnly && existingSnap?.exists()) {
+        return {
+          success: false,
+          error: `El usuario '@${cleanUser.username}' ya existe en el sistema. Usa Editar para modificarlo.`,
+        };
+      }
       const payloadToWrite: Record<string, any> = { ...cleanUser };
       if (existingSnap?.exists()) {
         // Nunca sobrescribir created_at en updates si difiere o no viene definido
@@ -4672,6 +4688,11 @@ export async function saveCloudUser(
       }
       await withTimeout(setDoc(userDocRef, sanitizeForFirestore(payloadToWrite), { merge: true }), 2500);
     }
+
+    // 2. Update local cache after existence check & cloud write succeed
+    const filtered = localList.filter((u) => u.username.toLowerCase() !== cleanUser.username);
+    const updatedLocal = [cleanUser, ...filtered];
+    saveLocalUsersCache(updatedLocal);
 
     return { success: true };
   } catch (err: any) {

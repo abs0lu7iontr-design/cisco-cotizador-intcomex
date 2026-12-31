@@ -80,11 +80,20 @@ function parsePriceNumber(val: any): number {
   return isNaN(num) ? 0 : Number(num.toFixed(2));
 }
 
-function parseDateSegment(dateText: string, fallbackYear?: number): number | null {
+function parseDateSegment(
+  dateText: string,
+  fallbackYear?: number,
+  boundary: 'start' | 'end' = 'end'
+): number | null {
   if (!dateText) return null;
   const clean = dateText.replace(/(?<=\d)(?:st|nd|rd|th)/gi, '').trim();
   const parts = clean.split(/[\s,/-]+/).filter(Boolean);
   if (parts.length < 2) return null;
+
+  const hours = boundary === 'start' ? 0 : 23;
+  const minutes = boundary === 'start' ? 0 : 59;
+  const seconds = boundary === 'start' ? 0 : 59;
+  const millis = boundary === 'start' ? 0 : 999;
 
   let day = 1;
   let month = 0;
@@ -96,17 +105,17 @@ function parseDateSegment(dateText: string, fallbackYear?: number): number | nul
     const p1 = parseInt(parts[1], 10);
     const p2 = parseInt(parts[2], 10);
     if (p0 > 1900 && p1 >= 1 && p1 <= 12 && p2 >= 1 && p2 <= 31) {
-      const d = new Date(p0, p1 - 1, p2, 23, 59, 59);
+      const d = new Date(p0, p1 - 1, p2, hours, minutes, seconds, millis);
       return isNaN(d.getTime()) ? null : d.getTime();
     }
     const y = p2 < 100 ? 2000 + p2 : p2;
     // Desambiguar MM/DD/YYYY (ej. 01/23/2027) vs DD/MM/YYYY (ej. 23/01/2027)
     if (p0 <= 12 && p1 > 12 && p1 <= 31) {
-      const d = new Date(y, p0 - 1, p1, 23, 59, 59);
+      const d = new Date(y, p0 - 1, p1, hours, minutes, seconds, millis);
       return isNaN(d.getTime()) ? null : d.getTime();
     }
     if (p1 <= 12 && p0 <= 31) {
-      const d = new Date(y, p1 - 1, p0, 23, 59, 59);
+      const d = new Date(y, p1 - 1, p0, hours, minutes, seconds, millis);
       return isNaN(d.getTime()) ? null : d.getTime();
     }
   }
@@ -127,7 +136,7 @@ function parseDateSegment(dateText: string, fallbackYear?: number): number | nul
     }
   }
 
-  const d = new Date(year, month, day, 23, 59, 59);
+  const d = new Date(year, month, day, hours, minutes, seconds, millis);
   return isNaN(d.getTime()) ? null : d.getTime();
 }
 
@@ -179,18 +188,43 @@ export function parseFastTrackDateRange(text: string): {
       }
     }
 
-    const validUntil = parseDateSegment(rawEnd, endYear);
-    const validFrom = parseDateSegment(rawStart, startYear);
+    const validUntil = parseDateSegment(rawEnd, endYear, 'end');
+    let validFrom = parseDateSegment(rawStart, startYear, 'start');
+    if (validFrom !== null && validUntil !== null && validFrom > validUntil) {
+      if (!startYearMatch) {
+        validFrom = parseDateSegment(rawStart, startYear - 1, 'start');
+      }
+      if (validFrom !== null && validFrom > validUntil) {
+        validFrom = null;
+      }
+    }
     return { validFrom, validUntil };
   } else if (matches.length === 1) {
     const raw = matches[0];
     const yearMatch = raw.match(/\b(20\d{2})\b/);
     const year = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();
-    const d = parseDateSegment(raw, year);
+    const d = parseDateSegment(raw, year, 'end');
     return { validFrom: null, validUntil: d };
   }
 
   return null;
+}
+
+/**
+ * Valida si una marca de tiempo actual está dentro del rango de vigencia [validFrom, validUntil].
+ */
+export function isWithinFastTrackValidity(
+  validFrom: number | null | undefined,
+  validUntil: number | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (validFrom != null && Number.isFinite(validFrom) && nowMs < validFrom) {
+    return false;
+  }
+  if (validUntil != null && Number.isFinite(validUntil) && nowMs > validUntil) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -379,7 +413,23 @@ export async function parseFastTrackExcel(
       colListPrice = c;
     } else if (
       colPromoPrice === -1 &&
-      (val.includes('PROMO') || val.includes('NET PRICE') || val.includes('PRECIO PROMO'))
+      !val.includes('%') &&
+      !val.includes('DISC') &&
+      !val.includes('DESCUENTO') &&
+      !val.includes('DCTO') &&
+      !val.includes('CODE') &&
+      !val.includes('CODIGO') &&
+      !val.includes('CÓDIGO') &&
+      !/\bID\b/.test(val) &&
+      !val.includes('NAME') &&
+      !val.includes('NOMBRE') &&
+      (val.includes('NET PRICE') ||
+        val.includes('PRECIO PROMO') ||
+        val.includes('PROMO PRICE') ||
+        val.includes('PROMO NET') ||
+        val.includes('PROMOTIONAL PRICE') ||
+        (val.includes('PROMO') &&
+          (val.includes('PRICE') || val.includes('PRECIO') || val.includes('NET') || val.includes('USD') || val.includes('$'))))
     ) {
       colPromoPrice = c;
     } else if (

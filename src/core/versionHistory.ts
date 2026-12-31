@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.57.0',
+    date: '2026-12-31',
+    commit: 'feat-v2.57.0-continental-summer-themes-and-53-bug-fixes',
+    title: 'Temas de verano aleatorios por continente (6 continentes) + remediación integral de 53 bugs',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      '6 temas de verano según continente elegidos al azar en cada carga (América, Europa, Asia, África, Oceanía y Antártida) con paisajes vectoriales animados, paletas/botones/láser exclusivos y cambio en 1 clic desde la insignia.',
+      'Correcciones críticas de arranque Desktop (.exe pathlib), reseteo de cachés en RAM tras purga ANCI, preservación de privacidad Restringida/Local en modales, bloqueo de sobrescritura de usuarios/root y cierre de DoS de cuota 50K.',
+      'Estabilidad transversal en Preventa IA, FastTrack (búsqueda total + sync nube), Mining (tramos en GPL), FedEx/Cisco API (tracking sin falsos UNDELIVERED ni secretos en localStorage), Gobernanza ANCI, Feedback, Informes y accesibilidad.',
+    ],
+  },
+  {
     version: '2.56.0',
     date: '2026-12-30',
     commit: 'feat-v2.56.0-summer-login-theme-sol-y-costa',
     title: 'Edición Verano (Sol & Costa) en pantalla de inicio reemplazando el tema navideño',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Nueva escena veraniega inmersiva en el login: cielo atardecer tropical, orbe solar con rayos giratorios, 3 capas de olas turquesa animadas, palmeras balanceándose y destellos solares flotantes.',

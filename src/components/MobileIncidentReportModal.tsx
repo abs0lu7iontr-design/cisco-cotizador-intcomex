@@ -6,7 +6,7 @@
 // y cerrar sesión en todos sus dispositivos activos con un toque.
 // ============================================================================
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ShieldAlert, Smartphone, LogOut, X, CheckCircle2, Loader2, AlertTriangle } from 'lucide-react';
 import { useAccessibleModal } from '../utils/useAccessibleModal';
 import { getEdgeSessionHeaders } from '../modules/security/edgeSessionService';
@@ -26,6 +26,12 @@ const INCIDENT_CATEGORIES = [
   { id: 'other', label: 'Otro incidente de seguridad' },
 ] as const;
 
+function formatLocalDatetimeNow(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
 export const MobileIncidentReportModal: React.FC<MobileIncidentReportModalProps> = ({
   isOpen,
   onClose,
@@ -39,11 +45,7 @@ export const MobileIncidentReportModal: React.FC<MobileIncidentReportModalProps>
   });
 
   const [category, setCategory] = useState<string>('lost_device');
-  const [detectedAt, setDetectedAt] = useState<string>(() => {
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  });
+  const [detectedAt, setDetectedAt] = useState<string>(() => formatLocalDatetimeNow());
   const [summary, setSummary] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [revoking, setRevoking] = useState(false);
@@ -54,6 +56,21 @@ export const MobileIncidentReportModal: React.FC<MobileIncidentReportModalProps>
     technicalUpdateAt: string;
     finalReportAt: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setReceipt(null);
+      setErrorMsg('');
+      setSummary('');
+      setCategory('lost_device');
+      setDetectedAt(formatLocalDatetimeNow());
+      setSubmitting(false);
+      setRevoking(false);
+    } else {
+      setReceipt(null);
+      setErrorMsg('');
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

@@ -236,7 +236,8 @@ export const onRequestGet: PagesFunction<EdgeEnv> = async (context) => {
   const corsHeaders = buildEdgeCorsHeaders(context.request, 'GET, POST, OPTIONS');
   try {
     const env = (context.env || {}) as EdgeEnv;
-    const secPolicyRes = await readSecurityPolicyStrict(env);
+    const waitUntil = typeof context.waitUntil === 'function' ? context.waitUntil.bind(context) : undefined;
+    const secPolicyRes = await readSecurityPolicyStrict(env, { waitUntil });
     if (!secPolicyRes.ok && env.FIREBASE_SERVICE_ACCOUNT_JSON) {
       return Response.json(
         { success: false, error: 'No se pudo consultar la política de seguridad del servidor.' },
@@ -282,7 +283,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       return Response.json({ success: false, error: csrf.error || 'Solicitud rechazada (CSRF).' }, { status: 403, headers: corsHeaders });
     }
     const env = (context.env || {}) as EdgeEnv;
-    const secPolicyRes = await readSecurityPolicyStrict(env);
+    const waitUntil = typeof context.waitUntil === 'function' ? context.waitUntil.bind(context) : undefined;
+    const secPolicyRes = await readSecurityPolicyStrict(env, { waitUntil });
     if (!secPolicyRes.ok && env.FIREBASE_SERVICE_ACCOUNT_JSON) {
       return Response.json(
         { success: false, error: 'No se pudo consultar la política de seguridad del servidor.' },
@@ -371,7 +373,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         const viewUntil = Math.floor(Date.now() / 1000) + 900;
         const proof = await createHmacSignature(JSON.stringify(['partner-view', key, viewUntil]), secret);
         const receipt = await prior();
-        context.waitUntil(recordGovernanceEvent(env, { actor: 'partner-verified', action: 'partner-link-viewed',
+        context.waitUntil?.(recordGovernanceEvent(env, { actor: 'partner-verified', action: 'partner-link-viewed',
           resource: `estimates/${verified.payload.sourceId || 'legacy'}/versions/${verified.payload.estimateVersionTag || 'legacy'}`,
           result: 'allowed', category: 'fes' }));
         const { recipientEmail: _recipient, confirmedByEmail: _email, sourceId: _source, ...quote } = verified.payload;
@@ -510,7 +512,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       }
       if (!env.EDGE_SECURITY_KV?.delete) return Response.json({ success: false }, { status: 503, headers: corsHeaders });
       await env.EDGE_SECURITY_KV.delete(verified.kvKey);
-      context.waitUntil(recordGovernanceEvent(env, { actor: actor.username, action: 'partner-link-revoked',
+      context.waitUntil?.(recordGovernanceEvent(env, { actor: actor.username, action: 'partner-link-revoked',
         resource: `estimates/${verified.payload.sourceId || 'legacy'}`, result: 'completed' }));
       return Response.json({ success: true }, { headers: corsHeaders });
     }
@@ -592,7 +594,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
       const sig = await createHmacSignature(`pqk1:${id}`, secret);
       const ttlSeconds = Math.max(300, sanitized.expiresAt - Math.floor(Date.now() / 1000));
       await env.EDGE_SECURITY_KV.put(`pquote:${id}`, JSON.stringify(sanitized), { expirationTtl: ttlSeconds });
-      context.waitUntil(recordGovernanceEvent(env, { actor: actor.username, action: 'partner-link-issued',
+      context.waitUntil?.(recordGovernanceEvent(env, { actor: actor.username, action: 'partner-link-issued',
         resource: `${rootPath}/versions/${tag}`, result: 'completed' }));
       const token = `pqk1.${id}.${sig}`;
       const shareUrl = `${origin}/?quote_share=${encodeURIComponent(token)}`;

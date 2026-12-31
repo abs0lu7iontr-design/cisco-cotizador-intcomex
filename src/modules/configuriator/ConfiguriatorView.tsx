@@ -654,6 +654,15 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     const nextItems = extractionResult.items.map((it, idx) => {
       if (idx !== index) return it;
       const updated = { ...it, ...patch };
+      // Si un fix 1-clic o edición cambia suggestedActiveSku sin especificar selectedEolAlternativeSku,
+      // limpiar selectedEolAlternativeSku para que no sobrescriba silenciosamente el SKU actualizado.
+      if (
+        patch.suggestedActiveSku &&
+        !Object.prototype.hasOwnProperty.call(patch, 'selectedEolAlternativeSku') &&
+        updated.selectedEolAlternativeSku
+      ) {
+        updated.selectedEolAlternativeSku = undefined;
+      }
       if (patch.licenseTier && updated.suggestedActiveSku) {
         if (/^(C9200L?|C9300L?|IE-3[134]00)-.*-(E|A)$/i.test(updated.suggestedActiveSku)) {
           updated.suggestedActiveSku = updated.suggestedActiveSku.replace(
@@ -688,7 +697,14 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
     patch?: Partial<ExtractedRequirementItem>
   ) => {
     if (!patch) return;
-    updateParentItem(itemIndex, patch);
+    const normalizedPatch: Partial<ExtractedRequirementItem> = patch.suggestedActiveSku
+      ? {
+          ...patch,
+          selectedEolAlternativeSku: undefined,
+          keepOriginalSku: false,
+        }
+      : patch;
+    updateParentItem(itemIndex, normalizedPatch);
   };
 
   // Agregar o incrementar un transceiver SFP/Fibra/DAC en un equipo Madre
@@ -1270,8 +1286,15 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
       upgradedSku = 'MS225-48FP-HW';
     } else if (currentSku.includes('C9200L-48P-')) {
       upgradedSku = currentSku.replace('C9200L-48P-', 'C9200L-48FP-');
+    } else if (currentSku.includes('C9300L-48P-')) {
+      upgradedSku = currentSku.replace('C9300L-48P-', 'C9300L-48PF-');
     } else if (currentSku.includes('C9200-48P-')) {
-      upgradedSku = currentSku.replace('C9200-48P-', 'C9200-48FP-');
+      // C9200-48P-E/A modular ya soporta Full PoE+ (740W con PWR-C5-1KWAC; hasta 1440W con doble fuente) — no existe C9200-48FP-E
+      updateParentItem(idx, {
+        includeRedundantPsu: true,
+        poeBudget: 'full_poe',
+      });
+      return;
     } else {
       updateParentItem(idx, { includeRedundantPsu: true });
       return;
@@ -2549,7 +2572,7 @@ export const ConfiguriatorView: React.FC<ConfiguriatorViewProps> = ({
                           Muestra comparativa lado a lado con lo más relevante de cada uno para
                           saber si está bien homologado, preservando el % de homologación.
                          ============================================================================ */}
-                      {(item.isCompetitorBrand || showHomologationComparisonByIdx[idx]) && (
+                      {(showHomologationComparisonByIdx[idx] ?? Boolean(item.isCompetitorBrand)) && (
                         <div className="mb-3">
                           <HomologationComparisonCard
                             comparison={generateHomologationComparison({

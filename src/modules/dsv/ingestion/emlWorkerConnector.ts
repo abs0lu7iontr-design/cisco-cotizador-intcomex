@@ -119,9 +119,15 @@ function raceWorkerCall<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T
   });
 }
 
+function isEmlWorkerTimeoutError(err: unknown): boolean {
+  const msg = String(err instanceof Error ? err.message : err || '');
+  return /timeout/i.test(msg);
+}
+
 function isEmlWorkerTransportError(err: unknown): boolean {
   const msg = String(err instanceof Error ? err.message : err || '');
-  return /worker|timeout|messageerror|datacloneerror|postmessage|terminated|failed to fetch|script|mime/i.test(msg);
+  if (/timeout/i.test(msg)) return false;
+  return /worker|messageerror|datacloneerror|postmessage|terminated|failed to fetch|script|mime/i.test(msg);
 }
 
 async function parseCiscoWithWorkerAndZod(content: string, fileName: string, signal?: AbortSignal): Promise<any> {
@@ -132,7 +138,10 @@ async function parseCiscoWithWorkerAndZod(content: string, fileName: string, sig
       return await raceWorkerCall(workerApi.processCiscoEmail(content, fileName), signal);
     } catch (workerErr) {
       if (signal?.aborted) throw workerErr;
-      if (isEmlWorkerTransportError(workerErr)) {
+      if (isEmlWorkerTimeoutError(workerErr)) {
+        // Un archivo puntual excedió el timeout: reiniciar el worker limpio sin deshabilitarlo permanentemente
+        terminateEmlWorker('EML Worker Cisco timeout respawn');
+      } else if (isEmlWorkerTransportError(workerErr)) {
         emlWorkerDisabled = true;
         terminateEmlWorker('EML Worker Cisco fallback');
       }
@@ -152,7 +161,10 @@ async function parseJorgeWithWorkerAndZod(content: string, fileName: string, sig
       return await raceWorkerCall(workerApi.processJorgeEmail(content, fileName), signal);
     } catch (workerErr) {
       if (signal?.aborted) throw workerErr;
-      if (isEmlWorkerTransportError(workerErr)) {
+      if (isEmlWorkerTimeoutError(workerErr)) {
+        // Un archivo puntual excedió el timeout: reiniciar el worker limpio sin deshabilitarlo permanentemente
+        terminateEmlWorker('EML Worker Jorge timeout respawn');
+      } else if (isEmlWorkerTransportError(workerErr)) {
         emlWorkerDisabled = true;
         terminateEmlWorker('EML Worker Jorge fallback');
       }

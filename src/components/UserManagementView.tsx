@@ -30,6 +30,9 @@ import {
 } from '../modules/cloud';
 import { useToast } from '../context/ToastContext';
 
+const isUserActive = (u: any) =>
+  u?.is_active !== 0 && u?.is_active !== false && u?.is_active !== '0';
+
 export function UserManagementView() {
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -168,33 +171,51 @@ export function UserManagementView() {
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUsername.trim() || !newFullName.trim() || !newEmail.trim() || !newPassword) {
+    const cleanNewUser = newUsername.trim().toLowerCase();
+    if (!cleanNewUser || !newFullName.trim() || !newEmail.trim() || !newPassword) {
       showToast('Por favor completa todos los campos requeridos.', 'error');
+      return;
+    }
+    if (newPassword.length < 8) {
+      showToast('La contraseña inicial debe tener al menos 8 caracteres.', 'error');
+      return;
+    }
+    const alreadyExists = users.some(
+      (u) => String(u.username || '').trim().toLowerCase() === cleanNewUser
+    );
+    if (alreadyExists) {
+      showToast(`El usuario '@${cleanNewUser}' ya existe en el sistema.`, 'error');
       return;
     }
 
     try {
       if ((window as any).pywebview?.api?.create_user_admin) {
         const res = await (window as any).pywebview.api.create_user_admin(
-          newUsername.trim(),
+          cleanNewUser,
           newFullName.trim(),
           newEmail.trim(),
           newPassword,
           newRole
         );
         if (res && res.success) {
-          const cleanNewUser = newUsername.trim().toLowerCase();
           const hash = await hashPasswordSecure(newPassword);
-          await saveCloudUser({
-            username: cleanNewUser,
-            full_name: newFullName.trim(),
-            email: newEmail.trim(),
-            role: newRole,
-            password_hash: hash,
-            is_active: 1,
-            created_at: new Date().toISOString(),
-          }).catch(() => ({ success: false }));
-          showToast(`Usuario '${newUsername}' creado con rol ${newRole.toUpperCase()}.`);
+          const cloudRes = await saveCloudUser(
+            {
+              username: cleanNewUser,
+              full_name: newFullName.trim(),
+              email: newEmail.trim(),
+              role: newRole,
+              password_hash: hash,
+              is_active: 1,
+              created_at: new Date().toISOString(),
+            },
+            { createOnly: true }
+          ).catch(() => ({ success: false, error: undefined }));
+          if (!cloudRes.success && cloudRes.error) {
+            showToast(cloudRes.error, 'error');
+            return;
+          }
+          showToast(`Usuario '${cleanNewUser}' creado con rol ${newRole.toUpperCase()}.`);
           setShowCreateModal(false);
           setNewUsername('');
           setNewFullName('');
@@ -208,8 +229,7 @@ export function UserManagementView() {
         }
       }
 
-      // Cloud Firestore + Local Cache creation
-      const cleanNewUser = newUsername.trim().toLowerCase();
+      // Cloud + Local Cache creation
       const hash = await hashPasswordSecure(newPassword);
       const newUserRecord: CloudUserRecord = {
         username: cleanNewUser,
@@ -221,9 +241,9 @@ export function UserManagementView() {
         created_at: new Date().toISOString(),
       };
 
-      const res = await saveCloudUser(newUserRecord);
+      const res = await saveCloudUser(newUserRecord, { createOnly: true });
       if (res.success) {
-        showToast(`Usuario '${newUsername}' guardado exitosamente en la nube y listo para uso local.`);
+        showToast(`Usuario '${cleanNewUser}' guardado exitosamente en la nube y listo para uso local.`);
         setShowCreateModal(false);
         setNewUsername('');
         setNewFullName('');
@@ -231,8 +251,7 @@ export function UserManagementView() {
         setNewPassword('');
         fetchUsers();
       } else {
-        showToast(`Aviso: ${res.error || 'Guardado local'}`, 'error');
-        fetchUsers();
+        showToast(res.error || 'No se pudo crear el usuario.', 'error');
       }
     } catch (err: any) {
       showToast('Error: ' + err?.message, 'error');
@@ -245,7 +264,7 @@ export function UserManagementView() {
     setEditEmail(user.email || '');
     setEditRole(user.role || 'pm');
     setEditPassword('');
-    setEditIsActive(user.is_active !== 0);
+    setEditIsActive(isUserActive(user));
     setShowEditModal(true);
   };
 
@@ -255,6 +274,10 @@ export function UserManagementView() {
 
     if (!editFullName.trim() || !editEmail.trim()) {
       showToast('Nombre completo y Correo son obligatorios.', 'error');
+      return;
+    }
+    if (editPassword.trim() && editPassword.trim().length < 8) {
+      showToast('La nueva contraseña debe tener al menos 8 caracteres.', 'error');
       return;
     }
 
@@ -338,12 +361,7 @@ export function UserManagementView() {
             full_name: selectedUserForAction.full_name,
             email: selectedUserForAction.email,
             role: targetRole,
-            is_active:
-              typeof selectedUserForAction.is_active === 'boolean'
-                ? selectedUserForAction.is_active
-                  ? 1
-                  : 0
-                : (selectedUserForAction.is_active ?? 1),
+            is_active: isUserActive(selectedUserForAction) ? 1 : 0,
             created_at: selectedUserForAction.created_at || new Date().toISOString(),
             updated_at: new Date().toISOString(),
           }).catch(() => ({ success: false }));
@@ -365,12 +383,7 @@ export function UserManagementView() {
         email: selectedUserForAction.email,
         role: targetRole,
         ...(existingHash ? { password_hash: existingHash } : {}),
-        is_active:
-          typeof selectedUserForAction.is_active === 'boolean'
-            ? selectedUserForAction.is_active
-              ? 1
-              : 0
-            : (selectedUserForAction.is_active ?? 1),
+        is_active: isUserActive(selectedUserForAction) ? 1 : 0,
         created_at: selectedUserForAction.created_at || new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
@@ -391,8 +404,8 @@ export function UserManagementView() {
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedUserForAction) return;
-    if (!resetPasswordVal || resetPasswordVal.length < 6) {
-      showToast('La contraseña debe tener al menos 6 caracteres.', 'error');
+    if (!resetPasswordVal || resetPasswordVal.length < 8) {
+      showToast('La contraseña debe tener al menos 8 caracteres.', 'error');
       return;
     }
 
@@ -411,12 +424,7 @@ export function UserManagementView() {
             email: selectedUserForAction.email,
             role: selectedUserForAction.role,
             password_hash: newHash,
-            is_active:
-              typeof selectedUserForAction.is_active === 'boolean'
-                ? selectedUserForAction.is_active
-                  ? 1
-                  : 0
-                : (selectedUserForAction.is_active ?? 1),
+            is_active: isUserActive(selectedUserForAction) ? 1 : 0,
             created_at: selectedUserForAction.created_at || new Date().toISOString(),
             updated_at: new Date().toISOString(),
           }).catch(() => ({ success: false }));
@@ -439,12 +447,7 @@ export function UserManagementView() {
         email: selectedUserForAction.email,
         role: selectedUserForAction.role,
         password_hash: newHash,
-        is_active:
-          typeof selectedUserForAction.is_active === 'boolean'
-            ? selectedUserForAction.is_active
-              ? 1
-              : 0
-            : (selectedUserForAction.is_active ?? 1),
+        is_active: isUserActive(selectedUserForAction) ? 1 : 0,
         created_at: selectedUserForAction.created_at || new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
@@ -468,7 +471,7 @@ export function UserManagementView() {
       return;
     }
 
-    const nextState = user.is_active === 0;
+    const nextState = !isUserActive(user);
     try {
       if ((window as any).pywebview?.api?.toggle_user_status_admin) {
         const res = await (window as any).pywebview.api.toggle_user_status_admin(
@@ -633,7 +636,7 @@ export function UserManagementView() {
                 </tr>
               ) : (
                 filteredUsers.map((u) => {
-                  const isActive = u.is_active !== 0;
+                  const isActive = isUserActive(u);
                   return (
                     <tr
                       key={u.id || u.username}
@@ -667,7 +670,7 @@ export function UserManagementView() {
                                   type="button"
                                   disabled={purgingDuplicateUser === u.username}
                                   onClick={() => handlePurgeDuplicates(u)}
-                                  title={`Documento(s) duplicado(s) en Firestore: ${u.duplicateDocIds.join(', ')}. Haz clic para limpiar.`}
+                                  title={`Documento(s) duplicado(s) en la nube: ${u.duplicateDocIds.join(', ')}. Haz clic para limpiar.`}
                                   className="px-2 py-0.5 rounded-md text-[9px] bg-amber-950/90 hover:bg-amber-900 text-amber-300 border border-amber-600/50 font-bold cursor-pointer transition-colors disabled:opacity-50"
                                 >
                                   {purgingDuplicateUser === u.username
@@ -975,13 +978,14 @@ export function UserManagementView() {
 
               <div>
                 <label className="block text-slate-400 font-bold uppercase text-[10px] mb-1">
-                  Nueva Contraseña (Opcional - dejar vacío si no cambia)
+                  Nueva Contraseña (Opcional - mínimo 8 caracteres si cambia)
                 </label>
                 <input
                   type="password"
+                  minLength={8}
                   value={editPassword}
                   onChange={(e) => setEditPassword(e.target.value)}
-                  placeholder="Dejar en blanco para mantener actual"
+                  placeholder="Dejar en blanco para mantener actual (mín. 8 caracteres)"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500"
                 />
               </div>
@@ -1100,13 +1104,15 @@ export function UserManagementView() {
 
               <div>
                 <label className="block text-slate-400 font-bold uppercase text-[10px] mb-1">
-                  Contraseña Inicial
+                  Contraseña Inicial (mínimo 8 caracteres)
                 </label>
                 <input
                   type="password"
                   required
+                  minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Mínimo 8 caracteres"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500 font-mono"
                 />
               </div>
@@ -1151,13 +1157,15 @@ export function UserManagementView() {
             <form onSubmit={handleResetPassword} className="space-y-3.5 text-xs">
               <div>
                 <label className="block text-slate-400 font-bold uppercase text-[10px] mb-1">
-                  Nueva Contraseña para {selectedUserForAction.full_name}
+                  Nueva Contraseña para {selectedUserForAction.full_name} (mín. 8 caracteres)
                 </label>
                 <input
                   type="password"
                   required
+                  minLength={8}
                   value={resetPasswordVal}
                   onChange={(e) => setResetPasswordVal(e.target.value)}
+                  placeholder="Mínimo 8 caracteres"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-white outline-none focus:border-amber-500 font-mono"
                 />
               </div>

@@ -39,7 +39,7 @@ import {
   isMainLineItem,
   isValidCommercialMargin,
 } from '../core/calculations';
-import { canWrite } from '../utils/accessControl';
+import { canWrite, isAdminRole } from '../utils/accessControl';
 import {
   saveParamProfile,
   deleteParamProfile,
@@ -94,9 +94,9 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   onProfileUpdated,
 }) => {
   const notifyChange = onChange || onChangeParams;
-  const { currentUser } = useCiscoAutomatedStore();
+  const { currentUser, isClientMode } = useCiscoAutomatedStore();
   const userCanWrite = canWrite(currentUser);
-  const { isClientMode } = useCiscoAutomatedStore();
+  const isAdmin = isAdminRole(currentUser);
 
   // Active Parameter Mode: 'standard' vs 'custom_lines'
   const activeMode: PricingParameterMode = params.parameterMode || 'standard';
@@ -123,6 +123,12 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   React.useEffect(() => {
     setCurrentActiveProfile(activeProfile || null);
   }, [activeProfile]);
+
+  React.useEffect(() => {
+    if (showConfigModal) {
+      setCustomPartnerInput(currentActiveProfile?.partnerName || detectedPartner || '');
+    }
+  }, [showConfigModal, currentActiveProfile?.partnerName, detectedPartner]);
 
   const isOnlyLicensing = useMemo(() => isPureLicensingQuote(items as any), [items]);
 
@@ -241,11 +247,17 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
 
   const handleSaveProfile = async () => {
     if (!userCanWrite) return;
+    if (scope === 'partner' && !customPartnerInput.trim()) {
+      setToastFeedback('Ingresa el nombre del Partner antes de guardar.');
+      setTimeout(() => setToastFeedback(null), 4000);
+      return;
+    }
     setIsSaving(true);
     try {
+      const targetPartner = scope === 'partner' ? customPartnerInput.trim() : undefined;
       const res = await saveParamProfile({
         scope,
-        partnerName: scope === 'partner' ? effectivePartner : undefined,
+        partnerName: targetPartner,
         params,
         durationType,
       });
@@ -254,7 +266,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
         setCurrentActiveProfile(res.record);
         if (onProfileUpdated) onProfileUpdated(res.record);
 
-        const targetLabel = scope === 'partner' ? effectivePartner : 'Todos los Partners (Global)';
+        const targetLabel = scope === 'partner' ? targetPartner : 'Todos los Partners (Global)';
         const durLabel =
           durationType === 'permanent'
             ? 'de forma permanente'
@@ -278,16 +290,21 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   };
 
   const handleDeleteProfile = async () => {
-    if (!userCanWrite) return;
+    if (!userCanWrite || !isAdmin) return;
     setIsDeleting(true);
     try {
-      await deleteParamProfile({
+      const res = await deleteParamProfile({
         scope: currentActiveProfile?.scope || scope,
         partnerName:
           (currentActiveProfile?.scope || scope) === 'partner'
             ? currentActiveProfile?.partnerName || effectivePartner
             : undefined,
       });
+      if (!res?.success) {
+        setToastFeedback(res?.error || 'No se pudo eliminar la regla personalizada en la nube.');
+        setTimeout(() => setToastFeedback(null), 5000);
+        return;
+      }
       setCurrentActiveProfile(null);
       if (onProfileUpdated) onProfileUpdated(null);
       if (notifyChange) {
@@ -304,6 +321,8 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
       setTimeout(() => setToastFeedback(null), 4000);
     } catch (err) {
       console.error(err);
+      setToastFeedback('Error inesperado al intentar eliminar la regla.');
+      setTimeout(() => setToastFeedback(null), 4000);
     } finally {
       setIsDeleting(false);
     }
@@ -1197,7 +1216,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
                   <div className="relative">
                     <input
                       type="text"
-                      value={customPartnerInput || detectedPartner}
+                      value={customPartnerInput}
                       onChange={(e) => setCustomPartnerInput(e.target.value)}
                       placeholder="Nombre del Partner (ej. Supplyline)"
                       className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-500 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-600 focus:outline-none"
@@ -1245,13 +1264,13 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
             {/* Botones de Acción */}
             <div className="space-y-2 pt-2 border-t border-slate-800">
               <div className="flex justify-between items-center gap-2">
-                {isProfileActive(currentActiveProfile) ? (
+                {isAdmin && isProfileActive(currentActiveProfile) ? (
                   <button
                     type="button"
                     disabled={isDeleting}
                     onClick={handleDeleteProfile}
                     className="px-2.5 py-1.5 rounded-xl bg-rose-950/40 text-rose-300 border border-rose-800/40 hover:bg-rose-900/60 transition-all text-[10px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                    title="Eliminar regla personalizada y volver a parámetros de fábrica"
+                    title="Eliminar regla personalizada y volver a parámetros de fábrica (solo Administrador)"
                   >
                     <Trash2 className="w-3 h-3 text-rose-400" />
                     <span>{isDeleting ? 'Quitando...' : 'Quitar regla'}</span>

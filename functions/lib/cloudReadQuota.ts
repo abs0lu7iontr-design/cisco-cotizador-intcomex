@@ -227,12 +227,11 @@ export function recordCloudDbReads(
 
   if (
     env?.EDGE_SECURITY_KV &&
+    typeof waitUntil === 'function' &&
     (state.pendingReads >= FLUSH_MIN_DELTA || nowMs - state.lastFlushMs >= FLUSH_MIN_INTERVAL_MS)
   ) {
     const flushPromise = flushPendingToKv(env, today).catch(() => {});
-    if (typeof waitUntil === 'function') {
-      waitUntil(flushPromise);
-    }
+    waitUntil(flushPromise);
   }
 }
 

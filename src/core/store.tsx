@@ -15,6 +15,7 @@ import {
 import {
   getLocalPlatformConfig,
   saveLocalPlatformConfig,
+  resetPlatformConfigMemoryCache,
 } from './storage/localPlatformConfig';
 import { recalculateEstimateResult, roundFinancial } from './calculations';
 import { initOfflineSyncListeners } from './storage/offlineSyncQueue';
@@ -231,6 +232,7 @@ export interface CiscoAutomatedState {
   setEstimateVersionNumber: (v: number) => void;
   estimateVersionTag: string;
   baselineV0Amount: number;
+  activeEstimatePrivacy: ActiveEstimatePrivacyMeta | null;
 
   // Detección de Archivos Misrouted (ej: CCW-R en módulo CCW o viceversa)
   misroutedFileAlert: MisroutedFileAlert | null;
@@ -258,6 +260,16 @@ export interface CiscoAutomatedState {
   logout: (options?: { wipeLocalDevice?: boolean; revokeAllSessions?: boolean }) => Promise<void>;
 }
 
+export interface ActiveEstimatePrivacyMeta {
+  sourceId?: string;
+  isRestricted?: boolean;
+  isLocalOnly?: boolean;
+  storageScope?: 'cloud' | 'local_only';
+  privacyLevel?: 'public' | 'restricted' | 'local_only';
+  allowedUsers?: string[];
+  versionTag?: string;
+}
+
 export interface SaveEstimateCloudOptions {
   partnerName?: string;
   clientFinalName?: string;
@@ -267,6 +279,7 @@ export interface SaveEstimateCloudOptions {
   isLocalOnly?: boolean;
   storageScope?: 'cloud' | 'local_only';
   privacyLevel?: 'public' | 'restricted' | 'local_only';
+  allowedUsers?: string[];
   versionNumber?: number;
   versionTag?: string;
   autoIncrementIfExisting?: boolean;
@@ -459,6 +472,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   const [estimateVersionNumber, setEstimateVersionNumber] = useState<number>(1);
   const [estimateVersionTag, setEstimateVersionTag] = useState<string>('v1');
   const [baselineV0Amount, setBaselineV0Amount] = useState<number>(0);
+  const [activeEstimatePrivacy, setActiveEstimatePrivacy] = useState<ActiveEstimatePrivacyMeta | null>(null);
 
   // 6. Dominio de Auditoría y Observador de Minería
   const [miningAuditData, setMiningAuditData] = useState<AuditReport | null>(null);
@@ -725,6 +739,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       const currentLoadSeq = ++loadSeqRef.current;
       isLoadingBufferRef.current = true;
       recalculatedFromVersionRef.current = null;
+      setActiveEstimatePrivacy(null);
       setIsProcessing(true);
       setErrorMessage(null);
 
@@ -1288,6 +1303,28 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       setBaselineV0Amount(baseV0);
       setIsRecalculated(activeVersion > 1);
 
+      const resolvedLocalOnly = Boolean(
+        record.isLocalOnly ||
+        record.storageScope === 'local_only' ||
+        record.privacyLevel === 'local_only'
+      );
+      const resolvedRestricted =
+        !resolvedLocalOnly &&
+        Boolean(record.isRestricted || record.privacyLevel === 'restricted');
+      setActiveEstimatePrivacy({
+        sourceId: record.id || undefined,
+        isLocalOnly: resolvedLocalOnly,
+        isRestricted: resolvedRestricted,
+        storageScope: resolvedLocalOnly ? 'local_only' : 'cloud',
+        privacyLevel: resolvedLocalOnly
+          ? 'local_only'
+          : resolvedRestricted
+            ? 'restricted'
+            : 'public',
+        allowedUsers: Array.isArray(record.allowedUsers) ? [...record.allowedUsers] : undefined,
+        versionTag: activeVersionTag,
+      });
+
       const auditReport = executeSafeMiningAudit({
         headerInfo: nextResult.headerInfo,
         items: reconstructedItems,
@@ -1378,6 +1415,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     setEstimateVersionNumber(1);
     setEstimateVersionTag('v1');
     setBaselineV0Amount(0);
+    setActiveEstimatePrivacy(null);
     setProcessedResult(estimate);
     const resolvedFileName = estimate.fileName || `Cisco_API_${estimate.headerInfo?.estimateId || 'Estimate'}.xlsx`;
     setCurrentFileName(resolvedFileName);
@@ -1479,11 +1517,32 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         `${processedResult.headerInfo.estimateId || 'Estimate'}.xlsx`
       ).trim();
 
+      const hasExplicitPrivacy =
+        options?.isLocalOnly !== undefined ||
+        options?.isRestricted !== undefined ||
+        options?.storageScope !== undefined ||
+        options?.privacyLevel !== undefined;
+
       const isLocalOnly = Boolean(
-        options?.isLocalOnly ||
-        options?.storageScope === 'local_only' ||
-        options?.privacyLevel === 'local_only'
+        hasExplicitPrivacy
+          ? options?.isLocalOnly ||
+            options?.storageScope === 'local_only' ||
+            options?.privacyLevel === 'local_only'
+          : activeEstimatePrivacy?.isLocalOnly ||
+            activeEstimatePrivacy?.storageScope === 'local_only' ||
+            activeEstimatePrivacy?.privacyLevel === 'local_only'
       );
+      const isRestricted =
+        !isLocalOnly &&
+        Boolean(
+          hasExplicitPrivacy
+            ? options?.isRestricted || options?.privacyLevel === 'restricted'
+            : activeEstimatePrivacy?.isRestricted || activeEstimatePrivacy?.privacyLevel === 'restricted'
+        );
+      const resolvedAllowedUsers =
+        options?.allowedUsers !== undefined
+          ? options.allowedUsers
+          : activeEstimatePrivacy?.allowedUsers;
 
       const recalculatedFromVersion = recalculatedFromVersionRef.current;
       let resolvedVersionNum = options?.versionNumber;
@@ -1515,10 +1574,13 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         modelName: options?.modelName || undefined,
         originalFileName: resolvedFileName,
         createdAt: new Date().toISOString(),
-        isRestricted: options?.isRestricted,
+        isRestricted,
         isLocalOnly,
         storageScope: isLocalOnly ? 'local_only' : 'cloud',
-        privacyLevel: isLocalOnly ? 'local_only' : options?.isRestricted ? 'restricted' : 'public',
+        privacyLevel: isLocalOnly ? 'local_only' : isRestricted ? 'restricted' : 'public',
+        ...(Array.isArray(resolvedAllowedUsers) && resolvedAllowedUsers.length > 0
+          ? { allowedUsers: resolvedAllowedUsers }
+          : {}),
         activeVersion: resolvedVersionNum,
         activeVersionTag: resolvedVersionTag,
         baselineV0Amount: resolvedBaseline,
@@ -1630,6 +1692,15 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           setEstimateVersionTag(res.versionTag);
         }
         setBaselineV0Amount(resolvedBaseline);
+        setActiveEstimatePrivacy({
+          sourceId: res.id || activeEstimatePrivacy?.sourceId,
+          isLocalOnly,
+          isRestricted,
+          storageScope: isLocalOnly ? 'local_only' : 'cloud',
+          privacyLevel: isLocalOnly ? 'local_only' : isRestricted ? 'restricted' : 'public',
+          allowedUsers: Array.isArray(resolvedAllowedUsers) ? [...resolvedAllowedUsers] : undefined,
+          versionTag: res.versionTag || activeEstimatePrivacy?.versionTag,
+        });
       }
       return res;
     },
@@ -1643,6 +1714,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       fastTrackPromoMap,
       estimateVersionNumber,
       baselineV0Amount,
+      activeEstimatePrivacy,
     ]
   );
 
@@ -1797,6 +1869,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     setEstimateVersionNumber(1);
     setEstimateVersionTag('v1');
     setBaselineV0Amount(0);
+    setActiveEstimatePrivacy(null);
     setMiningAuditData(null);
     setIsMiningAuditModalOpen(false);
     setMiningAlertData(null);
@@ -1828,9 +1901,21 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     try {
       sessionStorage.removeItem('cisco_api_session_secret_v1');
       sessionStorage.removeItem('cisco_fedex_track_session_secrets_v1');
+      sessionStorage.removeItem('fedex_secret_key');
+      sessionStorage.removeItem('fedex_api_key');
       for (let i = sessionStorage.length - 1; i >= 0; i--) {
         const key = sessionStorage.key(i);
-        if (key && (key.startsWith('cisco_psirt_') || (wipeLocalDevice && (key.startsWith('cisco_') || key.startsWith('idb_fallback_'))))) {
+        const lowerKey = key ? key.toLowerCase() : '';
+        if (
+          key &&
+          (key.startsWith('cisco_psirt_') ||
+            lowerKey.includes('fedex_secret') ||
+            lowerKey.includes('fedex_api_secret') ||
+            (wipeLocalDevice &&
+              (key.startsWith('cisco_') ||
+                key.startsWith('idb_fallback_') ||
+                lowerKey.includes('fedex'))))
+        ) {
           sessionStorage.removeItem(key);
         }
       }
@@ -1840,31 +1925,53 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       localStorage.removeItem('cisco_fedex_track_client_vault_v1');
       localStorage.removeItem('cisco_fedex_live_cache_v1');
       localStorage.removeItem('cisco_automated_eox_v5_cache_v1');
+      localStorage.removeItem('fedex_secret_key');
+      localStorage.removeItem('fedex_api_key');
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i);
         if (!key) continue;
-        if (key.startsWith('cisco_fedex_track_client_vault_v1::')) {
+        const lowerKey = key.toLowerCase();
+        if (
+          key.startsWith('cisco_fedex_track_client_vault_v1::') ||
+          lowerKey.includes('fedex_secret') ||
+          lowerKey.includes('fedex_api_secret')
+        ) {
           localStorage.removeItem(key);
           continue;
         }
         if (
           wipeLocalDevice &&
-          (key.startsWith('cisco_') || key.startsWith('idb_fallback_') || key.includes('estimate_versions_vault'))
+          (key.startsWith('cisco_') ||
+            key.startsWith('idb_fallback_') ||
+            key.includes('estimate_versions_vault') ||
+            lowerKey.includes('fedex'))
         ) {
           localStorage.removeItem(key);
         }
       }
     } catch {}
     if (wipeLocalDevice) {
+      try {
+        resetPlatformConfigMemoryCache();
+      } catch {}
       await import('../modules/security/offlineDeviceAuth')
         .then((m) => m.clearAllOfflineDeviceVerifiers())
         .catch(() => {});
       await import('../core/serviceWorkerManager')
         .then((m) => m.purgeServiceWorkerCaches())
         .catch(() => {});
-      // ANCI / Ley N° 21.719: purga física de IndexedDB y OPFS SQLite en dispositivo extraviado o cierre seguro
+      // ANCI / Ley N° 21.719: purga de cachés en memoria y cierre de handles antes de borrar IndexedDB y OPFS SQLite
+      await import('./storage/sqliteStorageEngine')
+        .then((m) => m.resetSqliteStorageRuntimeState?.())
+        .catch(() => {});
+      await import('./storage/indexedDbStorage')
+        .then((m) => m.resetIndexedDbStorageRuntimeState?.())
+        .catch(() => {});
       await import('../modules/storage/indexedDbCollectionStore')
-        .then((m) => m.closeCollectionsDb?.())
+        .then(async (m) => {
+          m.resetIndexedDbCollectionMemoryCache?.();
+          await m.closeCollectionsDb?.();
+        })
         .catch(() => {});
       if (typeof indexedDB !== 'undefined' && typeof indexedDB.deleteDatabase === 'function') {
         const dbNames = ['CiscoAutomatedDB', 'CiscoAppCollectionsDB', 'CiscoSqliteFallbackDB'];
@@ -1993,6 +2100,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       setEstimateVersionNumber,
       estimateVersionTag,
       baselineV0Amount,
+      activeEstimatePrivacy,
       misroutedFileAlert,
       setMisroutedFileAlert,
       pendingCcwrFile,
@@ -2063,6 +2171,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       estimateVersionNumber,
       estimateVersionTag,
       baselineV0Amount,
+      activeEstimatePrivacy,
       misroutedFileAlert,
       setMisroutedFileAlert,
       pendingCcwrFile,

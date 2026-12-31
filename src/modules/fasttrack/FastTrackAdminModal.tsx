@@ -73,7 +73,7 @@ export function FastTrackAdminModal({
       if (onStatsChange) onStatsChange(s);
 
       if (s.totalSkus > 0) {
-        const items = await getAllFastTrackItems(100);
+        const items = await getAllFastTrackItems(Infinity);
         setPreviewItems(items);
       } else {
         setPreviewItems([]);
@@ -92,7 +92,7 @@ export function FastTrackAdminModal({
         if (onStatsChange) onStatsChange(s);
 
         if (s.totalSkus > 0) {
-          const items = await getAllFastTrackItems(100);
+          const items = await getAllFastTrackItems(Infinity);
           if (isMounted) setPreviewItems(items);
         } else {
           if (isMounted) setPreviewItems([]);
@@ -324,23 +324,25 @@ export function FastTrackAdminModal({
     }
     const val = e.target.value;
     if (!val) {
-      await setFastTrackValidUntil(null);
+      const syncRes = await setFastTrackValidUntil(null);
       await refreshData();
       setFeedbackMessage({
         type: 'warning',
-        text: '⚠️ Vigencia eliminada (sin fecha de expiración configurada).',
+        text: syncRes.cloudSynced
+          ? '⚠️ Vigencia eliminada y sincronizada en la nube (sin fecha de expiración configurada).'
+          : '⚠️ Vigencia eliminada localmente (sin fecha de expiración configurada).',
       });
       return;
     }
     const [y, m, d] = val.split('-').map(Number);
     if (!y || !m || !d) return;
-    const localDate = new Date(y, m - 1, d, 23, 59, 59);
+    const localDate = new Date(y, m - 1, d, 23, 59, 59, 999);
     const timestamp = localDate.getTime();
-    await setFastTrackValidUntil(timestamp);
+    const syncRes = await setFastTrackValidUntil(timestamp);
     await refreshData();
     setFeedbackMessage({
       type: 'success',
-      text: `📅 Vigencia del catálogo actualizada al ${String(d).padStart(2, '0')}-${String(m).padStart(2, '0')}-${y}.`,
+      text: `📅 Vigencia del catálogo actualizada al ${String(d).padStart(2, '0')}-${String(m).padStart(2, '0')}-${y}${syncRes.cloudSynced ? ' y sincronizada en la nube.' : ' (guardada localmente).'}`,
     });
   };
 
@@ -354,11 +356,11 @@ export function FastTrackAdminModal({
     newTarget.setDate(newTarget.getDate() + days);
     newTarget.setHours(23, 59, 59, 999);
     const timestamp = newTarget.getTime();
-    await setFastTrackValidUntil(timestamp);
+    const syncRes = await setFastTrackValidUntil(timestamp);
     await refreshData();
     setFeedbackMessage({
       type: 'success',
-      text: `📅 Vigencia extendida (+${days} días) hasta el ${newTarget.toLocaleDateString('es-CL')}.`,
+      text: `📅 Vigencia extendida (+${days} días) hasta el ${newTarget.toLocaleDateString('es-CL')}${syncRes.cloudSynced ? ' y sincronizada en la nube.' : ' (guardada localmente).'}`,
     });
   };
 
@@ -372,11 +374,16 @@ export function FastTrackAdminModal({
     return `${y}-${m}-${day}`;
   };
 
-  const filteredPreview = previewItems.filter(
-    (item) =>
-      item.partNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (item.description && item.description.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const matchedAllItems = normalizedQuery
+    ? previewItems.filter(
+        (item) =>
+          item.partNumber.toLowerCase().includes(normalizedQuery) ||
+          (item.description && item.description.toLowerCase().includes(normalizedQuery)) ||
+          (item.category && item.category.toLowerCase().includes(normalizedQuery))
+      )
+    : previewItems;
+  const filteredPreview = matchedAllItems.slice(0, 100);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in">
@@ -678,7 +685,11 @@ export function FastTrackAdminModal({
             <div className="space-y-3 pt-2 border-t border-slate-800">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-xs font-bold text-slate-300 flex items-center space-x-2">
-                  <span>Muestra de Catálogo ({stats.totalSkus.toLocaleString()} SKUs en IndexedDB)</span>
+                  <span>
+                    {normalizedQuery
+                      ? `Coincidencias: ${matchedAllItems.length.toLocaleString()} de ${stats.totalSkus.toLocaleString()} SKUs${matchedAllItems.length > 100 ? ' (mostrando primeros 100)' : ''}`
+                      : `Muestra de Catálogo (${stats.totalSkus.toLocaleString()} SKUs en IndexedDB)`}
+                  </span>
                 </div>
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />

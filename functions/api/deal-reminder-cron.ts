@@ -40,8 +40,35 @@ export const onRequestOptions: PagesFunction<EdgeEnv> = async (context) => {
   });
 };
 
+function getChileDateKey(now: Date = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Santiago',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+function getChileHour(now: Date = new Date()): number {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Santiago',
+      hour: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const hourStr = parts.find((p) => p.type === 'hour')?.value;
+    const parsed = Number(hourStr);
+    if (Number.isFinite(parsed)) return parsed === 24 ? 0 : parsed;
+  } catch {}
+  return (now.getUTCHours() - 4 + 24) % 24;
+}
+
 function getChileGreeting(now: Date = new Date()): string {
-  const chileHour = (now.getUTCHours() - 3 + 24) % 24;
+  const chileHour = getChileHour(now);
   return chileHour < 12 ? 'Buenos días' : 'Buenas tardes';
 }
 
@@ -282,7 +309,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
     }, context.env.PUBLIC_APP_URL);
 
     const sendResult = await sendEmail(targetEmail, subject, htmlContent, context.env,
-      `deal-reminder/${reminderId}/${new Date().toISOString().slice(0, 10)}`);
+      `deal-reminder/${reminderId}/${getChileDateKey()}`);
     if (!sendResult.success) {
       return new Response(
         JSON.stringify({ success: false, error: sendResult.error, targetEmail, dealId }),

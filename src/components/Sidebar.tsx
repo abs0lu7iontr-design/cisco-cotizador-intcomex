@@ -252,7 +252,7 @@ export function Sidebar({
         </div>
 
         {/* Icon Nav */}
-        <nav className="flex-1 space-y-2">
+        <nav className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar space-y-2">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = currentView === item.id;

@@ -22,7 +22,7 @@ import {
 import { sanitizeForFirestore } from '../cloud/firestoreService';
 import { isAppOffline, isFlushingOfflineQueueNow } from '../../core/storage/offlineModeManager';
 import { enqueueOfflineAction } from '../../core/storage/offlineSyncQueue';
-import { isAdminRole } from '../../utils/accessControl';
+import { canWrite, isAdminRole } from '../../utils/accessControl';
 import {
   hydrateAndMigrateCollection,
   putCollectionRecordsBatch,
@@ -58,12 +58,33 @@ registerProjectScopedCleanup(() => {
   inMemoryTickets = [];
 });
 
+const isTerminalTicketStatus = (status: TicketStatus): boolean =>
+  status === 'RESOLVED' || status === 'CLOSED' || status === 'REJECTED';
+
 /**
  * Computes live SLA status and remaining time for any ticket.
  */
 export function computeSlaInfo(ticket: FeedbackTicket): SlaInfo {
   const targetMs = (ticket.targetHours || 72) * 60 * 60 * 1000;
   const createdMs = new Date(ticket.createdAt).getTime();
+
+  if (ticket.status === 'REJECTED') {
+    const endMs = ticket.resolvedAt
+      ? new Date(ticket.resolvedAt).getTime()
+      : ticket.updatedAt
+        ? new Date(ticket.updatedAt).getTime()
+        : createdMs;
+    const elapsedMs = Math.max(0, endMs - createdMs);
+    const percentUsed = Math.min(100, Math.max(0, Math.round((elapsedMs / targetMs) * 100)));
+    return {
+      status: 'ON_TIME',
+      remainingMs: Math.max(0, targetMs - elapsedMs),
+      formattedRemaining: 'Cerrado (Rechazado)',
+      isBreached: false,
+      percentUsed,
+    };
+  }
+
   const endMs =
     ticket.status === 'RESOLVED' || ticket.status === 'CLOSED'
       ? ticket.resolvedAt
@@ -323,6 +344,12 @@ export async function createFeedbackTicket(
   currentUser: UserSession
 ): Promise<{ success: boolean; ticket?: FeedbackTicket; error?: string }> {
   try {
+    if (!canWrite(currentUser)) {
+      return {
+        success: false,
+        error: 'Perfil Solo Lectura (Viewer) no autorizado para crear tickets.',
+      };
+    }
     const ticketId = generateTicketId();
     const createdAt = new Date().toISOString();
     const targetHours = SLA_TARGET_HOURS[input.priority] || 72;
@@ -380,7 +407,7 @@ export async function createFeedbackTicket(
       return {
         success: true,
         ticket: newTicket,
-        error: 'Modo Offline: Ticket guardado en tu PC y encolado para subir a Firestore.',
+        error: 'Modo Offline: Ticket guardado en tu PC y encolado para subir a la nube.',
       };
     }
 
@@ -470,11 +497,11 @@ export async function addFeedbackResponse(
     let resolvedAt = currentTicket.resolvedAt;
     let timeToResolutionMinutes = currentTicket.timeToResolutionMinutes;
 
-    if ((updatedStatus === 'RESOLVED' || updatedStatus === 'CLOSED') && !currentTicket.resolvedAt) {
+    if (isTerminalTicketStatus(updatedStatus) && !currentTicket.resolvedAt) {
       resolvedAt = nowIso;
       const createdMs = new Date(currentTicket.createdAt).getTime();
       timeToResolutionMinutes = Math.max(0, Math.round((Date.now() - createdMs) / (1000 * 60)));
-    } else if (updatedStatus !== 'RESOLVED' && updatedStatus !== 'CLOSED') {
+    } else if (!isTerminalTicketStatus(updatedStatus)) {
       resolvedAt = undefined;
       timeToResolutionMinutes = undefined;
     }
@@ -539,7 +566,7 @@ export async function addFeedbackResponse(
       }
       return {
         success: false,
-        error: `No se pudo sincronizar la respuesta con Firestore (encolada en PC): ${fsErr?.message || 'Permisos insuficientes'}`,
+        error: `No se pudo sincronizar la respuesta con la nube (encolada en PC): ${fsErr?.message || 'Permisos insuficientes'}`,
       };
     }
 
@@ -572,11 +599,11 @@ export async function updateFeedbackTicketStatus(
     let resolvedAt = currentTicket.resolvedAt;
     let timeToResolutionMinutes = currentTicket.timeToResolutionMinutes;
 
-    if ((newStatus === 'RESOLVED' || newStatus === 'CLOSED') && !currentTicket.resolvedAt) {
+    if (isTerminalTicketStatus(newStatus) && !currentTicket.resolvedAt) {
       resolvedAt = nowIso;
       const createdMs = new Date(currentTicket.createdAt).getTime();
       timeToResolutionMinutes = Math.max(0, Math.round((Date.now() - createdMs) / (1000 * 60)));
-    } else if (newStatus !== 'RESOLVED' && newStatus !== 'CLOSED') {
+    } else if (!isTerminalTicketStatus(newStatus)) {
       resolvedAt = undefined;
       timeToResolutionMinutes = undefined;
     }
@@ -643,7 +670,7 @@ export async function updateFeedbackTicketStatus(
       }
       return {
         success: false,
-        error: `No se pudo actualizar el estado en Firestore (encolado en PC): ${fsErr?.message || 'Permisos insuficientes'}`,
+        error: `No se pudo actualizar el estado en la nube (encolado en PC): ${fsErr?.message || 'Permisos insuficientes'}`,
       };
     }
 
@@ -692,7 +719,7 @@ export async function deleteFeedbackTicket(
       return {
         success: false,
         error: isPermDenied
-          ? 'Permisos insuficientes en Firestore para eliminar este ticket.'
+          ? 'Permisos insuficientes para eliminar este ticket.'
           : errMsg || 'Error eliminando ticket de la nube',
       };
     }
@@ -849,7 +876,7 @@ export async function saveTicketAiDiagnosis(
       }
       return {
         success: false,
-        error: `No se pudo sincronizar el dictamen IA con Firestore (encolado en PC): ${fsErr?.message || 'Error de red'}`,
+        error: `No se pudo sincronizar el dictamen IA con la nube (encolado en PC): ${fsErr?.message || 'Error de red'}`,
       };
     }
 

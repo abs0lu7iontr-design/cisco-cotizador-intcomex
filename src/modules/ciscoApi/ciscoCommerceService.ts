@@ -141,7 +141,7 @@ export function convertCiscoEstimateToProcessedResult(
     const id = explicitId ? `cisco:${explicitId}` : `row:${index}`;
     if (hierarchy.has(id)) throw new Error(`Cisco devolvió una línea de configuración duplicada (${explicitId}).`);
     const parentId = String(line.configurationLineReference?.parentLineId ?? '').trim();
-    const isRoot = parentId === '' || parentId === '0';
+    const isRoot = parentId === '' || parentId === '0' || (explicitId !== '' && parentId === explicitId);
     const node = { parentId: isRoot ? '' : `cisco:${parentId}`, displayNumber: isRoot ? `${++parentCounter}.0` : undefined, childCount: 0 };
     idsByIndex.set(index, id);
     hierarchy.set(id, node);
@@ -196,22 +196,45 @@ export function convertCiscoEstimateToProcessedResult(
       ? 'Entrega Digital (ED)'
       : formatLeadTime(leadTimeDays);
 
-    // Precios (preservar $0 exacto en descuentos 100% y qty = 0 cuando venga explícito)
-    const rawQty = lineData.quantity?.measurement;
-    const qty = rawQty != null && Number.isFinite(Number(rawQty)) && Number(rawQty) >= 0 ? Number(rawQty) : 1;
-    const unitListPrice = Number(lineData.financialDetails?.unitListPrice?.amount) || 0;
-    const providedDiscount = Number(lineData.financialDetails?.discounts?.[0]?.rate?.measurement) || 0;
-    const rawNetPrice = lineData.financialDetails?.unitNetPrice?.amount;
-    const rawExtended = lineData.financialDetails?.extendedNetPrice?.amount;
-    const extendedNetCcw = rawExtended != null && Number.isFinite(Number(rawExtended)) ? Number(rawExtended) : undefined;
-    const unitNetCcw = rawNetPrice != null && Number.isFinite(Number(rawNetPrice)) ? Number(rawNetPrice)
+    // Precios (preservar $0 exacto en descuentos 100% y qty = 0 cuando venga explícito; tratar "" como ausente)
+    const parseOptionalAmount = (val: unknown): number | undefined => {
+      if (val === null || val === undefined) return undefined;
+      if (typeof val === 'string' && val.trim() === '') return undefined;
+      const num = Number(val);
+      return Number.isFinite(num) ? num : undefined;
+    };
+    const parsedQty = parseOptionalAmount(lineData.quantity?.measurement);
+    const qty = parsedQty !== undefined && parsedQty >= 0 ? parsedQty : 1;
+    const unitListPrice = parseOptionalAmount(lineData.financialDetails?.unitListPrice?.amount) ?? 0;
+    const providedDiscount = parseOptionalAmount(lineData.financialDetails?.discounts?.[0]?.rate?.measurement) ?? 0;
+    const parsedNetPrice = parseOptionalAmount(lineData.financialDetails?.unitNetPrice?.amount);
+    const extendedNetCcw = parseOptionalAmount(lineData.financialDetails?.extendedNetPrice?.amount);
+    const unitNetCcw = parsedNetPrice !== undefined ? parsedNetPrice
       : extendedNetCcw !== undefined && qty > 0 ? extendedNetCcw / qty
       : unitListPrice * (1 - providedDiscount / 100);
-    const discPct = unitListPrice > 0 ? roundQuoteAmount((1 - unitNetCcw / unitListPrice) * 100) : providedDiscount;
     const contract = reconcileCcwContractAmounts({ partNumber: sku, description: desc, qty,
       unitNetCcw, extNetCcw: extendedNetCcw ?? unitNetCcw * qty, isMotherLine: isParent });
     const months = contract.detectedDurationMonths > 1 ? contract.detectedDurationMonths : extractInitialTermMonths(desc);
     const isPeriodicSubscription = isIntangible && contract.isPeriodicSubscription && months > 1;
+    let rawDiscPct: number;
+    if (unitListPrice > 0) {
+      const compareAgainstFullTermList =
+        isPeriodicSubscription &&
+        months > 1 &&
+        (unitNetCcw > unitListPrice || (parsedNetPrice === undefined && extendedNetCcw !== undefined));
+      const compareListPrice = compareAgainstFullTermList ? unitListPrice * months : unitListPrice;
+      const compareNetPrice = compareAgainstFullTermList ? contract.realUnitCost : unitNetCcw;
+      rawDiscPct = (1 - compareNetPrice / compareListPrice) * 100;
+      if (rawDiscPct < 0 && months > 1 && unitListPrice * months >= compareNetPrice) {
+        rawDiscPct = (1 - compareNetPrice / (unitListPrice * months)) * 100;
+      }
+      if (rawDiscPct < 0) {
+        rawDiscPct = providedDiscount >= 0 ? providedDiscount : 0;
+      }
+    } else {
+      rawDiscPct = providedDiscount;
+    }
+    const discPct = roundQuoteAmount(Math.min(100, Math.max(0, rawDiscPct)));
     const lineParams = effectiveParams.parameterMode === 'custom_lines'
       ? { ...effectiveParams, ...effectiveParams.lineCustomParams?.[`${displayLineNumber.split('.')[0]}.0`] }
       : effectiveParams;

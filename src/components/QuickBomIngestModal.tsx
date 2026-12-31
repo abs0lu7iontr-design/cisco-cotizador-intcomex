@@ -23,6 +23,70 @@ interface QuickBomIngestModalProps {
   onLoadIntoQuickCalc?: (item: { partNumber: string; qty: number; netPrice: number; description: string }) => void;
 }
 
+const NON_SKU_TOKEN_RE =
+  /^(?:\d+(?:[.,]\d+)?|USD|CLP|EUR|UF|\d+(?:UDS?|PCS?|EA|UNIDADES?|MES(?:ES)?|YR|YRS|AÑOS?)|\d{4}-\d{2}-\d{2})$/i;
+
+function extractCiscoSku(line: string): string | null {
+  const sanitized = line
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/g, ' ');
+
+  const rawTokens = sanitized.split(/[\s,;()[\]{}:"']+/).filter(Boolean);
+  for (const raw of rawTokens) {
+    const token = raw.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9=]+$/g, '');
+    if (token.length < 4 || token.length > 40) continue;
+    if (!/^[A-Za-z0-9][A-Za-z0-9./-]*[A-Za-z0-9=]$/.test(token)) continue;
+    if (NON_SKU_TOKEN_RE.test(token)) continue;
+    if (!/[A-Za-z]/.test(token)) continue;
+
+    const hasDigit = /\d/.test(token);
+    const hasHyphen = token.includes('-');
+    if (hasDigit) {
+      if (/^(?:x\d+|\d+x|v\d+|\d+[a-z]{1,3})$/i.test(token)) continue;
+      return token.toUpperCase();
+    }
+    if (hasHyphen && /^[A-Z]{2,}(?:-[A-Z]{1,}){1,}=?$/.test(token)) {
+      return token.toUpperCase();
+    }
+  }
+  return null;
+}
+
+function parseLocalizedPrice(raw: string): number {
+  const cleaned = raw.trim().replace(/[.,]+$/, '').replace(/\s+/g, '');
+  if (!cleaned) return 0;
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+
+  if (hasComma && hasDot) {
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      return parseFloat(cleaned.replace(/\./g, '').replace(',', '.')) || 0;
+    }
+    return parseFloat(cleaned.replace(/,/g, '')) || 0;
+  }
+
+  if (hasComma) {
+    const parts = cleaned.split(',');
+    if (parts.length === 2 && parts[1].length <= 2) {
+      return parseFloat(`${parts[0]}.${parts[1]}`) || 0;
+    }
+    return parseFloat(cleaned.replace(/,/g, '')) || 0;
+  }
+
+  if (hasDot) {
+    const parts = cleaned.split('.');
+    if (
+      parts.length > 2 ||
+      (parts.length === 2 && parts[1].length === 3 && parts[0].length <= 3)
+    ) {
+      return parseFloat(cleaned.replace(/\./g, '')) || 0;
+    }
+    return parseFloat(cleaned) || 0;
+  }
+
+  return parseFloat(cleaned) || 0;
+}
+
 export const QuickBomIngestModal: React.FC<QuickBomIngestModalProps> = ({
   isOpen,
   onClose,
@@ -45,16 +109,13 @@ export const QuickBomIngestModal: React.FC<QuickBomIngestModalProps> = ({
 
     lines.forEach((line) => {
       const cleanLine = line.trim();
-      if (!cleanLine || cleanLine.length < 3) return;
+      if (!cleanLine || cleanLine.length < 4) return;
 
-      // Buscar candidato a Part Number Cisco (contiene guiones o mayúsculas y números)
-      // ej: C9200L-24P-4G-E, MR46-HW, CON-SNT-C9200L24, DNA-E, LIC-ENT-1YR
-      const pnMatch = cleanLine.match(/([A-Z0-9]{2,}[A-Z0-9-]{2,}[A-Z0-9=])/i);
-      if (!pnMatch) return;
+      // Buscar candidato a Part Number Cisco válido (alfanumérico con dígito o código con guiones en mayúsculas)
+      const partNumber = extractCiscoSku(cleanLine);
+      if (!partNumber) return;
 
-      const partNumber = pnMatch[1].toUpperCase();
-
-      // Buscar Cantidad (ej: "2 uds", "qty: 2", "cant 5", "x 3", o número al lado)
+      // Buscar Cantidad (ej: "2 uds", "qty: 2", "cant 5", "x 3")
       let qty = 1;
       const qtyMatch = cleanLine.match(/(?:qty|cant|cantidad|x|\*)\s*[:=]?\s*(\d+)/i) ||
                        cleanLine.match(/\b(\d+)\s*(?:uds?|unidades?|pcs?|units?)\b/i);
@@ -62,20 +123,20 @@ export const QuickBomIngestModal: React.FC<QuickBomIngestModalProps> = ({
         qty = parseInt(qtyMatch[1], 10) || 1;
       }
 
-      // Buscar Precio (ej: "$1,250.00", "USD 1250", "$ 500")
+      // Buscar Precio en formato US ($1,250.00) o Chileno/Europeo ($1.250,00 / $12.450,50)
       let netPrice = 0;
-      const priceMatch = cleanLine.match(/(?:\$|USD|usd)\s*([\d,.]+)/i) ||
-                         cleanLine.match(/([\d,.]+)\s*(?:USD|usd|\$)/i);
+      const priceMatch = cleanLine.match(/(?:\$|USD|usd)\s*([\d][.,\d]*)/i) ||
+                         cleanLine.match(/([\d][.,\d]*)\s*(?:USD|usd|\$)/i);
       if (priceMatch) {
-        const rawNum = priceMatch[1].replace(/,/g, '');
-        netPrice = parseFloat(rawNum) || 0;
+        netPrice = parseLocalizedPrice(priceMatch[1]);
       }
 
+      const escapedPn = partNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       results.push({
         partNumber,
         qty,
         netPrice,
-        description: cleanLine.replace(partNumber, '').slice(0, 50).trim(),
+        description: cleanLine.replace(new RegExp(escapedPn, 'i'), '').slice(0, 50).trim(),
       });
     });
 
