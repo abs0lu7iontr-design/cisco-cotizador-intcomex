@@ -21,6 +21,7 @@ import type {
 import type { CcwAssembledRow } from '../../modules/configuriator/ccwExcelGenerator';
 import type { ExtractedRequirementResult } from '../../modules/configuriator/aiBomExtractor';
 import type { EstimateHeaderInfo, EstimateLineItem, OverrideRuleType, ProcessedEstimateResult, QuoteParameters } from '../types';
+import type { BuildWorkbookMeta, EndCustomerReportRow } from '../../modules/cloud/endCustomerReportExporter';
 
 function toExactArrayBuffer(raw: ArrayBuffer | Uint8Array): ArrayBuffer {
   if (raw instanceof ArrayBuffer) return raw;
@@ -30,6 +31,12 @@ function toExactArrayBuffer(raw: ArrayBuffer | Uint8Array): ArrayBuffer {
 const excelWorkerApi = {
   async ping(): Promise<true> {
     return true;
+  },
+
+  async generateExecutiveWorkbook(rows: EndCustomerReportRow[], meta: BuildWorkbookMeta): Promise<ArrayBuffer> {
+    const { buildEndCustomerReportWorkbook } = await import('../../modules/cloud/endCustomerReportExporter');
+    const bytes = toExactArrayBuffer(await buildEndCustomerReportWorkbook(rows, meta));
+    return Comlink.transfer(bytes, [bytes]);
   },
 
   async parseEstimate(

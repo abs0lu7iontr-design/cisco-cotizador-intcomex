@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.59.0',
+    date: '2026-12-31',
+    commit: 'feat-v2.59.0-informe-comercial-ejecutivo',
+    title: 'Excel ejecutivo de clientes, partners y pedidos',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Filtros combinados de uno, varios o todos los clientes finales y partners.',
+      'Gráficos de tendencias, rankings y tablas de pedidos con el alcance de datos documentado en el libro.',
+      'Órdenes confirmadas y compras parciales con el importe comercial del alcance comprado.',
+    ],
+  },
+  {
     version: '2.58.3',
     date: '2026-12-31',
     commit: 'fix-v2.58.3-regresiones-comerciales',
     title: 'Arancel, compras parciales y consistencia comercial',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Hardware con cantidad positiva para activar la exención y plazos API normalizados por unidad.',

@@ -464,6 +464,36 @@ let boTrackingsInFlight: Promise<BoOrderTrackingRecord[]> | null = null;
 let lastBoCloudSyncAt = 0;
 let lastBoCloudSyncScope = '';
 
+/** Commercial reports read BO snapshots without repair, seed creation or cloud writes. */
+export async function readBoTrackingsForReport(): Promise<{
+  orders: BoOrderTrackingRecord[];
+  source: 'cloud' | 'local' | 'unavailable';
+  truncated?: boolean;
+}> {
+  const scope = commercialCacheScope();
+  const seeds = new Set(SEED_BO_ORDERS.map(({ id }) => id));
+  const deleted = getDeletedBoTrackingIds(scope);
+  const eligible = (order: BoOrderTrackingRecord) => order.id && !seeds.has(order.id) && !deleted.has(order.id);
+  const { db, isReady } = getFirestoreInstance();
+  if (!isAppOffline() && isReady && db) {
+    try {
+      await ensureFirebaseAuthSession().catch(() => false);
+      const snapshot = await getDocs(collection(db, BO_TRACKING_COLLECTION));
+      if (scope !== commercialCacheScope()) return { orders: [], source: 'unavailable' };
+      const orders = snapshot.docs.map((entry) => {
+        const order = entry.data() as BoOrderTrackingRecord;
+        return { ...order, id: order.id || entry.id };
+      }).filter(eligible);
+      return { orders, source: 'cloud', truncated: snapshot.truncated };
+    } catch {
+      // The report labels local coverage explicitly when the current cloud snapshot is unavailable.
+    }
+  }
+  if (scope !== commercialCacheScope()) return { orders: [], source: 'unavailable' };
+  const orders = getLocalBoTrackingCache(scope).filter(eligible);
+  return { orders, source: orders.length ? 'local' : 'unavailable' };
+}
+
 export async function getBoTrackings(
   forceRefresh = false,
   options?: { bypassOfflineGate?: boolean }
