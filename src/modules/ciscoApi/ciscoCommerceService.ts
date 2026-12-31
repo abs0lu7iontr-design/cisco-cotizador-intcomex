@@ -13,6 +13,7 @@ import {
   calculateLineItemCosts,
   calculateMerakiLicenseCosts,
   checkIsIntangible,
+  estimateHasMainHardware,
   extractInitialTermMonths,
   formatLeadTime,
   roundQuoteAmount,
@@ -274,6 +275,29 @@ export function convertCiscoEstimateToProcessedResult(
       isInfoRow: false,
     });
   });
+
+  // Regla Comercial Arancel Inteligente: si el Estimate API incluye Hardware principal,
+  // los accesorios con arancel automático quedan en 0%.
+  if (
+    (effectiveParams.exemptAccessoryArancelWithHardware ?? true) &&
+    estimateHasMainHardware(items)
+  ) {
+    for (const item of items) {
+      if (item.isInfoRow) continue;
+      if (item.llevaArancel) {
+        const lineParams = effectiveParams.parameterMode === 'custom_lines'
+          ? { ...effectiveParams, ...effectiveParams.lineCustomParams?.[`${item.lineNumber.split('.')[0]}.0`] }
+          : effectiveParams;
+        const marginRate = (lineParams.margenPct ?? effectiveParams.margenPct) / 100;
+        item.llevaArancel = false;
+        item.arancelExemptedByHardware = true;
+        item.costoArancel = 0;
+        item.costoTotalUnitario = roundQuoteAmount(item.netCiscoUnit + item.costoInternacion);
+        item.precioVentaUnitario = roundQuoteAmount(item.costoTotalUnitario / (1 - marginRate));
+        item.precioVentaExtendido = roundQuoteAmount(item.precioVentaUnitario * item.qty);
+      }
+    }
+  }
 
   const totalCalculated = roundQuoteAmount(items.reduce((sum, item) => sum + item.precioVentaExtendido, 0));
   const totalOriginal = roundQuoteAmount(items.reduce((sum, item) => sum + item.netCiscoUnit * item.qty, 0));

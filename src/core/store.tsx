@@ -119,6 +119,7 @@ export const DEFAULT_PARAMS: QuoteParameters = {
   margenPct: 5.0,
   parameterMode: 'standard',
   lineCustomParams: {},
+  exemptAccessoryArancelWithHardware: true,
 };
 
 export interface MisroutedFileAlert {
@@ -180,6 +181,7 @@ export interface CiscoAutomatedState {
   setCurrentUser: (user: UserSession | null) => void;
   setCurrentView: (view: NavViewId) => void;
   setParams: (params: QuoteParameters | ((prev: QuoteParameters) => QuoteParameters)) => void;
+  setExemptAccessoryArancelWithHardware: (enabled: boolean) => Promise<{ success: boolean; error?: string }>;
   setActiveQuoterTab: (tab: 'excel' | 'table' | 'calculator') => void;
   setIsSidebarOpen: (isOpen: boolean | ((prev: boolean) => boolean)) => void;
   setErrorMessage: (msg: string | null) => void;
@@ -365,8 +367,21 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
   }, []);
 
   // 2. Dominio de Parámetros Comerciales (Regla obligatoria base Intcomex: 7% Int / 6% Ar / 5% Mg;
-  // nunca se sobreescriben por mover sliders en una cotización temporal)
-  const [params, setParamsState] = useState<QuoteParameters>(() => ({ ...DEFAULT_PARAMS, lineCustomParams: {} }));
+  // nunca se sobreescriben por mover sliders en una cotización temporal;
+  // respeta la política global de exención de arancel por Hardware elegida por el Administrador)
+  const [params, setParamsState] = useState<QuoteParameters>(() => {
+    const savedExemption = getLocalPlatformConfig().exemptAccessoryArancelWithHardware;
+    return {
+      ...DEFAULT_PARAMS,
+      lineCustomParams: {},
+      exemptAccessoryArancelWithHardware: typeof savedExemption === 'boolean' ? savedExemption : true,
+    };
+  });
+  const exemptArancelRef = useRef<boolean>(params.exemptAccessoryArancelWithHardware ?? true);
+  useEffect(() => {
+    exemptArancelRef.current = params.exemptAccessoryArancelWithHardware ?? true;
+  }, [params.exemptAccessoryArancelWithHardware]);
+
   useEffect(() => {
     try {
       const cfg = getLocalPlatformConfig();
@@ -390,11 +405,80 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
     } catch {}
   }, []);
 
+  // Sincronizar política comercial global de Arancel desde el servidor para todos los usuarios
+  useEffect(() => {
+    if (!currentUser) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    let cancelled = false;
+    import('../modules/security/edgeSessionService')
+      .then(({ fetchLoginSecurityConfig }) => fetchLoginSecurityConfig())
+      .then((cfg) => {
+        if (cancelled) return;
+        if (typeof cfg?.exemptAccessoryArancelWithHardware === 'boolean') {
+          const nextVal = cfg.exemptAccessoryArancelWithHardware;
+          saveLocalPlatformConfig({ exemptAccessoryArancelWithHardware: nextVal });
+          setParamsState((prev) =>
+            prev.exemptAccessoryArancelWithHardware === nextVal
+              ? prev
+              : { ...prev, exemptAccessoryArancelWithHardware: nextVal }
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser]);
+
   const setParams = useCallback(
     (newParams: QuoteParameters | ((prev: QuoteParameters) => QuoteParameters)) => {
-      setParamsState((prev) => (typeof newParams === 'function' ? newParams(prev) : newParams));
+      setParamsState((prev) => {
+        const resolved = typeof newParams === 'function' ? newParams(prev) : newParams;
+        const nextExempt =
+          typeof resolved.exemptAccessoryArancelWithHardware === 'boolean'
+            ? resolved.exemptAccessoryArancelWithHardware
+            : prev.exemptAccessoryArancelWithHardware ?? exemptArancelRef.current;
+        return {
+          ...resolved,
+          exemptAccessoryArancelWithHardware: nextExempt,
+        };
+      });
     },
     []
+  );
+
+  const setExemptAccessoryArancelWithHardware = useCallback(
+    async (enabled: boolean): Promise<{ success: boolean; error?: string }> => {
+      const nextVal = Boolean(enabled);
+      exemptArancelRef.current = nextVal;
+      saveLocalPlatformConfig({ exemptAccessoryArancelWithHardware: nextVal });
+      setParamsState((prev) => ({
+        ...prev,
+        exemptAccessoryArancelWithHardware: nextVal,
+      }));
+      // Si el usuario activo es Administrador y está en línea, persistir globalmente en el servidor
+      const roleLower = String(currentUser?.role || '').trim().toLowerCase();
+      const isAdminActor = roleLower === 'admin' || roleLower === 'administrador';
+      if (isAdminActor && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        try {
+          const { updateAdminSecurityPolicy } = await import('../modules/security/edgeSessionService');
+          const res = await updateAdminSecurityPolicy({ exemptAccessoryArancelWithHardware: nextVal });
+          if (!res.success) {
+            return {
+              success: false,
+              error: res.error || 'Aplicado localmente, pero no se pudo sincronizar la regla en el servidor.',
+            };
+          }
+        } catch {
+          return {
+            success: false,
+            error: 'Aplicado localmente, pero hubo un error de red al guardar en el servidor.',
+          };
+        }
+      }
+      return { success: true };
+    },
+    [currentUser?.role]
   );
 
   const [detectedPartner, setDetectedPartner] = useState<string>('');
@@ -765,9 +849,13 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           return;
         }
 
+        const initialParseParams: QuoteParameters = {
+          ...DEFAULT_PARAMS,
+          exemptAccessoryArancelWithHardware: exemptArancelRef.current,
+        };
         const { result: rawResult } = await parseEstimateOffThread(
           safeBuffer,
-          DEFAULT_PARAMS,
+          initialParseParams,
           fileName,
           {},
           undefined,
@@ -800,7 +888,10 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
         );
         if (currentLoadSeq !== loadSeqRef.current) return;
         setActivePartnerProfile(appliedProfile);
-        const activeInitialParams = resolvedParams;
+        const activeInitialParams: QuoteParameters = {
+          ...resolvedParams,
+          exemptAccessoryArancelWithHardware: exemptArancelRef.current,
+        };
 
         const rawEstId = (rawResult?.headerInfo?.estimateId || '').trim();
         let currentVerNum = 1;
@@ -2112,6 +2203,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       setCurrentUser,
       setCurrentView,
       setParams,
+      setExemptAccessoryArancelWithHardware,
       setActiveQuoterTab,
       setIsSidebarOpen,
       setErrorMessage,
@@ -2197,6 +2289,7 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
       setCurrentUser,
       setCurrentView,
       setParams,
+      setExemptAccessoryArancelWithHardware,
       setActiveQuoterTab,
       setSkuOverridesMap,
       isClientMode,

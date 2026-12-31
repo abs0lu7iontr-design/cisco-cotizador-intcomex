@@ -35,6 +35,7 @@ import {
   solveGoalSeekParameters,
   GoalSeekResult,
   isPureLicensingQuote,
+  estimateHasMainHardware,
   getMotherLineKey,
   isMainLineItem,
   isValidCommercialMargin,
@@ -72,6 +73,7 @@ interface ParameterSidebarProps {
     precioVentaMensual?: number;
     isIntangible?: boolean;
     llevaArancel?: boolean;
+    arancelExemptedByHardware?: boolean;
   }>;
   overrides?: Record<number, OverrideRuleType>;
   currentTotal?: number;
@@ -94,9 +96,10 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   onProfileUpdated,
 }) => {
   const notifyChange = onChange || onChangeParams;
-  const { currentUser, isClientMode } = useCiscoAutomatedStore();
+  const { currentUser, isClientMode, setExemptAccessoryArancelWithHardware } = useCiscoAutomatedStore();
   const userCanWrite = canWrite(currentUser);
   const isAdmin = isAdminRole(currentUser);
+  const [isUpdatingArancelPolicy, setIsUpdatingArancelPolicy] = useState(false);
 
   // Active Parameter Mode: 'standard' vs 'custom_lines'
   const activeMode: PricingParameterMode = params.parameterMode || 'standard';
@@ -131,6 +134,38 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   }, [showConfigModal, currentActiveProfile?.partnerName, detectedPartner]);
 
   const isOnlyLicensing = useMemo(() => isPureLicensingQuote(items as any), [items]);
+  const isHardwareArancelExemptionEnabled = params.exemptAccessoryArancelWithHardware ?? true;
+  const arancelContextStatus = useMemo(() => {
+    const safeItems = items || [];
+    const hasHardware = estimateHasMainHardware(safeItems as any, overrides);
+    let exemptedCount = 0;
+    let chargedCount = 0;
+    for (const it of safeItems) {
+      if (it.isInfoRow) continue;
+      if (it.arancelExemptedByHardware) exemptedCount += 1;
+      if (it.llevaArancel) chargedCount += 1;
+    }
+    return { hasHardware, exemptedCount, chargedCount };
+  }, [items, overrides]);
+
+  const handleToggleAdminArancelPolicy = async (enableSmartExemption: boolean) => {
+    if (!isAdmin || isUpdatingArancelPolicy) return;
+    if (isHardwareArancelExemptionEnabled === enableSmartExemption) return;
+    setIsUpdatingArancelPolicy(true);
+    try {
+      const res = await setExemptAccessoryArancelWithHardware(enableSmartExemption);
+      setToastFeedback(
+        res.success
+          ? enableSmartExemption
+            ? 'Regla Arancel actualizada: 0% en accesorios cuando el Estimate incluye Hardware.'
+            : 'Regla Arancel restaurada a configuración anterior: 6% siempre en accesorios.'
+          : res.error || 'Regla aplicada en este equipo.'
+      );
+      setTimeout(() => setToastFeedback(null), 4500);
+    } finally {
+      setIsUpdatingArancelPolicy(false);
+    }
+  };
 
   const effectivePartner = (customPartnerInput.trim() || detectedPartner || 'Partner General').trim();
 
@@ -577,9 +612,77 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
                   className="w-[72px] bg-slate-950 border border-slate-800 rounded-xl py-1.5 pl-2 text-center font-mono text-xs text-white"
                 />
               </div>
-              <p className="text-[10px] text-slate-500">
-                Aplica a accesorios terminados en '=' (ej: cables, brackets).
-              </p>
+              {isHardwareArancelExemptionEnabled ? (
+                arancelContextStatus.hasHardware && arancelContextStatus.exemptedCount > 0 ? (
+                  <div className="p-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-[10px] text-emerald-200 flex items-start gap-1.5 leading-snug">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Arancel 0% automático</strong> en {arancelContextStatus.exemptedCount}{' '}
+                      {arancelContextStatus.exemptedCount === 1 ? 'accesorio' : 'accesorios'} por presencia de{' '}
+                      <strong>Hardware</strong> en el Estimate.
+                    </span>
+                  </div>
+                ) : !arancelContextStatus.hasHardware && arancelContextStatus.chargedCount > 0 ? (
+                  <div className="p-2 bg-purple-500/10 border border-purple-500/30 rounded-lg text-[10px] text-purple-200 flex items-start gap-1.5 leading-snug">
+                    <Sparkles className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Arancel {params.arancelPct.toFixed(1)}% aplicado</strong> ({arancelContextStatus.chargedCount}{' '}
+                      {arancelContextStatus.chargedCount === 1 ? 'línea' : 'líneas'}): Estimate sin Hardware (solo accesorios o licencias + accesorios).
+                    </span>
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-slate-500 leading-snug">
+                    Aplica {params.arancelPct.toFixed(1)}% solo si son accesorios solos o licencias + accesorios. Si hay Hardware en cualquier línea, arancel = <strong className="text-emerald-400">0%</strong>.
+                  </p>
+                )
+              ) : (
+                <p className="text-[10px] text-amber-300/90 leading-snug">
+                  Modo anterior activo: cobra {params.arancelPct.toFixed(1)}% a accesorios línea madre / '=' incluso si hay Hardware.
+                </p>
+              )}
+
+              {/* Control exclusivo Administrador: alternar entre regla nueva (0% con HW) y configuración anterior */}
+              {isAdmin && (
+                <div className="mt-2 p-2 rounded-xl bg-slate-950/90 border border-purple-500/30 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-bold text-purple-300 flex items-center gap-1">
+                      <ShieldCheck className="w-3 h-3 text-purple-400" />
+                      Regla Arancel (Admin)
+                    </span>
+                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
+                      Global
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      disabled={isUpdatingArancelPolicy}
+                      onClick={() => void handleToggleAdminArancelPolicy(true)}
+                      className={`px-2 py-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer border disabled:opacity-50 ${
+                        isHardwareArancelExemptionEnabled
+                          ? 'bg-emerald-600/25 border-emerald-400/60 text-emerald-200 shadow-sm'
+                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                      title="Si hay Hardware en cualquier línea del Estimate, el arancel en accesorios pasa a 0%"
+                    >
+                      0% con Hardware
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isUpdatingArancelPolicy}
+                      onClick={() => void handleToggleAdminArancelPolicy(false)}
+                      className={`px-2 py-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer border disabled:opacity-50 ${
+                        !isHardwareArancelExemptionEnabled
+                          ? 'bg-amber-600/25 border-amber-400/60 text-amber-200 shadow-sm'
+                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                      title="Volver a la configuración anterior: cobrar arancel en accesorios aunque haya Hardware"
+                    >
+                      Config. Anterior
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Margen */}

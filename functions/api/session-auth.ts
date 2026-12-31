@@ -263,6 +263,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           passkeyAuthEnabled: policy.passkeyAuthEnabled,
           identifierFirstLogin: policy.identifierFirstLogin,
           maintenanceMode: policy.maintenanceMode,
+          exemptAccessoryArancelWithHardware: policy.exemptAccessoryArancelWithHardware,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders } }
       );

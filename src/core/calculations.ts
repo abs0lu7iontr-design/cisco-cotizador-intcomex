@@ -493,6 +493,63 @@ export function normalizeOverrideRule(rule?: string): OverrideRuleType | undefin
 }
 
 /**
+ * Determina si el Estimate contiene al menos una línea de Hardware principal (chasis/equipo físico,
+ * no intangible ni accesorio de arancel). Se usa para la regla comercial que deja el arancel en 0%
+ * para accesorios cuando coexisten con Hardware en cualquier combinación de líneas del Estimate.
+ *
+ * - Estimate con Hardware + Accesorio (en cualquier orden de líneas) => true (arancel accesorios = 0%)
+ * - Estimate con SOLO Accesorios => false (se cobra arancel configurado, ej. 6%)
+ * - Estimate con SOLO Licencias/Servicios + Accesorios => false (se cobra arancel configurado, ej. 6%)
+ */
+export function estimateHasMainHardware(
+  items: Array<{
+    isInfoRow?: boolean;
+    partNumber?: string;
+    description?: string;
+    lineNumber?: string;
+    rowIdx?: number;
+    appliedRule?: OverrideRuleType | string;
+  }>,
+  overrides?: Record<number, OverrideRuleType>
+): boolean {
+  if (!items || items.length === 0) return false;
+
+  for (const item of items) {
+    if (item.isInfoRow) continue;
+    const sku = (item.partNumber || '').trim();
+    const desc = (item.description || '').trim();
+    if (!sku && !desc) continue;
+
+    const cleanSkuKey = sku.toUpperCase();
+    const rawOverride = overrides
+      ? (item.rowIdx !== undefined ? overrides[item.rowIdx] : undefined) ??
+        (cleanSkuKey ? (overrides as any)[cleanSkuKey] : undefined)
+      : undefined;
+    const normRule = normalizeOverrideRule(rawOverride ?? item.appliedRule);
+
+    if (normRule === 'equipo') return true;
+    if (normRule === 'intangible' || normRule === 'arancel') continue;
+
+    if (checkIsIntangible(sku, desc)) continue;
+    if (cleanSkuKey.endsWith('=')) continue;
+
+    const normalizedLine = normalizeCcwLineNumber(item.lineNumber) || item.lineNumber;
+    if (checkLlevaArancel(sku, desc, normalizedLine)) continue;
+
+    // Si es chasis principal Cisco/Meraki, siempre cuenta como Hardware
+    if (isMainHardwareChassisSku(cleanSkuKey)) return true;
+
+    // Excluir cables/fuentes/accesorios secundarios (ej. sub-línea 1.1 bajo un accesorio) para no disparar falso positivo
+    if (isCiscoAccessorySku(cleanSkuKey, desc)) continue;
+
+    // Cualquier otro ítem tangible no-accesorio es Hardware
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Calculates item costs and prices according to Intcomex rules and active overrides:
  */
 export function calculateLineItemCosts(
@@ -502,10 +559,13 @@ export function calculateLineItemCosts(
   description: string,
   params: QuoteParameters,
   override?: OverrideRuleType | string,
-  lineNumber?: string
+  lineNumber?: string,
+  options?: { suppressAutoArancel?: boolean }
 ) {
   let isIntangible = checkIsIntangible(sku, description);
-  let llevaArancel = checkLlevaArancel(sku, description, lineNumber);
+  const autoLlevaArancel = checkLlevaArancel(sku, description, lineNumber);
+  let llevaArancel = autoLlevaArancel;
+  let arancelExemptedByHardware = false;
 
   // Apply normalized manual 3-state override if present
   const normOverride = normalizeOverrideRule(override);
@@ -518,6 +578,10 @@ export function calculateLineItemCosts(
   } else if (normOverride === 'arancel') {
     isIntangible = false;
     llevaArancel = true;
+  } else if (options?.suppressAutoArancel && autoLlevaArancel) {
+    // Exención por presencia de Hardware en el Estimate: arancel pasa a 0% (mantiene internación de hardware tangible)
+    llevaArancel = false;
+    arancelExemptedByHardware = true;
   }
 
   // Factor calculation
@@ -539,6 +603,7 @@ export function calculateLineItemCosts(
   return {
     isIntangible,
     llevaArancel,
+    arancelExemptedByHardware,
     costoInternacion,
     costoArancel,
     costoTotalUnitario,
@@ -768,8 +833,13 @@ export function solveGoalSeekParameters(
     };
   }
 
+  const hasMainHardware = estimateHasMainHardware(items, overrides);
+
   // Calculate quote total for any test parameter set, strictly skipping isInfoRow
   const computeTotal = (p: QuoteParameters): number => {
+    const suppressAutoArancel =
+      (p.exemptAccessoryArancelWithHardware ?? currentParams.exemptAccessoryArancelWithHardware ?? true) &&
+      hasMainHardware;
     let sum = 0;
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
@@ -813,7 +883,8 @@ export function solveGoalSeekParameters(
           item.description,
           lineEffective,
           rowOverride,
-          item.lineNumber
+          item.lineNumber,
+          { suppressAutoArancel }
         );
         sum += res.precioVentaExtendido;
       }
@@ -1154,6 +1225,10 @@ export function recalculateEstimateResult(
   let originalProductTotal = 0;
   let calculatedProductTotal = 0;
 
+  const suppressAutoArancel =
+    (params.exemptAccessoryArancelWithHardware ?? true) &&
+    estimateHasMainHardware(currentResult.items, overrides);
+
   const computedItems = currentResult.items.map((item) => {
     if (item.isInfoRow) {
       return { ...item };
@@ -1231,10 +1306,13 @@ export function recalculateEstimateResult(
           : normRule === 'arancel' || normRule === 'equipo'
           ? false
           : defaultIsIntangible;
+      const exempted = Boolean(!normRule && suppressAutoArancel && defaultLlevaArancel);
       const llevaArancel =
         normRule === 'arancel'
           ? true
           : normRule === 'intangible' || normRule === 'equipo'
+          ? false
+          : exempted
           ? false
           : defaultLlevaArancel;
       return {
@@ -1242,6 +1320,7 @@ export function recalculateEstimateResult(
         lineNumber: normalizedLineNumber,
         isIntangible,
         llevaArancel,
+        arancelExemptedByHardware: exempted,
         appliedRule: normRule,
         costoInternacion: 0,
         costoArancel: 0,
@@ -1309,7 +1388,8 @@ export function recalculateEstimateResult(
         item.description,
         effectiveParams,
         override,
-        normalizedLineNumber
+        normalizedLineNumber,
+        { suppressAutoArancel }
       );
 
       originalProductTotal += netCiscoUnit * item.qty;

@@ -6,6 +6,19 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.58.0] - 2026-12-31
+
+### Agregado
+
+- **Regla Inteligente de Exención de Arancel por Presencia de Hardware (`calculations.ts`, `excelEngine.ts`, `ciscoCommerceService.ts`, `store.tsx`, `ParameterSidebar.tsx`):**
+  - Si un Estimate contiene **al menos una línea de Hardware principal** en cualquier combinación u orden de líneas (ej. línea 1 Hardware y línea 2 accesorio, o viceversa), el arancel aduanero de los accesorios pasa automáticamente a **0%**.
+  - Si el Estimate contiene **únicamente accesorios con arancel** o **únicamente licencias/servicios + accesorios con arancel** (sin Hardware principal), se mantiene normalmente el cobro del arancel configurado (**6%**).
+  - Indicador dinámico en el panel de Parámetros mostrando si la exención de arancel 0% está activa por Hardware o si se cobra el 6% por ausencia de Hardware.
+- **Control Global para Administrador con Reversión en 1 Clic (`AdminSecurityMasterPanel.tsx`, `ParameterSidebar.tsx`, `securityPolicy.ts`, `session-auth.ts`, `edgeSessionService.ts`, `localPlatformConfig.ts`):**
+  - Nuevo botón selector exclusivo para el **Administrador** (disponible tanto en el *Panel Maestro* como en *Parámetros → Arancel Aduanero*) para alternar en 1 clic entre la **Nueva Regla (`0% con Hardware`)** y la **Configuración Anterior (`6% siempre en accesorios`)**, sincronizado globalmente para todos los usuarios y persistido en el servidor y caché local.
+
+---
+
 ## [v2.57.0] - 2026-12-31
 
 ### Agregado

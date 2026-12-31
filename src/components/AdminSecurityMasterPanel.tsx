@@ -57,10 +57,14 @@ interface SecurityControlMeta {
   key: AdminSecurityPolicyBooleanKey;
   title: string;
   description: string;
-  group: 'auth' | 'services';
+  group: 'auth' | 'services' | 'commercial';
   icon: React.ComponentType<{ className?: string }>;
   /** Si true, el estado seguro normal es `false` (ej. Modo Mantenimiento). */
   inverted?: boolean;
+  /** Si true, es una política comercial (no penaliza la postura de ciberseguridad). */
+  isCommercial?: boolean;
+  activeBadgeLabel?: string;
+  inactiveBadgeLabel?: string;
   warningWhenInsecure?: string;
   otpHint: string;
   dependsOnGlobal2FA?: boolean;
@@ -173,6 +177,18 @@ const SECURITY_CONTROLS: SecurityControlMeta[] = [
     warningWhenInsecure:
       'MODO MANTENIMIENTO ACTIVO: solo cuentas con rol Administrador pueden iniciar sesión en el sistema.',
     otpHint: 'Activar mantenimiento requiere código enviado a tu correo',
+  },
+  {
+    key: 'exemptAccessoryArancelWithHardware',
+    title: 'Regla Inteligente de Arancel: 0% en Accesorios cuando existe Hardware en el Estimate',
+    description:
+      'Activo (Nueva Regla): si cualquier línea del Estimate contiene Hardware principal, los accesorios con arancel quedan automáticamente en 0%; solo se cobra arancel (6%) si el Estimate contiene únicamente accesorios o licencias + accesorios. Desactivado (Configuración Anterior): cobra siempre el 6% de arancel en accesorios línea madre / "=" aunque exista Hardware.',
+    group: 'commercial',
+    icon: ShieldCheck,
+    isCommercial: true,
+    activeBadgeLabel: 'Nueva Regla (0% con HW)',
+    inactiveBadgeLabel: 'Regla Anterior (6% Siempre)',
+    otpHint: 'Cambio comercial inmediato en 1 clic',
   },
 ];
 
@@ -502,7 +518,7 @@ interface AdminSecurityMasterPanelProps {
 export const AdminSecurityMasterPanel: React.FC<AdminSecurityMasterPanelProps> = ({
   compact = false,
 }) => {
-  const { currentUser } = useCiscoAutomatedStore();
+  const { currentUser, setParams } = useCiscoAutomatedStore();
   const isAdmin = isAdminRole(currentUser);
 
   const [policy, setPolicy] = useState<AdminSecurityPolicy | null>(null);
@@ -605,7 +621,14 @@ export const AdminSecurityMasterPanel: React.FC<AdminSecurityMasterPanelProps> =
       return;
     }
     setPolicy(res.policy);
-    saveLocalPlatformConfig({ identifierFirstLogin: res.policy.identifierFirstLogin });
+    saveLocalPlatformConfig({
+      identifierFirstLogin: res.policy.identifierFirstLogin,
+      exemptAccessoryArancelWithHardware: res.policy.exemptAccessoryArancelWithHardware,
+    });
+    setParams((prev) => ({
+      ...prev,
+      exemptAccessoryArancelWithHardware: res.policy!.exemptAccessoryArancelWithHardware,
+    }));
     setStatusMsg(successMessage);
   };
 
@@ -716,7 +739,7 @@ export const AdminSecurityMasterPanel: React.FC<AdminSecurityMasterPanelProps> =
     if (!policy) return null;
     const Icon = meta.icon;
     const checked = policy[meta.key];
-    const isInsecureState = meta.inverted ? checked : !checked;
+    const isInsecureState = meta.isCommercial ? false : meta.inverted ? checked : !checked;
     const isDisabledByParent = Boolean(meta.dependsOnGlobal2FA && !policy.global2FAEnabled);
     const willRequireOtp = requiresAdminEmailOtp(policy, { [meta.key]: !checked });
 
@@ -748,7 +771,17 @@ export const AdminSecurityMasterPanel: React.FC<AdminSecurityMasterPanelProps> =
                     : 'bg-amber-950 text-amber-300 border-amber-600/50'
               }`}
             >
-              {meta.inverted ? (checked ? 'Activo (Bloqueo)' : 'Inactivo (Normal)') : checked ? 'Activo' : 'Desactivado'}
+              {meta.isCommercial
+                ? checked
+                  ? meta.activeBadgeLabel || 'Nueva Regla'
+                  : meta.inactiveBadgeLabel || 'Regla Anterior'
+                : meta.inverted
+                  ? checked
+                    ? 'Activo (Bloqueo)'
+                    : 'Inactivo (Normal)'
+                  : checked
+                    ? 'Activo'
+                    : 'Desactivado'}
             </span>
             {willRequireOtp && !isDisabledByParent && (
               <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-950/80 text-indigo-300 border border-indigo-600/40">
@@ -805,6 +838,7 @@ export const AdminSecurityMasterPanel: React.FC<AdminSecurityMasterPanelProps> =
 
   const authControls = SECURITY_CONTROLS.filter((c) => c.group === 'auth');
   const serviceControls = SECURITY_CONTROLS.filter((c) => c.group === 'services');
+  const commercialControls = SECURITY_CONTROLS.filter((c) => c.group === 'commercial');
 
   return (
     <div className={compact ? 'space-y-4' : 'max-w-5xl mx-auto space-y-6'}>
@@ -941,6 +975,15 @@ export const AdminSecurityMasterPanel: React.FC<AdminSecurityMasterPanelProps> =
                 <span>Servicios Externos y Continuidad Operacional</span>
               </div>
               <div className="space-y-2.5">{serviceControls.map(renderControlCard)}</div>
+            </div>
+
+            {/* Group 2B: Commercial Pricing Rules */}
+            <div className="space-y-2.5">
+              <div className="text-[11px] font-black uppercase tracking-wider text-purple-300 flex items-center gap-2">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Política Comercial Global (Motor de Arancel Aduanero)</span>
+              </div>
+              <div className="space-y-2.5">{commercialControls.map(renderControlCard)}</div>
             </div>
 
             {/* Group 3: Emergency Master Actions */}

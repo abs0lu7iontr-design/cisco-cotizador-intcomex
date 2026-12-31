@@ -23,6 +23,14 @@ export interface QuoteParameters {
   targetMargin?: number;
   parameterMode?: PricingParameterMode;
   lineCustomParams?: LineParametersMap;
+  /**
+   * Regla comercial de arancel aduanero:
+   * - true (por defecto): Si el Estimate contiene al menos 1 línea de Hardware principal
+   *   (en cualquier combinación de líneas), los accesorios con arancel quedan en 0%.
+   *   Solo se cobra arancel (6%) si el Estimate tiene únicamente accesorios o licencias + accesorios.
+   * - false (configuración anterior): Cobra arancel (6%) siempre en accesorios línea madre / '='.
+   */
+  exemptAccessoryArancelWithHardware?: boolean;
 }
 
 export interface EstimateHeaderInfo {
@@ -58,6 +66,7 @@ export interface EstimateLineItem {
   // Intcomex Calculated Fields
   isIntangible: boolean;
   llevaArancel: boolean;
+  arancelExemptedByHardware?: boolean;
   costoInternacion: number;
   costoArancel: number;
   costoTotalUnitario: number;

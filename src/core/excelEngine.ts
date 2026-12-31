@@ -29,6 +29,7 @@ import {
   roundFinancial,
   checkIsIntangible,
   checkLlevaArancel,
+  estimateHasMainHardware,
   getMotherLineKey,
   normalizeCcwLineNumber,
   isCiscoServiceItem,
@@ -1653,6 +1654,34 @@ export async function parseEstimateWorkbook(
         ...calculated,
       });
     }
+  }
+
+  // Regla Comercial Arancel Inteligente: si el Estimate contiene al menos una línea de Hardware
+  // principal (en cualquier orden de líneas), los accesorios con arancel automático pasan a 0% arancel.
+  // Si el Estimate solo tiene accesorios o licencias + accesorios, se mantiene el arancel (6%).
+  if (
+    !preserveSavedPrices &&
+    (activeCalculationParams.exemptAccessoryArancelWithHardware ?? true) &&
+    estimateHasMainHardware(items, overrides)
+  ) {
+    let adjustedTotal = 0;
+    for (const item of items) {
+      if (item.isInfoRow) continue;
+      if (item.llevaArancel && item.appliedRule !== 'arancel') {
+        item.llevaArancel = false;
+        item.arancelExemptedByHardware = true;
+        item.costoArancel = 0;
+        if (item.netCiscoUnit > 0) {
+          const itemMarginPct = item.effectiveMargenPct ?? activeCalculationParams.margenPct;
+          const marginRate = itemMarginPct / 100;
+          item.costoTotalUnitario = roundQuoteAmount(item.netCiscoUnit + item.costoInternacion);
+          item.precioVentaUnitario = roundQuoteAmount(item.costoTotalUnitario / (1 - marginRate));
+          item.precioVentaExtendido = roundQuoteAmount(item.precioVentaUnitario * item.qty);
+        }
+      }
+      adjustedTotal += item.precioVentaExtendido;
+    }
+    calculatedProductTotal = adjustedTotal;
   }
 
   if (preserveSavedPrices) {

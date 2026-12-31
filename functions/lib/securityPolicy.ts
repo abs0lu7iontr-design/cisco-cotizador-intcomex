@@ -29,6 +29,7 @@ export interface SecurityPolicy {
   strictLoginRateLimit: boolean;
   identifierFirstLogin: boolean;
   maintenanceMode: boolean;
+  exemptAccessoryArancelWithHardware: boolean;
   updatedAt: string | null;
   updatedBy: string | null;
 }
@@ -43,7 +44,8 @@ export type SecurityPolicyBooleanKey =
   | 'aiProxyEnabled'
   | 'strictLoginRateLimit'
   | 'identifierFirstLogin'
-  | 'maintenanceMode';
+  | 'maintenanceMode'
+  | 'exemptAccessoryArancelWithHardware';
 
 export const SECURITY_POLICY_BOOLEAN_KEYS: readonly SecurityPolicyBooleanKey[] = [
   'global2FAEnabled',
@@ -56,6 +58,7 @@ export const SECURITY_POLICY_BOOLEAN_KEYS: readonly SecurityPolicyBooleanKey[] =
   'strictLoginRateLimit',
   'identifierFirstLogin',
   'maintenanceMode',
+  'exemptAccessoryArancelWithHardware',
 ] as const;
 
 export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
@@ -69,6 +72,7 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
   strictLoginRateLimit: true,
   identifierFirstLogin: true,
   maintenanceMode: false,
+  exemptAccessoryArancelWithHardware: true,
   updatedAt: null,
   updatedBy: null,
 };
@@ -124,6 +128,10 @@ function normalizePolicy(raw: Record<string, unknown> | null | undefined): Secur
     strictLoginRateLimit: typeof raw.strictLoginRateLimit === 'boolean' ? raw.strictLoginRateLimit : DEFAULT_SECURITY_POLICY.strictLoginRateLimit,
     identifierFirstLogin: typeof raw.identifierFirstLogin === 'boolean' ? raw.identifierFirstLogin : DEFAULT_SECURITY_POLICY.identifierFirstLogin,
     maintenanceMode: typeof raw.maintenanceMode === 'boolean' ? raw.maintenanceMode : DEFAULT_SECURITY_POLICY.maintenanceMode,
+    exemptAccessoryArancelWithHardware:
+      typeof raw.exemptAccessoryArancelWithHardware === 'boolean'
+        ? raw.exemptAccessoryArancelWithHardware
+        : DEFAULT_SECURITY_POLICY.exemptAccessoryArancelWithHardware,
     updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt.trim() ? raw.updatedAt : null,
     updatedBy: typeof raw.updatedBy === 'string' && raw.updatedBy.trim() ? raw.updatedBy : null,
   };
@@ -237,6 +245,10 @@ export async function writeSecurityPolicy(
     strictLoginRateLimit: typeof patch.strictLoginRateLimit === 'boolean' ? patch.strictLoginRateLimit : currentRes.policy.strictLoginRateLimit,
     identifierFirstLogin: typeof patch.identifierFirstLogin === 'boolean' ? patch.identifierFirstLogin : currentRes.policy.identifierFirstLogin,
     maintenanceMode: typeof patch.maintenanceMode === 'boolean' ? patch.maintenanceMode : currentRes.policy.maintenanceMode,
+    exemptAccessoryArancelWithHardware:
+      typeof patch.exemptAccessoryArancelWithHardware === 'boolean'
+        ? patch.exemptAccessoryArancelWithHardware
+        : currentRes.policy.exemptAccessoryArancelWithHardware,
     updatedAt: patchKeys.updatedAt as string,
     updatedBy: patchKeys.updatedBy as string,
   };

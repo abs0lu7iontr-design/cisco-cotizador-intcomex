@@ -394,7 +394,8 @@ export type AdminSecurityPolicyBooleanKey =
   | 'aiProxyEnabled'
   | 'strictLoginRateLimit'
   | 'identifierFirstLogin'
-  | 'maintenanceMode';
+  | 'maintenanceMode'
+  | 'exemptAccessoryArancelWithHardware';
 
 export interface AdminSecurityPolicy {
   global2FAEnabled: boolean;
@@ -407,6 +408,7 @@ export interface AdminSecurityPolicy {
   strictLoginRateLimit: boolean;
   identifierFirstLogin: boolean;
   maintenanceMode: boolean;
+  exemptAccessoryArancelWithHardware: boolean;
   updatedAt: string | null;
   updatedBy: string | null;
 }
@@ -427,12 +429,19 @@ export interface LoginSecurityConfig {
   passkeyAuthEnabled: boolean;
   identifierFirstLogin: boolean;
   maintenanceMode: boolean;
+  exemptAccessoryArancelWithHardware: boolean;
 }
 
-/** Obtiene configuración pública mínima del formulario de login (anti-bot, passkey, 2 pasos, mantenimiento). */
+/** Obtiene configuración pública mínima del formulario de login (anti-bot, passkey, 2 pasos, mantenimiento y regla de arancel). */
 export async function fetchLoginSecurityConfig(): Promise<LoginSecurityConfig> {
   if (typeof window === 'undefined' || !window.location?.protocol?.startsWith('http')) {
-    return { turnstileEnabled: false, passkeyAuthEnabled: true, identifierFirstLogin: true, maintenanceMode: false };
+    return {
+      turnstileEnabled: false,
+      passkeyAuthEnabled: true,
+      identifierFirstLogin: true,
+      maintenanceMode: false,
+      exemptAccessoryArancelWithHardware: true,
+    };
   }
   try {
     const res = await fetch(resolveEdgeApiUrl('/api/session-auth'), {
@@ -442,7 +451,15 @@ export async function fetchLoginSecurityConfig(): Promise<LoginSecurityConfig> {
       body: JSON.stringify({ action: 'get_login_config' }),
       signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(2500) : undefined,
     });
-    if (!res.ok) return { turnstileEnabled: true, passkeyAuthEnabled: true, identifierFirstLogin: true, maintenanceMode: false };
+    if (!res.ok) {
+      return {
+        turnstileEnabled: true,
+        passkeyAuthEnabled: true,
+        identifierFirstLogin: true,
+        maintenanceMode: false,
+        exemptAccessoryArancelWithHardware: true,
+      };
+    }
     const data: any = await res.json().catch(() => null);
     if (data?.success === true && typeof data.turnstileEnabled === 'boolean') {
       return {
@@ -450,10 +467,20 @@ export async function fetchLoginSecurityConfig(): Promise<LoginSecurityConfig> {
         passkeyAuthEnabled: typeof data.passkeyAuthEnabled === 'boolean' ? data.passkeyAuthEnabled : true,
         identifierFirstLogin: typeof data.identifierFirstLogin === 'boolean' ? data.identifierFirstLogin : true,
         maintenanceMode: typeof data.maintenanceMode === 'boolean' ? data.maintenanceMode : false,
+        exemptAccessoryArancelWithHardware:
+          typeof data.exemptAccessoryArancelWithHardware === 'boolean'
+            ? data.exemptAccessoryArancelWithHardware
+            : true,
       };
     }
   } catch {}
-  return { turnstileEnabled: true, passkeyAuthEnabled: true, identifierFirstLogin: true, maintenanceMode: false };
+  return {
+    turnstileEnabled: true,
+    passkeyAuthEnabled: true,
+    identifierFirstLogin: true,
+    maintenanceMode: false,
+    exemptAccessoryArancelWithHardware: true,
+  };
 }
 
 export async function getAdminSecurityPolicy(): Promise<{

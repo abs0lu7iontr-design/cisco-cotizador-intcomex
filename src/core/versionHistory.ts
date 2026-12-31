@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.58.0',
+    date: '2026-12-31',
+    commit: 'feat-v2.58.0-smart-hardware-arancel-exemption-and-admin-toggle',
+    title: 'Regla inteligente de Arancel 0% en accesorios con Hardware + selector global para Administrador',
+    status: 'CURRENT',
+    type: 'minor',
+    highlights: [
+      'Arancel 0% automático en accesorios cuando el Estimate incluye al menos una línea de Hardware principal en cualquier combinación de líneas.',
+      'Mantiene el cobro de Arancel (6%) cuando el Estimate contiene únicamente accesorios o únicamente licencias/servicios + accesorios sin Hardware.',
+      'Nuevo botón exclusivo para el Administrador (en Panel Maestro y Parámetros) que permite alternar en 1 clic entre la nueva regla inteligente y la configuración anterior, sincronizado globalmente para todo el equipo.',
+    ],
+  },
+  {
     version: '2.57.0',
     date: '2026-12-31',
     commit: 'feat-v2.57.0-continental-summer-themes-and-53-bug-fixes',
     title: 'Temas de verano aleatorios por continente (6 continentes) + remediación integral de 53 bugs',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       '6 temas de verano según continente elegidos al azar en cada carga (América, Europa, Asia, África, Oceanía y Antártida) con paisajes vectoriales animados, paletas/botones/láser exclusivos y cambio en 1 clic desde la insignia.',
