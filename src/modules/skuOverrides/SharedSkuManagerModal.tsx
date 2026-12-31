@@ -293,14 +293,20 @@ export function SharedSkuManagerModal({
     switch (norm) {
       case 'intangible':
         return (
-          <span className="px-2 py-0.5 rounded text-[10px] font-black bg-cyan-950 text-cyan-300 border border-cyan-500/50">
+          <span className="px-2 py-0.5 rounded text-[10px] font-black bg-amber-950 text-amber-300 border border-amber-500/50">
             INTANGIBLE
+          </span>
+        );
+      case 'accesorio':
+        return (
+          <span className="px-2 py-0.5 rounded text-[10px] font-black bg-cyan-950 text-cyan-300 border border-cyan-400/50">
+            ACCESORIO (0%/6%)
           </span>
         );
       case 'arancel':
         return (
-          <span className="px-2 py-0.5 rounded text-[10px] font-black bg-amber-950 text-amber-300 border border-amber-500/50">
-            ARANCEL
+          <span className="px-2 py-0.5 rounded text-[10px] font-black bg-purple-950 text-purple-300 border border-purple-500/50">
+            ARANCEL FORZADO
           </span>
         );
       case 'equipo':

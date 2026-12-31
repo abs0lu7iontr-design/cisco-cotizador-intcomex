@@ -4,7 +4,7 @@
 
 export type Role = 'admin' | 'pm' | 'preventa' | 'standard' | 'viewer';
 
-export type OverrideRuleType = 'equipo' | 'intangible' | 'arancel';
+export type OverrideRuleType = 'equipo' | 'intangible' | 'accesorio' | 'arancel';
 
 export type PricingParameterMode = 'standard' | 'custom_lines';
 

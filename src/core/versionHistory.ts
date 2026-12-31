@@ -15,11 +15,23 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.58.1',
+    date: '2026-12-31',
+    commit: 'feat-v2.58.1-cyan-accessory-0pct-badge-and-4th-override-rule',
+    title: 'Distintivo Cyan ACCESORIO 0% + 4.ª clasificación manual Accesorio (Regla Vigente)',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Distintivo visual Cyan/Turquesa (ACCESORIO 0%, tinte de fila, columna Arancel "$0 (HW)" y filtro "Acc. Exento 0%") en Vista Previa Excel, Tabla Interactiva y Móvil para diferenciar accesorios exentos de arancel del Hardware principal.',
+      'Nueva 4.ª opción de reclasificación manual y memoria de SKU: "Accesorio (Regla Vigente)" (0% con Hardware / 6% solo o con licencias), conservando "Arancel Forzado (6%)" para excepciones puntuales.',
+    ],
+  },
+  {
     version: '2.58.0',
     date: '2026-12-31',
     commit: 'feat-v2.58.0-smart-hardware-arancel-exemption-and-admin-toggle',
     title: 'Regla inteligente de Arancel 0% en accesorios con Hardware + selector global para Administrador',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'minor',
     highlights: [
       'Arancel 0% automático en accesorios cuando el Estimate incluye al menos una línea de Hardware principal en cualquier combinación de líneas.',

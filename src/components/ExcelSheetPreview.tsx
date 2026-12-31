@@ -28,6 +28,7 @@ import {
   Cpu,
   Zap,
   Tag,
+  Package,
   Save,
   Check,
 } from 'lucide-react';
@@ -161,8 +162,8 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
     e.preventDefault();
     e.stopPropagation();
 
-    const menuWidth = 280;
-    const menuHeight = 220;
+    const menuWidth = 296;
+    const menuHeight = 290;
     let posX = e.clientX;
     let posY = e.clientY;
 
@@ -201,7 +202,9 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
         ? `Hardware (+${params.internacionPct}% Internación)`
         : rule === 'intangible'
         ? 'Intangible (0% Internación / 0% Arancel)'
-        : `Arancel (+${params.internacionPct}% Int. + ${params.arancelPct}% Arancel)`;
+        : rule === 'accesorio'
+        ? `Accesorio (Regla Vigente: 0% con HW / ${params.arancelPct}% si está solo)`
+        : `Arancel Forzado (+${params.internacionPct}% Int. + ${params.arancelPct}% Arancel)`;
 
     showToast(`SKU ${targetItem.partNumber} → ${ruleLabel} (Guardado en memoria)`, 'info', 3000);
 
@@ -250,7 +253,7 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
           <button
             onClick={() => handleSelectRule('equipo')}
             className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
-              !contextMenu.item.isIntangible && !contextMenu.item.llevaArancel
+              !contextMenu.item.isIntangible && !contextMenu.item.llevaArancel && !contextMenu.item.arancelExemptedByHardware && contextMenu.item.appliedRule !== 'accesorio'
                 ? 'bg-indigo-600 text-white shadow-md'
                 : 'text-slate-300 hover:bg-slate-900 hover:text-white'
             }`}
@@ -262,7 +265,7 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
                 <div className="text-[10px] text-slate-400">+{params.internacionPct}% Internación</div>
               </div>
             </div>
-            {!contextMenu.item.isIntangible && !contextMenu.item.llevaArancel && (
+            {!contextMenu.item.isIntangible && !contextMenu.item.llevaArancel && !contextMenu.item.arancelExemptedByHardware && contextMenu.item.appliedRule !== 'accesorio' && (
               <Check className="w-4 h-4 text-white" />
             )}
           </button>
@@ -286,11 +289,34 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
             {contextMenu.item.isIntangible && <Check className="w-4 h-4 text-white" />}
           </button>
 
-          {/* Option 3: Arancel */}
+          {/* Option 3: Accesorio (Regla Vigente: 0% con Hardware / 6% solo o con licencias) */}
+          <button
+            onClick={() => handleSelectRule('accesorio')}
+            className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
+              contextMenu.item.appliedRule === 'accesorio' || contextMenu.item.arancelExemptedByHardware
+                ? 'bg-cyan-600 text-white shadow-md'
+                : 'text-slate-300 hover:bg-slate-900 hover:text-white'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Package className="w-4 h-4 text-cyan-300" />
+              <div>
+                <div className="font-bold">Accesorio (Regla Vigente)</div>
+                <div className="text-[10px] text-slate-400">
+                  0% Arancel con HW &bull; {params.arancelPct}% si está solo
+                </div>
+              </div>
+            </div>
+            {(contextMenu.item.appliedRule === 'accesorio' || contextMenu.item.arancelExemptedByHardware) && (
+              <Check className="w-4 h-4 text-white" />
+            )}
+          </button>
+
+          {/* Option 4: Arancel Forzado */}
           <button
             onClick={() => handleSelectRule('arancel')}
             className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
-              contextMenu.item.llevaArancel
+              contextMenu.item.llevaArancel && contextMenu.item.appliedRule !== 'accesorio'
                 ? 'bg-purple-600 text-white shadow-md'
                 : 'text-slate-300 hover:bg-slate-900 hover:text-white'
             }`}
@@ -298,13 +324,15 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
             <div className="flex items-center gap-2">
               <Tag className="w-4 h-4 text-purple-400" />
               <div>
-                <div className="font-bold">Arancel Aduanero (=)</div>
+                <div className="font-bold">Arancel Forzado ({params.arancelPct}%)</div>
                 <div className="text-[10px] text-slate-400">
-                  +{params.internacionPct}% Int. + {params.arancelPct}% Arancel
+                  +{params.internacionPct}% Int. + {params.arancelPct}% Arancel siempre
                 </div>
               </div>
             </div>
-            {contextMenu.item.llevaArancel && <Check className="w-4 h-4 text-white" />}
+            {contextMenu.item.llevaArancel && contextMenu.item.appliedRule !== 'accesorio' && (
+              <Check className="w-4 h-4 text-white" />
+            )}
           </button>
         </div>
       )}
@@ -455,12 +483,14 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
                   <tr
                     key={item.rowIdx}
                     onContextMenu={(e) => handleRowContextMenu(e, item)}
-                    title="Haz clic derecho para elegir: Hardware / Intangible / Arancel (Se guarda en memoria)"
+                    title="Haz clic derecho para elegir: Hardware / Intangible / Accesorio (Regla Vigente) / Arancel Forzado"
                     className={`transition-colors cursor-pointer select-none ${
                       item.isIntangible
                         ? 'bg-amber-950/15 hover:bg-amber-950/30'
                         : item.llevaArancel
                         ? 'bg-purple-950/15 hover:bg-purple-950/30'
+                        : item.arancelExemptedByHardware && !isClientMode
+                        ? 'bg-cyan-950/20 hover:bg-cyan-950/35'
                         : 'hover:bg-slate-800/40'
                     }`}
                   >
@@ -482,6 +512,14 @@ export const ExcelSheetPreview: React.FC<ExcelSheetPreviewProps> = ({
                         {item.llevaArancel && !isClientMode && (
                           <span className="text-[9px] px-2 py-0.5 rounded-full bg-purple-950 text-purple-300 font-bold border border-purple-600/40">
                             ARANCEL {Number(item.effectiveArancelPct ?? params.arancelPct ?? 6)}%
+                          </span>
+                        )}
+                        {item.arancelExemptedByHardware && !item.llevaArancel && !item.isIntangible && !isClientMode && (
+                          <span
+                            className="text-[9px] px-2 py-0.5 rounded-full bg-cyan-950 text-cyan-300 font-bold border border-cyan-400/50 shadow-[0_0_10px_rgba(34,211,238,0.18)]"
+                            title={`Accesorio con Arancel 0% por presencia de Hardware en el Estimate (aplica Internación ${Number(item.effectiveInternacionPct ?? params.internacionPct ?? 7)}%)`}
+                          >
+                            ACCESORIO 0%
                           </span>
                         )}
                       </div>

@@ -24,6 +24,7 @@ import {
   Cpu,
   Zap,
   Tag,
+  Package,
   Save,
   Layers,
   MessageSquare,
@@ -43,13 +44,14 @@ import { useTableDensityAndZoom } from '../hooks/useTableDensityAndZoom';
 import { TableDensityZoomControls } from './TableDensityZoomControls';
 import { useToast } from '../context/ToastContext';
 
-export type InteractiveTableFilterType = 'all' | 'intangible' | 'tangible' | 'arancel';
+export type InteractiveTableFilterType = 'all' | 'intangible' | 'tangible' | 'arancel' | 'exento';
 
 export interface InteractiveTableCategoryCounts {
   all: number;
   tangible: number;
   intangible: number;
   arancel: number;
+  exento: number;
 }
 
 export interface VirtualWindowSpec {
@@ -71,6 +73,7 @@ export function computeInteractiveTableCategoryCounts(
   let tangible = 0;
   let intangible = 0;
   let arancel = 0;
+  let exento = 0;
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -78,6 +81,8 @@ export function computeInteractiveTableCategoryCounts(
       intangible += 1;
     } else if (item.llevaArancel) {
       arancel += 1;
+    } else if (item.arancelExemptedByHardware) {
+      exento += 1;
     } else {
       tangible += 1;
     }
@@ -88,6 +93,7 @@ export function computeInteractiveTableCategoryCounts(
     tangible,
     intangible,
     arancel,
+    exento,
   };
 }
 
@@ -111,8 +117,9 @@ export function filterInteractiveTableItems(
     const item = items[i];
 
     if (filterType === 'intangible' && !item.isIntangible) continue;
-    if (filterType === 'tangible' && (item.isIntangible || item.llevaArancel)) continue;
+    if (filterType === 'tangible' && (item.isIntangible || item.llevaArancel || item.arancelExemptedByHardware)) continue;
     if (filterType === 'arancel' && !item.llevaArancel) continue;
+    if (filterType === 'exento' && !(item.arancelExemptedByHardware && !item.llevaArancel && !item.isIntangible)) continue;
 
     if (hasSearch) {
       const partMatch = (item.partNumber || '').toLowerCase().includes(normalizedSearch);
@@ -482,7 +489,9 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
         ? `Hardware (+${params.internacionPct}% Internación)`
         : rule === 'intangible'
         ? 'Intangible (0% Internación / 0% Arancel)'
-        : `Arancel (+${params.internacionPct}% Internación + ${params.arancelPct}% Arancel)`;
+        : rule === 'accesorio'
+        ? `Accesorio (Regla Vigente: 0% con HW / ${params.arancelPct}% si está solo)`
+        : `Arancel Forzado (+${params.internacionPct}% Internación + ${params.arancelPct}% Arancel)`;
 
     showToast(`SKU ${targetItem.partNumber} → ${ruleLabel} (Guardado en memoria)`, 'info', 3000);
 
@@ -568,7 +577,7 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
             role="menuitem"
             onClick={() => handleSelectRule('equipo')}
             className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
-              !contextMenu.item.isIntangible && !contextMenu.item.llevaArancel
+              !contextMenu.item.isIntangible && !contextMenu.item.llevaArancel && !contextMenu.item.arancelExemptedByHardware && contextMenu.item.appliedRule !== 'accesorio'
                 ? 'bg-indigo-600 text-white shadow-md'
                 : 'text-slate-300 hover:bg-slate-900 hover:text-white'
             }`}
@@ -580,7 +589,7 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                 <div className="text-[10px] text-slate-400">+{params.internacionPct}% Internación</div>
               </div>
             </div>
-            {!contextMenu.item.isIntangible && !contextMenu.item.llevaArancel && (
+            {!contextMenu.item.isIntangible && !contextMenu.item.llevaArancel && !contextMenu.item.arancelExemptedByHardware && contextMenu.item.appliedRule !== 'accesorio' && (
               <Check className="w-4 h-4 text-white" />
             )}
           </button>
@@ -605,12 +614,36 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
             {contextMenu.item.isIntangible && <Check className="w-4 h-4 text-white" />}
           </button>
 
-          {/* Option 3: Arancel */}
+          {/* Option 3: Accesorio (Regla Vigente) */}
+          <button
+            role="menuitem"
+            onClick={() => handleSelectRule('accesorio')}
+            className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
+              contextMenu.item.appliedRule === 'accesorio' || contextMenu.item.arancelExemptedByHardware
+                ? 'bg-cyan-600 text-white shadow-md'
+                : 'text-slate-300 hover:bg-slate-900 hover:text-white'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Package className="w-4 h-4 text-cyan-300" />
+              <div>
+                <div className="font-bold">Accesorio (Regla Vigente)</div>
+                <div className="text-[10px] text-slate-400">
+                  0% Arancel con HW &bull; {params.arancelPct}% si está solo
+                </div>
+              </div>
+            </div>
+            {(contextMenu.item.appliedRule === 'accesorio' || contextMenu.item.arancelExemptedByHardware) && (
+              <Check className="w-4 h-4 text-white" />
+            )}
+          </button>
+
+          {/* Option 4: Arancel Forzado */}
           <button
             role="menuitem"
             onClick={() => handleSelectRule('arancel')}
             className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
-              contextMenu.item.llevaArancel
+              contextMenu.item.llevaArancel && contextMenu.item.appliedRule !== 'accesorio'
                 ? 'bg-purple-600 text-white shadow-md'
                 : 'text-slate-300 hover:bg-slate-900 hover:text-white'
             }`}
@@ -618,13 +651,15 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
             <div className="flex items-center gap-2">
               <Tag className="w-4 h-4 text-purple-400" />
               <div>
-                <div className="font-bold">Arancel Aduanero (=)</div>
+                <div className="font-bold">Arancel Forzado ({params.arancelPct}%)</div>
                 <div className="text-[10px] text-slate-400">
-                  +{params.internacionPct}% Int. + {params.arancelPct}% Arancel
+                  +{params.internacionPct}% Int. + {params.arancelPct}% Arancel siempre
                 </div>
               </div>
             </div>
-            {contextMenu.item.llevaArancel && <Check className="w-4 h-4 text-white" />}
+            {contextMenu.item.llevaArancel && contextMenu.item.appliedRule !== 'accesorio' && (
+              <Check className="w-4 h-4 text-white" />
+            )}
           </button>
         </div>
       )}
@@ -696,6 +731,20 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
             Arancel ({categoryCounts.arancel})
           </button>
 
+          {categoryCounts.exento > 0 && (
+            <button
+              onClick={() => setFilterType('exento')}
+              className={`px-3 py-1 rounded-lg transition-colors cursor-pointer text-xs font-semibold border ${
+                filterType === 'exento'
+                  ? 'bg-cyan-600 text-white border-cyan-400'
+                  : 'bg-cyan-950/50 text-cyan-300 border-cyan-500/40 hover:bg-cyan-900/60'
+              }`}
+              title="Accesorios exentos de Arancel (0%) por presencia de Hardware en el Estimate"
+            >
+              Acc. Exento 0% ({categoryCounts.exento})
+            </button>
+          )}
+
           {/* Predictive BOM Validator Pill */}
           {bomReport.hasIssues && (
             <button
@@ -717,7 +766,7 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
         <div className="flex items-center gap-2">
           <MousePointerClick className="w-3.5 h-3.5 text-indigo-400" />
           <span>
-            <strong>Tip:</strong> Haz <strong>clic derecho</strong> sobre cualquier fila para cambiar su clasificación (Hardware / Intangible / Arancel). La regla se recordará automáticamente para ese SKU.
+            <strong>Tip:</strong> Haz <strong>clic derecho</strong> sobre cualquier fila para cambiar su clasificación (Hardware / Intangible / Accesorio 0%-6% / Arancel Forzado). La regla se recordará automáticamente para ese SKU.
           </span>
         </div>
         <div className="flex items-center gap-3">
@@ -828,7 +877,7 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                       key={item.rowIdx}
                       onClick={() => setSelectedRowIdx(item.rowIdx)}
                       onContextMenu={(e) => handleRowContextMenu(e, item)}
-                      title="Haz clic derecho para elegir: Hardware / Intangible / Arancel"
+                      title="Haz clic derecho para elegir: Hardware / Intangible / Accesorio (Regla Vigente) / Arancel Forzado"
                       aria-selected={isSelected}
                       className={`transition-colors cursor-pointer select-none ${
                         isAesthetic ? 'table-row-spotlight ' : ''
@@ -839,6 +888,8 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                           ? 'bg-amber-950/10 hover:bg-amber-950/20'
                           : item.llevaArancel
                           ? 'bg-purple-950/10 hover:bg-purple-950/20'
+                          : item.arancelExemptedByHardware && !isClientMode
+                          ? 'bg-cyan-950/15 hover:bg-cyan-950/25'
                           : 'hover:bg-slate-800/40'
                       }`}
                     >
@@ -956,6 +1007,13 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                             >
                               {formatCurrency(item.costoArancel)}
                             </span>
+                          ) : item.arancelExemptedByHardware && !item.isIntangible ? (
+                            <span
+                              className="text-cyan-300 font-bold text-[10px]"
+                              title="Accesorio exento de Arancel (0%) por presencia de Hardware en el Estimate"
+                            >
+                              $0 (HW)
+                            </span>
                           ) : (
                             <span className="text-slate-600">-</span>
                           )}
@@ -986,11 +1044,18 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                       <td className={`${cellPaddingClass} text-center`}>
                         <button
                           onClick={(e) => handleRowContextMenu(e, item)}
+                          title={
+                            item.arancelExemptedByHardware && !item.llevaArancel && !item.isIntangible
+                              ? 'Accesorio con Arancel 0% por presencia de Hardware en el Estimate (clic para reclasificar)'
+                              : 'Clic para reclasificar regla del SKU'
+                          }
                           className={`text-[9px] font-bold px-2.5 py-0.5 rounded-full border cursor-pointer transition-transform hover:scale-105 inline-flex items-center gap-1.5 ${
                             item.isIntangible
                               ? 'bg-amber-950 text-amber-300 border-amber-600/40'
                               : item.llevaArancel
                               ? 'bg-purple-950 text-purple-300 border-purple-600/40'
+                              : item.arancelExemptedByHardware
+                              ? 'bg-cyan-950 text-cyan-300 border-cyan-400/50'
                               : 'bg-indigo-950 text-indigo-300 border-indigo-600/40'
                           }`}
                         >
@@ -1001,11 +1066,21 @@ export const InteractiveTable: React.FC<InteractiveTableProps> = ({
                                   ? 'bg-amber-400'
                                   : item.llevaArancel
                                   ? 'bg-purple-400'
+                                  : item.arancelExemptedByHardware
+                                  ? 'bg-cyan-400'
                                   : 'bg-emerald-400'
                               }`}
                             />
                           )}
-                          <span>{item.isIntangible ? 'INTANGIBLE' : item.llevaArancel ? 'ARANCEL (=)' : 'HARDWARE'}</span>
+                          <span>
+                            {item.isIntangible
+                              ? 'INTANGIBLE'
+                              : item.llevaArancel
+                              ? 'ARANCEL (=)'
+                              : item.arancelExemptedByHardware
+                              ? 'ACCESORIO 0%'
+                              : 'HARDWARE'}
+                          </span>
                         </button>
                       </td>
                       <td className={`${cellPaddingClass} text-center text-[11px] text-slate-400 whitespace-nowrap`}>

@@ -1420,11 +1420,11 @@ export async function parseEstimateWorkbook(
       const isIntangible =
         normRule === 'intangible'
           ? true
-          : normRule === 'arancel' || normRule === 'equipo'
+          : normRule === 'arancel' || normRule === 'accesorio' || normRule === 'equipo'
           ? false
           : defaultIsIntangible;
       const llevaArancel =
-        normRule === 'arancel'
+        normRule === 'arancel' || normRule === 'accesorio'
           ? true
           : normRule === 'intangible' || normRule === 'equipo'
           ? false

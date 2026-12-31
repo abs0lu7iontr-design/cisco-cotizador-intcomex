@@ -98,23 +98,37 @@ export const EstimateDiffModal: React.FC<EstimateDiffModalProps> = ({
 
         const normRuleLabel = (val?: string) => {
           const upper = String(val || '').trim().toUpperCase();
-          if (upper === 'ARANCEL' || upper === 'INTANGIBLE' || upper === 'EQUIPO') return upper;
+          if (upper === 'ARANCEL' || upper === 'ACCESORIO' || upper === 'INTANGIBLE' || upper === 'EQUIPO') return upper;
           return '';
         };
         const baseRule = snap
           ? normRuleLabel(snap.appliedRule) ||
-            (snap.llevaArancel ? 'ARANCEL' : snap.isIntangible ? 'INTANGIBLE' : 'EQUIPO')
+            (snap.llevaArancel
+              ? 'ARANCEL'
+              : snap.arancelExemptedByHardware
+                ? 'ACCESORIO'
+                : snap.isIntangible
+                  ? 'INTANGIBLE'
+                  : 'EQUIPO')
           : it.llevaArancel
             ? 'ARANCEL'
-            : it.isIntangible
-              ? 'INTANGIBLE'
-              : 'EQUIPO';
+            : it.arancelExemptedByHardware
+              ? 'ACCESORIO'
+              : it.isIntangible
+                ? 'INTANGIBLE'
+                : 'EQUIPO';
         const rowOverride =
           overrides[it.rowIdx as any] ?? overrides[it.partNumber];
         const currentRule =
           normRuleLabel(it.appliedRule) ||
           normRuleLabel(rowOverride) ||
-          (it.llevaArancel ? 'ARANCEL' : it.isIntangible ? 'INTANGIBLE' : 'EQUIPO');
+          (it.llevaArancel
+            ? 'ARANCEL'
+            : it.arancelExemptedByHardware
+              ? 'ACCESORIO'
+              : it.isIntangible
+                ? 'INTANGIBLE'
+                : 'EQUIPO');
 
         const hasChanged = Math.abs(deltaExt) > 0.01 || baseRule !== currentRule;
 

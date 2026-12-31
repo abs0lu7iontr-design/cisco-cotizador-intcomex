@@ -1,13 +1,13 @@
 {
   "name": "cisco-automated",
-  "version": "2.58.0",
-  "git_commit": "482bef2",
+  "version": "2.58.1",
+  "git_commit": "c2d185a",
   "git_branch": "develop",
-  "build_timestamp": "2026-12-31T04:46:08.637Z",
-  "release_notes": "• Regla Inteligente de Exención de Arancel por Presencia de Hardware (`calculations.ts`, `excelEngine.ts`, `ciscoCommerceService.ts`, `store.tsx`, `ParameterSidebar.tsx`):\n• Si un Estimate contiene al menos una línea de Hardware principal en cualquier combinación u orden de líneas (ej. línea 1 Hardware y línea 2 accesorio, o viceversa), el arancel aduanero de los accesorios pasa automáticamente a 0%.\n• Si el Estimate contiene únicamente accesorios con arancel o únicamente licencias/servicios + accesorios con arancel (sin Hardware principal), se mantiene normalmente el cobro del arancel configurado (6%).\n• Indicador dinámico en el panel de Parámetros mostrando si la exención de arancel 0% está activa por Hardware o si se cobra el 6% por ausencia de Hardware.\n• Control Global para Administrador con Reversión en 1 Clic (`AdminSecurityMasterPanel.tsx`, `ParameterSidebar.tsx`, `securityPolicy.ts`, `session-auth.ts`, `edgeSessionService.ts`, `localPlatformConfig.ts`):\n• Nuevo botón selector exclusivo para el Administrador (disponible tanto en el *Panel Maestro* como en *Parámetros → Arancel Aduanero*) para alternar en 1 clic entre la Nueva Regla (`0% con Hardware`) y la Configuración Anterior (`6% siempre en accesorios`), sincronizado globalmente para todos los usuarios y persistido en el servidor y caché local.",
+  "build_timestamp": "2026-12-31T10:11:16.783Z",
+  "release_notes": "• Distintivo Visual Cyan (`ACCESORIO 0%`) y 4.ª Clasificación Manual `Accesorio (Regla Vigente)` (`types.ts`, `calculations.ts`, `excelEngine.ts`, `storePersistence.ts`, `store.tsx`, `ExcelSheetPreview.tsx`, `InteractiveTable.tsx`, `MobileEstimateCardList.tsx`, `SharedSkuManagerModal.tsx`, `SkuOverrideAuthorizationModal.tsx`, `EstimateDiffModal.tsx`):\n• Los accesorios exentos de arancel por presencia de Hardware en el Estimate ahora se distinguen claramente en color Cyan / Turquesa con etiqueta `ACCESORIO 0%`, tinte sutil de fila, columna Arancel `$0 (HW)` y filtro rápido `Acc. Exento 0%` (oculto en Modo Cliente), evitando confundirlos con Hardware principal.\n• Nueva 4.ª opción en clic derecho, vista móvil y memoria compartida de SKUs: `Accesorio (Regla Vigente)` (`'accesorio'`). Permite marcar manualmente cualquier SKU que no sea detectado automáticamente como accesorio para que obedezca la regla vigente (0% con Hardware o 6% si está solo / con licencias o en config. anterior), manteniendo además `Arancel Forzado (6%)` para casos excepcionales.",
   "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
   "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
   "channel": "develop",
-  "desktop_bundle_sha256": "621e8c1662701ab076b3722fcea519b4ed97f6e32d5781a5036d0f10798cfad3",
+  "desktop_bundle_sha256": "0a7708f711b5c75fa55d6eabb77e861ebdc57a10048e20df2cd976c7a4047c7f",
   "release_channel": "develop"
 }

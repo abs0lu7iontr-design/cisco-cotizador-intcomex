@@ -32,10 +32,13 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
 
   const getRuleBadge = (item: EstimateLineItem) => {
     if (item.appliedRule === 'intangible' || item.isIntangible) {
-      return { label: 'LIC / INT', bg: 'bg-emerald-950/70 text-emerald-300 border-emerald-800/50' };
+      return { label: 'LIC / INT', bg: 'bg-amber-950/70 text-amber-300 border-amber-600/50' };
     }
-    if (item.appliedRule === 'arancel' || item.llevaArancel) {
-      return { label: 'ARANCEL', bg: 'bg-amber-950/70 text-amber-300 border-amber-800/50' };
+    if (item.llevaArancel) {
+      return { label: 'ARANCEL', bg: 'bg-purple-950/70 text-purple-300 border-purple-600/50' };
+    }
+    if (item.arancelExemptedByHardware || item.appliedRule === 'accesorio') {
+      return { label: 'ACCESORIO 0%', bg: 'bg-cyan-950/80 text-cyan-300 border-cyan-400/50' };
     }
     return { label: 'HARDWARE', bg: 'bg-blue-950/70 text-blue-300 border-blue-800/50' };
   };
@@ -217,8 +220,12 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
                       <span className="font-bold text-indigo-300">{formatCurrency(selectedItem.costoInternacion)}</span>
                     </div>
                     <div className="flex justify-between items-center text-slate-300">
-                      <span className="text-slate-400">Arancel Aduanero (6%):</span>
-                      <span className="font-bold text-amber-300">{formatCurrency(selectedItem.costoArancel)}</span>
+                      <span className="text-slate-400">Arancel Aduanero:</span>
+                      {selectedItem.arancelExemptedByHardware && !selectedItem.llevaArancel ? (
+                        <span className="font-bold text-cyan-300">$0.00 (Exento por HW)</span>
+                      ) : (
+                        <span className="font-bold text-purple-300">{formatCurrency(selectedItem.costoArancel)}</span>
+                      )}
                     </div>
                     <div className="flex justify-between items-center text-slate-300 pt-1.5 border-t border-slate-800">
                       <span className="text-slate-400 font-bold">Costo Total Compra (U):</span>
@@ -251,15 +258,15 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
                     Reclasificación de Regla de Negocio:
                   </span>
 
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => {
                         onSetRule(selectedItem.rowIdx, 'equipo', selectedItem.partNumber);
                       }}
                       className={`min-h-[44px] py-2 px-2 rounded-xl text-center text-[10px] font-bold border transition-colors cursor-pointer ${
-                        selectedItem.appliedRule === 'equipo' || (!selectedItem.isIntangible && !selectedItem.llevaArancel)
-                          ? 'bg-blue-600 text-white border-blue-500 shadow-md shadow-blue-600/30'
+                        selectedItem.appliedRule === 'equipo' || (!selectedItem.isIntangible && !selectedItem.llevaArancel && !selectedItem.arancelExemptedByHardware && selectedItem.appliedRule !== 'accesorio')
+                          ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-600/30'
                           : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
                       }`}
                     >
@@ -273,11 +280,25 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
                       }}
                       className={`min-h-[44px] py-2 px-2 rounded-xl text-center text-[10px] font-bold border transition-colors cursor-pointer ${
                         selectedItem.appliedRule === 'intangible' || selectedItem.isIntangible
-                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-md shadow-emerald-600/30'
+                          ? 'bg-amber-600 text-white border-amber-500 shadow-md shadow-amber-600/30'
                           : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
                       }`}
                     >
-                      Licencia (LIC)
+                      Intangible (LIC)
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSetRule(selectedItem.rowIdx, 'accesorio', selectedItem.partNumber);
+                      }}
+                      className={`min-h-[44px] py-2 px-2 rounded-xl text-center text-[10px] font-bold border transition-colors cursor-pointer ${
+                        selectedItem.appliedRule === 'accesorio' || selectedItem.arancelExemptedByHardware
+                          ? 'bg-cyan-600 text-white border-cyan-400 shadow-md shadow-cyan-600/30'
+                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
+                      }`}
+                    >
+                      Accesorio (0%/6%)
                     </button>
 
                     <button
@@ -286,12 +307,12 @@ export const MobileEstimateCardList: React.FC<MobileEstimateCardListProps> = ({
                         onSetRule(selectedItem.rowIdx, 'arancel', selectedItem.partNumber);
                       }}
                       className={`min-h-[44px] py-2 px-2 rounded-xl text-center text-[10px] font-bold border transition-colors cursor-pointer ${
-                        selectedItem.appliedRule === 'arancel' || selectedItem.llevaArancel
-                          ? 'bg-amber-600 text-white border-amber-500 shadow-md shadow-amber-600/30'
+                        selectedItem.llevaArancel && selectedItem.appliedRule !== 'accesorio'
+                          ? 'bg-purple-600 text-white border-purple-500 shadow-md shadow-purple-600/30'
                           : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
                       }`}
                     >
-                      Arancel Aduan.
+                      Arancel Forzado
                     </button>
                   </div>
                 </div>

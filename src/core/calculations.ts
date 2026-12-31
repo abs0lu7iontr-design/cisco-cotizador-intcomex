@@ -487,6 +487,7 @@ export function normalizeOverrideRule(rule?: string): OverrideRuleType | undefin
   if (!rule) return undefined;
   const lower = String(rule).trim().toLowerCase();
   if (lower === 'intangible') return 'intangible';
+  if (lower === 'accesorio' || lower === 'accessory' || lower === 'acc') return 'accesorio';
   if (lower === 'arancel') return 'arancel';
   if (lower === 'equipo' || lower === 'hw' || lower === 'hardware') return 'equipo';
   return undefined;
@@ -528,7 +529,7 @@ export function estimateHasMainHardware(
     const normRule = normalizeOverrideRule(rawOverride ?? item.appliedRule);
 
     if (normRule === 'equipo') return true;
-    if (normRule === 'intangible' || normRule === 'arancel') continue;
+    if (normRule === 'intangible' || normRule === 'arancel' || normRule === 'accesorio') continue;
 
     if (checkIsIntangible(sku, desc)) continue;
     if (cleanSkuKey.endsWith('=')) continue;
@@ -567,7 +568,7 @@ export function calculateLineItemCosts(
   let llevaArancel = autoLlevaArancel;
   let arancelExemptedByHardware = false;
 
-  // Apply normalized manual 3-state override if present
+  // Apply normalized manual 3/4-state override if present
   const normOverride = normalizeOverrideRule(override);
   if (normOverride === 'equipo') {
     isIntangible = false;
@@ -575,6 +576,16 @@ export function calculateLineItemCosts(
   } else if (normOverride === 'intangible') {
     isIntangible = true;
     llevaArancel = false;
+  } else if (normOverride === 'accesorio') {
+    // Accesorio declarado manualmente: obedece la regla vigente de arancel
+    // (0% con Hardware si la regla nueva está activa; 6% si está solo / con licencias o en config. anterior)
+    isIntangible = false;
+    if (options?.suppressAutoArancel) {
+      llevaArancel = false;
+      arancelExemptedByHardware = true;
+    } else {
+      llevaArancel = true;
+    }
   } else if (normOverride === 'arancel') {
     isIntangible = false;
     llevaArancel = true;
@@ -666,7 +677,8 @@ export function calculateMerakiLicenseCosts(
   months: number,
   params: QuoteParameters,
   override?: OverrideRuleType | string,
-  fallbackNetCiscoUnit?: number
+  fallbackNetCiscoUnit?: number,
+  options?: { suppressAutoArancel?: boolean }
 ) {
   const safeMonths = Math.max(1, months);
   const safeQty = Math.max(0, Number.isFinite(qty) ? qty : 0);
@@ -688,10 +700,11 @@ export function calculateMerakiLicenseCosts(
         ? roundQuoteAmount(fallbackNetCiscoUnit as number)
         : roundQuoteAmount(costoNetoMensual * safeMonths);
 
-  // Aplicación estricta de regla manual (3-state override)
+  // Aplicación estricta de regla manual (4-state override)
   const normOverride = normalizeOverrideRule(override);
   let isIntangible: boolean;
   let llevaArancel: boolean;
+  let arancelExemptedByHardware = false;
   let costoInternacion: number;
   let costoArancel = 0;
 
@@ -699,6 +712,17 @@ export function calculateMerakiLicenseCosts(
     isIntangible = false;
     llevaArancel = false;
     costoInternacion = roundQuoteAmount(netCiscoUnitTotal * (params.internacionPct / 100));
+  } else if (normOverride === 'accesorio') {
+    isIntangible = false;
+    costoInternacion = roundQuoteAmount(netCiscoUnitTotal * (params.internacionPct / 100));
+    if (options?.suppressAutoArancel) {
+      llevaArancel = false;
+      arancelExemptedByHardware = true;
+      costoArancel = 0;
+    } else {
+      llevaArancel = true;
+      costoArancel = roundQuoteAmount(netCiscoUnitTotal * (params.arancelPct / 100));
+    }
   } else if (normOverride === 'arancel') {
     isIntangible = false;
     llevaArancel = true;
@@ -725,6 +749,7 @@ export function calculateMerakiLicenseCosts(
   return {
     isIntangible,
     llevaArancel,
+    arancelExemptedByHardware,
     costoInternacion,
     costoArancel,
     costoTotalUnitario,
@@ -872,7 +897,8 @@ export function solveGoalSeekParameters(
           item.months,
           lineEffective,
           rowOverride,
-          item.netCiscoUnit
+          item.netCiscoUnit,
+          { suppressAutoArancel }
         );
         sum += res.precioVentaExtendido;
       } else {
@@ -1303,10 +1329,11 @@ export function recalculateEstimateResult(
       const isIntangible =
         normRule === 'intangible'
           ? true
-          : normRule === 'arancel' || normRule === 'equipo'
+          : normRule === 'arancel' || normRule === 'accesorio' || normRule === 'equipo'
           ? false
           : defaultIsIntangible;
-      const exempted = Boolean(!normRule && suppressAutoArancel && defaultLlevaArancel);
+      const isAccessoryRule = normRule === 'accesorio' || (!normRule && defaultLlevaArancel);
+      const exempted = Boolean(isAccessoryRule && suppressAutoArancel);
       const llevaArancel =
         normRule === 'arancel'
           ? true
@@ -1314,7 +1341,7 @@ export function recalculateEstimateResult(
           ? false
           : exempted
           ? false
-          : defaultLlevaArancel;
+          : isAccessoryRule;
       return {
         ...item,
         lineNumber: normalizedLineNumber,
@@ -1354,7 +1381,8 @@ export function recalculateEstimateResult(
         durationMonths,
         effectiveParams,
         override,
-        fallbackContractNet
+        fallbackContractNet,
+        { suppressAutoArancel }
       );
 
       originalProductTotal += meraki.netCiscoUnitCalculated * item.qty;

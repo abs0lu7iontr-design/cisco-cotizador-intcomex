@@ -27,6 +27,7 @@ interface SkuOverrideAuthorizationModalProps {
 export function normalizeRule(rule: any): OverrideRuleType {
   const s = String(rule || '').trim().toLowerCase();
   if (s === 'intangible') return 'intangible';
+  if (s === 'accesorio' || s === 'accessory' || s === 'acc') return 'accesorio';
   if (s === 'arancel') return 'arancel';
   return 'equipo';
 }
@@ -84,7 +85,14 @@ export function SkuOverrideAuthorizationModal({
   const ruleCounts: Record<string, number> = {};
   proposedOverrides.forEach((r) => {
     const normalized = normalizeRule(r.rule);
-    const key = normalized === 'intangible' ? 'Intangible' : normalized === 'arancel' ? 'Arancel Especial' : 'Hardware';
+    const key =
+      normalized === 'intangible'
+        ? 'Intangible'
+        : normalized === 'accesorio'
+          ? 'Accesorio (Regla Vigente)'
+          : normalized === 'arancel'
+            ? 'Arancel Forzado'
+            : 'Hardware';
     ruleCounts[key] = (ruleCounts[key] || 0) + 1;
   });
   const summaryText = Object.entries(ruleCounts)
@@ -116,10 +124,16 @@ export function SkuOverrideAuthorizationModal({
             Intangible
           </span>
         );
+      case 'accesorio':
+        return (
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-cyan-950 text-cyan-300 border border-cyan-400/50 shadow-sm shadow-cyan-950/50">
+            Accesorio (0%/6%)
+          </span>
+        );
       case 'arancel':
         return (
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-amber-950 text-amber-300 border border-amber-500/50 shadow-sm shadow-amber-950/50">
-            Arancel Especial
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-purple-950 text-purple-300 border border-purple-500/50 shadow-sm shadow-purple-950/50">
+            Arancel Forzado
           </span>
         );
       case 'equipo':

@@ -6,6 +6,16 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.58.1] - 2026-12-31
+
+### Agregado
+
+- **Distintivo Visual Cyan (`ACCESORIO 0%`) y 4.ª Clasificación Manual `Accesorio (Regla Vigente)` (`types.ts`, `calculations.ts`, `excelEngine.ts`, `storePersistence.ts`, `store.tsx`, `ExcelSheetPreview.tsx`, `InteractiveTable.tsx`, `MobileEstimateCardList.tsx`, `SharedSkuManagerModal.tsx`, `SkuOverrideAuthorizationModal.tsx`, `EstimateDiffModal.tsx`):**
+  - Los accesorios exentos de arancel por presencia de Hardware en el Estimate ahora se distinguen claramente en color **Cyan / Turquesa** con etiqueta **`ACCESORIO 0%`**, tinte sutil de fila, columna Arancel **`$0 (HW)`** y filtro rápido **`Acc. Exento 0%`** (oculto en Modo Cliente), evitando confundirlos con Hardware principal.
+  - Nueva 4.ª opción en clic derecho, vista móvil y memoria compartida de SKUs: **`Accesorio (Regla Vigente)`** (`'accesorio'`). Permite marcar manualmente cualquier SKU que no sea detectado automáticamente como accesorio para que obedezca la regla vigente (0% con Hardware o 6% si está solo / con licencias o en config. anterior), manteniendo además **`Arancel Forzado (6%)`** para casos excepcionales.
+
+---
+
 ## [v2.58.0] - 2026-12-31
 
 ### Agregado

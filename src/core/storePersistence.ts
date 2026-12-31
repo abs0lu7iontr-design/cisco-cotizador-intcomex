@@ -59,26 +59,32 @@ export function getDesktopPyWebViewApi(): DesktopPyWebViewApi | null {
 // ============================================================================
 
 export function isValidOverrideRuleType(val: unknown): val is OverrideRuleType {
-  return val === 'equipo' || val === 'intangible' || val === 'arancel';
+  return val === 'equipo' || val === 'intangible' || val === 'accesorio' || val === 'arancel';
 }
 
 export function normalizeOverrideRule(rule: unknown): OverrideRuleType {
   const clean = String(rule ?? '').trim().toLowerCase();
   if (clean === 'intangible') return 'intangible';
+  if (clean === 'accesorio' || clean === 'accessory' || clean === 'acc') return 'accesorio';
   if (clean === 'arancel') return 'arancel';
   return 'equipo';
 }
 
-export function computeNextCycledRule(currentItem: Pick<EstimateLineItem, 'isIntangible' | 'llevaArancel'>): OverrideRuleType {
+export function computeNextCycledRule(
+  currentItem: Pick<EstimateLineItem, 'isIntangible' | 'llevaArancel' | 'arancelExemptedByHardware' | 'appliedRule'>
+): OverrideRuleType {
   let currentRule: OverrideRuleType = 'equipo';
-  if (currentItem.isIntangible) {
+  if (currentItem.appliedRule === 'accesorio' || currentItem.arancelExemptedByHardware) {
+    currentRule = 'accesorio';
+  } else if (currentItem.isIntangible) {
     currentRule = 'intangible';
   } else if (currentItem.llevaArancel) {
     currentRule = 'arancel';
   }
 
   if (currentRule === 'equipo') return 'intangible';
-  if (currentRule === 'intangible') return 'arancel';
+  if (currentRule === 'intangible') return 'accesorio';
+  if (currentRule === 'accesorio') return 'arancel';
   return 'equipo';
 }
 

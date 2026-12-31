@@ -1269,9 +1269,11 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
 
         const prevTypeName = targetItem?.isIntangible
           ? 'Intangible'
-          : targetItem?.llevaArancel
-            ? 'Arancel Especial'
-            : 'Hardware';
+          : targetItem?.arancelExemptedByHardware
+            ? 'Accesorio (0% por HW)'
+            : targetItem?.llevaArancel
+              ? 'Arancel Especial'
+              : 'Hardware';
 
         const authorInfo = {
           username: currentUser?.username || 'pm_user',
@@ -1725,7 +1727,13 @@ export const CiscoAutomatedProvider: React.FC<{ children: React.ReactNode }> = (
           transformedLeadTime: it.transformedLeadTime || '',
           overrideType:
             customOverrideMap[it.rowIdx] ||
-            (it.isIntangible ? 'intangible' : it.llevaArancel ? 'arancel' : 'equipo'),
+            (it.isIntangible
+              ? 'intangible'
+              : it.arancelExemptedByHardware
+                ? 'accesorio'
+                : it.llevaArancel
+                  ? 'arancel'
+                  : 'equipo'),
           isIntangible: Boolean(it.isIntangible),
           llevaArancel: Boolean(it.llevaArancel),
           isInfoRow: Boolean(it.isInfoRow),
