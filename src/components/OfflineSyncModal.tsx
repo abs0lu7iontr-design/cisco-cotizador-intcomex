@@ -150,7 +150,11 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
       });
 
       // 1. Detección preventiva de conflictos concurrentes sin desactivar el gate offline global antes de confirmar
-      const conflicts = await detectAllOfflineConflicts(freshItems, { bypassOfflineGate: true });
+      const { conflicts, unverified } = await detectAllOfflineConflicts(freshItems, { bypassOfflineGate: true });
+      if (unverified.length > 0) {
+        setErrors(unverified.map(({ label, error }) => `${label} · Pendiente de verificar. ${error}`));
+        return;
+      }
       if (conflicts.length > 0) {
         setDetectedConflicts(conflicts);
         setIsConflictModalOpen(true);

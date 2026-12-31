@@ -3,6 +3,7 @@
 // ============================================================================
 
 export interface ForecastRecord {
+  ccwrQuoteNumber?: string;
   id: string; // e.g. "FC-0001"
 
   // --- 36 OFFICIAL INTCOMEX BUSINESS COLUMNS ---

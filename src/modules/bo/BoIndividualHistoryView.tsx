@@ -630,7 +630,7 @@ export const BoIndividualHistoryView: React.FC<Props> = ({
 
                       {/* Venta Total */}
                       <td className={`${cellPaddingClass} text-right font-mono font-bold text-emerald-400 whitespace-nowrap`}>
-                        {fmtCurrency(order.totalSaleUsd)}
+                        {order.salePending ? 'Por confirmar' : fmtCurrency(order.totalSaleUsd)}
                       </td>
 
                       {/* Margen $ (%) */}
@@ -833,7 +833,7 @@ export const BoIndividualHistoryView: React.FC<Props> = ({
                 <div className="p-2 rounded-xl bg-slate-900/60">
                   <span className="text-[10px] text-slate-400 block">Venta Total</span>
                   <strong className="text-sm font-bold text-emerald-400">
-                    {fmtCurrency(viewingDetailOrder.totalSaleUsd)}
+                    {viewingDetailOrder.salePending ? 'Por confirmar' : fmtCurrency(viewingDetailOrder.totalSaleUsd)}
                   </strong>
                 </div>
                 <div className="p-2 rounded-xl bg-slate-900/60">

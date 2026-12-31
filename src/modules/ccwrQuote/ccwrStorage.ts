@@ -6,7 +6,7 @@
 import { ProcessedCcwrQuote } from './ccwrTypes';
 import { ForecastRecord } from '../forecast/forecastTypes';
 import { saveForecastRecord, getForecastRecords } from '../forecast/forecastStorage';
-import { allocateForecastId, findMatchingForecastRecord } from '../forecast/forecastService';
+import { findMatchingForecastRecord } from '../forecast/forecastService';
 import { PipelineDealRecord } from '../pipeline/pipelineTypes';
 import { savePipelineDeal, getPipelineDeals } from '../pipeline/pipelineStorage';
 import { findMatchingPipelineDeal } from '../pipeline/pipelineService';
@@ -20,20 +20,47 @@ import { formatShortUserFirstName } from '../../utils/userNameUtils';
 
 const CCWR_STORAGE_KEY = 'cisco_ccwr_processed_quotes_v1';
 const IDB_CCWR_KEY_PREFIX = 'ccwr_quotes_idb_v1::';
+const normalizeQuoteNumber = (value?: string) => (value || '').trim().replace(/^#\s*/, '').toUpperCase();
+
+function requireQuoteNumber(quote: ProcessedCcwrQuote): string {
+  const number = normalizeQuoteNumber(quote.headerInfo.quoteNumber);
+  if (!/^[A-Z0-9_-]{4,64}$/.test(number)) throw new Error('Indica un número de cotización CCW-R válido.');
+  return number;
+}
+
+function findExactCcwrLink<T extends { ccwrQuoteNumber?: string }>(records: T[], number: string, isLegacyLink: (record: T) => boolean): T | undefined {
+  const exact = records.filter((record) => normalizeQuoteNumber(record.ccwrQuoteNumber) === number);
+  const candidates = exact.length ? exact : records.filter((record) => !record.ccwrQuoteNumber && isLegacyLink(record));
+  if (candidates.length > 1) throw new Error('Hay varias oportunidades vinculadas a este número CCW-R. Revisa los registros antes de actualizar.');
+  return candidates[0];
+}
 
 /**
  * Guarda una cotización CCW-R procesada en IndexedDB + bóveda local del PC.
  */
-export async function saveCcwrQuoteHistory(quote: ProcessedCcwrQuote): Promise<void> {
+export async function saveCcwrQuoteHistory(quote: ProcessedCcwrQuote, options?: { confirmRevision?: boolean }): Promise<void> {
   const scopeKey = getActiveProjectScopeKey();
   const save = async () => {
     const existing = await getCcwrQuoteHistory(scopeKey);
-    const filtered = existing.filter((q) => q.headerInfo.quoteNumber !== quote.headerInfo.quoteNumber);
-    const updated = [quote, ...filtered].slice(0, 100);
+    const identity = normalizeQuoteNumber(quote.headerInfo.quoteNumber);
+    const sameQuote = (record: ProcessedCcwrQuote) => normalizeQuoteNumber(record.headerInfo.quoteNumber) === identity &&
+      (Boolean(identity) || record.fileName === quote.fileName);
+    const previous = existing.find(sameQuote);
+    if (previous?.revision && !options?.confirmRevision) return;
+    const filtered = existing.filter((record) => !sameQuote(record));
+    const { originalImport: _import, revision: _revision, ...snapshot } = quote;
+    const original = previous?.originalImport ?? (previous ? {
+      fileName: previous.fileName, headerInfo: previous.headerInfo, items: previous.items, params: previous.params,
+      summary: previous.summary, processedAt: previous.processedAt, onlyServicesWithCost: previous.onlyServicesWithCost,
+    } : snapshot);
+    const saved = options?.confirmRevision ? { ...snapshot, originalImport: original, revision: (previous?.revision ?? 0) + 1 } :
+      { ...snapshot, ...(previous ? { originalImport: original } : {}) };
+    const updated = [saved, ...filtered].slice(0, 100);
     if (!await idbSet(STORES.KEYVAL, `${IDB_CCWR_KEY_PREFIX}${scopeKey}`, updated, { requireDurable: true })) {
       throw new Error('No se pudo guardar la cotización en el historial de este equipo.');
     }
-    const lightweightSummaries = updated.slice(0, 30).map((q) => ({ ...q, items: [] }));
+    const lightweightSummaries = updated.slice(0, 30).map(({ originalImport, ...q }) => ({ ...q, items: [],
+      ...(originalImport ? { originalImport: { ...originalImport, items: [] } } : {}) }));
     writeProjectScopedStorage(CCWR_STORAGE_KEY, JSON.stringify(lightweightSummaries), scopeKey);
   };
   try {
@@ -73,27 +100,28 @@ export async function getCcwrQuoteHistory(scopeKey = getActiveProjectScopeKey())
 export async function linkCcwrToForecast(
   quote: ProcessedCcwrQuote,
   partnerName: string = 'Intcomex'
-): Promise<{ record: ForecastRecord; isNew: boolean }> {
+): Promise<{ record: ForecastRecord; isNew: boolean; suggestedId?: string }> {
   const existingRecords = await getForecastRecords();
-  const quoteNumber = quote.headerInfo.quoteNumber;
+  const quoteNumber = requireQuoteNumber(quote);
   const clientName = quote.headerInfo.endCustomerName || 'Cliente Final';
   const totalUsd = quote.summary.totalPrecioVenta;
   const nowIso = new Date().toISOString();
 
-  // Buscar coincidencia para no duplicar
-  const match = findMatchingForecastRecord(existingRecords, {
+  const match = findExactCcwrLink(existingRecords, quoteNumber, (record) =>
+    normalizeQuoteNumber(record.deal) === quoteNumber && /(?:Renovación CCW-R|Generado desde Cotizador CCW-R)/i.test(record.observacion || ''));
+  const suggestion = !match ? findMatchingForecastRecord(existingRecords, {
     dealId: quoteNumber,
     partner: partnerName,
     endUser: clientName,
     usd: totalUsd,
-  });
+  }) : undefined;
 
   if (match) {
     const updated: ForecastRecord = {
       ...match,
-      deal: quoteNumber || match.deal,
-      usdIntcomex: totalUsd > 0 ? totalUsd : match.usdIntcomex,
-      servicios: totalUsd > 0 ? totalUsd : match.servicios,
+      ccwrQuoteNumber: quoteNumber,
+      usdIntcomex: totalUsd,
+      servicios: totalUsd,
       endCustomerName: clientName,
       endCustomerAddress1: quote.headerInfo.endCustomerAddressLine1 || match.endCustomerAddress1,
       observacion: `Renovación CCW-R #${quoteNumber} | ${quote.summary.totalQuantity} dispositivos`,
@@ -105,7 +133,7 @@ export async function linkCcwrToForecast(
   }
 
   // Si no existe, crear registro nuevo con ID garantizado sin colisión
-  const newId = allocateForecastId(existingRecords);
+  const newId = `FC-CCWR-${quoteNumber}`;
   const newRec: ForecastRecord = {
     id: newId,
     fechaLevantamiento: quote.headerInfo.quoteDate || nowIso.slice(0, 10),
@@ -121,7 +149,8 @@ export async function linkCcwrToForecast(
     emailClienteFinal: '',
     detalleProductos: `Renovación CCW-R SmartNet #${quoteNumber} (${quote.summary.totalQuantity} seriales)`,
     oc: '',
-    deal: quoteNumber,
+    deal: '',
+    ccwrQuoteNumber: quoteNumber,
     productos: 0,
     suscripciones: 0,
     servicios: totalUsd,
@@ -149,7 +178,7 @@ export async function linkCcwrToForecast(
   };
 
   await saveForecastRecord(newRec);
-  return { record: newRec, isNew: true };
+  return { record: newRec, isNew: true, suggestedId: suggestion?.id };
 }
 
 /**
@@ -158,26 +187,28 @@ export async function linkCcwrToForecast(
 export async function linkCcwrToPipeline(
   quote: ProcessedCcwrQuote,
   partnerName: string = 'Intcomex'
-): Promise<{ deal: PipelineDealRecord; isNew: boolean }> {
+): Promise<{ deal: PipelineDealRecord; isNew: boolean; suggestedId?: string }> {
   const existingDeals = await getPipelineDeals();
-  const quoteNumber = quote.headerInfo.quoteNumber;
+  const quoteNumber = requireQuoteNumber(quote);
   const clientName = quote.headerInfo.endCustomerName || 'Cliente Final';
   const totalUsd = quote.summary.totalPrecioVenta;
   const now = new Date().toISOString();
 
-  const match = findMatchingPipelineDeal(existingDeals, {
+  const match = findExactCcwrLink(existingDeals, quoteNumber, (deal) =>
+    normalizeQuoteNumber(deal.dealId) === quoteNumber && /Renovación CCW-R/i.test(deal.notas || ''));
+  const suggestion = !match ? findMatchingPipelineDeal(existingDeals, {
     dealId: quoteNumber,
     partner: partnerName,
     endUser: clientName,
     usd: totalUsd,
-  });
+  }) : undefined;
 
   if (match) {
     const updated: PipelineDealRecord = {
       ...match,
-      dealId: quoteNumber || match.dealId,
-      usd: totalUsd > 0 ? totalUsd : match.usd,
-      servicios: totalUsd > 0 ? totalUsd : match.servicios,
+      ccwrQuoteNumber: quoteNumber,
+      usd: totalUsd,
+      servicios: totalUsd,
       notas: `Renovación CCW-R #${quoteNumber} (${quote.summary.totalQuantity} unidades)`,
       priceProtectionExpiryDate: quote.headerInfo.priceProtectionExpiryDate || match.priceProtectionExpiryDate,
       updatedAt: now,
@@ -187,7 +218,7 @@ export async function linkCcwrToPipeline(
   }
 
   const newDeal: PipelineDealRecord = {
-    id: `deal_ccwr_${Date.now()}`,
+    id: `deal_ccwr_${quoteNumber}`,
     fechaLevantamiento: quote.headerInfo.quoteDate || now.slice(0, 10),
     fechaCotizacion: quote.headerInfo.quoteDate || now.slice(0, 10),
     marca: 'Cisco',
@@ -199,7 +230,8 @@ export async function linkCcwrToPipeline(
     mesCierre: '',
     mesFacturacion: '',
     porcentajeAvance: 50,
-    dealId: quoteNumber,
+    dealId: '',
+    ccwrQuoteNumber: quoteNumber,
     productosSuscripciones: 0,
     servicios: totalUsd,
     meraki: 0,
@@ -212,5 +244,5 @@ export async function linkCcwrToPipeline(
   };
 
   await savePipelineDeal(newDeal);
-  return { deal: newDeal, isNew: true };
+  return { deal: newDeal, isNew: true, suggestedId: suggestion?.id };
 }

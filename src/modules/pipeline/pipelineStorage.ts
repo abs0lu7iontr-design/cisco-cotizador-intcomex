@@ -31,7 +31,8 @@ import {
   putCollectionRecordsBatch,
 } from '../storage/indexedDbCollectionStore';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
-import { enqueueOfflineAction } from '../../core/storage/offlineSyncQueue';
+import { enqueueOfflineAction, getPendingOfflineActions, removeQueuedActionsById } from '../../core/storage/offlineSyncQueue';
+import { reconcilePortfolioQueue } from '../cloud/commercialPortfolioSync';
 
 export const PIPELINE_COLLECTION = 'cisco_pipeline_deals';
 const LOCAL_PIPELINE_PRIMARY_KEY = 'cisco_pipeline_deals_cache_v1';
@@ -303,6 +304,8 @@ export function sanitizePipelineDealForCloud(deal: PipelineDealRecord): Pipeline
   };
 
   const srcEst = sanitizeOptionalStr(deal.sourceEstimateId, 100);
+  const ccwrQuoteNumber = sanitizeOptionalStr(deal.ccwrQuoteNumber, 100);
+  if (ccwrQuoteNumber !== undefined) sanitized.ccwrQuoteNumber = ccwrQuoteNumber;
   if (srcEst !== undefined) sanitized.sourceEstimateId = srcEst;
 
   const srcVer = sanitizeOptionalStr(deal.sourceEstimateVersion, 100);
@@ -479,7 +482,9 @@ export async function savePipelineDeal(deal: PipelineDealRecord): Promise<Pipeli
     return updatedDeal;
   }
 
+  const superseded = (await getPendingOfflineActions()).filter((item) => item.entityKey === `pipeline:${updatedDeal.id}`);
   const pushRes = await pushPipelineDealToCloud(updatedDeal);
+  if (pushRes.success) await removeQueuedActionsById(superseded.map((item) => item.id)).catch(() => {});
   if (!pushRes.success && !/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(pushRes.error || ''))) {
     console.warn('[PipelineStorage] Sincronización pendiente, encolando deal:', pushRes.error);
     await enqueueOfflineAction('save_pipeline_deal', updatedDeal, {
@@ -624,79 +629,25 @@ export async function syncPipelineWithCloud(forceRefresh = false): Promise<Pipel
       const snap = await withTimeout(getDocs(collection(firestoreDb, PIPELINE_COLLECTION)), 8000);
       if (projectScope !== commercialCacheScope()) return { count: 0, source: 'local' };
 
-      const { PIPELINE_INITIAL_SEEDS } = await import('./pipelineSeeds');
-      const seedIds = new Set(PIPELINE_INITIAL_SEEDS.map((s) => s.id));
-
-      if (snap.empty) {
-        // Nunca auto-empujar semillas de demostración hacia una colección Firestore vacía;
-        // solo subir registros reales creados por usuarios.
-        const userCreatedDeals = localDeals.filter((d) => !d.isSeed && !seedIds.has(d.id));
-        if (userCreatedDeals.length > 0) {
-          const pushRes = await pushPipelineDealsBatchToCloud(userCreatedDeals);
-          lastPipelineSyncAt = pushRes.success ? Date.now() : 0;
-          lastPipelineSyncScope = projectScope;
-          return {
-            count: localDeals.length,
-            source: pushRes.uploaded > 0 ? 'cloud' : 'local',
-            uploadedCount: pushRes.uploaded,
-            failedCount: userCreatedDeals.length - pushRes.uploaded,
-            error: pushRes.error,
-          };
-        }
-        lastPipelineSyncAt = Date.now();
-        lastPipelineSyncScope = projectScope;
-        return { count: localDeals.length, source: 'cloud', uploadedCount: 0, failedCount: 0 };
-      }
-
-      const cloudDealsMap = new Map<string, PipelineDealRecord>();
-      snap.forEach((d) => {
-        const data = d.data() as PipelineDealRecord;
-        const docId = data?.id || d.id;
-        if (docId && !stones.has(docId)) {
-          cloudDealsMap.set(docId, { ...data, id: docId });
-        } else if (docId && stones.has(docId)) {
-          deleteDoc(doc(firestoreDb, PIPELINE_COLLECTION, docId)).catch(() => {});
-        }
-      });
-
-      const mergedMap = new Map<string, PipelineDealRecord>(cloudDealsMap);
-      const pendingToPush: PipelineDealRecord[] = [];
-
-      for (const local of localDeals) {
-        if (stones.has(local.id)) continue;
-        const cloud = mergedMap.get(local.id);
-        if (!cloud) {
-          // Nunca subir semillas demo auto-hidratadas hacia una colección Firestore activa (!snap.empty)
-          if (!local.isSeed && !seedIds.has(local.id)) {
-            mergedMap.set(local.id, local);
-            pendingToPush.push(local);
-          }
-        } else {
-          const localTime = new Date(local.updatedAt || local.createdAt || 0).getTime();
-          const cloudTime = new Date(cloud.updatedAt || cloud.createdAt || 0).getTime();
-          if (localTime > cloudTime) {
-            mergedMap.set(local.id, local);
-            pendingToPush.push(local);
-          }
-        }
-      }
-
-      const mergedList = Array.from(mergedMap.values()).sort(
-        (a, b) => new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime()
-      );
-
-      const pushRes = await pushPipelineDealsBatchToCloud(pendingToPush);
-
-      if (mergedList.length > 0) {
-        writeProjectScopedStorage(LOCAL_PIPELINE_SEEDED_KEY, 'true', projectScope);
-      }
-      await persistDurableDeals(mergedList, projectScope);
+      const remote = snap.docs.map((entry) => ({ ...entry.data() as PipelineDealRecord, id: entry.id }));
+      const reconciled = await reconcilePortfolioQueue(remote, localDeals, !snap.truncated, stones, {
+        save: 'save_pipeline_deal', bulk: 'bulk_save_pipeline', delete: 'delete_pipeline_deal',
+        payloadKey: 'deal', bulkKey: 'deals',
+        push: async (entries) => {
+          const result = await pushPipelineDealsBatchToCloud(entries);
+          return { uploaded: result.uploaded, failed: result.failedDeals || [], error: result.error };
+        },
+        pushDelete: pushPipelineDeleteToCloud,
+      }, () => projectScope === commercialCacheScope());
+      if (projectScope !== commercialCacheScope()) return { count: 0, source: 'local' };
+      const merged = reconciled.records.sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
+      await persistDurableDeals(merged, projectScope);
+      if (merged.length > 0) writeProjectScopedStorage(LOCAL_PIPELINE_SEEDED_KEY, 'true', projectScope);
       isHydrated = true;
-      lastPipelineSyncAt = pushRes.success ? Date.now() : 0;
+      lastPipelineSyncAt = reconciled.failedCount === 0 ? Date.now() : 0;
       lastPipelineSyncScope = projectScope;
-
-      return { count: mergedList.length, source: 'cloud', uploadedCount: pushRes.uploaded,
-        failedCount: pendingToPush.length - pushRes.uploaded, error: pushRes.error };
+      return { count: merged.length, source: 'cloud', uploadedCount: reconciled.uploadedCount,
+        failedCount: reconciled.failedCount, error: reconciled.error };
     } catch (err) {
       console.warn('[PipelineStorage] Fallback a datos locales tras error de sincronización nube:', err);
       lastPipelineSyncAt = 0;

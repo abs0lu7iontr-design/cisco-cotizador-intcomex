@@ -252,7 +252,7 @@ async function runTests() {
 
   // Cisco Orders CANCELLED should map to OC_RECEIVED (never BOOKED)
   assert.strictEqual(mapCiscoStatusToBoStage('CANCELLED'), 'OC_RECEIVED');
-  assert.strictEqual(mapCiscoStatusToBoStage('DELIVERED'), 'DELIVERED');
+  assert.strictEqual(mapCiscoStatusToBoStage('DELIVERED'), 'SHIPPED_COURIER');
 
   // FastTrack date parsing (ISO & US MM/DD/YYYY)
   const ftRange = parseFastTrackDateRange('04/15/2026 - 2027-03-31');

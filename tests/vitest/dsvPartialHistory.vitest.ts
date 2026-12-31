@@ -4,7 +4,7 @@ import { enqueueOfflineAction, flushOfflineQueue, getPendingOfflineActions } fro
 import { getActiveFirebaseConfig, saveActiveFirebaseConfig } from '../../src/modules/cloud/firebaseConfig';
 import { deleteCloudDsv, getCloudDsvs, getLocalDsvCache, saveDsvToCloud, saveLocalDsvCache } from '../../src/modules/cloud/firestoreService';
 import type { CloudDsvRecord } from '../../src/modules/cloud/types';
-import { syncBoOrderFromDsvRecord } from '../../src/modules/bo/boTrackingService';
+import { saveBoTracking, syncBoOrderFromDsvRecord } from '../../src/modules/bo/boTrackingService';
 
 let previousConfig: ReturnType<typeof getActiveFirebaseConfig>;
 const drafts = new Map<string, Omit<CloudDsvRecord, 'id'>>();
@@ -64,9 +64,10 @@ it('conserva dos OC parciales del mismo Deal y promueve solamente la OC que reci
   const second = await saveDsvToCloud(purchase('300002', 116));
   expect(first.id).toBeTruthy();
   expect(second.id).not.toBe(first.id);
-  const bo1 = await syncBoOrderFromDsvRecord({ sourceDsvId: first.id, dealId: '99141001', poNumber: '300001' });
+  const bo1 = await syncBoOrderFromDsvRecord({ sourceDsvId: first.id, dealId: '99141001', poNumber: '300001', dsvCiscoCostUsd: 58 });
   const bo2 = await syncBoOrderFromDsvRecord({ sourceDsvId: second.id, dealId: '99141001', poNumber: '300002' });
   expect(bo1.record?.id).toBeTruthy();
+  expect(bo1.record).toMatchObject({ totalSaleUsd: 0, salePending: true, dsvCiscoCostUsd: 58 });
   expect(bo2.record?.id).not.toBe(bo1.record?.id);
 
   const confirmed = await saveDsvToCloud(purchase('300001', 59, '210827193'));
@@ -79,6 +80,39 @@ it('conserva dos OC parciales del mismo Deal y promueve solamente la OC que reci
   expect((await getCloudDsvs()).data.filter(({ dealId }) => dealId === '99141001')).toHaveLength(2);
   expect((await saveDsvToCloud(purchase('300001', 35, '210827194'))).id).not.toBe(first.id);
   expect(drafts.get(first.id!)?.soNumber).toBe('210827193');
+});
+
+it('continúa el historial después de una página vacía por cartera', async () => {
+  setManualOfflineMode(false);
+  const cursors: Array<string | undefined> = [];
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    const rpc = JSON.parse(String(init.body));
+    expect(rpc).toMatchObject({ action: 'query_docs', collectionPath: 'dsv_records', trackEstimatePage: true });
+    cursors.push(rpc.estimatePageCursor);
+    const doc = { id: 'qa-visible', path: 'dsv_records/qa-visible', data: purchase('300006', 90) };
+    return Response.json(rpc.estimatePageCursor ? { success: true, docs: [doc], nextEstimatePageCursor: null }
+      : { success: true, docs: [], nextEstimatePageCursor: 'next-page-qa' });
+  });
+  expect((await getCloudDsvs(1)).data.map((record) => record.id)).toEqual(['qa-visible']);
+  expect(cursors).toEqual([undefined, 'next-page-qa']);
+});
+
+it('calcula la venta parcial con los precios de la revisión original y conserva el costo DSV separado', async () => {
+  await saveBoTracking({ id: 'BO-QA-ESTIMATE', estimateId: 'QA-EST', estimateVersionTag: 'v2', dealId: '99141001',
+    partnerName: 'Partner QA', endCustomerName: 'Cliente QA', clientPoNumber: '300007', courier: 'FedEx',
+    currentStage: 'OC_RECEIVED', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+    totalSaleUsd: 350, grossProfitUsd: 0, itemsCount: 2, notes: [], orderedLines: [
+      { lineNumber: '1.0', partNumber: 'SKU-A', quantity: 3, unitSaleUsd: 100 },
+      { lineNumber: '2.0', partNumber: 'SKU-B', quantity: 1, unitSaleUsd: 50 },
+    ] });
+  const payload = { dealId: '99141001', sourceDsvId: 'qa-dsv', soNumber: '210827193', poNumber: '300007' };
+  const first = await syncBoOrderFromDsvRecord({ ...payload, dsvCiscoCostUsd: 140,
+    dsvRows: [{ soLineNum: '1.0', ciscoStandardPartNumber: 'SKU-A', productQuantity: 2 }] });
+  expect(first.record).toMatchObject({ id: 'BO-QA-ESTIMATE', totalSaleUsd: 200, dsvCiscoCostUsd: 140,
+    quotedSaleUsd: 350, salePending: false, orderedLines: [{ lineNumber: '1.0', quantity: 2, unitSaleUsd: 100 }] });
+  const revised = await syncBoOrderFromDsvRecord({ ...payload, dsvCiscoCostUsd: 35,
+    dsvRows: [{ soLineNum: '2.0', ciscoStandardPartNumber: 'SKU-B', productQuantity: 1 }] });
+  expect(revised.record).toMatchObject({ totalSaleUsd: 50, dsvCiscoCostUsd: 35, quotedSaleUsd: 350, salePending: false });
 });
 
 it('elimina un pendiente nuevo y uno legado sin resucitarlos tras sincronizar', async () => {

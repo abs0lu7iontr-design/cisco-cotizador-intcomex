@@ -35,6 +35,11 @@ export interface OfflineConflictItem {
 
 export type ConflictResolutionMode = 'keep_cloud' | 'overwrite_local' | 'fork_version';
 
+export interface OfflineConflictCheckResult {
+  conflicts: OfflineConflictItem[];
+  unverified: Array<{ id: string; label: string; error: string }>;
+}
+
 /**
  * Inspecciona un ítem de la cola offline y verifica si existe una colisión concurrente
  * con los datos existentes en la nube o en la caché sincronizada.
@@ -139,6 +144,7 @@ export async function checkItemConflict(
         }
       }
     } catch (e) {
+      if (options?.bypassOfflineGate) throw e;
       // Si falla la consulta a la nube (sin red), no se puede determinar conflicto
       console.warn('[ConflictDetector] No se pudo verificar versión remota para', estId, e);
     }
@@ -151,12 +157,11 @@ export async function checkItemConflict(
     if (!orderId) return null;
 
     try {
-      let allTrackings = prefetchedBoTrackings;
-      if (!allTrackings) {
-        const { getBoTrackings } = await import('../../modules/bo/boTrackingService');
-        allTrackings = await getBoTrackings();
-      }
-      const existing = allTrackings.find((o) => o.id === orderId);
+      const tracking = await import('../../modules/bo/boTrackingService');
+      const existing = prefetchedBoTrackings
+        ? prefetchedBoTrackings.find((order) => order.id === orderId)
+        : options?.bypassOfflineGate ? await tracking.getCloudBoTrackingForConflict(orderId)
+          : (await tracking.getBoTrackings()).find((order) => order.id === orderId);
       if (existing) {
         const existingTs = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
         if (existingTs > itemCreatedTs + 3000 && existing.currentStage !== localOrder.currentStage) {
@@ -185,7 +190,9 @@ export async function checkItemConflict(
           };
         }
       }
-    } catch {}
+    } catch (error) {
+      if (options?.bypassOfflineGate) throw error;
+    }
   }
 
   return null;
@@ -198,12 +205,13 @@ export async function checkItemConflict(
 export async function detectAllOfflineConflicts(
   queueItems: OfflineQueueItem[],
   options?: { bypassOfflineGate?: boolean }
-): Promise<OfflineConflictItem[]> {
+): Promise<OfflineConflictCheckResult> {
   const conflicts: OfflineConflictItem[] = [];
+  const unverified: OfflineConflictCheckResult['unverified'] = [];
   let prefetchedTrackings: any[] | undefined;
   const seenEstimates = new Set<string>();
 
-  if (queueItems.some((i) => i.action === 'save_bo_tracking' && !i.payload?._forceOverwrite)) {
+  if (!options?.bypassOfflineGate && queueItems.some((i) => i.action === 'save_bo_tracking' && !i.payload?._forceOverwrite)) {
     try {
       const { getBoTrackings } = await import('../../modules/bo/boTrackingService');
       prefetchedTrackings = await getBoTrackings(Boolean(options?.bypassOfflineGate), {
@@ -226,10 +234,11 @@ export async function detectAllOfflineConflicts(
         conflicts.push(conflict);
       }
     } catch (err) {
-      console.warn('[ConflictDetector] Error analizando ítem', item.id, err);
+      unverified.push({ id: item.id, label: item.summary || item.moduleLabel || item.id,
+        error: err instanceof Error ? err.message : String(err) });
     }
   }
-  return conflicts;
+  return { conflicts, unverified };
 }
 
 /**

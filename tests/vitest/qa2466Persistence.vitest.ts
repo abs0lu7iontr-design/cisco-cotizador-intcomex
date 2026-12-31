@@ -57,7 +57,7 @@ it('Pipeline informa el rechazo parcial y el siguiente intento sube solo lo pend
   const uploaded: string[] = [];
   let rejectOne = true;
   let reconciling = false;
-  const unavailable = () => Response.json({ success: false, code: 'permission-denied', error: 'permission-denied QA' }, { status: 403 });
+  const unavailable = () => Response.json({ success: false, code: 'unavailable', error: 'Transporte temporalmente no disponible' }, { status: 503 });
   try {
     const [example] = await getPipelineDeals();
     vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
@@ -93,7 +93,9 @@ it('Pipeline informa el rechazo parcial y el siguiente intento sube solo lo pend
     const retry = await syncPipelineWithCloud(true);
     expect(retry).toMatchObject({ uploadedCount: 1, failedCount: 0 });
     expect(uploaded.sort()).toEqual(['qa-no', 'qa-yes']);
+    remote.delete('qa-yes');
     expect(await syncPipelineWithCloud(true)).toMatchObject({ uploadedCount: 0, failedCount: 0 });
+    expect((await getPipelineDeals()).some(({ id }) => id === 'qa-yes')).toBe(false);
   } finally {
     saveActiveFirebaseConfig(oldConfig);
   }

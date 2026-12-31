@@ -386,11 +386,13 @@ export async function removeQueuedOfflineActionsByEntity(entityKeys: string[], o
   return removedCount;
 }
 
-export async function removeQueuedDsvSaves(itemIds: string[]): Promise<void> {
+export async function removeQueuedActionsById(itemIds: string[]): Promise<void> {
   if (itemIds.length === 0) return;
   await Promise.all(itemIds.map((id) => idbDelete(STORES.OFFLINE_QUEUE, id)));
   notifyOfflineQueueChanged();
 }
+
+export { removeQueuedActionsById as removeQueuedDsvSaves };
 
 type QueueResult = { ok: boolean; error?: string; updatedPayload?: any; estimateRevision?: { operationId: string; version: number } };
 

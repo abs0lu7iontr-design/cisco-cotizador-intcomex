@@ -188,6 +188,7 @@ export interface QuerySnapshot<T = DocumentData> {
   readonly empty: boolean;
   readonly metadata: { fromCache: boolean; hasPendingWrites: boolean };
   readonly nextEstimatePageCursor?: string | null;
+  readonly truncated?: boolean;
   forEach(callback: (result: QueryDocumentSnapshot<T>) => void): void;
 }
 
@@ -551,6 +552,7 @@ export async function getDocs<T = DocumentData>(
     metadata: { fromCache: false, hasPendingWrites: false },
     nextEstimatePageCursor: typeof res.nextEstimatePageCursor === 'string' ? res.nextEstimatePageCursor :
       res.nextEstimatePageCursor === null ? null : undefined,
+    truncated: res.truncated === true,
     forEach: (cb) => docSnaps.forEach(cb),
   };
 }

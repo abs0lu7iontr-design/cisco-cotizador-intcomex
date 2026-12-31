@@ -6,6 +6,16 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.58.3] - 2026-12-31
+
+### Corregido
+
+- La exención de arancel requiere hardware con cantidad positiva. Cisco API normaliza las unidades de plazo y distingue hardware sin plazo de entrega digital.
+- CCW-R vincula Forecast y Pipeline por número exacto y permite guardar una revisión comercial conservando la importación original.
+- El historial DSV sigue el cursor después de páginas sin registros visibles. BO separa costo Cisco, venta confirmada y venta pendiente en compras parciales.
+- La sincronización offline conserva las operaciones cuando falla la comprobación remota. Pipeline y Forecast sincronizan solo cambios en cola y conservan marcadores remotos de eliminación.
+- Los subtotales PDF distinguen bloques repetidos. Cisco Orders conserva el seguimiento abierto para estados de entrega de fábrica.
+
 ## [v2.58.2] - 2026-12-31
 
 ### Corregido

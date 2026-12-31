@@ -8,6 +8,7 @@ import {
   collection,
   doc,
   getDocs,
+  getDocFromServer,
   setDoc,
   deleteDoc,
   writeBatch,
@@ -22,6 +23,7 @@ import {
 } from '../cloud/firebaseConfig';
 import {
   BoOrderTrackingRecord,
+  BoOrderedLine,
   BoStage,
   CourierProvider,
   getCourierTrackingUrl,
@@ -35,7 +37,7 @@ import {
 import { ProcessedEstimateResult } from '../../core/types';
 import { BoLineItem, normalizeBasePartNumber } from './boTypes';
 import { roundQuoteAmount } from '../../core/calculations';
-import { sanitizeForFirestore } from '../cloud/firestoreService';
+import { sanitizeForFirestore, withTimeout } from '../cloud/firestoreService';
 import { detectSkuCategory } from '../dsv/dsvSkuClassifier';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
 import {
@@ -682,6 +684,13 @@ export async function getBoTrackings(
   }
 }
 
+export async function getCloudBoTrackingForConflict(orderId: string): Promise<BoOrderTrackingRecord | null> {
+  const { db, isReady } = getFirestoreInstance();
+  if (!db || !isReady) throw new Error('Cloud DB no está disponible para verificar la orden BO.');
+  const snapshot = await withTimeout(getDocFromServer(doc(db, BO_TRACKING_COLLECTION, orderId)), 4500);
+  return snapshot.exists() ? { ...snapshot.data() as BoOrderTrackingRecord, id: snapshot.id } : null;
+}
+
 /**
  * Obtiene el historial individual completo y ordenado cronológicamente de todas las órdenes BO registradas.
  */
@@ -1111,6 +1120,7 @@ export async function syncBoOrderFromEstimateModal(
     const activeLines = lines.filter((l) => (Number(l.qty) || 0) > 0);
     const orderedLines = activeLines.filter((line) => line.lineNumber && line.partNumber).map((line) => ({
       lineNumber: line.lineNumber!, partNumber: normalizeBasePartNumber(line.partNumber), quantity: Number(line.qty),
+      ...(Number.isFinite(line.extendedNetPrice) ? { unitSaleUsd: Number(line.extendedNetPrice) / Number(line.qty) } : {}),
     }));
     const totalSale = activeLines.reduce((acc, l) => acc + (Number(l.extendedNetPrice) || 0), 0);
     const costsByLine = new Map(estimate?.items.filter((item) => !item.isInfoRow)
@@ -1170,6 +1180,7 @@ export async function syncBoOrderFromEstimateModal(
           ...(orderedLines.length ? { orderedLines } : {}),
           ...(isRealPoNumber(po) ? { clientPoNumber: po! } : {}),
           totalSaleUsd: totalSale,
+          salePending: false,
           grossProfitUsd: grossProfit,
           marginPct,
           itemsCount: activeLines.length > 0 ? activeLines.length : reconciled.itemsCount,
@@ -1250,6 +1261,7 @@ export interface SyncBoOrderFromDsvParams {
   partnerName?: string;
   endCustomerName?: string;
   totalSaleUsd?: number;
+  dsvCiscoCostUsd?: number;
   itemsCount?: number;
   bodegaDestino?: 'E1' | 'ED';
   dsvRows?: DsvBodegaRowInput[];
@@ -1272,7 +1284,8 @@ export async function syncBoOrderFromDsvRecord(
       poNumber = '',
       partnerName,
       endCustomerName,
-      totalSaleUsd = 0,
+      totalSaleUsd,
+      dsvCiscoCostUsd,
       itemsCount = 0,
       bodegaDestino,
       dsvRows,
@@ -1286,7 +1299,7 @@ export async function syncBoOrderFromDsvRecord(
     const cleanSo = /^\d{9}$/.test(submittedSo) && submittedSo !== cleanDeal ? submittedSo : '';
     const submittedPo = (poNumber || '').trim();
     const cleanPo = isRealPoNumber(submittedPo) ? submittedPo : '';
-    const orderedLines = dsvRows?.flatMap((row) => {
+    const orderedLines = dsvRows?.flatMap<BoOrderedLine>((row) => {
       const quantity = Number(row.productQuantity);
       const partNumber = row.ciscoStandardPartNumber || row.partNumber || row.sku;
       return row.soLineNum && partNumber && Number.isFinite(quantity) && quantity > 0
@@ -1350,22 +1363,32 @@ export async function syncBoOrderFromDsvRecord(
           ? reconciled.endCustomerName
           : cleanIncomingCustomer || reconciled.endCustomerName || 'Cliente Final';
 
-      // Si la orden BO ya nació desde un Estimate (con Precio Venta real Intcomex),
-      // NO sobrescribir totalSaleUsd con COGS Cisco (Col K del DSV). Solo actualizar si es BO puramente DSV o monto <= 0.
-      const isEstimateOriginatedBo =
-        Boolean(reconciled.estimateVersionTag) &&
-        String(reconciled.estimateVersionTag).toUpperCase() !== 'DSV';
-      const resolvedTotalSaleUsd =
-        isEstimateOriginatedBo && Number(reconciled.totalSaleUsd) > 0
-          ? reconciled.totalSaleUsd
-          : (params.totalSaleUsd !== undefined && params.totalSaleUsd > 0
-              ? params.totalSaleUsd
-              : reconciled.totalSaleUsd);
+      const isEstimateOrigin = reconciled.estimateVersionTag?.toUpperCase() !== 'DSV';
+      const shouldReplaceLines = Boolean(orderedLines?.length && (cleanSo || !confirmedSo));
+      const scope = shouldReplaceLines ? orderedLines! : [];
+      const quotedLines = reconciled.quotedLines || reconciled.orderedLines || [];
+      const key = (line: BoOrderedLine) => `${line.lineNumber}:${line.partNumber}`;
+      const source = new Map(quotedLines.map((line) => [key(line), line]));
+      const distinctScope = new Set(scope.map(key)).size === scope.length;
+      const priced = distinctScope && source.size === quotedLines.length && scope.length > 0 && scope.every((line) => {
+        const original = source.get(key(line));
+        return original && Number.isFinite(original.unitSaleUsd) && line.quantity <= original.quantity;
+      });
+      const sameScope = distinctScope && scope.length === quotedLines.length && scope.every((line) =>
+        source.get(key(line))?.quantity === line.quantity);
+      const scopeChanged = scope.length > 0 && !sameScope;
+      const revisedLines: BoOrderedLine[] = priced ? scope.map((line) => ({ ...line, unitSaleUsd: source.get(key(line))!.unitSaleUsd })) : scope;
+      const scopedSale = priced ? roundQuoteAmount(revisedLines.reduce((sum, line) =>
+        sum + roundQuoteAmount(line.quantity * (line.unitSaleUsd ?? 0)), 0)) : undefined;
+      const explicitSale = typeof totalSaleUsd === 'number' && Number.isFinite(totalSaleUsd) && totalSaleUsd >= 0 ? totalSaleUsd : undefined;
+      const keepExistingSale = reconciled.salePending !== true && !scopeChanged &&
+        (isEstimateOrigin || reconciled.salePending === false || dsvCiscoCostUsd === undefined);
+      const resolvedSale = explicitSale ?? scopedSale ?? (keepExistingSale ? reconciled.totalSaleUsd : undefined);
 
       orderRecord = {
         ...reconciled,
         ...(sourceDsvId ? { sourceDsvId } : {}),
-        ...(orderedLines?.length && (cleanSo || !confirmedSo) ? { orderedLines } : {}),
+        ...(shouldReplaceLines ? { orderedLines: revisedLines } : {}),
         ciscoSoNumber: confirmedSo || '',
         ciscoSoAddedAt: confirmedSo ? reconciled.ciscoSoAddedAt : '',
         clientPoNumber: cleanPo || reconciled.clientPoNumber,
@@ -1373,7 +1396,11 @@ export async function syncBoOrderFromDsvRecord(
         bodegaDestino: mergedBodega,
         partnerName: resolvedPartnerName,
         endCustomerName: resolvedCustomerName,
-        totalSaleUsd: resolvedTotalSaleUsd,
+        totalSaleUsd: resolvedSale ?? 0,
+        salePending: resolvedSale === undefined,
+        ...(Number.isFinite(dsvCiscoCostUsd) && dsvCiscoCostUsd! >= 0 ? { dsvCiscoCostUsd } : {}),
+        ...(scopeChanged && isEstimateOrigin ? { quotedSaleUsd: reconciled.quotedSaleUsd ?? reconciled.totalSaleUsd,
+          ...(quotedLines.length ? { quotedLines } : {}), grossProfitUsd: 0, marginPct: 0 } : {}),
         itemsCount: itemsCount > 0 ? itemsCount : reconciled.itemsCount,
         updatedAt: nowIso,
         lastDailyReviewAt: nowIso,
@@ -1413,7 +1440,9 @@ export async function syncBoOrderFromDsvRecord(
         createdAt: nowIso,
         updatedAt: nowIso,
         lastDailyReviewAt: nowIso,
-        totalSaleUsd,
+        totalSaleUsd: Number.isFinite(totalSaleUsd) && totalSaleUsd! >= 0 ? totalSaleUsd! : 0,
+        salePending: totalSaleUsd === undefined || !Number.isFinite(totalSaleUsd) || totalSaleUsd < 0,
+        ...(Number.isFinite(dsvCiscoCostUsd) && dsvCiscoCostUsd! >= 0 ? { dsvCiscoCostUsd } : {}),
         grossProfitUsd: 0,
         itemsCount,
         bodegaDestino: resolvedDsvBodega || 'ED',

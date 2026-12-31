@@ -465,7 +465,7 @@ export const DsvView: React.FC = () => {
           poNumber: 'PO-PENDING',
           partnerName: rawPartnerForBo || undefined,
           endCustomerName: rawCustomerForBo || undefined,
-          totalSaleUsd: totalReportedNet,
+          dsvCiscoCostUsd: totalReportedNet,
           itemsCount: summary.validDsvItems,
           bodegaDestino: resolvedBodega,
           dsvRows: summary.rows,

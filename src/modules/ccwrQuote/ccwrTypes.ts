@@ -109,6 +109,9 @@ export interface ProcessedCcwrQuote {
   params: CcwrQuoteParameters;
   summary: CcwrFinancialSummary;
   processedAt: string;
+  onlyServicesWithCost?: boolean;
+  originalImport?: Omit<ProcessedCcwrQuote, 'originalImport' | 'revision'>;
+  revision?: number;
 }
 
 export const DEFAULT_CCWR_PARAMS: CcwrQuoteParameters = {

@@ -103,7 +103,7 @@ export function CcwrQuoteView() {
     setItems(parsed.items);
     setFileName(name);
     await saveCcwrQuoteHistory({ fileName: name, headerInfo: parsed.headerInfo, items: calculatedItems,
-      params: activeParams, summary, processedAt: new Date().toISOString() });
+      params: activeParams, summary, onlyServicesWithCost: onlyPriced, processedAt: new Date().toISOString() });
     if (isActive()) setFeedbackMessage({ type: 'success',
       text: `¡Cotización CCW-R #${parsed.headerInfo.quoteNumber} cargada con éxito! ${parsed.items.length} ítems procesados.` });
   }, []);
@@ -135,8 +135,7 @@ export function CcwrQuoteView() {
   }, [pendingCcwrFile, setPendingCcwrFile, openAndSaveQuote]);
 
   // Recalcular finanzas en vivo (con resguardo ante valores temporales inválidos en inputs)
-  const { calculatedItems, summary } = useMemo(() => {
-    try {
+  const { calculatedItems, summary, commercialParams } = useMemo(() => {
       const safeMargin = Math.min(99, Math.max(0, Number.isFinite(params.margenPct) ? params.margenPct : 0));
       const safeParams = {
         ...params,
@@ -144,10 +143,7 @@ export function CcwrQuoteView() {
         arancelPct: Math.max(0, Number.isFinite(params.arancelPct) ? params.arancelPct : 0),
         margenPct: safeMargin,
       };
-      return recalculateCcwrQuote(items, safeParams, onlyServicesWithCost);
-    } catch {
-      return recalculateCcwrQuote(items, { ...params, margenPct: 0 }, onlyServicesWithCost);
-    }
+      return { ...recalculateCcwrQuote(items, safeParams, onlyServicesWithCost), commercialParams: safeParams };
   }, [items, params, onlyServicesWithCost]);
 
   const overrideCounts = useMemo(() => {
@@ -239,12 +235,30 @@ export function CcwrQuoteView() {
     }
   };
 
+  const snapshotForRevision = (): ProcessedCcwrQuote => ({
+    fileName: fileName || 'Cotizacion_CCWR.xlsx', headerInfo, items: calculatedItems,
+    params: commercialParams, summary, onlyServicesWithCost, processedAt: new Date().toISOString(),
+  });
+
+  const handleSaveRevision = async () => {
+    if (!items.length) return;
+    setIsLoading(true);
+    try {
+      await saveCcwrQuoteHistory(snapshotForRevision(), { confirmRevision: true });
+      setFeedbackMessage({ type: 'success', text: 'Revisión comercial guardada en el historial CCW-R.' });
+    } catch (error) {
+      setFeedbackMessage({ type: 'error', text: error instanceof Error ? error.message : 'No se pudo guardar la revisión.' });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   // Exportar Excel oficial Intcomex
   const handleExportExcel = async () => {
     if (items.length === 0) return;
     try {
       setIsLoading(true);
-      const buffer = await generateCcwrExcelOffThread(calculatedItems, headerInfo, params, summary, onlyServicesWithCost);
+      const buffer = await generateCcwrExcelOffThread(calculatedItems, headerInfo, commercialParams, summary, onlyServicesWithCost);
 
       const cleanCustomer = (headerInfo.endCustomerName || 'Cliente').replace(/[^a-zA-Z0-9]/g, '_').slice(0, 25);
       const exportFilename = `Cotizacion_CCWR_Servicios_${headerInfo.quoteNumber || 'S-N'}_${cleanCustomer}_${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -273,7 +287,7 @@ export function CcwrQuoteView() {
   const handleCopyEmail = async () => {
     if (items.length === 0) return;
     try {
-      const html = generateCcwrEmailHtml(headerInfo, summary, params);
+      const html = generateCcwrEmailHtml(headerInfo, summary, commercialParams);
       const blobHtml = new Blob([html], { type: 'text/html' });
       const blobText = new Blob([html.replace(/<[^>]+>/g, '')], { type: 'text/plain' });
 
@@ -323,7 +337,7 @@ export function CcwrQuoteView() {
       return;
     }
 
-    const res = calculateCcwrGoalSeekMargin(items, target, params, onlyServicesWithCost);
+    const res = calculateCcwrGoalSeekMargin(items, target, commercialParams, onlyServicesWithCost);
     if (res.success) {
       setParams((prev) => ({ ...prev, margenPct: res.targetMarginPct }));
       setFeedbackMessage({
@@ -348,19 +362,12 @@ export function CcwrQuoteView() {
   const handleLinkToForecast = async () => {
     if (items.length === 0) return;
     try {
-      const processed: ProcessedCcwrQuote = {
-        fileName: fileName || 'Cotizacion_CCWR.xlsx',
-        headerInfo,
-        items: calculatedItems,
-        params,
-        summary,
-        processedAt: new Date().toISOString(),
-      };
+      const processed = snapshotForRevision();
       const res = await linkCcwrToForecast(processed, 'Intcomex');
       setFeedbackMessage({
         type: 'success',
         text: res.isNew
-          ? `¡Oportunidad #${headerInfo.quoteNumber} registrada exitosamente en Forecast Comercial!`
+          ? `Oportunidad CCW-R #${headerInfo.quoteNumber} registrada en Forecast.${res.suggestedId ? ` Revisa la posible coincidencia ${res.suggestedId}.` : ''}`
           : `¡Oportunidad #${headerInfo.quoteNumber} actualizada en Forecast Comercial sin duplicaciones!`,
       });
     } catch (err: any) {
@@ -374,19 +381,12 @@ export function CcwrQuoteView() {
   const handleLinkToPipeline = async () => {
     if (items.length === 0) return;
     try {
-      const processed: ProcessedCcwrQuote = {
-        fileName: fileName || 'Cotizacion_CCWR.xlsx',
-        headerInfo,
-        items: calculatedItems,
-        params,
-        summary,
-        processedAt: new Date().toISOString(),
-      };
+      const processed = snapshotForRevision();
       const res = await linkCcwrToPipeline(processed, 'Intcomex');
       setFeedbackMessage({
         type: 'success',
         text: res.isNew
-          ? `¡Negocio #${headerInfo.quoteNumber} incorporado al Pipeline Comercial!`
+          ? `Negocio CCW-R #${headerInfo.quoteNumber} incorporado al Pipeline.${res.suggestedId ? ` Revisa la posible coincidencia ${res.suggestedId}.` : ''}`
           : `¡Negocio #${headerInfo.quoteNumber} enriquecido en el Pipeline Comercial sin duplicar!`,
       });
     } catch (err: any) {
@@ -444,6 +444,11 @@ export function CcwrQuoteView() {
             >
               <Upload className="w-4 h-4" />
               <span>{isLoading ? 'Cargando...' : 'Cargar Quote CCW-R'}</span>
+            </button>
+
+            <button type="button" onClick={handleSaveRevision} disabled={items.length === 0 || isLoading}
+              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 disabled:opacity-50">
+              Guardar revisión
             </button>
 
             {/* Export Official Excel */}

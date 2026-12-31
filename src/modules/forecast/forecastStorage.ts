@@ -29,7 +29,8 @@ import {
   putCollectionRecordsBatch,
 } from '../storage/indexedDbCollectionStore';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
-import { enqueueOfflineAction } from '../../core/storage/offlineSyncQueue';
+import { enqueueOfflineAction, getPendingOfflineActions, removeQueuedActionsById } from '../../core/storage/offlineSyncQueue';
+import { reconcilePortfolioQueue } from '../cloud/commercialPortfolioSync';
 
 export const FORECAST_COLLECTION = 'cisco_forecast_records';
 const LOCAL_FORECAST_PRIMARY_KEY = 'cisco_forecast_records_cache_v1';
@@ -314,6 +315,8 @@ export function sanitizeForecastRecordForCloud(record: ForecastRecord): Forecast
   if (srcEst !== undefined) sanitized.sourceEstimateId = srcEst;
 
   const srcBo = sanitizeOptionalStr(record.sourceBoTrackingId, 100);
+  const ccwrQuoteNumber = sanitizeOptionalStr(record.ccwrQuoteNumber, 100);
+  if (ccwrQuoteNumber !== undefined) sanitized.ccwrQuoteNumber = ccwrQuoteNumber;
   if (srcBo !== undefined) sanitized.sourceBoTrackingId = srcBo;
 
   const srcDsv = sanitizeOptionalStr(record.sourceDsvId, 100);
@@ -489,7 +492,9 @@ export async function saveForecastRecord(record: ForecastRecord): Promise<Foreca
     return updatedRecord;
   }
 
+  const superseded = (await getPendingOfflineActions()).filter((item) => item.entityKey === `forecast:${updatedRecord.id}`);
   const cloudRes = await pushForecastRecordToCloud(updatedRecord);
+  if (cloudRes.success) await removeQueuedActionsById(superseded.map((item) => item.id)).catch(() => {});
   if (!cloudRes.success && !/permission-denied|insufficient permissions|permisos insuficientes/i.test(String(cloudRes.error || ''))) {
     console.warn('[ForecastStorage] Sincronización pendiente, encolando forecast:', cloudRes.error);
     await enqueueOfflineAction('save_forecast_record', updatedRecord, {
@@ -649,78 +654,25 @@ export async function syncForecastWithCloud(forceRefresh = false): Promise<Forec
       const snap = await withTimeout(getDocs(collection(firestoreDb, FORECAST_COLLECTION)), 8000);
       if (projectScope !== commercialCacheScope()) return { count: 0, source: 'local' };
 
-      const { INITIAL_FORECAST_SEEDS } = await import('./forecastSeeds');
-      const seedIds = new Set(INITIAL_FORECAST_SEEDS.map((s) => s.id));
-
-      if (snap.empty) {
-        // Nunca auto-empujar semillas de demostración hacia una colección Firestore vacía;
-        // solo subir registros reales creados por usuarios.
-        const userCreatedRecords = localRecords.filter((r) => !r.isSeed && !seedIds.has(r.id));
-        if (userCreatedRecords.length > 0) {
-          const pushRes = await pushForecastRecordsBatchToCloud(userCreatedRecords);
-          lastForecastSyncAt = pushRes.success ? Date.now() : 0;
-          lastForecastSyncScope = projectScope;
-          return {
-            count: localRecords.length,
-            source: pushRes.uploaded > 0 ? 'cloud' : 'local',
-            uploadedCount: pushRes.uploaded,
-            failedCount: userCreatedRecords.length - pushRes.uploaded,
-            error: pushRes.error,
-          };
-        }
-        lastForecastSyncAt = Date.now();
-        lastForecastSyncScope = projectScope;
-        return { count: localRecords.length, source: 'cloud', uploadedCount: 0, failedCount: 0 };
-      }
-
-      const cloudRecordsMap = new Map<string, ForecastRecord>();
-      snap.forEach((d) => {
-        const data = d.data() as ForecastRecord;
-        const docId = data?.id || d.id;
-        if (docId && !stones.has(docId)) {
-          cloudRecordsMap.set(docId, { ...data, id: docId });
-        } else if (docId && stones.has(docId)) {
-          deleteDoc(doc(firestoreDb, FORECAST_COLLECTION, docId)).catch(() => {});
-        }
-      });
-
-      const mergedMap = new Map<string, ForecastRecord>(cloudRecordsMap);
-      const pendingToPush: ForecastRecord[] = [];
-
-      for (const local of localRecords) {
-        if (stones.has(local.id)) continue;
-        const cloud = mergedMap.get(local.id);
-        if (!cloud) {
-          if (!local.isSeed && !seedIds.has(local.id)) {
-            mergedMap.set(local.id, local);
-            pendingToPush.push(local);
-          }
-        } else {
-          const localTime = new Date(local.updatedAt || local.createdAt || 0).getTime();
-          const cloudTime = new Date(cloud.updatedAt || cloud.createdAt || 0).getTime();
-          if (localTime > cloudTime) {
-            mergedMap.set(local.id, local);
-            pendingToPush.push(local);
-          }
-        }
-      }
-
-      const mergedList = Array.from(mergedMap.values()).sort(
-        (a, b) => new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime()
-      );
-
-      const pushRes = await pushForecastRecordsBatchToCloud(pendingToPush);
-
-      if (mergedList.length > 0) {
-        writeProjectScopedStorage(LOCAL_FORECAST_SEEDED_KEY, 'true', projectScope);
-      }
-      await persistDurableRecords(mergedList, projectScope);
+      const remote = snap.docs.map((entry) => ({ ...entry.data() as ForecastRecord, id: entry.id }));
+      const reconciled = await reconcilePortfolioQueue(remote, localRecords, !snap.truncated, stones, {
+        save: 'save_forecast_record', bulk: 'bulk_save_forecast', delete: 'delete_forecast_record',
+        payloadKey: 'record', bulkKey: 'records',
+        push: async (entries) => {
+          const result = await pushForecastRecordsBatchToCloud(entries);
+          return { uploaded: result.uploaded, failed: result.failedRecords || [], error: result.error };
+        },
+        pushDelete: pushForecastDeleteToCloud,
+      }, () => projectScope === commercialCacheScope());
+      if (projectScope !== commercialCacheScope()) return { count: 0, source: 'local' };
+      const merged = reconciled.records.sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
+      await persistDurableRecords(merged, projectScope);
+      if (merged.length > 0) writeProjectScopedStorage(LOCAL_FORECAST_SEEDED_KEY, 'true', projectScope);
       isHydrated = true;
-      lastForecastSyncAt = pushRes.success ? Date.now() : 0;
+      lastForecastSyncAt = reconciled.failedCount === 0 ? Date.now() : 0;
       lastForecastSyncScope = projectScope;
-
-      return { count: mergedList.length, source: 'cloud', uploadedCount: pushRes.uploaded,
-        failedCount: pendingToPush.length - pushRes.uploaded, error: pushRes.error };
+      return { count: merged.length, source: 'cloud', uploadedCount: reconciled.uploadedCount,
+        failedCount: reconciled.failedCount, error: reconciled.error };
     } catch (err) {
       console.warn('[ForecastStorage] Fallback a datos locales tras error de sincronización nube:', err);
       lastForecastSyncAt = 0;

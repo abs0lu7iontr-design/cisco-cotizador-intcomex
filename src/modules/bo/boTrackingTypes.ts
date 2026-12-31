@@ -27,6 +27,7 @@ export interface BoOrderedLine {
   lineNumber: string;
   partNumber: string;
   quantity: number;
+  unitSaleUsd?: number;
 }
 
 export interface BoOrderTrackingRecord {
@@ -35,6 +36,7 @@ export interface BoOrderTrackingRecord {
   estimateVersionTag: string;      // "v1", "v2", etc.
   estimateMotherLine?: string;    // Bloque comercial cuando la orden incluye solo una línea madre
   orderedLines?: BoOrderedLine[];
+  quotedLines?: BoOrderedLine[];
   sourceDsvId?: string;            // Identidad de la compra en el historial DSV
   dealId: string;                  // "DEAL-998877"
   partnerName: string;             // "Sonda Chile", "Telefónica Tech", etc.
@@ -61,6 +63,9 @@ export interface BoOrderTrackingRecord {
   
   // Resumen Financiero Vinculado
   totalSaleUsd: number;            // Total venta con margen
+  dsvCiscoCostUsd?: number;        // Costo Cisco informado por el DSV
+  quotedSaleUsd?: number;          // Venta original antes de confirmar un alcance parcial
+  salePending?: boolean;
   grossProfitUsd: number;          // Margen bruto en USD
   marginPct?: number;              // Porcentaje de margen aplicado
   internacionUsd?: number;         // Costo de internación calculado
