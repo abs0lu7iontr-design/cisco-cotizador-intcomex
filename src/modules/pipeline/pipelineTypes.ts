@@ -5,6 +5,7 @@
 export type PipelineStage = 20 | 30 | 50 | 70 | 100 | 0;
 
 export interface PipelineDealRecord {
+  ccwrQuoteNumber?: string;
   id: string;
   fechaLevantamiento: string; // e.g. "1/8/2026" o "2026-08-01"
   fechaCotizacion: string; // e.g. "1/8/2026" o "2026-08-01"

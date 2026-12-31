@@ -505,6 +505,7 @@ export function normalizeOverrideRule(rule?: string): OverrideRuleType | undefin
 export function estimateHasMainHardware(
   items: Array<{
     isInfoRow?: boolean;
+    qty?: number;
     partNumber?: string;
     description?: string;
     lineNumber?: string;
@@ -516,7 +517,7 @@ export function estimateHasMainHardware(
   if (!items || items.length === 0) return false;
 
   for (const item of items) {
-    if (item.isInfoRow) continue;
+    if (item.isInfoRow || (item.qty !== undefined && (!Number.isFinite(item.qty) || item.qty <= 0))) continue;
     const sku = (item.partNumber || '').trim();
     const desc = (item.description || '').trim();
     if (!sku && !desc) continue;

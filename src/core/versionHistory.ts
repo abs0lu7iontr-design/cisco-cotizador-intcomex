@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.58.3',
+    date: '2026-12-31',
+    commit: 'fix-v2.58.3-regresiones-comerciales',
+    title: 'Arancel, compras parciales y consistencia comercial',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'Hardware con cantidad positiva para activar la exención y plazos API normalizados por unidad.',
+      'Vínculo y revisiones CCW-R por identidad, paginación DSV y costo Cisco separado de la venta BO.',
+      'Reintento de verificaciones offline, eliminación consistente en Pipeline y Forecast y subtotales PDF por ocurrencia.',
+    ],
+  },
+  {
     version: '2.58.2',
     date: '2026-12-31',
     commit: 'fix-v2.58.2-close-all-remaining-8-audit-items',
     title: 'Cierre de los 8 pendientes de auditoría: CCW-R, DSV→BO, líneas duplicadas, Demanda y Storage',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'CCW-R: selector interactivo de regla por línea (Intangible / Equipo / Arancel) y aplicación masiva para activar Internación (%) y Arancel (%).',

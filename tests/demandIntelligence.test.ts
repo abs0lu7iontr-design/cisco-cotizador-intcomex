@@ -37,7 +37,7 @@ import {
 } from '../src/modules/demandIntelligence/demandIntelligenceService';
 import { SkuDemandItem } from '../src/modules/demandIntelligence/demandTypes';
 import { isMainLineItem } from '../src/core/calculations';
-import { linkCcwrToForecast, linkCcwrToPipeline, saveCcwrQuoteHistory } from '../src/modules/ccwrQuote/ccwrStorage';
+import { getCcwrQuoteHistory, linkCcwrToForecast, linkCcwrToPipeline, saveCcwrQuoteHistory } from '../src/modules/ccwrQuote/ccwrStorage';
 import { DEFAULT_CCWR_PARAMS, type CcwrLineItem, type ProcessedCcwrQuote } from '../src/modules/ccwrQuote/ccwrTypes';
 
 console.log('🧪 Iniciando Suite de Pruebas: Inteligencia de Demanda & Planificador de Stock (v2.13.1)...');
@@ -329,6 +329,23 @@ async function runReportTest() {
   assert.equal(pipeline.isNew, true);
   assert.equal(pipeline.deal.mesCierre, '');
   assert.equal(pipeline.deal.mesFacturacion, '');
+  assert.equal(forecast.record.ccwrQuoteNumber, ccwr.headerInfo.quoteNumber);
+  assert.equal(pipeline.deal.ccwrQuoteNumber, ccwr.headerInfo.quoteNumber);
+  assert.equal(pipeline.deal.dealId, '');
+  const next = { ...ccwr, headerInfo: { ...ccwr.headerInfo, quoteNumber: 'QA-CCWR-SECOND' } };
+  assert.notEqual((await linkCcwrToForecast(next)).record.id, forecast.record.id);
+  assert.notEqual((await linkCcwrToPipeline(next)).deal.id, pipeline.deal.id);
+  assert.equal((await linkCcwrToPipeline(ccwr)).deal.id, pipeline.deal.id);
+
+  const revision = { ...ccwr, params: { ...ccwr.params, margenPct: 12 },
+    summary: { ...ccwr.summary, totalPrecioVenta: 500 }, onlyServicesWithCost: false };
+  await saveCcwrQuoteHistory(revision, { confirmRevision: true });
+  await saveCcwrQuoteHistory(ccwr);
+  const [latest] = await getCcwrQuoteHistory();
+  assert.equal(latest.revision, 1);
+  assert.equal(latest.params.margenPct, 12);
+  assert.equal(latest.summary.totalPrecioVenta, 500);
+  assert.equal(latest.originalImport?.summary.totalPrecioVenta, ccwr.summary.totalPrecioVenta);
 
   console.log('  ✅ Test 5: Generación integral de DemandIntelligenceSummary completada (sin accesorios).');
 }

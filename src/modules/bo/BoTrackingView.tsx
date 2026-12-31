@@ -1095,7 +1095,7 @@ export function BoTrackingView() {
                               <div>
                                 <span className="text-[9px] text-slate-500 block uppercase font-bold">Venta Total</span>
                                 <span className="font-mono font-black text-emerald-400">
-                                  ${order.totalSaleUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                                  {order.salePending ? 'Por confirmar' : `$${order.totalSaleUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
                                 </span>
                               </div>
                               <div className="text-right">
@@ -1310,7 +1310,7 @@ export function BoTrackingView() {
                           )}
                         </td>
                         <td className={`${cellPaddingClass} text-right font-mono font-bold text-emerald-400`}>
-                          ${order.totalSaleUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          {order.salePending ? 'Por confirmar' : `$${order.totalSaleUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
                         </td>
                         <td className={`${cellPaddingClass} font-bold text-slate-300`}>
                           {order.bodegaDestino === 'ED' ? 'ED' : 'E1'}

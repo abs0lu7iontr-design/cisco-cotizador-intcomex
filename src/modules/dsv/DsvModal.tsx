@@ -385,7 +385,7 @@ export const DsvModal: React.FC<DsvModalProps> = ({
           poNumber: formData.po,
           partnerName: formData.partnerName || originalBomName,
           endCustomerName: formData.endCustomerName,
-          totalSaleUsd: totalReportedNet,
+          dsvCiscoCostUsd: totalReportedNet,
           itemsCount: validDsvItems,
           bodegaDestino: resolvedBodega,
           dsvRows: rows,

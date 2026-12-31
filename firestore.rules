@@ -897,9 +897,9 @@ service cloud.firestore {
         'endCustomerName', 'clientPoNumber', 'ciscoSoNumber', 'ciscoOrderStatus', 'clientPoAddedAt', 'estimateMotherLine', 'sourceDsvId',
         'ciscoSoAddedAt', 'courier', 'courierTrackingNumber', 'courierTrackingUrl',
         'currentStage', 'estimatedShipDate', 'estimatedArrivalDate', 'actualDeliveryDate',
-        'createdAt', 'updatedAt', 'lastDailyReviewAt', 'totalSaleUsd', 'grossProfitUsd',
+        'createdAt', 'updatedAt', 'lastDailyReviewAt', 'totalSaleUsd', 'grossProfitUsd', 'dsvCiscoCostUsd', 'quotedSaleUsd', 'salePending',
         'marginPct', 'internacionUsd', 'arancelUsd', 'itemsCount', 'bodegaDestino',
-        'notes', 'archived', 'orderedLines', 'governanceOwner', 'governanceReaders',
+        'notes', 'archived', 'orderedLines', 'quotedLines', 'governanceOwner', 'governanceReaders',
         'legalHold', 'legalHoldReason', 'retentionUntil'
       ];
     }
@@ -937,6 +937,9 @@ service cloud.firestore {
         isValidOptionalString(data, 'lastDailyReviewAt', 0, 100) &&
         isValidOptionalString(data, 'bodegaDestino', 0, 20) &&
         (!('totalSaleUsd' in data) || data.totalSaleUsd is number) &&
+        isValidOptionalNumber(data, 'dsvCiscoCostUsd', 0) &&
+        isValidOptionalNumber(data, 'quotedSaleUsd', 0) &&
+        isValidOptionalBool(data, 'salePending') &&
         (!('grossProfitUsd' in data) || data.grossProfitUsd is number) &&
         (!('marginPct' in data) || data.marginPct is number) &&
         (!('internacionUsd' in data) || data.internacionUsd is number) &&
@@ -944,6 +947,7 @@ service cloud.firestore {
         isValidOptionalNumber(data, 'itemsCount', 0) &&
         isValidOptionalList(data, 'notes', 1000) &&
         isValidOptionalList(data, 'orderedLines', 2500) &&
+        isValidOptionalList(data, 'quotedLines', 2500) &&
         isValidOptionalBool(data, 'archived') &&
         isValidRetentionFields(data);
     }
@@ -1067,7 +1071,7 @@ service cloud.firestore {
         'partner', 'ejecutivoPartner', 'endUser', 'usd', 'mesCierre', 'mesFacturacion',
         'porcentajeAvance', 'dealId', 'productosSuscripciones', 'servicios', 'meraki',
         'am', 'grupoVentas', 'notas', 'priceProtectionExpiryDate', 'createdAt', 'updatedAt',
-        'sourceEstimateId', 'sourceEstimateVersion', 'boTrackingId', 'isSeed', 'governanceOwner', 'governanceReaders'
+        'sourceEstimateId', 'sourceEstimateVersion', 'boTrackingId', 'isSeed', 'governanceOwner', 'governanceReaders', 'ccwrQuoteNumber'
       ];
     }
 
@@ -1093,6 +1097,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'priceProtectionExpiryDate', 0, 100) &&
         isValidOptionalString(data, 'sourceEstimateId', 0, 100) &&
         isValidOptionalString(data, 'sourceEstimateVersion', 0, 100) &&
+        isValidOptionalString(data, 'ccwrQuoteNumber', 0, 100) &&
         isValidOptionalString(data, 'boTrackingId', 0, 100) &&
         isValidOptionalString(data, 'fechaLevantamiento', 0, 100) &&
         isValidOptionalString(data, 'fechaCotizacion', 0, 100) &&
@@ -1112,7 +1117,7 @@ service cloud.firestore {
         'promotionAuthorizationNumber', 'endCustomerName', 'endCustomerAddress1',
         'numeroVenta', 'bodega', 'caso', 'priceProtectionExpiryDate', 'credit',
         'nuevoCaso', 'confirmacionCredito', 'createdAt', 'updatedAt', 'isSeed',
-        'sourceEstimateId', 'sourceBoTrackingId', 'sourceDsvId', 'sourcePipelineId', 'governanceOwner', 'governanceReaders',
+        'sourceEstimateId', 'sourceBoTrackingId', 'sourceDsvId', 'sourcePipelineId', 'governanceOwner', 'governanceReaders', 'ccwrQuoteNumber',
         'legalHold', 'legalHoldReason', 'retentionUntil'
       ];
     }
@@ -1164,6 +1169,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'sourceBoTrackingId', 0, 100) &&
         isValidOptionalString(data, 'sourceDsvId', 0, 100) &&
         isValidOptionalString(data, 'sourcePipelineId', 0, 100) &&
+        isValidOptionalString(data, 'ccwrQuoteNumber', 0, 100) &&
         isValidRetentionFields(data);
     }
 
@@ -1641,7 +1647,7 @@ service cloud.firestore {
     // 12. COLECCIÓN CISCO_PIPELINE_DEALS (Pipeline Comercial & Oportunidades)
     // ------------------------------------------------------------------------
     match /cisco_pipeline_deals/{dealId} {
-      allow read: if isAuthenticated() && canReadCommercialPortfolio(resource.data);
+      allow read: if isAuthenticated() && !('commercialDeletedAt' in resource.data) && canReadCommercialPortfolio(resource.data);
       allow create: if isAuthenticated() &&
         isNotViewer() &&
         canCreateCommercialPortfolio() &&
@@ -1649,17 +1655,18 @@ service cloud.firestore {
         isValidPipelineDeal(request.resource.data, dealId);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
+        !('commercialDeletedAt' in resource.data) &&
         canUpdateCommercialPortfolio() &&
         affectedKeysOnlyAllowed(allowedPipelineDealFields()) &&
         isValidPipelineDeal(request.resource.data, dealId);
-      allow delete: if isAdmin() && isNotViewer();
+      allow delete: if false;
     }
 
     // ------------------------------------------------------------------------
     // 13. COLECCIÓN CISCO_FORECAST_RECORDS (Matriz Comercial Forecast Intcomex)
     // ------------------------------------------------------------------------
     match /cisco_forecast_records/{recordId} {
-      allow read: if isAuthenticated() && canReadCommercialPortfolio(resource.data);
+      allow read: if isAuthenticated() && !('commercialDeletedAt' in resource.data) && canReadCommercialPortfolio(resource.data);
       allow create: if isAuthenticated() &&
         isNotViewer() &&
         canCreateCommercialPortfolio() &&
@@ -1668,11 +1675,12 @@ service cloud.firestore {
         isValidForecastRecord(request.resource.data, recordId);
       allow update: if isAuthenticated() &&
         isNotViewer() &&
+        !('commercialDeletedAt' in resource.data) &&
         canUpdateCommercialPortfolio() &&
         (isAdmin() || areImmutableFieldsUnchanged(retentionProtectedFields())) &&
         affectedKeysOnlyAllowed(allowedForecastRecordFields()) &&
         isValidForecastRecord(request.resource.data, recordId);
-      allow delete: if isAdmin() && isNotViewer() && !isRetentionProtected(resource.data);
+      allow delete: if false;
     }
 
     // ------------------------------------------------------------------------

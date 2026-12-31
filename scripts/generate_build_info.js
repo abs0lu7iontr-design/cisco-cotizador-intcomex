@@ -60,6 +60,7 @@ function extractChangelogNotesForVersion(version) {
 
 const changelogSummary = extractChangelogNotesForVersion(pkg.version);
 const isMainChannel = gitBranch === 'main';
+const isReviewChannel = process.env.RELEASE_CHANNEL === 'review' || gitBranch.startsWith('review/');
 const pagesBaseUrl = isMainChannel
   ? 'https://cisco-automated.pages.dev'
   : 'https://develop.cisco-automated.pages.dev';
@@ -71,9 +72,11 @@ const buildInfo = {
   git_branch: gitBranch,
   build_timestamp: buildTimestamp,
   release_notes: changelogSummary || gitMessage,
-  download_url: `${pagesBaseUrl}/desktop_build.html`,
-  fallback_url: `https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/${gitBranch || 'develop'}/dist_exe/GravityDesktop/_internal/index.html`,
-  channel: isMainChannel ? 'production' : 'develop',
+  ...(!isReviewChannel ? {
+    download_url: `${pagesBaseUrl}/desktop_build.html`,
+    fallback_url: `https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/${gitBranch || 'develop'}/dist_exe/GravityDesktop/_internal/index.html`,
+  } : {}),
+  channel: isReviewChannel ? 'review' : isMainChannel ? 'production' : 'develop',
 };
 
 const jsonStr = JSON.stringify(buildInfo, null, 2);

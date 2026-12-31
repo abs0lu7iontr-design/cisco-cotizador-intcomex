@@ -78,6 +78,7 @@ const ESTIMATE_GOVERNANCE_FIELDS = new Set([
   'legalHold', 'legalHoldReason', 'retentionUntil',
 ]);
 const RETENTION_FIELDS = new Set(['legalHold', 'legalHoldReason', 'retentionUntil']);
+const PORTFOLIO_TOMBSTONE_COLLECTIONS = new Set(['cisco_pipeline_deals', 'cisco_forecast_records']);
 const TICKET_AUTHOR_UPDATE_FIELDS = new Set(['responses', 'readByAuthor', 'readBySupport', 'updatedAt']);
 const SELF_PROFILE_FIELDS = new Set(['full_name', 'last_login', 'updated_at']);
 const GOVERNANCE_EVENTS = new Set(['estimate-export', 'dsv-export', 'backup-export', 'backup-restore', 'arcop-export']);
@@ -393,6 +394,28 @@ async function authorizeWriteOp(
   const top = segments[0];
   if (SERVER_APPEND_ONLY_COLLECTIONS.has(top)) {
     return denyWrite('Esta colección de evidencia legal y auditoría es inmutable (solo lectura administrativa).');
+  }
+  if (PORTFOLIO_TOMBSTONE_COLLECTIONS.has(top)) {
+    if (touchedFields(op).includes('commercialDeletedAt')) return denyWrite('El marcador de eliminación se escribe en el servidor.');
+    if (op.type === 'delete' && !actor.isAdmin) return denyWrite('Solo administradores pueden eliminar estos registros.');
+    const saved = await fetchExistingFirestoreDoc(projectId, adminToken, pathRes.path, transaction, docCache);
+    if (saved.error) return { ok: false, status: 503, code: 'unavailable', error: 'No se pudo verificar el historial de eliminación.' };
+    if (op.type !== 'delete' && saved.data?.commercialDeletedAt) {
+      return { ok: false, status: 409, code: 'failed-precondition', error: 'El registro comercial fue eliminado y no se puede sincronizar nuevamente.' };
+    }
+    if (op.type === 'delete') {
+      if (isUnderLegalHold(saved.data)) return denyWrite('Registro con retención vigente.');
+      // Keep only the ID and marker. The same document guards against a concurrent or stale upsert.
+      op.type = 'set';
+      op.data = { commercialDeletedAt: saved.data?.commercialDeletedAt || new Date().toISOString() };
+      op.merge = false;
+      op.mergeFields = undefined;
+      op.updateTime = saved.updateTime;
+      op.createOnly = !saved.exists;
+      return { ok: true, normalizedPath: pathRes.path };
+    }
+    if (saved.updateTime) op.updateTime = saved.updateTime;
+    if (!saved.exists && op.type === 'set') op.createOnly = true;
   }
   if (actor.isAdmin && PRIVATE_COMMERCIAL_COLLECTIONS.has(top) && segments.length === 2 && op.type !== 'delete') {
     const grantsField = MANAGED_PORTFOLIO_COLLECTIONS.has(top) ? 'governanceReaders' : 'allowedUsers';
@@ -1367,6 +1390,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           corsHeaders
         );
       }
+      if (PORTFOLIO_TOMBSTONE_COLLECTIONS.has(pathCheck.segments[0]) && fetched.data?.commercialDeletedAt) {
+        return jsonResponse({ success: true, exists: false, data: null }, 200, corsHeaders);
+      }
 
       if (fetched.exists && !canReturnRecord(pathCheck.segments, fetched.data || {}, actor)) {
         audit(pathCheck.path, 'denied');
@@ -1411,15 +1437,19 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           ? body.startAfterDocPath.trim()
           : undefined;
       const trackEstimatePage = body.trackEstimatePage === true;
+      const isDsvPage = trackEstimatePage && pathCheck.path === 'dsv_records';
       const cursorToken = body.estimatePageCursor;
-      if (trackEstimatePage && (pathCheck.path !== 'estimates' || filters.length || orderByClauses.length !== 1 ||
+      if (trackEstimatePage && ((!isDsvPage && pathCheck.path !== 'estimates') || filters.length || orderByClauses.length !== 1 ||
           orderByClauses[0].field !== 'createdAt' || orderByClauses[0].direction !== 'desc' ||
           !Number.isInteger(limitVal) || limitVal! < 1 || limitVal! > 250 || startAfterVals.length || startAfterDocPath ||
           (cursorToken !== undefined && (typeof cursorToken !== 'string' || cursorToken.length > 4096)))) {
         return jsonResponse({ success: false, code: 'invalid-argument', error: 'Paginación de historial inválida.' }, 400, corsHeaders);
       }
       const cursorKey = trackEstimatePage ? await estimateCursorCipher(context.env) : null;
-      const cursorContext = new TextEncoder().encode(JSON.stringify([projectId, actor.username]));
+      if (isDsvPage && !cursorKey) {
+        return jsonResponse({ success: false, code: 'unavailable', error: 'Paginación DSV temporalmente no disponible.' }, 503, corsHeaders);
+      }
+      const cursorContext = new TextEncoder().encode(JSON.stringify(isDsvPage ? [projectId, actor.username, pathCheck.path] : [projectId, actor.username]));
       let pageBoundary: EstimatePageBoundary | undefined;
       if (cursorKey && cursorToken !== undefined) {
         try {
@@ -1439,6 +1469,7 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
 
       const docsOut: Array<{ id: string; path: string; data: Record<string, any>; updateTime?: string }> = [];
       let rawScannedCount = 0;
+      let truncated = false;
 
       if (useSimplePaginatedList) {
         const colUrlBase = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
@@ -1470,7 +1501,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
             const relPath = extractRelativePathFromResourceName(projectId, String(d.name || ''));
             const docId = extractDocIdFromResourceName(String(d.name || ''));
             const decoded = d.fields ? decodeFirestoreFields(d.fields) : {};
-            if (!canReturnRecord(pathCheck.segments, decoded, actor)) continue;
+            if ((PORTFOLIO_TOMBSTONE_COLLECTIONS.has(pathCheck.segments[0]) && decoded.commercialDeletedAt) ||
+                !canReturnRecord(pathCheck.segments, decoded, actor)) continue;
             const redacted = redactDocForClient(pathCheck.segments, decoded);
             if (redacted) {
               docsOut.push({
@@ -1481,9 +1513,10 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
               });
             }
           }
-          if (!pageJson.nextPageToken) break;
+          if (!pageJson.nextPageToken) { pageToken = ''; break; }
           pageToken = String(pageJson.nextPageToken);
         }
+        truncated = Boolean(pageToken);
       } else {
         const parentRel =
           pathCheck.segments.length > 1 ? pathCheck.segments.slice(0, -1).map(encodeURIComponent).join('/') : '';
@@ -1538,7 +1571,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
           const relPath = extractRelativePathFromResourceName(projectId, String(d.name));
           const docId = extractDocIdFromResourceName(String(d.name));
           const decoded = d.fields ? decodeFirestoreFields(d.fields) : {};
-          if (!canReturnRecord(pathCheck.segments, decoded, actor)) continue;
+          if ((PORTFOLIO_TOMBSTONE_COLLECTIONS.has(pathCheck.segments[0]) && decoded.commercialDeletedAt) ||
+              !canReturnRecord(pathCheck.segments, decoded, actor)) continue;
           const redacted = redactDocForClient(pathCheck.segments, decoded);
           if (redacted) {
             docsOut.push({
@@ -1558,7 +1592,8 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
         typeof context.waitUntil === 'function' ? context.waitUntil.bind(context) : undefined
       );
       audit(pathCheck.path, 'allowed', docsOut.length);
-      return jsonResponse({ success: true, docs: docsOut, ...(trackEstimatePage ? { nextEstimatePageCursor } : {}) }, 200, corsHeaders);
+      return jsonResponse({ success: true, docs: docsOut, ...(truncated ? { truncated } : {}),
+        ...(trackEstimatePage ? { nextEstimatePageCursor } : {}) }, 200, corsHeaders);
     }
 
     // ------------------------------------------------------------------
@@ -1670,7 +1705,9 @@ export const onRequestPost: PagesFunction<EdgeEnv> = async (context) => {
             continue;
           }
           if (segs.length !== 2) continue;
-          if (topCol === 'governance_cases') {
+          if (PORTFOLIO_TOMBSTONE_COLLECTIONS.has(topCol)) {
+            prefetchPaths.push(parsed.path);
+          } else if (topCol === 'governance_cases') {
             if (actor.isAdmin && op.type !== 'delete') prefetchPaths.push(parsed.path);
           } else if (op.type === 'delete' && RETENTION_PROTECTED_COLLECTIONS.has(topCol)) {
             if (actor.isAdmin || !ADMIN_ONLY_DELETE_COLLECTIONS.has(topCol)) {

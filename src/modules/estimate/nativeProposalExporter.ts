@@ -372,23 +372,30 @@ export async function generateCommercialPdfBuffer(
   y = drawTableHeader(page, y);
 
   const shouldGroupByLine = Boolean(meta?.groupByLine);
-  const blockTotals = new Map<string, number>();
+  const blockStarts = new Map<number, { label: string; subtotal: number }>();
   if (shouldGroupByLine) {
-    for (const item of activeItems) {
+    let currentKey: string | undefined;
+    let block: { label: string; subtotal: number } | undefined;
+    const occurrences = new Map<string, number>();
+    for (const [index, item] of activeItems.entries()) {
       const mKey = getMotherLineKey(item.lineNumber);
+      if (!block || currentKey !== mKey || /^\d+\.0$/.test(item.lineNumber?.trim() || '')) {
+        currentKey = mKey;
+        const occurrence = (occurrences.get(mKey) || 0) + 1;
+        occurrences.set(mKey, occurrence);
+        block = { label: occurrence === 1 ? mKey : `${mKey} (${occurrence})`, subtotal: 0 };
+        blockStarts.set(index, block);
+      }
       const extVal = convertQuoteLineTotal(item, currency, rates, Boolean(effectiveResult.preserveSavedPrices));
-      blockTotals.set(mKey, roundQuoteAmount((blockTotals.get(mKey) || 0) + extVal, currency));
+      block.subtotal = roundQuoteAmount(block.subtotal + extVal, currency);
     }
   }
-  let currentRenderedBlock = '';
 
   // Filas paginadas
   for (let i = 0; i < activeItems.length; i++) {
     const item = activeItems[i];
-    if (shouldGroupByLine) {
-      const mKey = getMotherLineKey(item.lineNumber);
-      if (mKey && mKey !== currentRenderedBlock) {
-        currentRenderedBlock = mKey;
+    const block = blockStarts.get(i);
+    if (block) {
         if (y < 94) {
           pageNum++;
           page = pdfDoc.addPage([pageWidth, pageHeight]);
@@ -403,17 +410,16 @@ export async function generateCommercialPdfBuffer(
           height: grpHeight,
           color: rgb(0.91, 0.94, 0.99),
         });
-        page.drawText(`BLOQUE LINEA ${mKey}`, {
+        page.drawText(`BLOQUE LINEA ${block.label}`, {
           x: cols[0].x,
           y: y - 9,
           size: 7,
           font: fontBold,
           color: darkNavy,
         });
-        const grpSubtotal = blockTotals.get(mKey) || 0;
         drawRightAlignedAmount(
           page,
-          `Subtotal: ${formatPdfTableAmount(grpSubtotal, currency)}`,
+          `Subtotal: ${formatPdfTableAmount(block.subtotal, currency)}`,
           { x: cols[5].x, w: cols[5].w + cols[6].w + 2 },
           y - 9,
           fontBold,
@@ -421,7 +427,6 @@ export async function generateCommercialPdfBuffer(
           6.8
         );
         y -= grpHeight;
-      }
     }
 
     if (y < 76) {

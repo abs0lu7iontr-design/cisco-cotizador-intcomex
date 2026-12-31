@@ -681,7 +681,7 @@ finally:
     assert.strictEqual(normalizeOverrideRule('desconocido'), 'equipo');
 
     assert.strictEqual(computeNextCycledRule({ isIntangible: false, llevaArancel: false }), 'intangible');
-    assert.strictEqual(computeNextCycledRule({ isIntangible: true, llevaArancel: false }), 'arancel');
+    assert.strictEqual(computeNextCycledRule({ isIntangible: true, llevaArancel: false }), 'accesorio');
     assert.strictEqual(computeNextCycledRule({ isIntangible: false, llevaArancel: true }), 'equipo');
 
     const matched = matchItemsWithSkuOverrides(

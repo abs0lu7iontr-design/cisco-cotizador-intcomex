@@ -1,12 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { onRequestPost } from '../../functions/api/cloud-db';
-import { encodeFirestoreFields } from '../../functions/lib/firestoreRest';
+import { decodeFirestoreFields, encodeFirestoreFields } from '../../functions/lib/firestoreRest';
 import { readBoundedJson } from '../../functions/lib/edgeAuth';
 
 vi.mock('../../functions/lib/edgeAuth', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../functions/lib/edgeAuth')>(),
   verifyEdgeSessionToken: async (request: Request) => ({
-    valid: true, username: request.headers.get('X-QA-User'), role: 'pm',
+    valid: true, username: request.headers.get('X-QA-User'), role: request.headers.get('X-QA-User') === 'qa-admin' ? 'admin' : 'pm',
   }),
   getFirebaseAdminAccessToken: async () => 'qa-service',
   checkEdgeRateLimit: async () => ({ allowed: true }),
@@ -27,7 +27,10 @@ function setupFirestore() {
   ]);
   vi.stubGlobal('fetch', async (address: string, init?: RequestInit) => {
     if (address.endsWith('documents:commit')) {
-      writes.push(...JSON.parse(String(init?.body)).writes);
+      for (const write of JSON.parse(String(init?.body)).writes) {
+        writes.push(write);
+        if (write.update?.name) records.set(write.update.name.split('/documents/')[1], decodeFirestoreFields(write.update.fields));
+      }
       return Response.json({ writeResults: [] });
     }
     const path = new URL(address).pathname.split('/documents/')[1];
@@ -57,6 +60,17 @@ it('permite al colaborador leer el detalle autorizado y publicar una revisión c
   })).status).toBe(200);
   expect(writes).toHaveLength(2);
   expect(writes[1].currentDocument).toEqual({ exists: false });
+});
+
+it('mantiene un marcador remoto y bloquea la restauración por una escritura pendiente', async () => {
+  const { dispatch, writes } = setupFirestore();
+  for (const path of ['cisco_pipeline_deals/p1', 'cisco_forecast_records/f1']) {
+    expect((await dispatch('owner', { action: 'delete_doc', path })).status).toBe(403);
+    expect((await dispatch('qa-admin', { action: 'delete_doc', path })).status).toBe(200);
+    expect(writes.at(-1)?.update.fields).toEqual({ commercialDeletedAt: { stringValue: expect.any(String) } });
+    expect(await (await dispatch('qa-admin', { action: 'get_doc', path })).json()).toMatchObject({ exists: false });
+    expect((await dispatch('owner', { action: 'set_doc', path, merge: true, data: { id: 'old' } })).status).toBe(409);
+  }
 });
 
 it('conserva la privacidad y la versión original cuando se edita el historial', async () => {

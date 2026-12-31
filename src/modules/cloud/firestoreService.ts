@@ -2331,7 +2331,11 @@ export async function getCloudEstimateHeader(
   options?: { bypassOfflineGate?: boolean }
 ): Promise<CloudEstimateRecord | null> {
   const { db, isReady } = getFirestoreInstance();
-  if (!isReady || !db || (!options?.bypassOfflineGate && isAppOffline())) return null;
+  if (!isReady || !db) {
+    if (options?.bypassOfflineGate) throw new Error('Cloud DB no está disponible para verificar la cotización.');
+    return null;
+  }
+  if (!options?.bypassOfflineGate && isAppOffline()) return null;
   await ensureFirebaseAuthSession().catch(() => false);
   const snapshot = await withTimeout(getDoc(doc(db, ESTIMATES_COLLECTION, docId)), 4500);
   return snapshot.exists() ? { ...(snapshot.data() as Omit<CloudEstimateRecord, 'id'>), id: docId } : null;
@@ -4224,20 +4228,27 @@ export async function getCloudDsvs(
       return { success: true, data: getLocalDsvCache(), fromCacheOnly: true, error: error || undefined };
     }
 
-    const q = query(collection(db, DSV_COLLECTION), orderBy('createdAt', 'desc'), limit(limitCount));
-    const snapshot = await withTimeout(getDocs(q), 6000);
-    if (!isProjectContextCurrent(ctx)) return { success: true, data: [], fromCacheOnly: true };
-
     const deleted = getDeletedDsvIds();
     const merged = new Map<string, CloudDsvRecord>();
-    snapshot.forEach((entry) => {
-      const data = entry.data() as DsvWriteRecord;
-      if (isDsvDeleted(entry.id, data, deleted)) {
-        void deleteCloudDsv(entry.id).catch(() => {});
-      } else {
-        merged.set(entry.id, { ...data, id: entry.id });
-      }
-    });
+    const nextTarget = Number.isSafeInteger(limitCount) && limitCount > 0 ? limitCount : 200;
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < 24 && merged.size < nextTarget; page++) {
+      const useCursor = db.type === 'edge-bff';
+      const pageSize = useCursor ? Math.min(250, Math.max(100, nextTarget - merged.size)) : nextTarget;
+      const q = query(collection(db, DSV_COLLECTION), orderBy('createdAt', 'desc'), limit(pageSize));
+      const snapshot = await withTimeout(getDocs(q, useCursor ? { estimatePage: { cursor } } : undefined), 6000);
+      if (!isProjectContextCurrent(ctx)) return { success: true, data: [], fromCacheOnly: true };
+      snapshot.forEach((entry) => {
+        const data = entry.data() as DsvWriteRecord;
+        if (!isDsvDeleted(entry.id, data, deleted)) merged.set(entry.id, { ...data, id: entry.id });
+      });
+      const next = snapshot.nextEstimatePageCursor;
+      if (!next) { cursor = undefined; break; }
+      if (seenCursors.has(next)) throw new Error('El historial DSV devolvió un cursor repetido.');
+      seenCursors.add(next);
+      cursor = next;
+    }
     const remoteOperations = new Set(Array.from(merged.values(), legacyDsvOperation));
     for (const local of getLocalDsvCache()) {
       if (!local.id || isDsvDeleted(local.id, local, deleted)) continue;
@@ -4249,7 +4260,8 @@ export async function getCloudDsvs(
     }
     const data = [...merged.values()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     saveLocalDsvCache(data);
-    return { success: true, data: data.slice(0, limitCount) };
+    return { success: true, data: data.slice(0, nextTarget),
+      ...(cursor && merged.size < nextTarget ? { error: 'Historial DSV parcial. No se alcanzó el límite de registros visibles.' } : {}) };
   } catch (err) {
     return {
       success: true,

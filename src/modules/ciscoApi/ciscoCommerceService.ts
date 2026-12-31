@@ -165,6 +165,8 @@ export function convertCiscoEstimateToProcessedResult(
     return root;
   }
   let maxDays = 0;
+  let physicalCount = 0;
+  let unknownPhysicalCount = 0;
 
   // Parámetros comerciales activos del cotizador (fallback estándar Intcomex: 7% internación, 6% arancel, 5% margen)
   const effectiveParams: QuoteParameters = options.quoterParams ?? {
@@ -185,17 +187,7 @@ export function convertCiscoEstimateToProcessedResult(
     const displayLineNumber = isParent ? root.displayNumber! : `${root.displayNumber}.${++root.childCount}`;
 
     // Lead Time
-    const leadTimeMeasurement = Number(lineData.item.leadTime?.measurement) || 0;
     const isIntangible = checkIsIntangible(sku, desc);
-    const leadTimeDays = isIntangible ? 0 : leadTimeMeasurement;
-
-    if (!isIntangible && leadTimeDays > maxDays) {
-      maxDays = leadTimeDays;
-    }
-
-    const transformedLeadTime = isIntangible
-      ? 'Entrega Digital (ED)'
-      : formatLeadTime(leadTimeDays);
 
     // Precios (preservar $0 exacto en descuentos 100% y qty = 0 cuando venga explícito; tratar "" como ausente)
     const parseOptionalAmount = (val: unknown): number | undefined => {
@@ -206,6 +198,19 @@ export function convertCiscoEstimateToProcessedResult(
     };
     const parsedQty = parseOptionalAmount(lineData.quantity?.measurement);
     const qty = parsedQty !== undefined && parsedQty >= 0 ? parsedQty : 1;
+    const measurement = parseOptionalAmount(lineData.item.leadTime?.measurement);
+    const unit = String(lineData.item.leadTime?.unitOfMeasure || '').trim().toUpperCase().replace(/\(S\)$/, 'S');
+    const leadTimeDays = measurement === undefined || measurement <= 0 ? 0
+      : /^(W|WK|WKS|WEEK|WEEKS|SEMANA|SEMANAS)$/.test(unit) ? measurement * 7
+      : /^(H|HR|HRS|HOUR|HOURS)$/.test(unit) ? Math.ceil(measurement / 24)
+      : /^(?:|D|DAY|DAYS|DIA|DIAS|DÍA|DÍAS)$/.test(unit) ? measurement : 0;
+    if (!isIntangible && qty > 0) {
+      physicalCount++;
+      if (leadTimeDays > 0) maxDays = Math.max(maxDays, leadTimeDays);
+      else unknownPhysicalCount++;
+    }
+    const transformedLeadTime = isIntangible ? 'Entrega Digital (ED)'
+      : leadTimeDays > 0 ? formatLeadTime(leadTimeDays) : 'Plazo por confirmar';
     const unitListPrice = parseOptionalAmount(lineData.financialDetails?.unitListPrice?.amount) ?? 0;
     const providedDiscount = parseOptionalAmount(lineData.financialDetails?.discounts?.[0]?.rate?.measurement) ?? 0;
     const parsedNetPrice = parseOptionalAmount(lineData.financialDetails?.unitNetPrice?.amount);
@@ -335,6 +340,8 @@ export function convertCiscoEstimateToProcessedResult(
   return {
     result: processedResult,
     maxLeadTimeDays: maxDays,
-    maxLeadTimeFormatted: maxDays > 0 ? formatLeadTime(maxDays) : 'Inmediato (Digital)',
+    maxLeadTimeFormatted: physicalCount === 0 ? (items.some((item) => item.qty > 0 && item.isIntangible) ? 'Inmediato (Digital)' : 'Plazo por confirmar')
+      : maxDays === 0 ? 'Plazo por confirmar'
+      : `${formatLeadTime(maxDays) || `${maxDays} ${maxDays === 1 ? 'día' : 'días'}`} ${unknownPhysicalCount ? '(hay líneas por confirmar)' : ''}`.trim(),
   };
 }

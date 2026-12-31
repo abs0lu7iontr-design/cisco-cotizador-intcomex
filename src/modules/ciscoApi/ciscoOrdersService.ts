@@ -101,7 +101,8 @@ export function mapCiscoStatusToBoStage(ciscoStatus: string): BoStage {
     norm.includes('ASSEMBLY') ||
     norm.includes('MANUFACTURING') ||
     norm.includes('SCHEDULED') ||
-    norm.includes('IN PROGRESS')
+    norm.includes('IN PROGRESS') ||
+    isUndelivered
   ) {
     return 'IN_PRODUCTION';
   }
