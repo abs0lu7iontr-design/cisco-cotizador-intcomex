@@ -1,13 +1,11 @@
 {
   "name": "cisco-automated",
-  "version": "2.58.2",
-  "git_commit": "b4230fd",
-  "git_branch": "develop",
-  "build_timestamp": "2026-12-31T16:07:59.423Z",
-  "release_notes": "• Cierre total de los 8 pendientes de auditoría (3 principales + 5 menores):\n• CCW-R (`CcwrQuoteView.tsx`): nueva columna interactiva *Regla* por línea (`INTANGIBLE` / `EQUIPO` / `ARANCEL`) y botones masivos (*Todos 0%*, *+Intern.*, *+Arancel*) en el panel de parámetros para que los controles de Internación (%) y Arancel (%) operen en vivo sobre las líneas seleccionadas.\n• DSV → Tracking BO (`boTrackingService.ts`, `DsvView.tsx`): al sincronizar un DSV sobre una orden BO nacida desde un Estimate, se preserva su `totalSaleUsd` comercial real (sin pisarlo con COGS Cisco Col K) y se evita sobrescribir nombres reales de Partner o Cliente Final con placeholders (`Intcomex Partner` / `Cliente Final`).\n• Líneas duplicadas en Excel CCW multi-sección (`excelEngine.ts`): indexación por ocurrencia (`${line}__#${occ}`, retrocompatible con `sys_metadata` previos) en `hierMap` y `shadowSnapshot`, evitando que líneas repetidas (`1.0`, `1.1`) sobrescriban costos, descuentos o reglas manuales de secciones anteriores.\n• Propuesta PDF (`nativeProposalExporter.ts`): soporte real para `groupByLine` dibujando encabezados de bloque (`BLOQUE LINEA N.0`) y subtotales por línea madre.\n• Sincronización Offline (`OfflineSyncModal.tsx`, `offlineConflictDetector.ts`, `firestoreService.ts`, `boTrackingService.ts`): detección de conflictos usando `{ bypassOfflineGate: true }` sin desactivar prematuramente el modo offline global antes de resolver conflictos.",
-  "download_url": "https://develop.cisco-automated.pages.dev/desktop_build.html",
-  "fallback_url": "https://raw.githubusercontent.com/abs0lu7iontr-design/cisco-cotizador-intcomex/develop/dist_exe/GravityDesktop/_internal/index.html",
-  "channel": "develop",
-  "desktop_bundle_sha256": "e513fd200798fa17736a511faa3d3b59f7f21ffe84f88c2450c82709036aa6dc",
-  "release_channel": "develop"
+  "version": "2.58.3",
+  "git_commit": "2e1acf5",
+  "git_branch": "review/correcciones-v2.58.3",
+  "build_timestamp": "2026-12-31T17:49:09.457Z",
+  "release_notes": "• La exención de arancel requiere hardware con cantidad positiva. Cisco API normaliza las unidades de plazo y distingue hardware sin plazo de entrega digital.\n• CCW-R vincula Forecast y Pipeline por número exacto y permite guardar una revisión comercial conservando la importación original.\n• El historial DSV sigue el cursor después de páginas sin registros visibles. BO separa costo Cisco, venta confirmada y venta pendiente en compras parciales.\n• La sincronización offline conserva las operaciones cuando falla la comprobación remota. Pipeline y Forecast sincronizan solo cambios en cola y conservan marcadores remotos de eliminación.\n• Los subtotales PDF distinguen bloques repetidos. Cisco Orders conserva el seguimiento abierto para estados de entrega de fábrica.",
+  "channel": "review",
+  "desktop_bundle_sha256": "377b751cd49bdb578d468a99fdc94fae199fb0c6c5ebfa39c7cea7db2e7c70df",
+  "release_channel": "review"
 }
