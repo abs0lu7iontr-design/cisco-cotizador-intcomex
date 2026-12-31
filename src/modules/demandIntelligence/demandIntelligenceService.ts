@@ -917,41 +917,53 @@ export async function generateDemandIntelligenceReport(
     tsMs: number | null,
     monthKey: string
   ) => {
+    const cap = entry.winsorCap;
+    const prevSold = entry.groupSoldQtyMap.get(groupKey) || 0;
+    const prevQuoted = entry.groupQuotedQtyMap.get(groupKey) || 0;
+    const prevWinsorSold = Math.min(prevSold, cap);
+    const prevWinsorQuoted = Math.min(prevQuoted, Math.max(0, cap - prevWinsorSold));
+
     entry.dealsSet.add(groupKey);
     if (partnerKey) entry.partnersSet.add(partnerKey);
+    const nextSold = soldQty > 0 ? prevSold + soldQty : prevSold;
+    const nextQuoted = quotedQty > 0 ? prevQuoted + quotedQty : prevQuoted;
     if (soldQty > 0) {
-      entry.groupSoldQtyMap.set(groupKey, (entry.groupSoldQtyMap.get(groupKey) || 0) + soldQty);
+      entry.groupSoldQtyMap.set(groupKey, nextSold);
     }
     if (quotedQty > 0) {
-      entry.groupQuotedQtyMap.set(groupKey, (entry.groupQuotedQtyMap.get(groupKey) || 0) + quotedQty);
+      entry.groupQuotedQtyMap.set(groupKey, nextQuoted);
     }
     const totalDelta = soldQty + quotedQty;
     if (totalDelta > 0) {
       entry.groupQtyMap.set(groupKey, (entry.groupQtyMap.get(groupKey) || 0) + totalDelta);
     }
-    const cap = entry.winsorCap;
-    const wSold = soldQty > 0 ? Math.min(soldQty, cap) : 0;
-    const wQuoted = quotedQty > 0 ? Math.min(quotedQty, Math.max(0, cap - wSold)) : 0;
+
+    // Incremento neto winsorizado a nivel de grupo (impide que múltiples líneas del mismo deal/mes superen `cap`)
+    const nextWinsorSold = Math.min(nextSold, cap);
+    const nextWinsorQuoted = Math.min(nextQuoted, Math.max(0, cap - nextWinsorSold));
+    const deltaWinsorSold = Math.max(0, nextWinsorSold - prevWinsorSold);
+    const deltaWinsorQuoted = Math.max(0, nextWinsorQuoted - prevWinsorQuoted);
+
     if (tsMs !== null) {
       if (tsMs >= recent90CutoffMs) {
-        entry.recent90WinsorTotal += wSold + wQuoted;
+        entry.recent90WinsorTotal += deltaWinsorSold + deltaWinsorQuoted;
       } else if (tsMs >= prev90CutoffMs) {
-        entry.prev90WinsorTotal += wSold + wQuoted;
+        entry.prev90WinsorTotal += deltaWinsorSold + deltaWinsorQuoted;
       }
     }
     if (monthKey) {
       addMonthlyPoint(entry.monthlyBuckets, monthKey, {
         quotedRaw: quotedQty,
-        quotedWinsorized: wQuoted,
+        quotedWinsorized: deltaWinsorQuoted,
         soldRaw: soldQty,
-        soldWinsorized: wSold,
+        soldWinsorized: deltaWinsorSold,
       });
       if (entry.category === 'hardware') {
         addMonthlyPoint(globalMonthlyBuckets, monthKey, {
           quotedRaw: quotedQty,
-          quotedWinsorized: wQuoted,
+          quotedWinsorized: deltaWinsorQuoted,
           soldRaw: soldQty,
-          soldWinsorized: wSold,
+          soldWinsorized: deltaWinsorSold,
         });
       }
     }
@@ -1197,7 +1209,9 @@ export async function generateDemandIntelligenceReport(
       const soldUsd = roundQuoteAmount(extPrice * soldQty / qty);
       entry.realSoldUnits += soldQty;
       entry.realSoldUsd += soldUsd;
-      const remainingQty = qty - soldQty;
+      // En Medición 2 (cruce), solo acumular remanente cotizado de la última cotización vigente del partner+deal
+      // (evita que re-cotizaciones obsoletas del mismo deal dupliquen unidades cotizadas sin SO).
+      const remainingQty = isLatestForQuoteOnly ? qty - soldQty : 0;
       if (remainingQty > 0) {
         entry.quotedUnits += remainingQty;
         entry.quotedUsd += extPrice - soldUsd;
@@ -1206,7 +1220,9 @@ export async function generateDemandIntelligenceReport(
           entry.hasOutlierQuantities = true;
         }
       }
-      recordGroupContribution(entry, estGroupKey, estPartnerKey, soldQty, remainingQty, estTsMs, estMonthKey);
+      if (soldQty > 0 || remainingQty > 0) {
+        recordGroupContribution(entry, estGroupKey, estPartnerKey, soldQty, remainingQty, estTsMs, estMonthKey);
+      }
     }
     if (contributedAnyItem) {
       estimatesAnalyzedCount += 1;

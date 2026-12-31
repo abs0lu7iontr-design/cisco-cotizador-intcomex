@@ -15,11 +15,24 @@ export interface VersionHistoryItem {
 
 export const VERSION_HISTORY: VersionHistoryItem[] = [
   {
+    version: '2.58.2',
+    date: '2026-12-31',
+    commit: 'fix-v2.58.2-close-all-remaining-8-audit-items',
+    title: 'Cierre de los 8 pendientes de auditoría: CCW-R, DSV→BO, líneas duplicadas, Demanda y Storage',
+    status: 'CURRENT',
+    type: 'patch',
+    highlights: [
+      'CCW-R: selector interactivo de regla por línea (Intangible / Equipo / Arancel) y aplicación masiva para activar Internación (%) y Arancel (%).',
+      'DSV→BO y Excel CCW: preservación de Precio Venta real y Partner/Cliente en órdenes BO de Estimate al exportar DSV, e indexación por ocurrencia en líneas duplicadas multi-sección sin romper sys_metadata.',
+      'Mejoras finales: agrupación por bloque en PDF (groupByLine), detección de conflictos Offline con bypassOfflineGate, winsorización mensual incremental y anti-duplicación en Demanda, purga canónica >30 KB y botón eliminar BO solo para Admin.',
+    ],
+  },
+  {
     version: '2.58.1',
     date: '2026-12-31',
     commit: 'feat-v2.58.1-cyan-accessory-0pct-badge-and-4th-override-rule',
     title: 'Distintivo Cyan ACCESORIO 0% + 4.ª clasificación manual Accesorio (Regla Vigente)',
-    status: 'CURRENT',
+    status: 'STABLE',
     type: 'patch',
     highlights: [
       'Distintivo visual Cyan/Turquesa (ACCESORIO 0%, tinte de fila, columna Arancel "$0 (HW)" y filtro "Acc. Exento 0%") en Vista Previa Excel, Tabla Interactiva y Móvil para diferenciar accesorios exentos de arancel del Hardware principal.',

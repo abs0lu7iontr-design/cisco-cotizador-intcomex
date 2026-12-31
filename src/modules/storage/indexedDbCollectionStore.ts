@@ -8,6 +8,7 @@ import {
   getActiveProjectScopeKey,
   isDefaultFirebaseProject,
   readProjectScopedStorage,
+  removeProjectScopedStorage,
   writeProjectScopedStorage,
 } from '../cloud/firebaseConfig';
 
@@ -555,12 +556,8 @@ export async function putCollectionRecordsBatch<T extends Record<string, any>>(
             scope
           );
         } else {
-          // Si sigue superando 30 KB incluso compactado, liberar LocalStorage por completo
-          const storageKey =
-            scope === 'default_local'
-              ? options.compactLocalStorageKey
-              : `${options.compactLocalStorageKey}__proj_${scope}`;
-          localStorage.removeItem(storageKey);
+          // Si sigue superando 30 KB incluso compactado, liberar LocalStorage usando la clave scoped canónica
+          removeProjectScopedStorage(options.compactLocalStorageKey, scope);
         }
       }
     } catch (storageErr: any) {

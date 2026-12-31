@@ -457,12 +457,14 @@ export const DsvView: React.FC = () => {
         setDraftId(res.id);
         const resolvedBodega = detectBodegaFromDsvRows(summary.rows) || 'E1';
         // Sincronizar automáticamente la orden DSV con el Tablero de Tracking (bo_order_tracking)
+        const rawPartnerForBo = (rawBom.resellerName || rawBom.items[0]?.resellerName || '').trim();
+        const rawCustomerForBo = (rawBom.endUserName || rawBom.items[0]?.endUserName || '').trim();
         const tracking = await syncBoOrderFromDsvRecord({
           sourceDsvId: res.id,
           dealId: dealVal,
           poNumber: 'PO-PENDING',
-          partnerName: partnerVal,
-          endCustomerName: customerVal,
+          partnerName: rawPartnerForBo || undefined,
+          endCustomerName: rawCustomerForBo || undefined,
           totalSaleUsd: totalReportedNet,
           itemsCount: summary.validDsvItems,
           bodegaDestino: resolvedBodega,

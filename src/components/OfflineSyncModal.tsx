@@ -149,17 +149,9 @@ export const OfflineSyncModal: React.FC<OfflineSyncModalProps> = ({
         label: 'Verificando conflictos y estado remoto en la nube...',
       });
 
-      // Salir temporalmente de Offline manual antes de consultar conflictos vivos en Firestore
-      if (wasManualOffline) {
-        setManualOfflineMode(false);
-      }
-
-      // 1. Detección preventiva de conflictos concurrentes (con pre-carga única)
-      const conflicts = await detectAllOfflineConflicts(freshItems);
+      // 1. Detección preventiva de conflictos concurrentes sin desactivar el gate offline global antes de confirmar
+      const conflicts = await detectAllOfflineConflicts(freshItems, { bypassOfflineGate: true });
       if (conflicts.length > 0) {
-        if (wasManualOffline) {
-          setManualOfflineMode(true);
-        }
         setDetectedConflicts(conflicts);
         setIsConflictModalOpen(true);
         setIsUploading(false);

@@ -150,6 +150,33 @@ export function CcwrQuoteView() {
     }
   }, [items, params, onlyServicesWithCost]);
 
+  const overrideCounts = useMemo(() => {
+    let equipo = 0;
+    let arancel = 0;
+    for (const it of items) {
+      if (it.overrideRule === 'arancel') arancel += 1;
+      else if (it.overrideRule === 'equipo') equipo += 1;
+    }
+    return { equipo, arancel };
+  }, [items]);
+
+  const handleCycleItemRule = (targetId: string, targetLineNumber: number) => {
+    setItems((prev) =>
+      prev.map((it) => {
+        const matches = targetId ? it.id === targetId : it.lineNumber === targetLineNumber;
+        if (!matches) return it;
+        const curr = it.overrideRule || 'intangible';
+        const next: 'intangible' | 'equipo' | 'arancel' =
+          curr === 'intangible' ? 'equipo' : curr === 'equipo' ? 'arancel' : 'intangible';
+        return { ...it, overrideRule: next };
+      })
+    );
+  };
+
+  const handleApplyRuleToAllCcwrItems = (rule: 'intangible' | 'equipo' | 'arancel') => {
+    setItems((prev) => prev.map((it) => ({ ...it, overrideRule: rule })));
+  };
+
   // Vigencia del contrato calculada en meses
   const durationMonths = useMemo(() => {
     return calculateContractDurationMonths(items);
@@ -783,6 +810,7 @@ export function CcwrQuoteView() {
                       <th className={`${headPaddingClass} border-r border-slate-400 text-center`}>Inicio</th>
                       <th className={`${headPaddingClass} border-r border-slate-400 text-center`}>Término</th>
                       <th className={`${headPaddingClass} border-r border-slate-400 text-center w-14`}>Cantidad</th>
+                      <th className={`${headPaddingClass} border-r border-slate-400 text-center`}>Regla</th>
                       <th className={`${headPaddingClass} border-r border-slate-400 text-right`}>Costo Neto (Z)</th>
                       <th className={`${headPaddingClass} border-r border-slate-400 text-right`}>Precio Unitario (USD)</th>
                       <th className={`${headPaddingClass} text-right`}>Total Venta</th>
@@ -825,6 +853,26 @@ export function CcwrQuoteView() {
                         <td className={`${cellPaddingClass} text-center font-bold text-slate-200`}>
                           {it.quantity}
                         </td>
+                        <td className={`${cellPaddingClass} text-center`}>
+                          <button
+                            type="button"
+                            onClick={() => handleCycleItemRule(it.id, it.lineNumber)}
+                            title="Clic para alternar regla de impuestos: Intangible (0%) -> Equipo (Internación %) -> Arancel (Int. + Arancel %)"
+                            className={`px-2 py-0.5 rounded-full text-[9px] font-bold border transition-transform hover:scale-105 cursor-pointer ${
+                              it.overrideRule === 'arancel'
+                                ? 'bg-purple-950 text-purple-300 border-purple-500/50'
+                                : it.overrideRule === 'equipo'
+                                  ? 'bg-sky-950 text-sky-300 border-sky-500/50'
+                                  : 'bg-amber-950/70 text-amber-300 border-amber-600/40'
+                            }`}
+                          >
+                            {it.overrideRule === 'arancel'
+                              ? 'ARANCEL'
+                              : it.overrideRule === 'equipo'
+                                ? 'EQUIPO'
+                                : 'INTANGIBLE'}
+                          </button>
+                        </td>
                         <td className={`${cellPaddingClass} text-right font-mono text-sky-300`}>
                           ${it.unitNetPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
@@ -845,6 +893,11 @@ export function CcwrQuoteView() {
                       </td>
                       <td className="py-2.5 px-3 text-center text-white font-mono font-bold">
                         {filteredItems.reduce((acc, it) => acc + it.quantity, 0)}
+                      </td>
+                      <td className="py-2.5 px-2 text-center text-[10px] text-slate-400 font-mono">
+                        {overrideCounts.equipo + overrideCounts.arancel > 0
+                          ? `${overrideCounts.equipo}E / ${overrideCounts.arancel}A`
+                          : '0% Int/Ar'}
                       </td>
                       <td className="py-2.5 px-3 text-right text-sky-400 font-mono font-bold">
                         ${filteredItems.reduce((acc, it) => acc + it.extendedNetPrice, 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -950,8 +1003,39 @@ export function CcwrQuoteView() {
                   onChange={(e) => setParams({ ...params, internacionPct: parseFloat(e.target.value) || 0 })}
                   className="w-24 px-2 py-1 bg-slate-950 border border-slate-700 rounded text-xs text-right font-mono text-sky-300 focus:outline-none focus:border-sky-500"
                 />
-                <span className="text-[11px] text-slate-400">Por defecto 0% en intangibles</span>
+                <span className="text-[11px] text-slate-400">Aplica a líneas Equipo / Arancel</span>
               </div>
+              {items.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-1.5">
+                  <div className="text-[10px] text-slate-400 leading-snug">
+                    Activas: <strong className="text-sky-300">{overrideCounts.equipo} Equipo</strong> ·{' '}
+                    <strong className="text-purple-300">{overrideCounts.arancel} Arancel</strong> (clic en columna <em>Regla</em> o aplica masivo):
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleApplyRuleToAllCcwrItems('intangible')}
+                      className="px-1.5 py-1 rounded bg-amber-950/60 hover:bg-amber-900/70 text-amber-300 border border-amber-600/40 text-[10px] font-bold cursor-pointer"
+                    >
+                      Todos 0%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyRuleToAllCcwrItems('equipo')}
+                      className="px-1.5 py-1 rounded bg-sky-950/60 hover:bg-sky-900/70 text-sky-300 border border-sky-600/40 text-[10px] font-bold cursor-pointer"
+                    >
+                      +Intern.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyRuleToAllCcwrItems('arancel')}
+                      className="px-1.5 py-1 rounded bg-purple-950/60 hover:bg-purple-900/70 text-purple-300 border border-purple-600/40 text-[10px] font-bold cursor-pointer"
+                    >
+                      +Arancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Goal Seek (Buscador de Objetivo) */}

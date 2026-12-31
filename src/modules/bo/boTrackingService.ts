@@ -462,9 +462,12 @@ let boTrackingsInFlight: Promise<BoOrderTrackingRecord[]> | null = null;
 let lastBoCloudSyncAt = 0;
 let lastBoCloudSyncScope = '';
 
-export async function getBoTrackings(forceRefresh = false): Promise<BoOrderTrackingRecord[]> {
+export async function getBoTrackings(
+  forceRefresh = false,
+  options?: { bypassOfflineGate?: boolean }
+): Promise<BoOrderTrackingRecord[]> {
   const scopeKey = commercialCacheScope();
-  if (!forceRefresh && boTrackingsInFlight && lastBoCloudSyncScope === scopeKey) {
+  if (!forceRefresh && !options?.bypassOfflineGate && boTrackingsInFlight && lastBoCloudSyncScope === scopeKey) {
     return boTrackingsInFlight;
   }
 
@@ -490,7 +493,7 @@ export async function getBoTrackings(forceRefresh = false): Promise<BoOrderTrack
     }
 
     // En modo Offline (manual o sin red), operar exclusivamente con la bóveda local del PC
-    if (isAppOffline()) {
+    if (!options?.bypassOfflineGate && isAppOffline()) {
       if (localRecords.length > 0) {
         return localRecords;
       }
@@ -1330,6 +1333,35 @@ export async function syncBoOrderFromDsvRecord(
       const mergedBodega = (cleanSo && orderedLines?.length ? resolvedDsvBodega : undefined) ||
         (resolvedDsvBodega === 'E1' || reconciled.bodegaDestino === 'E1' ? 'E1' : resolvedDsvBodega || reconciled.bodegaDestino || 'ED');
 
+      const cleanIncomingPartner = (partnerName || '').trim();
+      const cleanIncomingCustomer = (endCustomerName || '').trim();
+      const isPlaceholderPartner = (val?: string) =>
+        !val || /^(?:intcomex\s+partner|partner\s+intcomex|partner\s+general|n\/a|na|-)$/i.test(val.trim());
+      const isPlaceholderCustomer = (val?: string) =>
+        !val || /^(?:cliente\s+final|end\s+customer|n\/a|na|-)$/i.test(val.trim());
+      const resolvedPartnerName = !isPlaceholderPartner(cleanIncomingPartner)
+        ? cleanIncomingPartner
+        : !isPlaceholderPartner(reconciled.partnerName)
+          ? reconciled.partnerName
+          : cleanIncomingPartner || reconciled.partnerName || 'Intcomex Partner';
+      const resolvedCustomerName = !isPlaceholderCustomer(cleanIncomingCustomer)
+        ? cleanIncomingCustomer
+        : !isPlaceholderCustomer(reconciled.endCustomerName)
+          ? reconciled.endCustomerName
+          : cleanIncomingCustomer || reconciled.endCustomerName || 'Cliente Final';
+
+      // Si la orden BO ya nació desde un Estimate (con Precio Venta real Intcomex),
+      // NO sobrescribir totalSaleUsd con COGS Cisco (Col K del DSV). Solo actualizar si es BO puramente DSV o monto <= 0.
+      const isEstimateOriginatedBo =
+        Boolean(reconciled.estimateVersionTag) &&
+        String(reconciled.estimateVersionTag).toUpperCase() !== 'DSV';
+      const resolvedTotalSaleUsd =
+        isEstimateOriginatedBo && Number(reconciled.totalSaleUsd) > 0
+          ? reconciled.totalSaleUsd
+          : (params.totalSaleUsd !== undefined && params.totalSaleUsd > 0
+              ? params.totalSaleUsd
+              : reconciled.totalSaleUsd);
+
       orderRecord = {
         ...reconciled,
         ...(sourceDsvId ? { sourceDsvId } : {}),
@@ -1339,9 +1371,9 @@ export async function syncBoOrderFromDsvRecord(
         clientPoNumber: cleanPo || reconciled.clientPoNumber,
         currentStage: nextStage,
         bodegaDestino: mergedBodega,
-        partnerName: (partnerName || '').trim() || reconciled.partnerName || 'Intcomex Partner',
-        endCustomerName: (endCustomerName || '').trim() || reconciled.endCustomerName || 'Cliente Final',
-        totalSaleUsd: params.totalSaleUsd ?? reconciled.totalSaleUsd,
+        partnerName: resolvedPartnerName,
+        endCustomerName: resolvedCustomerName,
+        totalSaleUsd: resolvedTotalSaleUsd,
         itemsCount: itemsCount > 0 ? itemsCount : reconciled.itemsCount,
         updatedAt: nowIso,
         lastDailyReviewAt: nowIso,

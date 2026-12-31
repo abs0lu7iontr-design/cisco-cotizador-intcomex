@@ -6,6 +6,21 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.58.2] - 2026-12-31
+
+### Corregido
+
+- **Cierre total de los 8 pendientes de auditoría (3 principales + 5 menores):**
+  - **CCW-R (`CcwrQuoteView.tsx`):** nueva columna interactiva *Regla* por línea (`INTANGIBLE` / `EQUIPO` / `ARANCEL`) y botones masivos (*Todos 0%*, *+Intern.*, *+Arancel*) en el panel de parámetros para que los controles de **Internación (%)** y **Arancel (%)** operen en vivo sobre las líneas seleccionadas.
+  - **DSV → Tracking BO (`boTrackingService.ts`, `DsvView.tsx`):** al sincronizar un DSV sobre una orden BO nacida desde un Estimate, se preserva su `totalSaleUsd` comercial real (sin pisarlo con COGS Cisco Col K) y se evita sobrescribir nombres reales de Partner o Cliente Final con placeholders (`Intcomex Partner` / `Cliente Final`).
+  - **Líneas duplicadas en Excel CCW multi-sección (`excelEngine.ts`):** indexación por ocurrencia (`${line}__#${occ}`, retrocompatible con `sys_metadata` previos) en `hierMap` y `shadowSnapshot`, evitando que líneas repetidas (`1.0`, `1.1`) sobrescriban costos, descuentos o reglas manuales de secciones anteriores.
+  - **Propuesta PDF (`nativeProposalExporter.ts`):** soporte real para `groupByLine` dibujando encabezados de bloque (`BLOQUE LINEA N.0`) y subtotales por línea madre.
+  - **Sincronización Offline (`OfflineSyncModal.tsx`, `offlineConflictDetector.ts`, `firestoreService.ts`, `boTrackingService.ts`):** detección de conflictos usando `{ bypassOfflineGate: true }` sin desactivar prematuramente el modo offline global antes de resolver conflictos.
+  - **Inteligencia de Demanda (`demandIntelligenceService.ts`):** winsorización incremental por grupo en series mensuales / ventanas 90d y exclusión de re-cotizaciones obsoletas sin SO en Medición 2.
+  - **Storage y RBAC BO (`indexedDbCollectionStore.ts`, `BoIndividualHistoryView.tsx`, `BoTrackingView.tsx`):** limpieza canónica con `removeProjectScopedStorage()` cuando una colección supera 30 KB y botón eliminar en Historial Individual BO restringido estrictamente a Administradores (`canDelete`).
+
+---
+
 ## [v2.58.1] - 2026-12-31
 
 ### Agregado

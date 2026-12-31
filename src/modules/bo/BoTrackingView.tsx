@@ -619,6 +619,7 @@ export function BoTrackingView() {
               orders={orders}
               isLoading={isLoading}
               canWrite={canWrite(currentUser)}
+              canDelete={isAdminRole(currentUser)}
               onRefresh={loadData}
               onOpenNewOrderModal={() => setIsNewOrderModalOpen(true)}
               onOpenNotesModal={(o) => setSelectedOrderForNotes(o)}

@@ -46,6 +46,7 @@ interface Props {
   orders: BoOrderTrackingRecord[];
   isLoading: boolean;
   canWrite?: boolean;
+  canDelete?: boolean;
   onRefresh: () => void;
   onOpenNewOrderModal: () => void;
   onOpenNotesModal: (order: BoOrderTrackingRecord) => void;
@@ -64,6 +65,7 @@ export const BoIndividualHistoryView: React.FC<Props> = ({
   orders,
   isLoading,
   canWrite = true,
+  canDelete = false,
   onRefresh,
   onOpenNewOrderModal,
   onOpenNotesModal,
@@ -733,13 +735,15 @@ export const BoIndividualHistoryView: React.FC<Props> = ({
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>
 
-                              <button
-                                onClick={() => onDeleteOrder(order.id)}
-                                className="p-1 rounded-lg bg-rose-950/30 hover:bg-rose-950/70 text-rose-400 border border-rose-800/30 transition-colors cursor-pointer"
-                                title="Eliminar Orden del Historial"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {canDelete && (
+                                <button
+                                  onClick={() => onDeleteOrder(order.id)}
+                                  className="p-1 rounded-lg bg-rose-950/30 hover:bg-rose-950/70 text-rose-400 border border-rose-800/30 transition-colors cursor-pointer"
+                                  title="Eliminar Orden del Historial"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </>
                           )}
                         </div>

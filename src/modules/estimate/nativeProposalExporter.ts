@@ -371,9 +371,59 @@ export async function generateCommercialPdfBuffer(
 
   y = drawTableHeader(page, y);
 
+  const shouldGroupByLine = Boolean(meta?.groupByLine);
+  const blockTotals = new Map<string, number>();
+  if (shouldGroupByLine) {
+    for (const item of activeItems) {
+      const mKey = getMotherLineKey(item.lineNumber);
+      const extVal = convertQuoteLineTotal(item, currency, rates, Boolean(effectiveResult.preserveSavedPrices));
+      blockTotals.set(mKey, roundQuoteAmount((blockTotals.get(mKey) || 0) + extVal, currency));
+    }
+  }
+  let currentRenderedBlock = '';
+
   // Filas paginadas
   for (let i = 0; i < activeItems.length; i++) {
     const item = activeItems[i];
+    if (shouldGroupByLine) {
+      const mKey = getMotherLineKey(item.lineNumber);
+      if (mKey && mKey !== currentRenderedBlock) {
+        currentRenderedBlock = mKey;
+        if (y < 94) {
+          pageNum++;
+          page = pdfDoc.addPage([pageWidth, pageHeight]);
+          drawHeader(page, pageNum);
+          y = drawTableHeader(page, pageHeight - 98);
+        }
+        const grpHeight = 16;
+        page.drawRectangle({
+          x: margin,
+          y: y - grpHeight + 3,
+          width: contentWidth,
+          height: grpHeight,
+          color: rgb(0.91, 0.94, 0.99),
+        });
+        page.drawText(`BLOQUE LINEA ${mKey}`, {
+          x: cols[0].x,
+          y: y - 9,
+          size: 7,
+          font: fontBold,
+          color: darkNavy,
+        });
+        const grpSubtotal = blockTotals.get(mKey) || 0;
+        drawRightAlignedAmount(
+          page,
+          `Subtotal: ${formatPdfTableAmount(grpSubtotal, currency)}`,
+          { x: cols[5].x, w: cols[5].w + cols[6].w + 2 },
+          y - 9,
+          fontBold,
+          darkNavy,
+          6.8
+        );
+        y -= grpHeight;
+      }
+    }
+
     if (y < 76) {
       pageNum++;
       page = pdfDoc.addPage([pageWidth, pageHeight]);

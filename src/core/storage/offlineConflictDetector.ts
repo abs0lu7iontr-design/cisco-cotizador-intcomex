@@ -42,7 +42,8 @@ export type ConflictResolutionMode = 'keep_cloud' | 'overwrite_local' | 'fork_ve
 export async function checkItemConflict(
   item: OfflineQueueItem,
   prefetchedCloudEstimates?: CloudEstimateRecord[],
-  prefetchedBoTrackings?: any[]
+  prefetchedBoTrackings?: any[],
+  options?: { bypassOfflineGate?: boolean }
 ): Promise<OfflineConflictItem | null> {
   if (item.payload?._forceOverwrite) {
     return null; // El usuario ya autorizó explícitamente forzar la sobrescritura
@@ -60,7 +61,7 @@ export async function checkItemConflict(
       const docId = buildEstimateDocId(localRec.estimateId, localRec.dealId, localRec.originalFileName);
       const remoteRec = prefetchedCloudEstimates
         ? prefetchedCloudEstimates.find((record) => record.id === docId || (estId !== 'NA' && record.estimateId === estId))
-        : await getCloudEstimateHeader(docId);
+        : await getCloudEstimateHeader(docId, { bypassOfflineGate: Boolean(options?.bypassOfflineGate) });
 
       if (remoteRec) {
         const remoteCreatedTs = remoteRec.createdAt ? new Date(remoteRec.createdAt).getTime() : 0;
@@ -195,7 +196,8 @@ export async function checkItemConflict(
  * pre-cargando snapshots en lote para evitar latencia O(N) en la UI.
  */
 export async function detectAllOfflineConflicts(
-  queueItems: OfflineQueueItem[]
+  queueItems: OfflineQueueItem[],
+  options?: { bypassOfflineGate?: boolean }
 ): Promise<OfflineConflictItem[]> {
   const conflicts: OfflineConflictItem[] = [];
   let prefetchedTrackings: any[] | undefined;
@@ -204,7 +206,9 @@ export async function detectAllOfflineConflicts(
   if (queueItems.some((i) => i.action === 'save_bo_tracking' && !i.payload?._forceOverwrite)) {
     try {
       const { getBoTrackings } = await import('../../modules/bo/boTrackingService');
-      prefetchedTrackings = await getBoTrackings();
+      prefetchedTrackings = await getBoTrackings(Boolean(options?.bypassOfflineGate), {
+        bypassOfflineGate: Boolean(options?.bypassOfflineGate),
+      });
     } catch {}
   }
 
@@ -217,7 +221,7 @@ export async function detectAllOfflineConflicts(
         if (seenEstimates.has(docId)) continue;
         seenEstimates.add(docId);
       }
-      const conflict = await checkItemConflict(item, undefined, prefetchedTrackings);
+      const conflict = await checkItemConflict(item, undefined, prefetchedTrackings, options);
       if (conflict) {
         conflicts.push(conflict);
       }

@@ -2326,9 +2326,12 @@ export async function saveModifiedEstimateVersion(
  * Inspects whether an Estimate ID already exists in Cloud / Local Cache,
  * returning version status, active version, next version number, and baseline amount.
  */
-export async function getCloudEstimateHeader(docId: string): Promise<CloudEstimateRecord | null> {
+export async function getCloudEstimateHeader(
+  docId: string,
+  options?: { bypassOfflineGate?: boolean }
+): Promise<CloudEstimateRecord | null> {
   const { db, isReady } = getFirestoreInstance();
-  if (!isReady || !db || isAppOffline()) return null;
+  if (!isReady || !db || (!options?.bypassOfflineGate && isAppOffline())) return null;
   await ensureFirebaseAuthSession().catch(() => false);
   const snapshot = await withTimeout(getDoc(doc(db, ESTIMATES_COLLECTION, docId)), 4500);
   return snapshot.exists() ? { ...(snapshot.data() as Omit<CloudEstimateRecord, 'id'>), id: docId } : null;

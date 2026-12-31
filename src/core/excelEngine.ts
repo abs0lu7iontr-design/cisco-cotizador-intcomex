@@ -788,9 +788,16 @@ export async function parseEstimateWorkbook(
           priorLineCustomParams = parsed.lineasCustom;
         }
 
+        const shadowOccCounts = new Map<string, number>();
         parsed.huerto.forEach((entry: any) => {
           if (entry && entry.line) {
-            shadowSnapshot[String(entry.line).trim()] = entry;
+            const lineKey = String(entry.line).trim();
+            const occ = shadowOccCounts.get(lineKey) ?? 0;
+            shadowOccCounts.set(lineKey, occ + 1);
+            shadowSnapshot[`${lineKey}__#${occ}`] = entry;
+            if (occ === 0) {
+              shadowSnapshot[lineKey] = entry;
+            }
           }
         });
       }
@@ -1115,9 +1122,20 @@ export async function parseEstimateWorkbook(
 
   const hierarchicalLines = parseEstimateWithHierarchy(rawRows);
   const hierMap = new Map<string, ProcessedEstimateLine>();
+  const hierOccCounts = new Map<string, number>();
   hierarchicalLines.forEach((hl) => {
-    hierMap.set(hl.lineNumber, hl);
+    const lineKey = String(hl.lineNumber || '').trim();
+    if (!lineKey) return;
+    const occ = hierOccCounts.get(lineKey) ?? 0;
+    hierOccCounts.set(lineKey, occ + 1);
+    hierMap.set(`${lineKey}__#${occ}`, hl);
+    if (occ === 0) {
+      hierMap.set(lineKey, hl);
+    }
   });
+  const rowLineOccCounts = new Map<string, number>();
+  const rowRawLineOccCounts = new Map<string, number>();
+  const itemShadowKeyByRowIdx = new Map<number, string>();
 
   // 5. Extract and calculate line items
   let currentMotherLine = '1.0';
@@ -1268,15 +1286,21 @@ export async function parseEstimateWorkbook(
     let leadTimeNum: number;
     let transformedLeadTime: string;
 
+    const rawLineOcc = lineNumStr ? (rowRawLineOccCounts.get(lineNumStr) ?? 0) : 0;
+    if (lineNumStr) rowRawLineOccCounts.set(lineNumStr, rawLineOcc + 1);
+    const earlyShadowEntry = lineNumStr
+      ? (shadowSnapshot[`${lineNumStr}__#${rawLineOcc}`] ?? (rawLineOcc === 0 ? shadowSnapshot[lineNumStr] : undefined))
+      : undefined;
+
     if (
       isPreviouslyProcessed &&
-      shadowSnapshot[lineNumStr]?.limon !== undefined &&
-      shadowSnapshot[lineNumStr]?.limon !== ''
+      earlyShadowEntry?.limon !== undefined &&
+      earlyShadowEntry?.limon !== ''
     ) {
       // 1. Restauración exacta desde shadow snapshot (sys_metadata)
-      const snapLead = shadowSnapshot[lineNumStr].limon;
+      const snapLead = earlyShadowEntry.limon;
       leadTimeNum = typeof snapLead === 'number' ? snapLead : parseNumericValue(snapLead);
-      transformedLeadTime = shadowSnapshot[lineNumStr].nuez || formatLeadTime(leadTimeNum);
+      transformedLeadTime = earlyShadowEntry.nuez || formatLeadTime(leadTimeNum);
     } else if (isAlreadyFormattedString) {
       // 2. Archivo previamente exportado con texto formateado en celda: PRESERVAR texto sin re-dividir
       transformedLeadTime = rawLeadTimeStr;
@@ -1344,13 +1368,27 @@ export async function parseEstimateWorkbook(
       }
     }
 
-    const hierLine = hierMap.get(effectiveLineNumber) ?? (lineNumStr ? hierMap.get(lineNumStr) : undefined);
+    const effLineOcc = rowLineOccCounts.get(effectiveLineNumber) ?? 0;
+    rowLineOccCounts.set(effectiveLineNumber, effLineOcc + 1);
+    const effOccKey = `${effectiveLineNumber}__#${effLineOcc}`;
+    const rawOccKey = lineNumStr ? `${lineNumStr}__#${rawLineOcc}` : '';
+    itemShadowKeyByRowIdx.set(r, effOccKey);
+
+    const hierLine =
+      hierMap.get(effOccKey) ??
+      (rawOccKey ? hierMap.get(rawOccKey) : undefined) ??
+      (effLineOcc === 0 ? hierMap.get(effectiveLineNumber) : undefined) ??
+      (lineNumStr && rawLineOcc === 0 ? hierMap.get(lineNumStr) : undefined);
     const parentGroup = hierLine ? hierLine.parentGroup : '1';
     let detectedDurationMonths = hierLine ? hierLine.detectedDurationMonths : 1;
     let isPeriodicSubscription = hierLine ? hierLine.isPeriodicSubscription : false;
 
     // Dentro del bucle de items: Si el archivo fue previamente procesado, restaurar costos de fábrica
-    const matchedShadow = shadowSnapshot[effectiveLineNumber] ?? (lineNumStr ? shadowSnapshot[lineNumStr] : undefined);
+    const matchedShadow =
+      shadowSnapshot[effOccKey] ??
+      (rawOccKey ? shadowSnapshot[rawOccKey] : undefined) ??
+      (effLineOcc === 0 ? shadowSnapshot[effectiveLineNumber] : undefined) ??
+      (lineNumStr && rawLineOcc === 0 ? shadowSnapshot[lineNumStr] : undefined);
     const isShadowPeriodic = Boolean(
       isPreviouslyProcessed && matchedShadow?.sandia === true
     );
@@ -1690,7 +1728,8 @@ export async function parseEstimateWorkbook(
       if (item.isInfoRow) continue;
       const saved = savedLinePrices.get(item.rowIdx);
       if (!saved) continue;
-      const snapshot = shadowSnapshot[item.lineNumber];
+      const rowShadowKey = itemShadowKeyByRowIdx.get(item.rowIdx);
+      const snapshot = (rowShadowKey ? shadowSnapshot[rowShadowKey] : undefined) ?? shadowSnapshot[item.lineNumber];
       item.precioVentaUnitario = saved.unit;
       item.precioVentaExtendido = saved.extended;
       if (snapshot) {
