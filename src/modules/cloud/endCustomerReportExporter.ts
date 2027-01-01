@@ -29,17 +29,20 @@ import {
   CHILE_TIMEZONE,
   UNKNOWN_DATE_LABEL,
   compareDatesUnknownLast,
-  extractYearMonth,
   matchesPeriodFilter,
   parseDateBySource,
 } from '../../utils/dateUtils';
 import { isAppOffline } from '../../core/storage/offlineModeManager';
+import type { CommercialExecutiveReport } from './commercialExecutiveReport';
+import type { CommercialReportCharts } from './commercialReportCharts';
 
 export type EndCustomerReportRowMode = 'per_item' | 'per_quote';
 
 export interface EndCustomerReportFilters {
   customerQuery: string;
   partnerFilter: string; // 'all' or formatted partner name
+  customers?: readonly string[]; // empty = all
+  partners?: readonly string[]; // empty = all
   creatorFilter: string; // 'all' or username lowercase
   periodFilter: string; // 'all' | 'custom' | 'Q1'..'Q4' | 'YYYY-MM'
   dateFrom?: string; // 'YYYY-MM-DD' when periodFilter === 'custom'
@@ -127,6 +130,10 @@ export function matchesEndCustomerQuery(clientFinalName?: string | null, query?:
   return cleanClient.includes(cleanQuery);
 }
 
+export function getCommercialReportName(value?: string | null): string {
+  return normalizeTextForSearch(value).replace(/\s+/g, ' ');
+}
+
 /** Neutralizes potential Excel formula injection on untrusted text values. */
 export function sanitizeExcelCellText(value: unknown): string {
   const raw = String(value ?? '').trim();
@@ -155,10 +162,11 @@ export function formatReportQuoteDate(createdAt?: string | null): string {
   }
 }
 
-function extractIsoDayInChile(createdAt?: string | null): string | null {
+export function extractIsoDayInChile(createdAt?: string | null): string | null {
   if (!createdAt || !String(createdAt).trim()) return null;
   const parsed = parseDateBySource(createdAt, { source: 'auto', timeZone: CHILE_TIMEZONE });
   if (!parsed.isValid || !parsed.iso) return null;
+  if (parsed.isCalendarDateOnly) return parsed.iso.slice(0, 10);
   try {
     const parts = new Intl.DateTimeFormat('en-CA', {
       timeZone: CHILE_TIMEZONE,
@@ -194,6 +202,8 @@ export function filterEstimatesForReport(
   filters: EndCustomerReportFilters
 ): CloudEstimateRecord[] {
   const partnerTarget = normalizeTextForSearch(filters.partnerFilter);
+  const partnerSelection = new Set(filters.partners?.map(getCommercialReportName));
+  const customerSelection = new Set(filters.customers?.map(getCommercialReportName));
   const creatorTarget = normalizeTextForSearch(filters.creatorFilter);
   const minAmt =
     typeof filters.minAmountUsd === 'number' && Number.isFinite(filters.minAmountUsd) && filters.minAmountUsd > 0
@@ -202,6 +212,8 @@ export function filterEstimatesForReport(
 
   return estimates.filter((est) => {
     if (!matchesEndCustomerQuery(est.clientFinalName, filters.customerQuery)) return false;
+    if (customerSelection.size && !customerSelection.has(getCommercialReportName(est.clientFinalName))) return false;
+    if (partnerSelection.size && !partnerSelection.has(getCommercialReportName(est.partnerName))) return false;
 
     if (partnerTarget && partnerTarget !== 'all') {
       const estPartnerFmt = normalizeTextForSearch(formatPartnerName(est.partnerName));
@@ -214,21 +226,7 @@ export function filterEstimatesForReport(
       if (estCreator !== creatorTarget) return false;
     }
 
-    if (filters.periodFilter && filters.periodFilter !== 'all') {
-      if (filters.periodFilter === 'custom') {
-        const day = extractIsoDayInChile(est.createdAt);
-        if (!day) return false;
-        if (filters.dateFrom && day < filters.dateFrom) return false;
-        if (filters.dateTo && day > filters.dateTo) return false;
-      } else {
-        const okPeriod = Boolean(
-          est.createdAt &&
-            (extractYearMonth(est.createdAt) === filters.periodFilter ||
-              matchesPeriodFilter(est.createdAt, filters.periodFilter))
-        );
-        if (!okPeriod) return false;
-      }
-    }
+    if (!matchesCommercialReportPeriod(est.createdAt, filters)) return false;
 
     if (minAmt > 0 && getEstimateFinalValueUsd(est) < minAmt) {
       return false;
@@ -236,6 +234,20 @@ export function filterEstimatesForReport(
 
     return true;
   });
+}
+
+export function matchesCommercialReportPeriod(
+  date: string | undefined,
+  { periodFilter, dateFrom, dateTo }: Pick<EndCustomerReportFilters, 'periodFilter' | 'dateFrom' | 'dateTo'>
+): boolean {
+  if (!periodFilter || periodFilter === 'all') return true;
+  if (periodFilter === 'custom') {
+    const day = extractIsoDayInChile(date);
+    return Boolean(day && (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo));
+  }
+  const day = extractIsoDayInChile(date);
+  if (/^\d{4}-\d{2}$/.test(periodFilter)) return day?.slice(0, 7) === periodFilter;
+  return Boolean(day && matchesPeriodFilter(day, periodFilter));
 }
 
 /**
@@ -844,6 +856,8 @@ export interface BuildWorkbookMeta {
   filterSummary?: string;
   rowMode?: EndCustomerReportRowMode;
   columns?: EndCustomerReportColumnOptions;
+  executive?: CommercialExecutiveReport;
+  charts?: CommercialReportCharts;
 }
 
 function columnNumberToLetter(colNum: number): string {
@@ -891,9 +905,8 @@ export async function buildEndCustomerReportWorkbook(
   // Executive Hero Banner
   summarySheet.mergeCells('A1:E1');
   const titleCell = summarySheet.getCell('A1');
-  const scopeTitle = meta.titleFilterLabel?.trim()
-    ? `INFORME DE COTIZACIONES • ${meta.titleFilterLabel.trim().toUpperCase()}`
-    : 'INFORME COMERCIAL DE COTIZACIONES';
+  const title = meta.executive ? 'INFORME COMERCIAL EJECUTIVO' : 'INFORME DE COTIZACIONES';
+  const scopeTitle = meta.titleFilterLabel?.trim() ? `${title} • ${meta.titleFilterLabel.trim().toUpperCase()}` : title;
   titleCell.value = sanitizeExcelCellText(scopeTitle);
   titleCell.font = { name: 'Calibri', size: 15, bold: true, color: { argb: 'FFFFFFFF' } };
   titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
@@ -912,6 +925,10 @@ export async function buildEndCustomerReportWorkbook(
   subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
   subCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
   summarySheet.getRow(2).height = 22;
+  if (meta.executive) {
+    subCell.alignment = { ...subCell.alignment, wrapText: true };
+    summarySheet.getRow(2).height = 34;
+  }
 
   // KPI Strip (Rows 4-5)
   const kpiCards = [
@@ -953,17 +970,18 @@ export async function buildEndCustomerReportWorkbook(
 
   // Top Equipment Table on Summary Sheet (when SKU breakdown exists)
   if (summary.topEquipment.length > 0) {
-    summarySheet.mergeCells('A7:E7');
-    const secTitle = summarySheet.getCell('A7');
+    const equipmentRow = meta.executive ? 44 : 7;
+    summarySheet.mergeCells(equipmentRow, 1, equipmentRow, 5);
+    const secTitle = summarySheet.getCell(equipmentRow, 1);
     secTitle.value = 'TOP EQUIPOS / SKUs COTIZADOS';
     secTitle.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF0F172A' } };
-    summarySheet.getRow(7).height = 22;
+    summarySheet.getRow(equipmentRow).height = 22;
 
     const topHeaders = cols.includeFinalValues
       ? ['SKU / Part Number', 'Descripción del Equipo', 'Cotizaciones', 'Unidades', 'Valor Final Total (USD)']
       : ['SKU / Part Number', 'Descripción del Equipo', 'Cotizaciones', 'Unidades', 'Participación'];
 
-    const thRow = summarySheet.getRow(8);
+    const thRow = summarySheet.getRow(equipmentRow + 1);
     thRow.height = 24;
     topHeaders.forEach((text, i) => {
       const cell = thRow.getCell(i + 1);
@@ -975,7 +993,7 @@ export async function buildEndCustomerReportWorkbook(
 
     const totalAllUnits = summary.totalUnits || 1;
     summary.topEquipment.forEach((item, idx) => {
-      const r = summarySheet.getRow(9 + idx);
+      const r = summarySheet.getRow(equipmentRow + 2 + idx);
       r.height = 20;
       r.getCell(1).value = sanitizeExcelCellText(item.sku);
       r.getCell(2).value = sanitizeExcelCellText(item.description);
@@ -1169,6 +1187,11 @@ export async function buildEndCustomerReportWorkbook(
     to: { row: Math.max(1, rows.length + 1), column: colSpecs.length },
   };
 
+  if (meta.executive) {
+    const { appendCommercialExecutiveReport } = await import('./commercialExecutiveWorkbook');
+    appendCommercialExecutiveReport(workbook, summarySheet, meta.executive, cols, meta.charts);
+  }
+
   const buffer = await workbook.xlsx.writeBuffer();
   return buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
 }
@@ -1193,10 +1216,13 @@ export async function downloadEndCustomerReportExcel(
   customerQuery: string,
   meta: BuildWorkbookMeta = {}
 ): Promise<{ filename: string; savedViaDesktop: boolean; cancelled?: boolean }> {
-  const bytes = await buildEndCustomerReportWorkbook(rows, {
+  const workbookMeta = {
     titleFilterLabel: customerQuery,
     ...meta,
-  });
+  };
+  const bytes = meta.executive
+    ? await (await import('../../core/workers/excelWorkerClient')).generateExecutiveWorkbookOffThread(rows, workbookMeta)
+    : await buildEndCustomerReportWorkbook(rows, workbookMeta);
   const filename = buildEndCustomerReportFilename(customerQuery);
 
   const { getDesktopApi, saveDesktopBinaryFile } = await import('../../core/desktopBridge');

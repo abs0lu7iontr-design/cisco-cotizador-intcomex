@@ -14,8 +14,20 @@ import {
   sanitizeExcelCellText,
 } from '../../src/modules/cloud/endCustomerReportExporter';
 import type { CloudEstimateItem, CloudEstimateRecord } from '../../src/modules/cloud/types';
+import type { BoOrderTrackingRecord } from '../../src/modules/bo/boTrackingTypes';
+import { buildCommercialExecutiveReport, currentCommercialQuotes } from '../../src/modules/cloud/commercialExecutiveReport';
 
 const rootDir = path.resolve(__dirname, '..', '..');
+
+function makeOrder(overrides: Partial<BoOrderTrackingRecord> = {}): BoOrderTrackingRecord {
+  return {
+    id: 'TRACK-1', estimateId: 'EST-1', estimateVersionTag: 'v1', dealId: 'DEAL-1',
+    partnerName: 'Supplyline', endCustomerName: 'Codelco', clientPoNumber: 'PO-1',
+    ciscoSoNumber: 'SO-1', ciscoSoAddedAt: '2026-06-15', clientPoAddedAt: '2026-06-13',
+    courier: 'FedEx', currentStage: 'CISCO_SO_BOOKED', createdAt: '2026-06-13', updatedAt: '2026-06-15',
+    totalSaleUsd: 3000, salePending: false, grossProfitUsd: 1, itemsCount: 1, notes: [], ...overrides,
+  };
+}
 
 function makeItem(overrides: Partial<CloudEstimateItem> = {}): CloudEstimateItem {
   return {
@@ -90,6 +102,73 @@ function makeEstimate(overrides: Partial<CloudEstimateRecord> = {}): CloudEstima
 }
 
 describe('Informe Ejecutivo Comercial por Cliente Final (.xlsx) (v2.55.2)', () => {
+  it('combina varios nombres exactos mediante OR por lista y AND entre listas, con opción Todos', () => {
+    const quotes = [
+      makeEstimate({ id: 'A', partnerName: ' Red   Sur ', clientFinalName: 'Ácme' }),
+      makeEstimate({ id: 'B', partnerName: 'Partner B', clientFinalName: 'Cliente B' }),
+      makeEstimate({ id: 'C', partnerName: 'Otro', clientFinalName: 'ACME' }),
+      makeEstimate({ id: 'D', partnerName: 'Partner B', clientFinalName: 'Cliente B Sucursal' }),
+    ];
+    const filtered = filterEstimatesForReport(quotes, { ...DEFAULT_REPORT_FILTERS,
+      customers: ['ACME', 'Cliente B'], partners: ['Red Sur', 'Partner B'] });
+    expect(filtered.map(({ id }) => id)).toEqual(['A', 'B']);
+    expect(filterEstimatesForReport(quotes, { ...DEFAULT_REPORT_FILTERS, customers: [], partners: [] })).toHaveLength(4);
+  });
+
+  it('distingue revisiones, órdenes independientes y montos faltantes en compras parciales', async () => {
+    const estimate = makeEstimate({ activeVersion: 2, createdAt: '2026-05-01' });
+    const previous = { ...estimate, id: 'revision-1', activeVersion: 1 };
+    const visible = currentCommercialQuotes([previous, estimate]);
+    expect(visible).toEqual([estimate]);
+    const quoteRows = buildEndCustomerReportRows(visible, {}, 'per_item');
+    const filters = { ...DEFAULT_REPORT_FILTERS, periodFilter: '2026-06' };
+    const report = buildCommercialExecutiveReport({ accessibleEstimates: visible, scopedEstimates: visible, quoteRows,
+      orderSnapshot: { source: 'cloud', orders: [
+        makeOrder({ id: 'previous-order', totalSaleUsd: 12000, updatedAt: '2026-06-14' }),
+        makeOrder({ sourceDsvId: 'partial-1', quotedSaleUsd: 12000, dsvCiscoCostUsd: 2400 }),
+        makeOrder({ id: 'same-oc-other-so', ciscoSoNumber: 'SO-2', totalSaleUsd: 100, salePending: true }),
+        makeOrder({ id: 'cancelled', ciscoSoNumber: 'SO-3', ciscoOrderStatus: 'CANCELLED' }),
+        makeOrder({ id: 'other-client', ciscoSoNumber: 'SO-4', endCustomerName: 'Otro' }),
+        makeOrder({ id: 'restricted', ciscoSoNumber: 'SO-5', estimateId: 'EST-99' }),
+        makeOrder({ id: 'missing-date', ciscoSoNumber: 'SO-6', ciscoSoAddedAt: undefined }),
+      ] }, filters, estimatesFromCache: false, now: new Date('2026-12-31T16:00:00Z') });
+    expect(report.totals).toMatchObject({ quotes: 0, orders: 2, pricedOrders: 1, confirmedUsd: 3000 });
+    expect(report.trends[0]).toMatchObject({ month: '2026-06', current: { orders: 2, confirmedUsd: 3000 } });
+    expect(report.orders.map(({ so, amount }) => ({ so, amount }))).toEqual([{ so: 'SO-1', amount: 3000 }, { so: 'SO-2', amount: null }, { so: 'SO-3', amount: null }]);
+
+    const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+    const bytes = await buildEndCustomerReportWorkbook([], { executive: report, charts: { trend: image, ranking: image },
+      columns: { includePartner: true, includeFinalValues: true, includeEstimateRef: true, includeCreator: false } });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(Uint8Array.from(bytes).buffer);
+    expect(workbook.worksheets.map(({ name }) => name)).toEqual(['Resumen Ejecutivo', 'Detalle Cotizado', 'Tendencias', 'Clientes', 'Partners', 'Pedidos', 'Cobertura']);
+    expect(workbook.getWorksheet('Resumen Ejecutivo')?.getImages()).toHaveLength(2);
+    expect(workbook.getWorksheet('Pedidos')?.getCell('K2').value).toBe(3000);
+    expect(workbook.getWorksheet('Pedidos')?.getCell('K3').value).toBeNull();
+    expect(workbook.getWorksheet('Tendencias')?.autoFilter).toBeTruthy();
+
+    const restrictedBytes = await buildEndCustomerReportWorkbook([], { executive: report,
+      columns: { includeFinalValues: false, includePartner: false, includeEstimateRef: false, includeCreator: false } });
+    await workbook.xlsx.load(Uint8Array.from(restrictedBytes).buffer);
+    expect(workbook.getWorksheet('Partners')).toBeUndefined();
+    expect(workbook.getWorksheet('Pedidos')?.getRow(1).values).not.toContain('SO Cisco');
+    expect(JSON.stringify(workbook.getWorksheet('Pedidos')?.getRow(2).values)).not.toContain('3000');
+  });
+
+  it('compara meses completos y aplica el filtro SKU solo al alcance comprado', () => {
+    const estimate = makeEstimate({ createdAt: '2026-04-01' });
+    const report = buildCommercialExecutiveReport({ accessibleEstimates: [estimate], scopedEstimates: [estimate],
+      quoteRows: buildEndCustomerReportRows([estimate], {}, 'per_item', { skuQuery: 'c9200' }),
+      orderSnapshot: { source: 'cloud', orders: [makeOrder({ totalSaleUsd: 12000, orderedLines: [
+        { lineNumber: '1.0', partNumber: 'C9200L-48P-4X-E', quantity: 1, unitSaleUsd: 3000 },
+        { lineNumber: '2.0', partNumber: 'OTRO', quantity: 1, unitSaleUsd: 9000 },
+      ] })] }, filters: { ...DEFAULT_REPORT_FILTERS, skuQuery: 'c9200' }, estimatesFromCache: false,
+      now: new Date('2026-08-05T15:00:00Z') });
+    expect(report.conversion).toEqual({ eligible: 1, converted: 1 });
+    expect(report.totals.confirmedUsd).toBe(3000);
+    expect(report.trends.at(-1)).toMatchObject({ month: '2026-08', partial: true, prior: null });
+    expect(report.trends.find(({ month }) => month === '2026-06')?.current.confirmedUsd).toBe(3000);
+  });
   it('jamás filtra el nombre del Partner o Cliente Final en la columna de equipos cuando faltan ítems', () => {
     const pollutedLegacy = makeEstimate({
       id: 'est_legacy_1',

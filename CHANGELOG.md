@@ -6,6 +6,13 @@ El formato se basa rigurosamente en [Keep a Changelog](https://keepachangelog.co
 
 ---
 
+## [v2.59.0] - 2026-12-31
+
+### Añadido
+
+- Informe comercial ejecutivo en Excel con gráficos de tendencias y rankings, hojas de clientes, partners, pedidos y cobertura. Selección de uno, varios o todos los partners y clientes finales desde el historial.
+- Indicadores de órdenes confirmadas, conversión a 90 días y compras parciales según su venta comercial registrada. El archivo identifica fechas, montos y cobertura faltantes.
+
 ## [v2.58.3] - 2026-12-31
 
 ### Corregido

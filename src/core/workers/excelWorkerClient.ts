@@ -28,6 +28,7 @@ import type {
   QuoteParameters,
 } from '../types';
 import type { ExcelWorkerApi } from './excelWorker';
+import type { BuildWorkbookMeta, EndCustomerReportRow } from '../../modules/cloud/endCustomerReportExporter';
 import { useUiCommandStore } from '../stores/uiCommandStore';
 import { logTelemetry } from '../telemetryLogger';
 
@@ -290,6 +291,15 @@ async function runOffThreadWithFallback<T>(
   } finally {
     store.resetExcelWorkerProgress();
   }
+}
+
+export async function generateExecutiveWorkbookOffThread(rows: EndCustomerReportRow[], meta: BuildWorkbookMeta): Promise<Uint8Array> {
+  return runOffThreadWithFallback(
+    'informe ejecutivo',
+    'Preparando informe ejecutivo en Excel…',
+    async (proxy) => new Uint8Array(await proxy.generateExecutiveWorkbook(rows, meta)),
+    async () => (await import('../../modules/cloud/endCustomerReportExporter')).buildEndCustomerReportWorkbook(rows, meta),
+  );
 }
 
 export async function synthesizeOfficialWorkbookOffThread(

@@ -2,18 +2,16 @@
 // CISCO AUTOMATED - MODERN END CUSTOMER REPORT MODAL (.xlsx)
 // Advanced filters (Cliente Final, Partner, PM, Periodo / Rango de fechas,
 // Equipo/SKU, Solo equipos principales, Monto mínimo USD) + configurable columns
-// (Valores Finales USD, Partner, Estimate/Deal, PM) + 2-sheet Executive Excel.
+// (Valores Finales USD, Partner, Estimate/Deal, PM) + Executive Excel.
 // ============================================================================
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   X,
   FileSpreadsheet,
-  Search,
   Download,
   Loader2,
   Calendar,
-  Building2,
   User,
   CheckCircle2,
   AlertCircle,
@@ -23,28 +21,31 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import type { CloudEstimateRecord } from '../modules/cloud/types';
+import { buildCommercialExecutiveReport, currentCommercialQuotes } from '../modules/cloud/commercialExecutiveReport';
 import {
   buildEndCustomerReportRows,
   computeEndCustomerReportSummary,
   DEFAULT_REPORT_COLUMNS,
   downloadEndCustomerReportExcel,
   filterEstimatesForReport,
+  getCommercialReportName,
   getEstimateFinalValueUsd,
+  getEstimateReportKey,
   hydrateEstimatesForEndCustomerReport,
-  normalizeTextForSearch,
   type EndCustomerReportColumnOptions,
   type EndCustomerReportFilters,
   type EndCustomerReportRowMode,
 } from '../modules/cloud/endCustomerReportExporter';
 import { getCurrentYearMonth } from '../utils/dateUtils';
-import { formatPartnerName, getUniqueFormattedPartners } from '../utils/partnerDbUtils';
+import { formatPartnerName } from '../utils/partnerDbUtils';
 import { useAccessibleModal } from '../utils/useAccessibleModal';
+import { CommercialReportSelector } from './CommercialReportSelector';
 
 interface EndCustomerReportModalProps {
   isOpen: boolean;
   onClose: () => void;
   accessibleEstimates: CloudEstimateRecord[];
-  initialQuery?: string;
+  estimatesFromCache: boolean;
   availableMonths: string[];
   onExportSuccess?: (message: string) => void;
   onExportError?: (message: string) => void;
@@ -55,17 +56,27 @@ const fmtUsd = (val: number | null | undefined): string => {
   return `$${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
+function distinctReportNames(names: readonly string[]): string[] {
+  const byName = new Map<string, string>();
+  for (const name of names) {
+    const key = getCommercialReportName(name);
+    if (key && !['-', '—', 'n/a', 'na'].includes(key) && !byName.has(key)) byName.set(key, name.trim());
+  }
+  return [...byName.values()].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+}
+
 export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
   isOpen,
   onClose,
   accessibleEstimates,
-  initialQuery = '',
+  estimatesFromCache,
   availableMonths,
   onExportSuccess,
   onExportError,
 }) => {
-  const [customerQuery, setCustomerQuery] = useState(initialQuery);
-  const [partnerFilter, setPartnerFilter] = useState<string>('all');
+  const [customers, setCustomers] = useState<string[]>([]);
+  const [partners, setPartners] = useState<string[]>([]);
+  const [selectionRevision, setSelectionRevision] = useState(0);
   const [creatorFilter, setCreatorFilter] = useState<string>('all');
   const [periodFilter, setPeriodFilter] = useState<string>('all');
   const [dateFrom, setDateFrom] = useState<string>('');
@@ -74,7 +85,7 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
   const [onlyMainEquipment, setOnlyMainEquipment] = useState<boolean>(false);
   const [minAmountInput, setMinAmountInput] = useState<string>('');
   const [rowMode, setRowMode] = useState<EndCustomerReportRowMode>('per_item');
-  const [columns, setColumns] = useState<EndCustomerReportColumnOptions>(DEFAULT_REPORT_COLUMNS);
+  const [columns, setColumns] = useState<EndCustomerReportColumnOptions>({ ...DEFAULT_REPORT_COLUMNS, includePartner: true });
 
   const [isExporting, setIsExporting] = useState(false);
   const [progressText, setProgressText] = useState<string | null>(null);
@@ -90,30 +101,19 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
     initialFocusRef: inputRef,
   });
 
-  useEffect(() => {
-    if (isOpen) {
-      setCustomerQuery(initialQuery || '');
-      setPartnerFilter('all');
-      setCreatorFilter('all');
-      setPeriodFilter('all');
-      setDateFrom('');
-      setDateTo('');
-      setSkuQuery('');
-      setOnlyMainEquipment(false);
-      setMinAmountInput('');
-      setErrorMsg(null);
-      setProgressText(null);
-    }
-  }, [isOpen, initialQuery]);
-
+  const latestEstimates = useMemo(() => currentCommercialQuotes(accessibleEstimates), [accessibleEstimates]);
   const availablePartners = useMemo(
-    () => getUniqueFormattedPartners(accessibleEstimates),
-    [accessibleEstimates]
+    () => distinctReportNames(latestEstimates.map((estimate) => formatPartnerName(estimate.partnerName))),
+    [latestEstimates]
+  );
+  const availableCustomers = useMemo(
+    () => distinctReportNames(latestEstimates.map((estimate) => estimate.clientFinalName)),
+    [latestEstimates]
   );
 
   const availableCreators = useMemo(() => {
     const map = new Map<string, string>();
-    for (const est of accessibleEstimates) {
+    for (const est of latestEstimates) {
       const u = String(est.creator?.username || '').trim().toLowerCase();
       if (!u) continue;
       if (!map.has(u)) {
@@ -121,29 +121,7 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
       }
     }
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
-  }, [accessibleEstimates]);
-
-  // Top end customers ranked by quote count for quick 1-click selection
-  const suggestedCustomers = useMemo(() => {
-    const counts = new Map<string, { label: string; count: number }>();
-    for (const est of accessibleEstimates) {
-      const raw = String(est.clientFinalName || '').trim();
-      if (!raw || raw === '—' || raw.toLowerCase() === 'n/a') continue;
-      const norm = normalizeTextForSearch(raw);
-      if (!norm) continue;
-      const existing = counts.get(norm);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        counts.set(norm, { label: raw, count: 1 });
-      }
-    }
-    const q = normalizeTextForSearch(customerQuery);
-    return Array.from(counts.values())
-      .filter((entry) => !q || normalizeTextForSearch(entry.label).includes(q))
-      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
-      .slice(0, 8);
-  }, [accessibleEstimates, customerQuery]);
+  }, [latestEstimates]);
 
   const parsedMinAmount = useMemo(() => {
     const cleaned = minAmountInput.replace(/[^0-9.]/g, '');
@@ -153,8 +131,10 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
 
   const activeFilters: EndCustomerReportFilters = useMemo(
     () => ({
-      customerQuery,
-      partnerFilter,
+      customerQuery: '',
+      partnerFilter: 'all',
+      customers,
+      partners,
       creatorFilter,
       periodFilter,
       dateFrom,
@@ -164,8 +144,8 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
       minAmountUsd: parsedMinAmount,
     }),
     [
-      customerQuery,
-      partnerFilter,
+      customers,
+      partners,
       creatorFilter,
       periodFilter,
       dateFrom,
@@ -177,8 +157,8 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
   );
 
   const matchingEstimates = useMemo(
-    () => filterEstimatesForReport(accessibleEstimates, activeFilters),
-    [accessibleEstimates, activeFilters]
+    () => filterEstimatesForReport(latestEstimates, activeFilters),
+    [latestEstimates, activeFilters]
   );
 
   const matchingTotalUsd = useMemo(
@@ -194,8 +174,9 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
   }, [matchingEstimates, rowMode, skuQuery, onlyMainEquipment]);
 
   const handleResetFilters = () => {
-    setCustomerQuery('');
-    setPartnerFilter('all');
+    setCustomers([]);
+    setPartners([]);
+    setSelectionRevision((revision) => revision + 1);
     setCreatorFilter('all');
     setPeriodFilter('all');
     setDateFrom('');
@@ -210,8 +191,9 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
 
   const buildFilterSummaryText = (): string => {
     const parts: string[] = [];
-    if (customerQuery.trim()) parts.push(`Cliente: ${customerQuery.trim()}`);
-    if (partnerFilter !== 'all') parts.push(`Partner: ${formatPartnerName(partnerFilter)}`);
+    if (customers.length) parts.push(`Clientes: ${customers.length} seleccionados`);
+    if (columns.includePartner && partners.length) parts.push(`Partners: ${partners.length} seleccionados`);
+    if (!columns.includePartner && partners.length) parts.push('Filtro de partners aplicado');
     if (creatorFilter !== 'all') parts.push(`PM: @${creatorFilter}`);
     if (periodFilter === 'custom') {
       parts.push(`Rango: ${dateFrom || '...'} a ${dateTo || '...'}`);
@@ -227,46 +209,57 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
   };
 
   const handleDownload = async () => {
-    if (matchingEstimates.length === 0) {
-      setErrorMsg('No se encontraron cotizaciones para los filtros seleccionados.');
+    if (periodFilter === 'custom' && dateFrom && dateTo && dateFrom > dateTo) {
+      setErrorMsg('La fecha Desde debe ser anterior o igual a Hasta.');
       return;
     }
     setIsExporting(true);
     setErrorMsg(null);
     try {
-      setProgressText('Recuperando detalle completo de equipos cotizados...');
-      const hydratedMap = await hydrateEstimatesForEndCustomerReport(
-        matchingEstimates,
-        (done, total) => {
-          if (total > 0) {
-            setProgressText(`Hidratando equipos cotizados (${done}/${total})...`);
-          }
-        }
-      );
-      setProgressText('Construyendo Excel ejecutivo (Resumen + Detalle)...');
-      const rows = buildEndCustomerReportRows(matchingEstimates, hydratedMap, rowMode, {
-        skuQuery,
-        onlyMainEquipment,
+      const scopedEstimates = filterEstimatesForReport(latestEstimates, { ...activeFilters, periodFilter: 'all' });
+      const scopeUsesSku = Boolean(skuQuery.trim() || onlyMainEquipment);
+      setProgressText('Consultando pedidos y detalle de cotizaciones…');
+      const [hydratedMap, orderSnapshot] = await Promise.all([
+        hydrateEstimatesForEndCustomerReport(scopeUsesSku ? scopedEstimates : matchingEstimates, (done, total) => {
+          if (total > 0) setProgressText(`Recuperando equipos cotizados (${done}/${total})…`);
+        }),
+        (await import('../modules/bo/boTrackingService')).readBoTrackingsForReport(),
+      ]);
+      const displayedKeys = new Set(matchingEstimates.map(getEstimateReportKey));
+      const rowOptions = { skuQuery, onlyMainEquipment };
+      const detailRows = buildEndCustomerReportRows(matchingEstimates, hydratedMap, rowMode, rowOptions);
+      const rows = scopeUsesSku ? detailRows.filter((row) => !row.isFallbackRow) : detailRows;
+      const comparisonEstimates = scopedEstimates.filter((estimate) => !displayedKeys.has(getEstimateReportKey(estimate)));
+      const quoteRows = scopeUsesSku
+        ? buildEndCustomerReportRows(scopedEstimates, hydratedMap, 'per_item', rowOptions)
+        : [...rows, ...buildEndCustomerReportRows(comparisonEstimates, {}, 'per_quote')];
+      const executive = buildCommercialExecutiveReport({
+        accessibleEstimates: latestEstimates, scopedEstimates, quoteRows, orderSnapshot, filters: activeFilters, estimatesFromCache,
       });
-      if (rows.length === 0) {
-        setErrorMsg(
-          'Las cotizaciones encontradas no tienen equipos que coincidan con el filtro de SKU / Equipos Principales.'
-        );
+      if (rows.length === 0 && executive.orders.length === 0) {
+        setErrorMsg('No se encontraron cotizaciones ni pedidos vinculados para los filtros seleccionados.');
         return;
       }
+      setProgressText('Construyendo gráficos y libro ejecutivo…');
+      const { renderCommercialReportCharts } = await import('../modules/cloud/commercialReportCharts');
+      const charts = renderCommercialReportCharts(executive, columns.includePartner);
       const summary = computeEndCustomerReportSummary(rows);
-      const res = await downloadEndCustomerReportExcel(rows, customerQuery, {
-        titleFilterLabel: customerQuery.trim() || (partnerFilter !== 'all' ? partnerFilter : 'Clientes Finales'),
+      const singleCustomer = customers.length === 1 ? customers[0] : '';
+      const res = await downloadEndCustomerReportExcel(rows, singleCustomer, {
+        titleFilterLabel: singleCustomer || 'Clientes y pedidos',
         filterSummary: buildFilterSummaryText(),
         rowMode,
         columns,
+        executive,
+        charts,
       });
       if (res.cancelled) {
         setProgressText(null);
         return;
       }
       onExportSuccess?.(
-        `Informe ejecutivo descargado: ${res.filename} (${summary.quotesCount} cotización(es), ${summary.rowsCount} línea(s)${
+        `Informe ejecutivo descargado: ${res.filename} (${summary.quotesCount} cotización(es), ${executive.orderSource === 'unavailable'
+          ? 'seguimiento BO no disponible' : `${executive.totals.orders} SO confirmada(s)`}${
           columns.includeFinalValues ? ` • ${fmtUsd(summary.totalFinalUsd)}` : ''
         }).`
       );
@@ -302,7 +295,7 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
                 Generador de Informe Comercial (.xlsx)
               </h3>
               <p className="text-[11px] text-slate-400">
-                Excel moderno con Resumen Ejecutivo + Detalle limpio de equipos, fechas y valores finales
+                Resumen ejecutivo, tendencias, clientes, partners y pedidos
               </p>
             </div>
           </div>
@@ -341,64 +334,14 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
             </div>
           )}
 
-          {/* Row 1: Cliente Final + Partner + PM */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label
-                htmlFor="end-customer-report-query"
-                className="block text-[10px] font-bold uppercase text-slate-400 mb-1"
-              >
-                Cliente Final
-              </label>
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  ref={inputRef}
-                  id="end-customer-report-query"
-                  type="text"
-                  value={customerQuery}
-                  onChange={(e) => setCustomerQuery(e.target.value)}
-                  placeholder="Ej. Codelco (vacío = todos)"
-                  disabled={isExporting}
-                  className="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl pl-8 pr-7 py-2 text-xs text-white focus:outline-none"
-                />
-                {customerQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setCustomerQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
-                    aria-label="Limpiar cliente final"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
+          <div key={selectionRevision} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <CommercialReportSelector label="Clientes finales" allLabel="Todos los clientes finales"
+              options={availableCustomers} selected={customers} onChange={setCustomers} disabled={isExporting} searchRef={inputRef} />
+            <CommercialReportSelector label="Partners" allLabel="Todos los partners"
+              options={availablePartners} selected={partners} onChange={setPartners} disabled={isExporting} />
+          </div>
 
-            <div>
-              <label
-                htmlFor="end-customer-report-partner"
-                className="block text-[10px] font-bold uppercase text-slate-400 mb-1"
-              >
-                Partner / Reseller
-              </label>
-              <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2">
-                <Building2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <select
-                  id="end-customer-report-partner"
-                  value={partnerFilter}
-                  onChange={(e) => setPartnerFilter(e.target.value)}
-                  disabled={isExporting}
-                  className="w-full bg-transparent text-slate-200 focus:outline-none cursor-pointer text-xs"
-                >
-                  <option value="all" className="bg-slate-900">Todos los Partners</option>
-                  {availablePartners.map((p) => (
-                    <option key={p} value={p} className="bg-slate-900">{p}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
               <label
                 htmlFor="end-customer-report-creator"
@@ -422,36 +365,6 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
                 </select>
               </div>
             </div>
-          </div>
-
-          {/* Quick End Customer Chips */}
-          {suggestedCustomers.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-bold uppercase text-slate-400 mr-1">Frecuentes:</span>
-              {suggestedCustomers.map((c) => {
-                const isActive =
-                  normalizeTextForSearch(customerQuery) === normalizeTextForSearch(c.label);
-                return (
-                  <button
-                    key={c.label}
-                    type="button"
-                    disabled={isExporting}
-                    onClick={() => setCustomerQuery(c.label)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200'
-                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-emerald-500/50 hover:text-white'
-                    }`}
-                  >
-                    {c.label} <span className="text-slate-400">({c.count})</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Row 2: Periodo + Equipo/SKU + Monto Mínimo USD */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label
                 htmlFor="end-customer-report-period"
@@ -667,7 +580,6 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               <span>
                 <strong className="text-white">{matchingEstimates.length}</strong> cotización(es) coinciden
-                {customerQuery.trim() ? ` con "${customerQuery.trim()}"` : ''}
               </span>
             </div>
             {columns.includeFinalValues && (
@@ -755,7 +667,7 @@ export const EndCustomerReportModal: React.FC<EndCustomerReportModalProps> = ({
           <button
             type="button"
             onClick={handleDownload}
-            disabled={isExporting || matchingEstimates.length === 0}
+            disabled={isExporting || latestEstimates.length === 0}
             className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs flex items-center gap-2 shadow-lg shadow-emerald-950/50 cursor-pointer"
           >
             {isExporting ? (

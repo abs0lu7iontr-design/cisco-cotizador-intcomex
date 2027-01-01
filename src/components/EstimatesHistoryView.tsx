@@ -2933,7 +2933,7 @@ export function EstimatesHistoryView() {
             isOpen={isEndCustomerReportOpen}
             onClose={() => setIsEndCustomerReportOpen(false)}
             accessibleEstimates={accessibleEstimatesForReport}
-            initialQuery={searchTerm}
+            estimatesFromCache={isFromCacheOnly}
             availableMonths={availableMonths}
             onExportSuccess={(msg) => showToast(msg, 'success')}
             onExportError={(msg) => showToast(msg, 'error')}
