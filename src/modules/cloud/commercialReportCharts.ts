@@ -1,10 +1,10 @@
 import { BarChart, LineChart } from 'echarts/charts';
 import { GridComponent, LegendComponent, TitleComponent } from 'echarts/components';
-import { init, use, type EChartsCoreOption } from 'echarts/core';
+import { init, use as registerCharts, type EChartsCoreOption } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { CommercialExecutiveReport } from './commercialExecutiveReport';
 
-use([BarChart, LineChart, GridComponent, LegendComponent, TitleComponent, CanvasRenderer]);
+registerCharts([BarChart, LineChart, GridComponent, LegendComponent, TitleComponent, CanvasRenderer]);
 
 export type CommercialReportCharts = { trend?: string; ranking?: string };
 
